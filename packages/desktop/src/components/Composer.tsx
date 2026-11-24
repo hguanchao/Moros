@@ -1058,7 +1058,7 @@ function ApprovalPicker({
 }): JSX.Element {
 	return (
 		<Dropdown
-			className={`permission ${plan ? "is-plan" : ""}`}
+			className={`permission ${plan ? "is-plan" : `is-${approval}`}`}
 			variant="inline"
 			tooltip="权限模式（仅本会话，不回写配置）"
 			disabled={disabled}

@@ -359,6 +359,16 @@
 	color: var(--lane-model);
 }
 
+/* 完全访问：触发器与菜单项统一用 warn 色，避免只给菜单项上色导致两处不一致。 */
+.permission.is-yolo.dropdown-inline .dropdown-trigger {
+	background: var(--fill-soft);
+	color: var(--warn);
+}
+
+.permission.is-yolo .dropdown-trigger > svg {
+	color: var(--warn);
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.permission.dropdown-inline .dropdown-trigger {
 		transition: none;
