@@ -671,3 +671,18 @@ describe("draft-mention 文件/技能引用 chip", () => {
 		expect(cleared.draft.mentions).toEqual([]);
 	});
 });
+
+describe("session-view 运行状态", () => {
+	it("暂停中的会话在视图刷新后仍保持 paused", () => {
+		const paused: SessionView = {
+			...SESSION,
+			running: true,
+			live: { ...SESSION.live, running: true, paused: true },
+		};
+		const state = reducer(activeState(), {
+			type: "push",
+			message: { type: "session-view", view: paused },
+		});
+		expect(state.runStates[SESSION.meta.id]).toBe("paused");
+	});
+});

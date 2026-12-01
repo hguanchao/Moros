@@ -117,6 +117,8 @@ export function SettingsApp(): JSX.Element {
 	const [instructionsConflict, setInstructionsConflict] = useState(false);
 	const [instructionsNotice, setInstructionsNotice] = useState<string | undefined>(undefined);
 	const [archiveQuery, setArchiveQuery] = useState("");
+	/** 已应用（防抖后）的搜索词；输入框仍绑定 archiveQuery。 */
+	const [archiveSearch, setArchiveSearch] = useState("");
 	const [archiveProject, setArchiveProject] = useState("");
 	const [archiveData, setArchiveData] = useState<
 		{ readonly filterKey: string; readonly page: ArchivedSessionPage } | undefined
@@ -133,22 +135,31 @@ export function SettingsApp(): JSX.Element {
 	/** 本工作区是否有回合在飞；有则禁用 MCP 增删改（写通道侧也会拒绝，双层保护）。 */
 	const mcpBlocked = Object.values(state.runStates).some((run) => run === "running" || run === "paused");
 
+	/** 设置页的派生数据（模型目录、配置摘要、技能、MCP）；彼此独立，并行拉取。 */
+	const refreshDerived = useCallback(async (): Promise<void> => {
+		const [catalog, config, skills, mcp] = await Promise.all([
+			call(window.moros.modelsList()).catch(() => undefined),
+			call(window.moros.configSummary()).catch(() => undefined),
+			call(window.moros.skillsList()).catch(() => []),
+			call(window.moros.mcpStatus()).catch(() => []),
+		]);
+		if (catalog !== undefined) dispatch({ type: "models", models: catalog });
+		if (config !== undefined) setSummary(config);
+		setSkills(skills);
+		setMcp(mcp);
+	}, [dispatch]);
+
 	const refresh = useCallback(async (): Promise<void> => {
 		try {
 			const next = await call(window.moros.settingsGet());
 			setSettings(next);
 			dispatch({ type: "settings", settings: next });
-			const catalog = await call(window.moros.modelsList()).catch(() => undefined);
-			if (catalog !== undefined) dispatch({ type: "models", models: catalog });
-			const config = await call(window.moros.configSummary()).catch(() => undefined);
-			if (config !== undefined) setSummary(config);
-			setSkills(await call(window.moros.skillsList()).catch(() => []));
-			setMcp(await call(window.moros.mcpStatus()).catch(() => []));
+			await refreshDerived();
 			setLoadError(undefined);
 		} catch (error) {
 			setLoadError(errorMessage(error));
 		}
-	}, [dispatch]);
+	}, [dispatch, refreshDerived]);
 
 	useEffect(() => {
 		void refresh();
@@ -202,7 +213,11 @@ export function SettingsApp(): JSX.Element {
 		void loadUserInstructions();
 	}, [loadUserInstructions]);
 
-	const archiveSearch = archiveQuery.trim();
+	// 归档列表每次查询都会扫描全部会话的事件流头尾；输入过程中防抖，避免逐字符触发。
+	useEffect(() => {
+		const timer = setTimeout(() => setArchiveSearch(archiveQuery.trim()), 250);
+		return () => clearTimeout(timer);
+	}, [archiveQuery]);
 	const archiveFilterKey = JSON.stringify([archiveSearch, archiveProject]);
 	const archivePage = archiveData?.filterKey === archiveFilterKey ? archiveData.page : undefined;
 	const archiveRequestVersion = useRef(0);
@@ -251,11 +266,11 @@ export function SettingsApp(): JSX.Element {
 
 	useEffect(() => {
 		setArchiveCursor(undefined);
-		void loadArchivedSessions(archiveFilterKey, archiveQuery.trim(), archiveProject);
+		void loadArchivedSessions(archiveFilterKey, archiveSearch, archiveProject);
 		return () => {
 			archiveRequestVersion.current += 1;
 		};
-	}, [archiveFilterKey, archiveProject, archiveReloadVersion, archiveSearch, loadArchivedSessions]);
+	}, [archiveFilterKey, archiveReloadVersion, loadArchivedSessions]);
 
 	const saveUserInstructions = async (): Promise<void> => {
 		const snapshot = userInstructionsRef.current;
@@ -295,7 +310,8 @@ export function SettingsApp(): JSX.Element {
 			const next = await call(window.moros.settingsUpdate(patch));
 			setSettings(next);
 			dispatch({ type: "settings", settings: next });
-			await refresh();
+			// updateSettings 已经返回完整快照，不必再发一次 settingsGet。
+			await refreshDerived();
 			return next;
 		} catch (error) {
 			console.error(`[moros] ${errorMessage(error)}`);

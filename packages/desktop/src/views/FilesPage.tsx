@@ -39,7 +39,7 @@ export function FilesPage(): JSX.Element {
 	const [searching, setSearching] = useState(false);
 	const version = state.workspaceVersion + localVersion;
 
-	/** 文件名搜索：递归遍历工作区（忽略目录由 listDirectory 统一处理），大小写不敏感。 */
+	/** 文件名搜索：防抖后递归遍历工作区（忽略目录由 listDirectory 统一处理），大小写不敏感。 */
 	useEffect(() => {
 		const needle = query.trim().toLocaleLowerCase();
 		if (needle.length === 0) {
@@ -48,16 +48,18 @@ export function FilesPage(): JSX.Element {
 			return;
 		}
 		let cancelled = false;
-		setSearching(true);
-		void (async () => {
-			const found = await collectMatchingFiles("", needle);
-			if (!cancelled) {
+		// 输入过程中不立即遍历：每次按键都全树扫描会在快速输入时堆积多份并发 RPC。
+		const timer = setTimeout(() => {
+			setSearching(true);
+			void collectMatchingFiles("", needle, () => cancelled).then((found) => {
+				if (cancelled) return;
 				setMatches(found);
 				setSearching(false);
-			}
-		})();
+			});
+		}, 250);
 		return () => {
 			cancelled = true;
+			clearTimeout(timer);
 		};
 	}, [query, version]);
 
@@ -352,10 +354,16 @@ function isImage(path: string): boolean {
 }
 
 /** 递归收集文件名含 needle 的路径；忽略目录与上限由 workspaceList 内部处理。 */
-async function collectMatchingFiles(dir: string, needle: string, limit = 500): Promise<readonly string[]> {
+async function collectMatchingFiles(
+	dir: string,
+	needle: string,
+	isCancelled: () => boolean,
+	limit = 500,
+): Promise<readonly string[]> {
 	const found: string[] = [];
 	const pending: string[] = [dir];
 	while (pending.length > 0 && found.length < limit) {
+		if (isCancelled()) return found;
 		const current = pending.shift();
 		if (current === undefined) break;
 		let entries: readonly WorkspaceEntry[];
@@ -364,8 +372,9 @@ async function collectMatchingFiles(dir: string, needle: string, limit = 500): P
 		} catch {
 			continue;
 		}
+		if (isCancelled()) return found;
 		for (const entry of entries) {
-			if (found.length >= limit) break;
+			if (found.length >= limit || isCancelled()) break;
 			if (entry.kind === "directory") {
 				pending.push(entry.path);
 			} else if (entry.kind === "file" && entry.name.toLocaleLowerCase().includes(needle)) {

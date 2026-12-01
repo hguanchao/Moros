@@ -676,7 +676,10 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 				current: message.view,
 				live: { ...state.live, [message.view.meta.id]: message.view.live },
 				sessions: upsertMeta(state.sessions, message.view.meta),
-				runStates: { ...state.runStates, [message.view.meta.id]: message.view.running ? "running" : "idle" },
+				runStates: {
+					...state.runStates,
+					[message.view.meta.id]: message.view.live.paused ? "paused" : message.view.running ? "running" : "idle",
+				},
 			};
 		}
 		case "sessions-changed":
