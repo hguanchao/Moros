@@ -5,7 +5,7 @@ import { resolveSecret } from "./secrets.ts";
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_ERROR_DETAIL = 300;
 
-const REASONING_EFFORTS: readonly ReasoningEffort[] = ["minimal", "low", "medium", "high", "max"];
+const REASONING_EFFORTS: readonly ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 const MODEL_INPUT_TYPES: readonly ModelInputType[] = ["text", "image", "video", "pdf"];
 
 /** 供应商 `/models` 接口返回的模型条目；能力字段取决于上游是否提供。 */

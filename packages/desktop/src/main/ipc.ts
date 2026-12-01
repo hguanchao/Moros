@@ -57,7 +57,7 @@ const McpServerDraftSchema = z.discriminatedUnion("type", [
 		})
 		.strict(),
 ]);
-const ReasoningEffortSchema = z.enum(["off", "minimal", "low", "medium", "high", "max"]);
+const ReasoningEffortSchema = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const ApprovalModeSchema = z.enum(["ask", "auto", "yolo"]);
 
 /** 技能草稿：名称 kebab-case、描述单行有界、正文 64KB 内。 */

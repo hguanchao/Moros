@@ -13,7 +13,7 @@ const DEFAULT_FETCH_TIMEOUT_MS = 10_000;
 const DEFAULT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const INPUT_PRIORITY: readonly ModelInputType[] = ["text", "image", "video", "pdf"];
-const EFFORT_PRIORITY: readonly ReasoningEffortLevel[] = ["minimal", "low", "medium", "high", "max"];
+const EFFORT_PRIORITY: readonly ReasoningEffortLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);

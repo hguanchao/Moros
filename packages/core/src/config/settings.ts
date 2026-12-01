@@ -55,7 +55,7 @@ export const SettingsPatchSchema = z
 	.object({
 		provider: z.string().min(1).optional(),
 		model: z.string().min(1).optional(),
-		reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "max"]).optional(),
+		reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
 		approval: z.enum(["ask", "auto", "yolo"]).optional(),
 		clientIdentity: z.enum(["default", "codex", "claude-code", "cline", "opencode", "zcode"]).optional(),
 		shellPath: z.string().nullable().optional(),

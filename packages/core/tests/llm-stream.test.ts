@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { anthropicMessagesAdapter } from "@moros/core/llm/adapter/anthropic-messages.ts";
+import { chatCompletionsAdapter } from "@moros/core/llm/adapter/chat-completions.ts";
 import { responsesAdapter } from "@moros/core/llm/adapter/responses.ts";
 import type { ModelRequest } from "@moros/core/llm/types.ts";
 
@@ -103,5 +104,36 @@ describe("Responses function_call item id 回传", () => {
 			arguments: '{"command":"ls"}',
 		});
 		expect(input[1]).toEqual({ type: "function_call_output", call_id: "call_abc", output: "ok" });
+	});
+});
+
+describe("三家协议请求参数格式", () => {
+	const base: ModelRequest = { ...REQUEST, messages: [{ role: "user", content: "hi" }] };
+
+	it("Chat Completions 同时发送 max_tokens 与 max_completion_tokens", () => {
+		const body = chatCompletionsAdapter.body(base);
+		expect(body.max_tokens).toBe(base.maxTokens);
+		expect(body.max_completion_tokens).toBe(base.maxTokens);
+		expect(body.stream_options).toEqual({ include_usage: true });
+	});
+
+	it("xhigh 档位在三家协议里都能映射为合法请求值", () => {
+		const xhigh = { ...base, reasoningEffort: "xhigh" as const };
+		expect(chatCompletionsAdapter.body(xhigh).reasoning_effort).toBe("xhigh");
+		expect((responsesAdapter.body(xhigh).reasoning as { effort: string }).effort).toBe("xhigh");
+		const anthropic = anthropicMessagesAdapter.body({ ...xhigh, maxTokens: 4096 });
+		expect((anthropic.thinking as { budget_tokens: number }).budget_tokens).toBeGreaterThanOrEqual(1024);
+	});
+
+	it("Anthropic thinking budget 低于 1024 时夹紧到 1024", () => {
+		const body = anthropicMessagesAdapter.body({ ...base, reasoningEffort: "minimal", maxTokens: 1500 });
+		// minimal 比例只有 0.05（75），但 Anthropic 要求至少 1024
+		expect((body.thinking as { budget_tokens: number }).budget_tokens).toBe(1024);
+	});
+
+	it("max 档位映射到各协议支持的最高合法值", () => {
+		const max = { ...base, reasoningEffort: "max" as const };
+		expect(chatCompletionsAdapter.body(max).reasoning_effort).toBe("xhigh");
+		expect((responsesAdapter.body(max).reasoning as { effort: string }).effort).toBe("xhigh");
 	});
 });

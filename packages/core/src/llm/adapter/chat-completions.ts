@@ -22,6 +22,9 @@ export const chatCompletionsAdapter: ProtocolAdapter = {
 	body(request) {
 		const body: Record<string, unknown> = {
 			model: request.model,
+			// 官方新模型要求 max_completion_tokens，旧的 max_tokens 已废弃；
+			// 但大量第三方兼容端点只认 max_tokens，两个都发由服务端各取所需。
+			max_completion_tokens: request.maxTokens,
 			max_tokens: request.maxTokens,
 			messages: request.messages.map(toMessage),
 			stream: true,
@@ -37,7 +40,7 @@ export const chatCompletionsAdapter: ProtocolAdapter = {
 				request.reasoningEffort === "minimal"
 					? "low"
 					: request.reasoningEffort === "max"
-						? "high"
+						? "xhigh"
 						: request.reasoningEffort;
 		return body;
 	},

@@ -39,11 +39,13 @@ export const responsesAdapter: ProtocolAdapter = {
 				strict: false,
 			}));
 		if (request.reasoningEffort && request.reasoningEffort !== "off") {
+			// minimal/max 是本地扩展档位：官方 Responses 只认 low~xhigh，按就近档位映射；
+			// xhigh 已是官方取值，原样透传。
 			const effort =
 				request.reasoningEffort === "minimal"
 					? "low"
 					: request.reasoningEffort === "max"
-						? "high"
+						? "xhigh"
 						: request.reasoningEffort;
 			body.reasoning = { effort };
 		}

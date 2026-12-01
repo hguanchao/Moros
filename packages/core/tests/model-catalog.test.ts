@@ -50,7 +50,7 @@ describe("parseCatalog", () => {
 			contextWindow: 200000,
 			maxTokens: 64000,
 			input: ["text", "image", "video", "pdf"],
-			reasoningEfforts: ["low", "high"],
+			reasoningEfforts: ["low", "high", "xhigh"],
 		});
 	});
 

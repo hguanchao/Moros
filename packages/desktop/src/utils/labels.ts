@@ -19,6 +19,7 @@ const EFFORT_LABELS: Readonly<Record<ReasoningEffort, string>> = {
 	low: "低",
 	medium: "中",
 	high: "高",
+	xhigh: "极高",
 	max: "最高",
 };
 

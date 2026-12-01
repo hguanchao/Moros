@@ -162,8 +162,11 @@ function reasoningBudget(effort: NonNullable<ModelRequest["reasoningEffort"]>, m
 		low: 0.1,
 		medium: 0.2,
 		high: 0.35,
+		xhigh: 0.45,
 		max: 0.5,
 	};
 	const normalizedEffort = effort === "off" ? "minimal" : effort;
-	return Math.max(1, Math.min(maxTokens - 1, Math.floor(maxTokens * ratios[normalizedEffort])));
+	// Anthropic 要求 budget_tokens ≥ 1024 且 < max_tokens；太小直接报错，这里夹紧。
+	const planned = Math.floor(maxTokens * ratios[normalizedEffort]);
+	return Math.max(1024, Math.min(maxTokens - 1, planned));
 }

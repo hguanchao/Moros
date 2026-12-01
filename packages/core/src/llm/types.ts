@@ -1,5 +1,5 @@
 /** 模型请求支持的推理强度级别。 */
-export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "max";
+export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 /** 模型输入支持的图片 MIME 类型。 */
 export type ImageMediaType = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
 /** 规范消息中的文本或图片部件。 */

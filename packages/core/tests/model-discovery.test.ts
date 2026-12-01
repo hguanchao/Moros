@@ -123,7 +123,7 @@ describe("discoverProviderModels", () => {
 				maxTokens: 922_000,
 				input: ["text", "image"],
 				reasoning: true,
-				reasoningEfforts: ["low", "max"],
+				reasoningEfforts: ["low", "xhigh", "max"],
 			},
 		]);
 	});

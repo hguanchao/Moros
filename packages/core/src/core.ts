@@ -269,7 +269,7 @@ const SessionImageInputSchema = z
 	.strict();
 
 /** 与 llm/types.ts 的 ReasoningEffort 一致；用于运行时校验外部传入的档位值。 */
-const REASONING_EFFORTS = new Set<string>(["off", "minimal", "low", "medium", "high", "max"]);
+const REASONING_EFFORTS = new Set<string>(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 /** 会话内审批档位覆盖；与 config.toml 的 approval 同一组值（ask|auto|yolo）。 */
 export type ApprovalMode = "ask" | "auto" | "yolo";
@@ -980,7 +980,7 @@ export class Core {
 	/**
 	 * 选择会话后续请求使用的推理强度；只作用于当前进程内的该会话，不写回配置文件。
 	 * @param session 目标会话。
-	 * @param effort Core 支持的六档之一。
+	 * @param effort Core 支持的推理档位之一。
 	 * @throws 档位不在允许集合时抛出错误。
 	 */
 	selectEffort(session: Session, effort: ReasoningEffort): void {

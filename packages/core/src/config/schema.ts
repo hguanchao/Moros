@@ -16,8 +16,8 @@ export const ModelSchema = z.object({
 	maxTokens: z.number().int().positive(),
 	reasoning: z.boolean(),
 	/** 旧版单档位字段；新配置使用 reasoningEfforts。 */
-	reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "max"]).optional(),
-	reasoningEfforts: z.array(z.enum(["minimal", "low", "medium", "high", "max"])).optional(),
+	reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
+	reasoningEfforts: z.array(z.enum(["minimal", "low", "medium", "high", "xhigh", "max"])).optional(),
 	input: z.array(ModelInputTypeSchema).default(["text"]),
 	capabilities: z.array(ModelCapabilitySchema).optional(),
 	cost: z
@@ -57,7 +57,7 @@ const ConfigSchema = z.object({
 	compactModel: z.string().optional(),
 	/** auto 档高危审查模型：`modelId` 或 `provider/modelId`；缺省复用 model。 */
 	reviewModel: z.string().optional(),
-	reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "max"]).default("off"),
+	reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).default("off"),
 	approval: z.enum(["ask", "auto", "yolo"]).default("ask"),
 	/** 调用时呈现的客户端标识（UA 预设）；default 保持现有行为，不改 provider.headers。 */
 	clientIdentity: z.enum(["default", "codex", "claude-code", "cline", "opencode", "zcode"]).default("default"),

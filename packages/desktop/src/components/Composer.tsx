@@ -920,6 +920,7 @@ const EFFORT_OPTIONS: readonly { readonly value: SessionView["effort"]; readonly
 	{ value: "low", label: effortText("low") },
 	{ value: "medium", label: effortText("medium") },
 	{ value: "high", label: effortText("high") },
+	{ value: "xhigh", label: effortText("xhigh") },
 	{ value: "max", label: effortText("max") },
 ];
 

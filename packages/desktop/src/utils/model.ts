@@ -50,7 +50,7 @@ export function configuredModel(
 }
 
 /** 档位按推理强度从弱到强排序；钳位时按此序度量距离。 */
-const EFFORT_ORDER: readonly SessionView["effort"][] = ["off", "minimal", "low", "medium", "high", "max"];
+const EFFORT_ORDER: readonly SessionView["effort"][] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /**
  * 把推理强度钳到模型支持的最近档位；模型不存在或原档位已受支持时原样返回。

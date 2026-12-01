@@ -42,7 +42,7 @@ const CONFIG_TEMPLATE = `# Moros Harness global configuration
 # model = "qwen2.5"
 #
 # approval = "ask"          # ask | auto | yolo
-# reasoning_effort = "off"  # off | minimal | low | medium | high | max
+# reasoning_effort = "off"  # off | minimal | low | medium | high | xhigh | max
 #
 # Auxiliary models accept "model" or "provider/model", e.g. "qwen2.5" or "local/qwen2.5".
 # Both default to the model above.
