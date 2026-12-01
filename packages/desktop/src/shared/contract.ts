@@ -6,7 +6,14 @@ import type {
 } from "@moros/core/config/model-discovery.ts";
 import type { ModelMetadata as CatalogModelMetadata } from "@moros/core/config/model-catalog/fill.ts";
 import type { SettingsPatch, SettingsSnapshot, ProviderDraft } from "@moros/core/config/settings.ts";
-import type { ApprovalMode, ChangeStats, FileChangeDiff, ModelCatalog, SessionMetrics } from "@moros/core/core.ts";
+import type {
+	ApprovalMode,
+	ChangeStats,
+	DiagnosticReport,
+	FileChangeDiff,
+	ModelCatalog,
+	SessionMetrics,
+} from "@moros/core/core.ts";
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import type { ReasoningEffort } from "@moros/core/llm/types.ts";
 import type { McpStatus } from "@moros/core/mcp/types.ts";
@@ -76,6 +83,11 @@ export const IPC = {
 	traceGet: "moros:trace-get",
 	settingsGet: "moros:settings-get",
 	settingsUpdate: "moros:settings-update",
+	userInstructionsGet: "moros:user-instructions-get",
+	userInstructionsSave: "moros:user-instructions-save",
+	archivedSessionsList: "moros:archived-sessions-list",
+	archivedSessionRestore: "moros:archived-session-restore",
+	archivedSessionDelete: "moros:archived-session-delete",
 	settingsUpsertProvider: "moros:settings-upsert-provider",
 	settingsDeleteProvider: "moros:settings-delete-provider",
 	settingsRenameProvider: "moros:settings-rename-provider",
@@ -106,6 +118,10 @@ export const IPC = {
 	imagesPick: "moros:images-pick",
 	imagesFromBytes: "moros:images-from-bytes",
 	imagesFromUrl: "moros:images-from-url",
+	attachmentRead: "moros:attachment-read",
+	doctor: "moros:doctor",
+	sessionReport: "moros:session-report",
+	auditQuery: "moros:audit-query",
 } as const;
 
 /** 侧栏宽度默认值与拖拽范围；与主流 agent 会话列表（约 264~300px）对齐。 */
@@ -253,6 +269,26 @@ export interface SessionListQuery {
 	readonly limit?: number;
 }
 
+export interface ArchivedSessionsQuery {
+	readonly query?: string;
+	readonly projectRoot?: string;
+	readonly cursor?: number;
+	readonly limit?: number;
+}
+
+export interface ArchivedSessionPage {
+	readonly items: readonly SessionMeta[];
+	readonly projects: readonly string[];
+	readonly nextCursor?: number;
+}
+
+export interface UserInstructionsSnapshot {
+	readonly content: string;
+	readonly revision: string | null;
+	readonly oversized: boolean;
+	readonly maxBytes: number;
+}
+
 export interface ApprovalCard {
 	readonly id: string;
 	readonly sessionId: string;
@@ -286,6 +322,15 @@ export interface ChatSendInput {
 	readonly sessionId: string;
 	readonly text: string;
 	readonly imageIds?: readonly string[];
+}
+
+/** 历史消息中的图片附件内容，供回放/渲染用户消息缩略图。 */
+export interface AttachmentReadResult {
+	readonly attachmentId: string;
+	readonly mediaType: "image/png" | "image/jpeg" | "image/webp" | "image/gif";
+	readonly width: number;
+	readonly height: number;
+	readonly dataUrl: string;
 }
 
 export interface ChatSendResult {
@@ -552,6 +597,11 @@ export interface DesktopBridge {
 
 	settingsGet(): Promise<RpcResult<SettingsSnapshot>>;
 	settingsUpdate(patch: SettingsPatch): Promise<RpcResult<SettingsSnapshot>>;
+	userInstructionsGet(): Promise<RpcResult<UserInstructionsSnapshot>>;
+	userInstructionsSave(content: string, expectedRevision: string | null): Promise<RpcResult<UserInstructionsSnapshot>>;
+	archivedSessionsList(query: ArchivedSessionsQuery): Promise<RpcResult<ArchivedSessionPage>>;
+	archivedSessionRestore(id: string): Promise<RpcResult<void>>;
+	archivedSessionDelete(id: string): Promise<RpcResult<void>>;
 	settingsUpsertProvider(name: string, draft: ProviderDraft): Promise<RpcResult<SettingsSnapshot>>;
 	settingsDeleteProvider(name: string): Promise<RpcResult<SettingsSnapshot>>;
 	settingsRenameProvider(from: string, to: string): Promise<RpcResult<SettingsSnapshot>>;
@@ -584,6 +634,10 @@ export interface DesktopBridge {
 	imagesPick(): Promise<RpcResult<PreparedImage | null>>;
 	imagesFromBytes(bytes: Uint8Array, mediaType?: string): Promise<RpcResult<PreparedImage>>;
 	imagesFromUrl(url: string): Promise<RpcResult<PreparedImage>>;
+	attachmentRead(sessionId: string, attachmentId: string): Promise<RpcResult<AttachmentReadResult>>;
+	doctor(): Promise<RpcResult<DiagnosticReport>>;
+	sessionReport(sessionId: string): Promise<RpcResult<{ text: string; path: string }>>;
+	auditQuery(grep?: string): Promise<RpcResult<readonly Record<string, unknown>[]>>;
 
 	onPush(listener: (message: PushMessage) => void): () => void;
 }

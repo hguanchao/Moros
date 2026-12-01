@@ -4,7 +4,9 @@ import { z } from "zod";
 import type { DiscoverModelsRequest, TestModelRequest } from "@moros/core/config/model-discovery.ts";
 import { SettingsPatchSchema } from "@moros/core/config/settings.ts";
 import { readFileBytes, readTextFile } from "@moros/core/workspace/files.ts";
-import { SessionBusyError } from "@moros/core/session/session-lease.ts";
+import { SessionBusyError, SessionNotArchivedError } from "@moros/core/session/index.ts";
+import { UserInstructionsConflictError } from "@moros/core/instructions.ts";
+import { DesktopSessionBusyError } from "./core-host.ts";
 import type { ApprovalDecision } from "@moros/core/harness/types.ts";
 import type { ProviderDraft } from "@moros/core/config/settings.ts";
 import type { DesktopHost } from "./core-host.ts";
@@ -71,6 +73,13 @@ const SkillDraftSchema = z
 	})
 	.strict();
 const SkillPathSchema = z.string().min(1).max(4096);
+
+/** 归档动作只接受完整会话 ID；避免前缀歧义和任意字符串进入会话查找。 */
+const ArchivedSessionIdSchema = z
+	.string()
+	.min(1)
+	.max(64)
+	.regex(/^[A-Za-z0-9_-]+$/);
 
 const SessionCreateInputSchema = z
 	.object({
@@ -322,6 +331,46 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 	handle(IPC.traceGet, getWindow, z.tuple([TraceQuerySchema]), ([sessionId]) => host.trace(sessionId));
 
 	handle(IPC.settingsGet, getWindow, z.tuple([]), () => host.settings());
+	handle(IPC.userInstructionsGet, getWindow, z.tuple([]), () => host.userInstructions());
+	handle(
+		IPC.userInstructionsSave,
+		getWindow,
+		z.tuple([
+			z.string().max(40_000),
+			z
+				.string()
+				.regex(/^[a-f0-9]{64}$/)
+				.nullable(),
+		]),
+		([content, expectedRevision]) => host.saveUserInstructions(content, expectedRevision),
+	);
+	handle(
+		IPC.archivedSessionsList,
+		getWindow,
+		z.tuple([
+			z
+				.object({
+					query: z.string().max(200).optional(),
+					projectRoot: z.string().min(1).max(4096).optional(),
+					cursor: z.number().int().nonnegative().optional(),
+					limit: z.number().int().min(1).max(100).optional(),
+				})
+				.strict()
+				.transform((input) => ({
+					...(input.query === undefined ? {} : { query: input.query }),
+					...(input.projectRoot === undefined ? {} : { projectRoot: input.projectRoot }),
+					...(input.cursor === undefined ? {} : { cursor: input.cursor }),
+					...(input.limit === undefined ? {} : { limit: input.limit }),
+				})),
+		]),
+		([query]) => host.listArchivedSessions(query),
+	);
+	handle(IPC.archivedSessionRestore, getWindow, z.tuple([ArchivedSessionIdSchema]), ([id]) =>
+		host.restoreArchivedSession(id),
+	);
+	handle(IPC.archivedSessionDelete, getWindow, z.tuple([ArchivedSessionIdSchema]), ([id]) =>
+		host.deleteArchivedSession(id),
+	);
 	handle(IPC.settingsUpdate, getWindow, z.tuple([z.unknown()]), ([patch]) => {
 		const parsed = SettingsPatchSchema.parse(patch);
 		return host.updateSettings(parsed);
@@ -387,6 +436,15 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		([bytes, mediaType]) => host.prepareImageFromBytes(bytes, mediaType),
 	);
 	handle(IPC.imagesFromUrl, getWindow, z.tuple([z.string().url().max(4096)]), ([url]) => host.prepareImageFromUrl(url));
+	handle(
+		IPC.attachmentRead,
+		getWindow,
+		z.tuple([z.string().min(1).max(200), z.string().regex(/^[A-Za-z0-9_-]+$/)]),
+		([sessionId, attachmentId]) => host.readAttachment(sessionId, attachmentId),
+	);
+	handle(IPC.doctor, getWindow, z.tuple([]), () => host.doctor());
+	handle(IPC.sessionReport, getWindow, z.tuple([z.string().min(1).max(200)]), ([id]) => host.sessionReport(id));
+	handle(IPC.auditQuery, getWindow, z.tuple([z.string().max(500).optional()]), ([grep]) => host.auditQuery(grep));
 }
 
 function handle<A extends readonly unknown[], T>(
@@ -432,7 +490,12 @@ function fail(message: string, code?: string): RpcResult<never> {
 function toRpcError(error: unknown): RpcError {
 	if (error instanceof DesktopWorkspaceError) return { message: error.message, code: error.code };
 	if (error instanceof DesktopGitError) return { message: error.message, code: error.code };
-	if (error instanceof SessionBusyError) return { message: error.message, code: "session-busy" };
+	if (error instanceof SessionBusyError || error instanceof DesktopSessionBusyError) {
+		return { message: error.message, code: "session-busy" };
+	}
+	if (error instanceof SessionNotArchivedError) return { message: error.message, code: "session-not-archived" };
+	if (error instanceof UserInstructionsConflictError)
+		return { message: error.message, code: "user-instructions-conflict" };
 	if (error instanceof z.ZodError) return { message: error.message, code: "invalid-request" };
 	if (error instanceof Error && (error.name === "AbortError" || /aborted/i.test(error.message))) {
 		return { message: error.message, code: "aborted" };

@@ -20,6 +20,7 @@ import {
 	type ApprovalMode,
 	type ApprovalRequest,
 	type ChangeStats,
+	type DiagnosticReport,
 	type DiscoveredModel,
 	type DiscoverModelsRequest,
 	type FileChangeDiff,
@@ -47,6 +48,7 @@ import { VERSION } from "@moros/core/version.ts";
 import {
 	type AppSnapshot,
 	type ApprovalCard,
+	type AttachmentReadResult,
 	type ChatLiveResult,
 	type ChatSendInput,
 	type ChatSendResult,
@@ -142,6 +144,13 @@ export interface DesktopHostOptions {
  * 渲染进程只能经 IPC 触达这里的方法；所有权限、沙箱、路径校验仍在 Core。
  * 一个窗口同一时刻只跑一轮对话，切换会话不会中止后台轮次；发送行为按队列串行。
  */
+export class DesktopSessionBusyError extends Error {
+	constructor() {
+		super("会话正在运行或排队，无法执行此操作");
+		this.name = "DesktopSessionBusyError";
+	}
+}
+
 export class DesktopHost {
 	readonly #store: DesktopStore;
 	readonly #getWindow: () => BrowserWindow | undefined;
@@ -169,6 +178,8 @@ export class DesktopHost {
 	#runs = new Map<string, ActiveRun>();
 	#runPromises = new Map<string, Promise<void>>();
 	#starting = new Set<string>();
+	#mutatingSessions = new Set<string>();
+	#sessionMutationQueues = new Map<string, Promise<void>>();
 	#queues = new Map<string, QueuedEntry[]>();
 	#live = new Map<string, MutableLive>();
 	#streams = new Map<string, PendingStream>();
@@ -228,12 +239,13 @@ export class DesktopHost {
 	async initialize(): Promise<AppSnapshot> {
 		return this.#withWorkspace(async () => {
 			let project: ProjectSnapshot | undefined;
-			if (this.#core !== undefined) {
+			if (this.#projectRoot !== undefined) {
 				// appState 也是刷新入口；picker-only 更新最近项目不能使它跳到另一个执行根。
 				project = await this.projectSnapshot();
 			} else {
 				project = await this.#prepareWorkspace({ kind: "tasks" });
 			}
+
 			return {
 				version: VERSION,
 				platform: process.platform,
@@ -434,6 +446,58 @@ export class DesktopHost {
 		};
 	}
 
+	async listArchivedSessions(query: {
+		query?: string;
+		projectRoot?: string;
+		cursor?: number;
+		limit?: number;
+	}): Promise<{ items: readonly SessionMeta[]; projects: readonly string[]; nextCursor?: number }> {
+		return this.#settingsCore().listArchivedSessionsPage(query);
+	}
+
+	async restoreArchivedSession(id: string): Promise<void> {
+		await this.#withSessionMutation(id, async (session) => {
+			const core = this.#requiredCore();
+			const restored = await core.restoreArchivedSession(session.meta.id);
+			this.#sessions.set(session.meta.id, restored);
+			if (this.#current?.meta.id === session.meta.id) this.#current = restored;
+			await this.#refreshMetas();
+			this.#pushMeta(session.meta.id);
+			this.#push({ type: "sessions-changed" });
+			await this.#pushViewIfCurrent(session.meta.id);
+		});
+	}
+
+	async deleteArchivedSession(id: string): Promise<void> {
+		await this.#withSessionMutation(id, async (session) => {
+			const core = this.#requiredCore();
+			const deletedSessionId = session.meta.id;
+			await core.deleteArchivedSession(deletedSessionId);
+			try {
+				await this.#store.unpinSessions([deletedSessionId]);
+			} catch (error) {
+				console.warn(`[moros] Deleted session ${deletedSessionId}, but could not clear its pin: ${messageOf(error)}`);
+			}
+			this.#sessions.delete(deletedSessionId);
+			this.#readOnlyIds.delete(deletedSessionId);
+			this.#createdSessionIds.delete(deletedSessionId);
+			this.#live.delete(deletedSessionId);
+			this.#dropSubscription(deletedSessionId);
+			this.#queues.delete(deletedSessionId);
+			this.#pushQueue(deletedSessionId);
+			const wasCurrent = this.#current?.meta.id === deletedSessionId;
+			if (wasCurrent) this.#current = undefined;
+			await this.#refreshMetas();
+			this.#push({ type: "sessions-changed" });
+			this.#push({ type: "session-pins", ids: this.#store.pinnedSessionIds() });
+			if (wasCurrent) {
+				const latest = this.#metas.filter((meta) => !meta.archived).at(-1);
+				if (latest !== undefined) await this.#activateSession(latest.id);
+				else this.#push({ type: "session-cleared", sessionId: deletedSessionId });
+			}
+		});
+	}
+
 	/**
 	 * 在 input.target 下创建会话并应用会话级草稿选项，不修改全局默认配置。
 	 * @param input 必填 target；可覆盖模型、推理强度、审批和计划模式。
@@ -457,21 +521,29 @@ export class DesktopHost {
 	}
 
 	async renameSession(id: string, title: string): Promise<void> {
-		const session = await this.#sessionFor(id);
-		await this.#requiredCore().renameSession(session, title);
-		await this.#refreshMetas();
-		this.#pushMeta(id);
-		this.#push({ type: "sessions-changed" });
-		await this.#pushViewIfCurrent(id);
+		await this.#withSessionMutation(id, async (session) => {
+			this.#assertSessionInProject(session);
+			const core = this.#requiredCore();
+			await core.renameSession(session, title);
+			await core.refreshSessionUnderLease(session);
+			await this.#refreshMetas();
+			this.#pushMeta(session.meta.id);
+			this.#push({ type: "sessions-changed" });
+			await this.#pushViewIfCurrent(session.meta.id);
+		});
 	}
 
 	async archiveSession(id: string, archived: boolean): Promise<void> {
-		const session = await this.#sessionFor(id);
-		await this.#requiredCore().archiveSession(session, archived);
-		await this.#refreshMetas();
-		this.#pushMeta(id);
-		this.#push({ type: "sessions-changed" });
-		await this.#pushViewIfCurrent(id);
+		await this.#withSessionMutation(id, async (session) => {
+			this.#assertSessionInProject(session);
+			const core = this.#requiredCore();
+			await core.archiveSession(session, archived);
+			await core.refreshSessionUnderLease(session);
+			await this.#refreshMetas();
+			this.#pushMeta(session.meta.id);
+			this.#push({ type: "sessions-changed" });
+			await this.#pushViewIfCurrent(session.meta.id);
+		});
 	}
 
 	async deleteSessions(
@@ -488,13 +560,30 @@ export class DesktopHost {
 		const rejected: { id: string; error: string }[] = [];
 		for (const id of ids) {
 			try {
-				await this.#sessionFor(id);
-				allowed.push(id);
+				if (this.#hasPendingWork(id)) throw new Error("Session is running or has queued messages");
+				const session = await this.#sessionFor(id);
+				if (this.#hasPendingWork(session.meta.id)) throw new Error("Session is running or has queued messages");
+				allowed.push(session.meta.id);
 			} catch (error) {
 				rejected.push({ id, error: messageOf(error) });
 			}
 		}
-		const result = await core.deleteSessions(allowed);
+		const results = await Promise.all(
+			allowed.map(async (id) => {
+				try {
+					await this.#withSessionMutation(id, async () => {
+						await core.deleteSession(id);
+					});
+					return { id, deleted: true as const };
+				} catch (error) {
+					return { id, deleted: false as const, error: messageOf(error) };
+				}
+			}),
+		);
+		const result = {
+			deleted: results.flatMap((item) => (item.deleted ? [item.id] : [])),
+			failed: results.flatMap((item) => (item.deleted ? [] : [{ id: item.id, error: item.error }])),
+		};
 		const deletedSet = new Set(result.deleted);
 		if (deletedSet.size > 0) await this.#store.unpinSessions(result.deleted);
 		const currentId = this.#current?.meta.id;
@@ -527,22 +616,36 @@ export class DesktopHost {
 	 * 明确目标根内的重命名；不切换工作区，目标须与会话归属一致。
 	 */
 	async renameSessionInTarget(id: string, title: string, target: WorkspaceTarget): Promise<void> {
-		const session = await this.#sessionForTarget(id, target);
-		await this.#requiredCore().renameSession(session, title);
-		await this.#refreshMetas();
-		this.#pushMeta(id);
-		this.#push({ type: "sessions-changed" });
-		await this.#pushViewIfCurrent(id);
+		await this.#withSessionMutation(id, async (session) => {
+			const targetRoot = await this.#resolveTarget(target);
+			if (normalizeProjectRoot(session.meta.projectRoot) !== normalizeProjectRoot(targetRoot)) {
+				throw new Error("Session does not belong to the requested target");
+			}
+			const core = this.#requiredCore();
+			await core.renameSession(session, title);
+			await core.refreshSessionUnderLease(session);
+			await this.#refreshMetas();
+			this.#pushMeta(session.meta.id);
+			this.#push({ type: "sessions-changed" });
+			await this.#pushViewIfCurrent(session.meta.id);
+		});
 	}
 
 	/** 明确目标根内的归档/取消归档；不切换工作区。 */
 	async archiveSessionInTarget(id: string, archived: boolean, target: WorkspaceTarget): Promise<void> {
-		const session = await this.#sessionForTarget(id, target);
-		await this.#requiredCore().archiveSession(session, archived);
-		await this.#refreshMetas();
-		this.#pushMeta(id);
-		this.#push({ type: "sessions-changed" });
-		await this.#pushViewIfCurrent(id);
+		await this.#withSessionMutation(id, async (session) => {
+			const targetRoot = await this.#resolveTarget(target);
+			if (normalizeProjectRoot(session.meta.projectRoot) !== normalizeProjectRoot(targetRoot)) {
+				throw new Error("Session does not belong to the requested target");
+			}
+			const core = this.#requiredCore();
+			await core.archiveSession(session, archived);
+			await core.refreshSessionUnderLease(session);
+			await this.#refreshMetas();
+			this.#pushMeta(session.meta.id);
+			this.#push({ type: "sessions-changed" });
+			await this.#pushViewIfCurrent(id);
+		});
 	}
 
 	/**
@@ -562,18 +665,39 @@ export class DesktopHost {
 		for (const id of ids) {
 			try {
 				const session = await this.#sessionForTarget(id, target);
-				if (this.#hasPendingWork(session.meta.id)) {
-					throw new Error("Session is running or has queued messages");
-				}
-				allowed.push(id);
+				allowed.push(session.meta.id);
 			} catch (error) {
 				rejected.push({ id, error: messageOf(error) });
 			}
 		}
-		const result = await this.#requiredCore().deleteSessions(allowed);
-		const deleted = new Set(result.deleted);
-		if (deleted.size > 0) await this.#store.unpinSessions(result.deleted);
-		for (const id of result.deleted) {
+		const core = this.#requiredCore();
+		const results = await Promise.all(
+			allowed.map(async (id) => {
+				try {
+					await this.#withSessionMutation(id, async (session) => {
+						if (normalizeProjectRoot(session.meta.projectRoot) !== normalizeProjectRoot(targetRoot)) {
+							throw new Error("Session does not belong to the requested target");
+						}
+						await core.deleteSession(id);
+					});
+					return { id, deleted: true as const };
+				} catch (error) {
+					return { id, deleted: false as const, error: messageOf(error) };
+				}
+			}),
+		);
+		const deletedIds = results.flatMap((result) => (result.deleted ? [result.id] : []));
+		const failed = results
+			.flatMap((result) => (result.deleted ? [] : [{ id: result.id, error: result.error }]))
+			.concat(rejected);
+		if (deletedIds.length > 0) {
+			try {
+				await this.#store.unpinSessions(deletedIds);
+			} catch (error) {
+				console.warn(`[moros] Deleted sessions, but could not clear pins: ${messageOf(error)}`);
+			}
+		}
+		for (const id of deletedIds) {
 			this.#sessions.delete(id);
 			this.#readOnlyIds.delete(id);
 			this.#createdSessionIds.delete(id);
@@ -582,11 +706,8 @@ export class DesktopHost {
 		}
 		await this.#refreshMetas();
 		this.#push({ type: "sessions-changed" });
-		if (deleted.size > 0) {
-			const pins = this.#store.pinnedSessionIds();
-			this.#push({ type: "session-pins", ids: pins });
-		}
-		return { deleted: result.deleted, failed: [...rejected, ...result.failed] };
+		if (deletedIds.length > 0) this.#push({ type: "session-pins", ids: this.#store.pinnedSessionIds() });
+		return { deleted: deletedIds, failed };
 	}
 
 	/** 设置或取消侧栏置顶；只接受完整会话 ID，不切换工作区。 */
@@ -602,13 +723,13 @@ export class DesktopHost {
 	 * 按明确目标根解析会话，并校验归属一致；不依赖当前工作区。
 	 */
 	async #sessionForTarget(id: string, target: WorkspaceTarget): Promise<Session> {
-		const core = this.#requiredCore();
+		const core = this.#settingsCore();
 		const targetRoot = await this.#resolveTarget(target);
-		const session = await core.openSession(id);
+		const sessionId = await core.resolveSessionId(id);
+		const session = core.getSessionLeaseSession(sessionId) ?? (await core.openSessionForMutation(sessionId));
 		if (normalizeProjectRoot(session.meta.projectRoot) !== normalizeProjectRoot(targetRoot)) {
 			throw new Error("Session does not belong to the requested target");
 		}
-		this.#sessions.set(session.meta.id, session);
 		return session;
 	}
 
@@ -770,6 +891,7 @@ export class DesktopHost {
 	async #send(input: ChatSendInput): Promise<ChatSendResult> {
 		const session = this.#requireCurrent();
 		if (input.sessionId !== session.meta.id) throw new Error("The active session changed; send again");
+		if (this.#mutatingSessions.has(session.meta.id)) throw new Error("Session is being updated; try again shortly");
 		if (this.#reviewing) throw new Error("A review is running; wait for it to finish");
 		if (this.#readOnlyIds.has(session.meta.id)) throw new Error("Session is read-only: it is open in another window");
 		const trust = await this.#readTrust();
@@ -795,8 +917,10 @@ export class DesktopHost {
 			);
 		}
 
+		if (this.#mutatingSessions.has(session.meta.id)) throw new Error("Session is being updated; try again shortly");
 		const entry: QueuedEntry = { id: randomUUID(), sessionId: session.meta.id, text, images };
 		// 会话是并发的最小单位：同会话排队串行，不同会话立即并行启动
+		if (this.#mutatingSessions.has(session.meta.id)) throw new Error("Session is being updated; try again shortly");
 		const queued = this.#runs.has(session.meta.id) || this.#starting.has(session.meta.id);
 		if (queued) {
 			const entries = this.#queues.get(session.meta.id) ?? [];
@@ -882,6 +1006,14 @@ export class DesktopHost {
 
 	async settings(): Promise<SettingsSnapshot> {
 		return this.#requiredCore().getSettings();
+	}
+
+	async userInstructions(): Promise<Awaited<ReturnType<Core["getUserInstructions"]>>> {
+		return this.#settingsCore().getUserInstructions();
+	}
+
+	async saveUserInstructions(content: string, expectedRevision: string | null) {
+		return this.#settingsCore().saveUserInstructions(content, expectedRevision);
 	}
 
 	async updateSettings(patch: SettingsPatch): Promise<SettingsSnapshot> {
@@ -1156,6 +1288,48 @@ export class DesktopHost {
 		return this.#rememberImage(image);
 	}
 
+	/** 读取历史消息中的图片附件，供对话流渲染缩略图。会话归属由 #sessionFor 校验。 */
+	async readAttachment(sessionId: string, attachmentId: string): Promise<AttachmentReadResult> {
+		await this.#sessionFor(sessionId);
+		const result = await this.#requiredCore().readAttachment(sessionId, attachmentId);
+		return {
+			attachmentId: result.attachmentId,
+			mediaType: result.mediaType,
+			width: result.width,
+			height: result.height,
+			dataUrl: `data:${result.mediaType};base64,${result.data}`,
+		};
+	}
+
+	/** 本机环境诊断（不启动 MCP 进程），供设置页展示。 */
+	async doctor(): Promise<DiagnosticReport> {
+		return this.#requiredCore().doctor(this.#requiredProject());
+	}
+
+	/** 生成会话变更报告：用本地模板总结，不发起额外的模型请求。 */
+	async sessionReport(sessionId: string): Promise<{ text: string; path: string }> {
+		await this.#sessionFor(sessionId);
+		return this.#requiredCore().generateReportResult(sessionId, async ({ messages, fileChanges, commands }) => {
+			const lines: string[] = ["# 会话变更报告", "", "## 对话摘要", ""];
+			for (const message of messages.slice(-12)) {
+				const text = typeof message.content === "string" ? message.content : "[多段内容]";
+				lines.push(`- **${message.role}**：${text.replaceAll("\n", " ").slice(0, 200)}`);
+			}
+			lines.push("", "## 文件变更", "");
+			if (fileChanges.length === 0) lines.push("- 无");
+			else for (const change of fileChanges) lines.push(`- ${change.op} ${change.path}`);
+			lines.push("", "## 执行命令", "");
+			if (commands.length === 0) lines.push("- 无");
+			else for (const command of commands) lines.push(`- \`${command.tool}\`: ${command.command.slice(0, 200)}`);
+			return lines.join("\n");
+		});
+	}
+
+	/** 按项目聚合审计记录；grep 为正则字符串，由 Core 负责匹配。 */
+	async auditQuery(grep?: string): Promise<readonly Record<string, unknown>[]> {
+		return this.#requiredCore().readAudit(this.#requiredProject(), grep === undefined ? {} : { grep });
+	}
+
 	async openExternal(url: string): Promise<void> {
 		const parsed = new URL(url);
 		if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
@@ -1180,7 +1354,66 @@ export class DesktopHost {
 	// 工作区切换与发送准备按顺序执行；等待的是创建/租约/信任检查，不是后台整轮任务。
 	/** 该会话是否有在飞、正在启动或排队的工作。 */
 	#hasPendingWork(sessionId: string): boolean {
-		return this.#runs.has(sessionId) || this.#starting.has(sessionId) || (this.#queues.get(sessionId)?.length ?? 0) > 0;
+		return (
+			this.#runs.has(sessionId) ||
+			this.#starting.has(sessionId) ||
+			this.#mutatingSessions.has(sessionId) ||
+			(this.#queues.get(sessionId)?.length ?? 0) > 0
+		);
+	}
+
+	async #withSessionMutation<T>(sessionSpec: string, operation: (session: Session) => Promise<T>): Promise<T> {
+		const core = this.#settingsCore();
+		const sessionId = await core.resolveSessionId(sessionSpec);
+		const previous = this.#sessionMutationQueues.get(sessionId) ?? Promise.resolve();
+		let release!: () => void;
+		const queued = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const tail = previous.then(() => queued);
+		this.#sessionMutationQueues.set(sessionId, tail);
+		await previous.catch(() => undefined);
+		try {
+			if (this.#hasPendingWork(sessionId)) throw new DesktopSessionBusyError();
+			this.#mutatingSessions.add(sessionId);
+			if (this.#runs.has(sessionId) || this.#starting.has(sessionId)) throw new DesktopSessionBusyError();
+
+			const session = await core.openSessionForMutation(sessionId);
+			const hadLease = core.hasSessionLease(sessionId);
+			const leasedSession = hadLease ? core.getSessionLeaseSession(sessionId) : undefined;
+			if (hadLease && leasedSession === undefined) throw new Error("Session lease is unavailable");
+			if (!hadLease) await core.acquireSessionLease(session);
+			try {
+				if (
+					this.#runs.has(sessionId) ||
+					this.#starting.has(sessionId) ||
+					(this.#queues.get(sessionId)?.length ?? 0) > 0
+				) {
+					throw new DesktopSessionBusyError();
+				}
+				const mutationSession = leasedSession ?? session;
+				await core.refreshSessionUnderLease(mutationSession);
+				if (mutationSession.meta.id !== sessionId) throw new Error("A full session ID is required");
+				const result = await operation(mutationSession);
+				// 刷新后的事件流句柄才是权威版本：替换缓存并重新挂订阅，避免旧句柄继续按过期 seq 追加。
+				if (this.#sessions.get(sessionId) !== mutationSession) {
+					const wasSubscribed = this.#subscriptions.has(sessionId);
+					if (this.#sessions.has(sessionId)) this.#sessions.set(sessionId, mutationSession);
+					if (this.#current?.meta.id === sessionId) this.#current = mutationSession;
+					if (wasSubscribed) {
+						this.#dropSubscription(sessionId);
+						this.#ensureSubscribed(mutationSession);
+					}
+				}
+				return result;
+			} finally {
+				if (!hadLease) await core.releaseSessionLease(sessionId);
+			}
+		} finally {
+			this.#mutatingSessions.delete(sessionId);
+			release();
+			if (this.#sessionMutationQueues.get(sessionId) === tail) this.#sessionMutationQueues.delete(sessionId);
+		}
 	}
 
 	/** 某个工作区是否有在飞、正在启动或排队的任务（按会话归属的 projectRoot 判定）。 */
@@ -1312,18 +1545,7 @@ export class DesktopHost {
 				if (this.#core?.hasSessionLease(id) === true) await this.#core.releaseSessionLease(id);
 			}
 		}
-		if (this.#core === undefined) {
-			this.#core = new Core({
-				requestApproval: (request, sessionId, signal) => this.#requestApproval(request, sessionId, signal),
-				onWarning: (message) => {
-					this.#warnings = [...this.#warnings.slice(-(MAX_WARNINGS - 1)), message];
-					const sessionId = this.#current?.meta.id;
-					if (sessionId !== undefined) this.#inlineNotice(sessionId, "warn", message);
-				},
-				hostKind: "desktop",
-				...(this.#homeDir === undefined ? {} : { homeDir: this.#homeDir }),
-			});
-		}
+		if (this.#core === undefined) this.#settingsCore();
 		this.#startWatcher(root);
 		try {
 			await this.#requiredCore().prepareMcp(root);
@@ -1671,14 +1893,17 @@ export class DesktopHost {
 	}
 
 	async #sessionFor(id: string): Promise<Session> {
-		const existing = this.#sessions.get(id);
+		const core = this.#settingsCore();
+		const sessionId = await core.resolveSessionId(id);
+		const leased = core.getSessionLeaseSession(sessionId);
+		const existing = leased ?? this.#sessions.get(sessionId);
 		if (existing !== undefined) {
 			this.#assertSessionInProject(existing);
 			return existing;
 		}
-		const session = await this.#requiredCore().openSession(id);
+		const session = await core.openSession(sessionId);
 		this.#assertSessionInProject(session);
-		this.#sessions.set(id, session);
+		this.#sessions.set(sessionId, session);
 		return session;
 	}
 
@@ -2040,6 +2265,21 @@ export class DesktopHost {
 
 	#requiredCore(): Core {
 		if (this.#core === undefined) throw new Error("No project is open");
+		return this.#core;
+	}
+
+	#settingsCore(): Core {
+		if (this.#core !== undefined) return this.#core;
+		this.#core = new Core({
+			requestApproval: (request, sessionId, signal) => this.#requestApproval(request, sessionId, signal),
+			onWarning: (message) => {
+				this.#warnings = [...this.#warnings.slice(-(MAX_WARNINGS - 1)), message];
+				const sessionId = this.#current?.meta.id;
+				if (sessionId !== undefined) this.#inlineNotice(sessionId, "warn", message);
+			},
+			hostKind: "desktop",
+			...(this.#homeDir === undefined ? {} : { homeDir: this.#homeDir }),
+		});
 		return this.#core;
 	}
 

@@ -258,6 +258,16 @@ describe("DesktopHost initialization", () => {
 });
 
 describe("DesktopHost project selection", () => {
+	it("设置读取先于 appState 建立 Core 时，initialize 仍会创建默认任务工作区", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		expect(await host.userInstructions()).toMatchObject({ content: "", oversized: false });
+		const snapshot = await host.initialize();
+
+		expect(snapshot.project?.target).toEqual({ kind: "tasks" });
+		expect(snapshot.project?.root).toBe(snapshot.taskRoot);
+	});
+
 	it("选择仅登记项目；刷新 appState 也不会打开选择目标或恢复其历史", async () => {
 		const input = await fixture();
 		const root = await projectDirectory(input, "selected");
@@ -882,6 +892,119 @@ describe("desktop workspace IPC and preload", () => {
 		expect(host.workspaceRoot()).toBe(currentRoot);
 	});
 
+	it("全局归档页可筛选分页，恢复与删除不依赖当前项目根", async () => {
+		const input = await fixture();
+		const firstRoot = await projectDirectory(input, "archive-one");
+		const secondRoot = await projectDirectory(input, "archive-two");
+		const first = await savedSession(input.core, firstRoot, "archived alpha");
+		const second = await savedSession(input.core, secondRoot, "archived beta");
+		const { host, messages } = await openHost(input);
+		await host.initialize();
+		await input.core.archiveSession(first, true);
+		await input.core.archiveSession(second, true);
+		const client = ipcClient(host);
+
+		const firstPage = await client.request(IPC.archivedSessionsList, { query: "alpha", limit: 1 });
+		expect(firstPage).toMatchObject({
+			ok: true,
+			value: { items: [{ id: first.meta.id, archived: true }], projects: [firstRoot, secondRoot] },
+		});
+		const badPage = await client.request(IPC.archivedSessionsList, { limit: 0 });
+		expect(badPage).toMatchObject({ ok: false, error: { code: "invalid-request" } });
+
+		// 两个都命中关键词时 limit:1 必须给出 nextCursor，下一页取回剩余一项且不重复
+		const pageOne = await client.request(IPC.archivedSessionsList, { query: "archived", limit: 1 });
+		expect(pageOne).toMatchObject({ ok: true, value: { items: [{ id: expect.any(String) }], nextCursor: 1 } });
+		const pageOnePage = (pageOne as { value: { items: { id: string }[]; nextCursor?: number } }).value;
+		expect(pageOnePage.nextCursor).toBe(1);
+		const pageTwo = await client.request(IPC.archivedSessionsList, {
+			query: "archived",
+			limit: 1,
+			cursor: pageOnePage.nextCursor,
+		});
+		const pageTwoPage = (pageTwo as { value: { items: { id: string }[]; nextCursor?: number } }).value;
+		expect(pageTwoPage.items).toHaveLength(1);
+		expect(pageTwoPage.nextCursor).toBeUndefined();
+		expect(new Set([...pageOnePage.items, ...pageTwoPage.items].map((meta) => meta.id)).size).toBe(2);
+
+		expect(await client.request(IPC.archivedSessionRestore, first.meta.id)).toEqual({ ok: true, value: undefined });
+		expect((await input.core.openSession(first.meta.id)).meta.archived).toBe(false);
+		expect(await client.request(IPC.archivedSessionDelete, second.meta.id)).toEqual({ ok: true, value: undefined });
+		await expect(input.core.openSession(second.meta.id)).rejects.toThrow();
+		expect(messages).toContainEqual({ type: "sessions-changed" });
+	});
+
+	it("归档 IPC 拒绝非法或前缀式会话 ID", async () => {
+		const input = await fixture();
+		const root = await projectDirectory(input, "archive-id-guard");
+		const archived = await savedSession(input.core, root, "guarded archive");
+		await input.core.archiveSession(archived, true);
+		const { host } = await openHost(input);
+		await host.initialize();
+		const client = ipcClient(host);
+
+		for (const invalid of ["../escape", "has space", "x".repeat(65)]) {
+			expect(await client.request(IPC.archivedSessionRestore, invalid)).toMatchObject({
+				ok: false,
+				error: { code: "invalid-request" },
+			});
+			expect(await client.request(IPC.archivedSessionDelete, invalid)).toMatchObject({
+				ok: false,
+				error: { code: "invalid-request" },
+			});
+		}
+		// 前缀由宿主统一解析（与其他会话入口一致），非法字符则在 IPC 形状校验被拒。
+		expect((await input.core.openSession(archived.meta.id)).meta.archived).toBe(true);
+	});
+
+	it("归档恢复与删除在独立 Core 持有租约时拒绝写入", async () => {
+		const input = await fixture();
+		const archived = await savedSession(input.core, await projectDirectory(input, "leased"), "leased archive");
+		await input.core.archiveSession(archived, true);
+		const other = new Core({ homeDir: input.homeDir });
+		cores.push(other);
+		await other.acquireSessionLease(await other.openSession(archived.meta.id));
+		const { host } = await openHost(input);
+		await host.initialize();
+
+		await expect(host.restoreArchivedSession(archived.meta.id)).rejects.toThrow("in use");
+		await expect(host.deleteArchivedSession(archived.meta.id)).rejects.toThrow("in use");
+		expect((await input.core.openSession(archived.meta.id)).meta.archived).toBe(true);
+	});
+
+	it("归档管理只允许删除仍归档的会话，且拒绝宿主运行中的会话", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		const initial = await host.initialize();
+		const archived = await savedSession(input.core, initial.taskRoot, "archived");
+		const active = await savedSession(input.core, initial.taskRoot, "active");
+		await input.core.archiveSession(archived, true);
+		const client = ipcClient(host);
+		expect(await client.request(IPC.archivedSessionsList, { limit: 0 })).toMatchObject({
+			ok: false,
+			error: { code: "invalid-request" },
+		});
+		await input.core.archiveSession(archived, false);
+		await expect(host.deleteArchivedSession(archived.meta.id)).rejects.toThrow("已不在归档状态");
+		await input.core.archiveSession(archived, true);
+
+		let finish = (): void => undefined;
+		const pending = new Promise<typeof RUN_RESULT>((resolve) => {
+			finish = () => resolve(RUN_RESULT);
+		});
+		const run = vi.spyOn(Core.prototype, "runSession").mockReturnValue(pending);
+		try {
+			await host.prepareWorkspace({ kind: "tasks" });
+			await host.activateSession(active.meta.id);
+			await host.send({ sessionId: active.meta.id, text: "running" });
+			const result = await client.request(IPC.archivedSessionDelete, active.meta.id);
+			expect(result).toMatchObject({ ok: false });
+			expect(run).toHaveBeenCalled();
+		} finally {
+			finish();
+		}
+	});
+
 	it("跨工作区准备不再阻塞运行，原轮次继续", async () => {
 		const input = await fixture();
 		const root = await projectDirectory(input, "project");
@@ -1028,6 +1151,34 @@ describe("desktop workspace IPC and preload", () => {
 		expect(await readFile(join(input.homeDir, ".moros", "config.toml"), "utf8")).toBe('provider = "local"\n');
 	});
 
+	it("个性化 IPC 读写固定 home 中的指令文件并阻止版本冲突", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		await host.initialize();
+		const client = ipcClient(host);
+		const initial = await client.request(IPC.userInstructionsGet);
+		expect(initial).toEqual({
+			ok: true,
+			value: { content: "", revision: null, oversized: false, maxBytes: 32_768 },
+		});
+		const saved = await client.request(IPC.userInstructionsSave, "中文规则", null);
+		expect(saved).toMatchObject({ ok: true, value: { content: "中文规则", oversized: false } });
+		expect(await readFile(join(input.homeDir, ".moros", "AGENTS.md"), "utf8")).toBe("中文规则");
+		expect(await client.request(IPC.userInstructionsSave, "stale", null)).toMatchObject({
+			ok: false,
+			error: { message: "个性化指令文件已在其他位置修改，请重新加载后再保存" },
+		});
+		expect(
+			await client.request(
+				IPC.userInstructionsSave,
+				"x".repeat(32_769),
+				(saved as { value: { revision: string } }).value.revision,
+			),
+		).toMatchObject({
+			ok: false,
+		});
+	});
+
 	it("preload 原样转发新 bridge 的 target/input 与新 IPC 键", async () => {
 		await import("../src/preload/index.ts");
 		const bridge = electronMock.expose.mock.calls[0]?.[1] as DesktopBridge | undefined;
@@ -1044,6 +1195,11 @@ describe("desktop workspace IPC and preload", () => {
 		await bridge.sessionsCreate(input);
 		await bridge.sessionsActivate("session-id");
 		await bridge.sessionsList({ target });
+		await bridge.userInstructionsGet();
+		await bridge.userInstructionsSave("rules", "a".repeat(64));
+		await bridge.archivedSessionsList({ query: "archived" });
+		await bridge.archivedSessionRestore("session-id");
+		await bridge.archivedSessionDelete("session-id");
 		await bridge.sessionsRenameInTarget("session-id", "renamed", target);
 		await bridge.sessionsArchiveInTarget("session-id", true, target);
 		await bridge.sessionsDeleteInTarget(["session-id"], target);
@@ -1069,6 +1225,11 @@ describe("desktop workspace IPC and preload", () => {
 			[IPC.sessionsCreate, input],
 			[IPC.sessionsActivate, "session-id"],
 			[IPC.sessionsList, { target }],
+			[IPC.userInstructionsGet],
+			[IPC.userInstructionsSave, "rules", "a".repeat(64)],
+			[IPC.archivedSessionsList, { query: "archived" }],
+			[IPC.archivedSessionRestore, "session-id"],
+			[IPC.archivedSessionDelete, "session-id"],
 			[IPC.sessionsRenameInTarget, "session-id", "renamed", target],
 			[IPC.sessionsArchiveInTarget, "session-id", true, target],
 			[IPC.sessionsDeleteInTarget, ["session-id"], target],

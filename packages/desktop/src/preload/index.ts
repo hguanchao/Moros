@@ -68,6 +68,11 @@ const bridge: DesktopBridge = {
 
 	settingsGet: () => invoke(IPC.settingsGet),
 	settingsUpdate: (patch) => invoke(IPC.settingsUpdate, patch),
+	userInstructionsGet: () => invoke(IPC.userInstructionsGet),
+	userInstructionsSave: (content, expectedRevision) => invoke(IPC.userInstructionsSave, content, expectedRevision),
+	archivedSessionsList: (query) => invoke(IPC.archivedSessionsList, query),
+	archivedSessionRestore: (id) => invoke(IPC.archivedSessionRestore, id),
+	archivedSessionDelete: (id) => invoke(IPC.archivedSessionDelete, id),
 	settingsUpsertProvider: (name, draft) => invoke(IPC.settingsUpsertProvider, name, draft),
 	settingsDeleteProvider: (name) => invoke(IPC.settingsDeleteProvider, name),
 	settingsRenameProvider: (from, to) => invoke(IPC.settingsRenameProvider, from, to),
@@ -100,6 +105,10 @@ const bridge: DesktopBridge = {
 	imagesPick: () => invoke(IPC.imagesPick),
 	imagesFromBytes: (bytes, mediaType) => invoke(IPC.imagesFromBytes, bytes, mediaType),
 	imagesFromUrl: (url) => invoke(IPC.imagesFromUrl, url),
+	attachmentRead: (sessionId, attachmentId) => invoke(IPC.attachmentRead, sessionId, attachmentId),
+	doctor: () => invoke(IPC.doctor),
+	sessionReport: (sessionId) => invoke(IPC.sessionReport, sessionId),
+	auditQuery: (grep) => invoke(IPC.auditQuery, grep),
 
 	onPush(listener) {
 		const wrapped = (_event: Electron.IpcRendererEvent, message: PushMessage): void => listener(message);

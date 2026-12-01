@@ -31,7 +31,7 @@ import {
 } from "./draft.ts";
 import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
 
-export type Page = "chat" | "files" | "changes" | "trace" | "sessions" | "settings";
+export type Page = "chat" | "files" | "changes" | "trace" | "settings";
 
 /** 顶栏前进/后退记录：只保存可恢复的会话或新建任务视图。 */
 export type HistoryEntry = { readonly type: "new-task" } | { readonly type: "session"; readonly sessionId: string };
@@ -91,6 +91,8 @@ export interface AppState {
 	readonly inlineNotices: Readonly<Record<string, readonly InlineNotice[]>>;
 	readonly runStates: Readonly<Record<string, "running" | "paused" | "idle" | "error">>;
 	readonly settings: SettingsSnapshot | undefined;
+	/** 进入设置页时待定位的分组 key；由 SettingsApp 消费后清空。 */
+	readonly pendingSettingsSection: string | undefined;
 	readonly models: ModelCatalog;
 	readonly theme: ThemeChoice;
 	readonly uiFontSize: number;
@@ -167,7 +169,8 @@ export type Action =
 			readonly queued: readonly QueuedMessage[];
 	  }
 	| { readonly type: "push"; readonly message: PushMessage }
-	| { readonly type: "page"; readonly page: Page }
+	| { readonly type: "page"; readonly page: Page; readonly settingsSection?: string }
+	| { readonly type: "settings-section-consumed" }
 	| { readonly type: "sidebar"; readonly open: boolean }
 	| { readonly type: "sidebar-width"; readonly width: number }
 	| { readonly type: "settings"; readonly settings: SettingsSnapshot }
@@ -208,6 +211,7 @@ export const initialState: AppState = {
 	project: undefined,
 	current: undefined,
 	settings: undefined,
+	pendingSettingsSection: undefined,
 	review: undefined,
 	page: "chat",
 	sidebarOpen: true,
@@ -489,7 +493,13 @@ export function reducer(state: AppState, action: Action): AppState {
 		case "push":
 			return applyPush(state, action.message);
 		case "page":
-			return { ...state, page: action.page };
+			return {
+				...state,
+				page: action.page,
+				...(action.settingsSection === undefined ? {} : { pendingSettingsSection: action.settingsSection }),
+			};
+		case "settings-section-consumed":
+			return { ...state, pendingSettingsSection: undefined };
 		case "sidebar":
 			return { ...state, sidebarOpen: action.open };
 		case "sidebar-width":

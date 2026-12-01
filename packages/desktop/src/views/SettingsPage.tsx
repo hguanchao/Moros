@@ -588,7 +588,16 @@ export function ProvidersTab({
 		void autoSave({ models: nextModels });
 	};
 
-	const deleteModel = (index: number): void => {
+	const deleteModel = async (index: number): Promise<void> => {
+		const target = draft.models[index];
+		if (target === undefined) return;
+		const okay = await confirm({
+			title: "删除模型",
+			message: `从供应商「${draft.name.trim() || "新供应商"}」移除模型「${target.id}」？已保存的会话仍可保留历史记录。`,
+			confirmLabel: "删除",
+			danger: true,
+		});
+		if (!okay) return;
 		const nextModels = draft.models.filter((_, position) => position !== index);
 		setDraft((previous) => ({ ...previous, models: nextModels }));
 		void autoSave({ models: nextModels });
@@ -840,14 +849,21 @@ export function ProvidersTab({
 							>
 								<ServerIcon size={15} />
 								<span className="prov-item-name">{provider.name}</span>
-								<span className={`prov-item-status ${provider.apiKey.source === "empty" ? "is-warn" : "is-ok"}`} />
+								<span
+									className={`prov-item-status ${provider.apiKey.source === "empty" ? "is-warn" : "is-ok"}`}
+									role="img"
+									aria-label={provider.apiKey.source === "empty" ? "未设置 API Key" : "已设置 API Key"}
+									data-tooltip={
+										provider.apiKey.source === "empty" ? "未设置 API Key（本地模型可能不需要）" : "已设置 API Key"
+									}
+								/>
 							</button>
 						))}
 						{isNew ? (
 							<div className="provider-card prov-item is-active">
 								<ServerIcon size={15} />
 								<span className="prov-item-name">{draft.name.trim() || "新供应商"}</span>
-								<span className="prov-item-status is-warn" />
+								<span className="prov-item-status is-warn" role="img" aria-label="尚未保存" data-tooltip="尚未保存" />
 							</div>
 						) : null}
 					</div>
@@ -1176,7 +1192,7 @@ export function ProvidersTab({
 													<button
 														className="icon-button danger"
 														data-tooltip="删除模型"
-														onClick={() => deleteModel(index)}
+														onClick={() => void deleteModel(index)}
 													>
 														<TrashIcon size={14} />
 													</button>

@@ -6,7 +6,6 @@ import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "./shared/contract.ts";
 import { ChangesPage } from "./views/ChangesPage.tsx";
 import { ChatPage } from "./views/ChatPage.tsx";
 import { FilesPage } from "./views/FilesPage.tsx";
-import { SessionsPage } from "./views/SessionsPage.tsx";
 import { SettingsApp } from "./views/SettingsApp.tsx";
 import { TracePage } from "./views/TracePage.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
@@ -109,6 +108,17 @@ export function App(): JSX.Element {
 		document.documentElement.style.setProperty("--ui-scale", String(state.uiFontSize / 14));
 	}, [state.uiFontSize]);
 
+	// 代码区设置：主题随当前生效的浅/深外观选择，字号/行号/换行以 CSS 变量与 data 属性下发。
+	useEffect(() => {
+		const ui = state.settings?.config.ui;
+		if (ui === undefined) return;
+		const root = document.documentElement;
+		root.style.setProperty("--code-font-size", `${ui.codeFontSize}px`);
+		root.dataset.codeLineNumbers = String(ui.codeLineNumbers);
+		root.dataset.codeWrap = String(ui.codeWrap);
+		root.dataset.codeTheme = state.resolvedTheme === "dark" ? ui.codeThemeDark : ui.codeThemeLight;
+	}, [state.settings, state.resolvedTheme]);
+
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent): void => {
 			const modifier = isMac ? event.metaKey : event.ctrlKey;
@@ -161,7 +171,6 @@ export function App(): JSX.Element {
 						{state.page === "files" ? <FilesPage /> : null}
 						{state.page === "changes" ? <ChangesPage /> : null}
 						{state.page === "trace" ? <TracePage /> : null}
-						{state.page === "sessions" ? <SessionsPage /> : null}
 					</main>
 				</div>
 			)}

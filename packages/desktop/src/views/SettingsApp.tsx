@@ -3,8 +3,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type React
 import type { SettingsPatch, SettingsSnapshot } from "@moros/core/config/settings.ts";
 import type { McpStatus } from "@moros/core/mcp/types.ts";
 import type { SkillSummary } from "@moros/core/skills.ts";
-import type { ConfigSummary, McpServerDetail, McpServerDraftInput, SkillDraftInput } from "../shared/contract.ts";
-import { call, errorMessage } from "../api/api.ts";
+import type {
+	ArchivedSessionPage,
+	ArchivedSessionsQuery,
+	ConfigSummary,
+	McpServerDetail,
+	McpServerDraftInput,
+	SkillDraftInput,
+	UserInstructionsSnapshot,
+} from "../shared/contract.ts";
+import { call, DesktopApiError, errorMessage } from "../api/api.ts";
+import { relativeTime } from "../utils/format.ts";
+import { displaySessionTitle } from "../utils/labels.ts";
+import { workspaceRootsMatch } from "../utils/workspace.ts";
 import { useConfirm } from "../components/ConfirmDialog.tsx";
 import { Dropdown } from "../components/Dropdown.tsx";
 import { McpServerDialog } from "../components/McpServerDialog.tsx";
@@ -12,25 +23,42 @@ import { SkillDialog } from "../components/SkillDialog.tsx";
 import {
 	ArchiveIcon2,
 	ArrowLeftIcon,
+	CheckIcon,
+	CopyIcon,
 	FileTextIcon,
 	FolderIcon,
+	RefreshIcon,
 	MinusIcon,
 	MonitorIcon,
 	MoonIcon,
 	PaletteIcon,
 	PlusIcon,
 	PuzzleIcon,
-	RefreshIcon,
 	SearchIcon,
+	MoreIcon,
 	ServerIcon,
 	SettingsIcon,
 	SlidersHorizontalIcon,
 	SparklesIcon,
 	SunIcon,
+	TrashIcon,
 	UserCogIcon,
 } from "../components/Icons.tsx";
-import { ProvidersTab, WorkspaceTab } from "./SettingsPage.tsx";
+import { ProvidersTab } from "./SettingsPage.tsx";
 import { useApp } from "../store/state.tsx";
+
+function instructionContentChanged(left: string, right: string): boolean {
+	return normalizeInstructionNewlines(left) !== normalizeInstructionNewlines(right);
+}
+
+function normalizeInstructionNewlines(content: string): string {
+	return content.replace(/\r\n?/g, "\n");
+}
+
+function preserveInstructionNewlines(content: string, base: string): string {
+	const newline = base.match(/\r\n|\r|\n/)?.[0] ?? "\n";
+	return normalizeInstructionNewlines(content).replace(/\n/g, newline);
+}
 
 type IconComponent = (props: { size?: number }) => JSX.Element;
 type NavItem = readonly [key: string, label: string, icon: IconComponent];
@@ -57,10 +85,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
 	},
 	{
 		title: "数据与统计",
-		items: [
-			["workspace", "工作区", FolderIcon],
-			["archive", "归档管理", ArchiveIcon2],
-		],
+		items: [["archive", "归档管理", ArchiveIcon2]],
 	},
 ];
 
@@ -68,13 +93,39 @@ const NAV_GROUPS: readonly NavGroup[] = [
 export function SettingsApp(): JSX.Element {
 	const { state, dispatch } = useApp();
 	const { confirm } = useConfirm();
-	const [active, setActive] = useState("appearance");
+	const [active, setActive] = useState(state.pendingSettingsSection ?? "appearance");
+	// 消费进入设置时指定的分组（如从侧栏菜单进入「扩展」）。
+	useEffect(() => {
+		if (state.pendingSettingsSection === undefined) return;
+		setActive(state.pendingSettingsSection);
+		dispatch({ type: "settings-section-consumed" });
+	}, [state.pendingSettingsSection, dispatch]);
+	/** 设置内容滚动容器：切换标签时回到顶部，避免继承上一页的滚动位置。 */
+	const settingsContentRef = useRef<HTMLElement | null>(null);
 	const [settings, setSettings] = useState<SettingsSnapshot | undefined>(undefined);
 	const [summary, setSummary] = useState<ConfigSummary | undefined>(undefined);
 	const [skills, setSkills] = useState<readonly SkillSummary[]>([]);
 	const [mcp, setMcp] = useState<readonly McpStatus[]>([]);
 	const [mcpHealth, setMcpHealth] = useState<readonly string[]>([]);
 	const [loadError, setLoadError] = useState<string | undefined>(undefined);
+	const [userInstructions, setUserInstructions] = useState<UserInstructionsSnapshot | undefined>(undefined);
+	const [instructionDraft, setInstructionDraft] = useState("");
+	const [instructionsLoading, setInstructionsLoading] = useState(true);
+	const [instructionsSaving, setInstructionsSaving] = useState(false);
+	const [instructionsReadError, setInstructionsReadError] = useState(false);
+	const [instructionsError, setInstructionsError] = useState<string | undefined>(undefined);
+	const [instructionsConflict, setInstructionsConflict] = useState(false);
+	const [instructionsNotice, setInstructionsNotice] = useState<string | undefined>(undefined);
+	const [archiveQuery, setArchiveQuery] = useState("");
+	const [archiveProject, setArchiveProject] = useState("");
+	const [archiveData, setArchiveData] = useState<
+		{ readonly filterKey: string; readonly page: ArchivedSessionPage } | undefined
+	>(undefined);
+	const [archiveCursor, setArchiveCursor] = useState<number | undefined>(undefined);
+	const [archiveReloadVersion, setArchiveReloadVersion] = useState(0);
+	const [archiveLoading, setArchiveLoading] = useState(true);
+	const [archiveError, setArchiveError] = useState<string | undefined>(undefined);
+	const [archiveActionId, setArchiveActionId] = useState<string | undefined>(undefined);
 	/** MCP 对话框：undefined 关闭；{ detail } 编辑（detail 为 null 表示新增）。 */
 	const [mcpDialog, setMcpDialog] = useState<{ readonly detail: McpServerDetail | null } | undefined>(undefined);
 	/** 技能对话框：仅新增，open 即显示。 */
@@ -103,6 +154,142 @@ export function SettingsApp(): JSX.Element {
 		void refresh();
 	}, [refresh]);
 
+	// 切换设置标签时重置滚动，并让标题进入可见区；否则从长页面切到短页面会停在半空。
+	useEffect(() => {
+		settingsContentRef.current?.scrollTo({ top: 0 });
+	}, [active]);
+
+	const instructionDraftRef = useRef(instructionDraft);
+	const userInstructionsRef = useRef(userInstructions);
+	const instructionBaseRef = useRef<string | undefined>(undefined);
+	const instructionBaseRevisionRef = useRef<string | null | undefined>(undefined);
+	const loadUserInstructions = useCallback(async (discardDraft = false): Promise<void> => {
+		setInstructionsLoading(true);
+		setInstructionsError(undefined);
+		setInstructionsReadError(false);
+		setInstructionsNotice(undefined);
+		try {
+			const snapshot = await call(window.moros.userInstructionsGet());
+			const draftWasChanged =
+				instructionBaseRef.current !== undefined &&
+				instructionContentChanged(instructionDraftRef.current, instructionBaseRef.current);
+			if (snapshot.oversized) {
+				userInstructionsRef.current = snapshot;
+				setUserInstructions(snapshot);
+				return;
+			}
+			if (discardDraft || instructionBaseRef.current === undefined || !draftWasChanged) {
+				userInstructionsRef.current = snapshot;
+				instructionBaseRef.current = snapshot.content;
+				instructionBaseRevisionRef.current = snapshot.revision;
+				instructionDraftRef.current = snapshot.content;
+				setUserInstructions(snapshot);
+				setInstructionDraft(snapshot.content);
+				setInstructionsConflict(false);
+			} else {
+				setInstructionsError("草稿有未保存更改。请复制草稿，或明确丢弃并重新载入最新版本。");
+				setInstructionsConflict(true);
+			}
+		} catch (error) {
+			setInstructionsError(errorMessage(error));
+			setInstructionsReadError(true);
+		} finally {
+			setInstructionsLoading(false);
+		}
+	}, []);
+
+	useEffect(() => {
+		void loadUserInstructions();
+	}, [loadUserInstructions]);
+
+	const archiveSearch = archiveQuery.trim();
+	const archiveFilterKey = JSON.stringify([archiveSearch, archiveProject]);
+	const archivePage = archiveData?.filterKey === archiveFilterKey ? archiveData.page : undefined;
+	const archiveRequestVersion = useRef(0);
+	const archiveFiltersRef = useRef({ filterKey: archiveFilterKey, query: archiveSearch, projectRoot: archiveProject });
+	archiveFiltersRef.current = { filterKey: archiveFilterKey, query: archiveSearch, projectRoot: archiveProject };
+	const loadArchivedSessions = useCallback(
+		async (
+			filterKey: string,
+			queryText: string,
+			projectRoot: string,
+			cursor?: number,
+			append = false,
+		): Promise<void> => {
+			const requestVersion = ++archiveRequestVersion.current;
+			setArchiveLoading(true);
+			setArchiveError(undefined);
+			const query: ArchivedSessionsQuery = {
+				limit: 50,
+				...(cursor === undefined ? {} : { cursor }),
+				...(queryText.length === 0 ? {} : { query: queryText }),
+				...(projectRoot.length === 0 ? {} : { projectRoot }),
+			};
+			try {
+				const page = await call(window.moros.archivedSessionsList(query));
+				if (requestVersion !== archiveRequestVersion.current || archiveFiltersRef.current.filterKey !== filterKey) {
+					return;
+				}
+				setArchiveData((previous) => ({
+					filterKey,
+					page:
+						append && previous?.filterKey === filterKey
+							? { ...page, items: [...previous.page.items, ...page.items] }
+							: page,
+				}));
+				setArchiveCursor(page.nextCursor);
+			} catch (error) {
+				if (requestVersion === archiveRequestVersion.current && archiveFiltersRef.current.filterKey === filterKey) {
+					setArchiveError(errorMessage(error));
+				}
+			} finally {
+				if (requestVersion === archiveRequestVersion.current) setArchiveLoading(false);
+			}
+		},
+		[],
+	);
+
+	useEffect(() => {
+		setArchiveCursor(undefined);
+		void loadArchivedSessions(archiveFilterKey, archiveQuery.trim(), archiveProject);
+		return () => {
+			archiveRequestVersion.current += 1;
+		};
+	}, [archiveFilterKey, archiveProject, archiveReloadVersion, archiveSearch, loadArchivedSessions]);
+
+	const saveUserInstructions = async (): Promise<void> => {
+		const snapshot = userInstructionsRef.current;
+		if (snapshot === undefined || snapshot.oversized || instructionsSaving) return;
+		const draft = instructionDraftRef.current;
+		const baseContent = instructionBaseRef.current ?? "";
+		const contentToSave = preserveInstructionNewlines(draft, baseContent);
+		if (new TextEncoder().encode(contentToSave).byteLength > snapshot.maxBytes) {
+			setInstructionsError(`个性化指令不能超过 ${snapshot.maxBytes.toLocaleString()} 字节`);
+			setInstructionsConflict(false);
+			return;
+		}
+		setInstructionsSaving(true);
+		setInstructionsError(undefined);
+		setInstructionsConflict(false);
+		setInstructionsNotice(undefined);
+		try {
+			const savedSnapshot = await call(window.moros.userInstructionsSave(contentToSave, snapshot.revision));
+			userInstructionsRef.current = savedSnapshot;
+			instructionBaseRef.current = savedSnapshot.content;
+			instructionBaseRevisionRef.current = savedSnapshot.revision;
+			instructionDraftRef.current = savedSnapshot.content;
+			setUserInstructions(savedSnapshot);
+			if (!savedSnapshot.oversized) setInstructionDraft(savedSnapshot.content);
+			setInstructionsConflict(false);
+			setInstructionsNotice("个性化指令已保存，将应用于之后开始的回合。");
+		} catch (error) {
+			setInstructionsError(errorMessage(error));
+			setInstructionsConflict(error instanceof DesktopApiError && error.code === "user-instructions-conflict");
+		} finally {
+			setInstructionsSaving(false);
+		}
+	};
+
 	const update = async (patch: SettingsPatch, _message?: string): Promise<SettingsSnapshot | undefined> => {
 		try {
 			const next = await call(window.moros.settingsUpdate(patch));
@@ -122,24 +309,135 @@ export function SettingsApp(): JSX.Element {
 		else if (level === "warn") console.warn(`[moros] ${message}`);
 	};
 
+	const restoreArchivedSession = async (id: string): Promise<void> => {
+		setArchiveActionId(id);
+		setArchiveError(undefined);
+		try {
+			await call(window.moros.archivedSessionRestore(id));
+			setArchiveReloadVersion((version) => version + 1);
+		} catch (error) {
+			setArchiveError(errorMessage(error));
+		} finally {
+			setArchiveActionId(undefined);
+		}
+	};
+
+	const deleteArchivedSession = async (id: string, title: string, projectRoot: string): Promise<void> => {
+		if (
+			!(await confirm({
+				title: "永久删除已归档会话",
+				message: `永久删除「${title}」？\n项目：${projectRoot}\n这会永久删除 Moros 会话记录，无法恢复。项目文件不会被删除。`,
+				confirmLabel: "永久删除",
+				danger: true,
+			}))
+		) {
+			return;
+		}
+		setArchiveActionId(id);
+		setArchiveError(undefined);
+		try {
+			await call(window.moros.archivedSessionDelete(id));
+			setArchiveReloadVersion((version) => version + 1);
+		} catch (error) {
+			setArchiveError(errorMessage(error));
+		} finally {
+			setArchiveActionId(undefined);
+		}
+	};
+
+	const copyInstructionsDraft = async (draft: string): Promise<void> => {
+		try {
+			await navigator.clipboard.writeText(draft);
+			setInstructionsNotice("草稿已复制到剪贴板。");
+		} catch (error) {
+			setInstructionsError(`无法复制草稿：${errorMessage(error)}`);
+		}
+	};
+
 	const activeLabel = useMemo(
 		() => NAV_GROUPS.flatMap((group) => group.items).find(([key]) => key === active)?.[1] ?? "外观",
 		[active],
 	);
 
 	const renderContent = (): ReactNode => {
-		if (loadError !== undefined) return <div className="inline-notice notice-error">{loadError}</div>;
-		if (settings === undefined) return <div className="settings-loading">正在载入设置…</div>;
+		if (loadError !== undefined && active !== "personalize" && active !== "archive") {
+			return <div className="inline-notice notice-error">{loadError}</div>;
+		}
+		if (settings === undefined && active !== "personalize" && active !== "archive") {
+			return <div className="settings-loading">正在载入设置…</div>;
+		}
 
 		switch (active) {
+			case "personalize":
+				return (
+					<PersonalizationPanel
+						snapshot={userInstructions}
+						draft={instructionDraft}
+						loading={instructionsLoading}
+						saving={instructionsSaving}
+						readError={instructionsReadError}
+						error={instructionsError}
+						conflict={instructionsConflict}
+						notice={instructionsNotice}
+						hasDraft={instructionContentChanged(instructionDraft, instructionBaseRef.current ?? "")}
+						onChange={(value) => {
+							instructionDraftRef.current = value;
+							setInstructionDraft(value);
+							setInstructionsNotice(undefined);
+						}}
+						onSave={() => void saveUserInstructions()}
+						onCancel={() => {
+							if (userInstructions !== undefined && !userInstructions.oversized) {
+								instructionBaseRef.current = userInstructions.content;
+								instructionBaseRevisionRef.current = userInstructions.revision;
+								instructionDraftRef.current = userInstructions.content;
+								setInstructionDraft(userInstructions.content);
+							}
+							setInstructionsError(undefined);
+							setInstructionsConflict(false);
+							setInstructionsNotice(undefined);
+						}}
+						onCopyDraft={() => void copyInstructionsDraft(instructionDraft)}
+						onReload={() => void loadUserInstructions()}
+						onDiscardAndReload={() => void loadUserInstructions(true)}
+					/>
+				);
+			case "archive":
+				return (
+					<ArchiveManagementPanel
+						page={archivePage}
+						loading={archiveLoading}
+						initialLoading={archiveLoading && archivePage === undefined}
+						error={archiveError}
+						query={archiveQuery}
+						projectRoot={archiveProject}
+						actionId={archiveActionId}
+						cursor={archiveCursor}
+						taskRoot={state.app?.taskRoot ?? ""}
+						platform={state.app?.platform ?? ("win32" as const)}
+						onQueryChange={setArchiveQuery}
+						onProjectChange={setArchiveProject}
+						onRefresh={() => setArchiveReloadVersion((version) => version + 1)}
+						onLoadMore={() => {
+							const filters = archiveFiltersRef.current;
+							void loadArchivedSessions(filters.filterKey, filters.query, filters.projectRoot, archiveCursor, true);
+						}}
+						onRestore={(id) => void restoreArchivedSession(id)}
+						onDelete={(id, title, project) => void deleteArchivedSession(id, title, project)}
+					/>
+				);
 			case "appearance":
-				return <AppearanceSettings settings={settings} onUpdate={update} />;
+				return <AppearanceSettings settings={settings!} onUpdate={update} resolvedTheme={state.resolvedTheme} />;
 			case "providers":
 				return (
-					<ProvidersTab settings={settings} onRefresh={refresh} onNotice={(level, message) => notice(level, message)} />
+					<ProvidersTab
+						settings={settings!}
+						onRefresh={refresh}
+						onNotice={(level, message) => notice(level, message)}
+					/>
 				);
 			case "general":
-				return <GeneralSettings settings={settings} onUpdate={update} />;
+				return <GeneralSettings settings={settings!} onUpdate={update} />;
 			case "extensions":
 				return (
 					<ExtensionsPanel
@@ -234,30 +532,6 @@ export function SettingsApp(): JSX.Element {
 						}}
 					/>
 				);
-			case "workspace":
-				return (
-					<WorkspaceTab
-						settings={settings}
-						summary={summary}
-						onUpdate={update}
-						onTrust={async (remember) => {
-							try {
-								dispatch({ type: "trust", trust: await call(window.moros.trustAccept(remember)) });
-								await refresh();
-							} catch (error) {
-								notice("error", errorMessage(error));
-							}
-						}}
-						onDeny={async () => {
-							try {
-								dispatch({ type: "trust", trust: await call(window.moros.trustDeny()) });
-								await refresh();
-							} catch (error) {
-								notice("error", errorMessage(error));
-							}
-						}}
-					/>
-				);
 			default:
 				return <ComingSoon label={activeLabel} />;
 		}
@@ -290,7 +564,7 @@ export function SettingsApp(): JSX.Element {
 							))}
 						</div>
 					</nav>
-					<main className="settings-content">
+					<main className="settings-content" ref={settingsContentRef}>
 						<div className={`settings-content-inner ${active === "providers" ? "is-wide" : ""}`}>
 							{active !== "providers" ? <h1 className="settings-page-title">{activeLabel}</h1> : null}
 							{renderContent()}
@@ -395,13 +669,15 @@ function NumberStepper({
 	);
 }
 
-/** 外观页：颜色主题与字号（真实）+ 编辑器与配色预览（占位展示）。 */
+/** 外观页：颜色主题、字号与代码区配色/排版，全部真实生效。 */
 function AppearanceSettings({
 	settings,
 	onUpdate,
+	resolvedTheme,
 }: {
 	readonly settings: SettingsSnapshot;
 	readonly onUpdate: (patch: SettingsPatch, message?: string) => Promise<SettingsSnapshot | undefined>;
+	readonly resolvedTheme: "light" | "dark";
 }): JSX.Element {
 	const ui = settings.config.ui;
 	return (
@@ -530,31 +806,67 @@ function AppearanceSettings({
 					<SettingsRow
 						label="浅色代码主题"
 						description="浅色外观下代码与语法高亮采用的配色。"
-						control={<DisabledSelect label="GitHub Light" />}
+						control={
+							<Dropdown
+								value={ui.codeThemeLight}
+								options={CODE_THEME_LIGHT_OPTIONS}
+								onChange={(value) => {
+									void onUpdate(
+										{ ui: { codeThemeLight: value as "github-light" | "one-light" } },
+										"浅色代码主题已更新",
+									);
+								}}
+							/>
+						}
 					/>
 					<SettingsRow
 						label="深色代码主题"
 						description="深色外观下代码与语法高亮采用的配色。"
-						control={<DisabledSelect label="GitHub Dark" />}
+						control={
+							<Dropdown
+								value={ui.codeThemeDark}
+								options={CODE_THEME_DARK_OPTIONS}
+								onChange={(value) => {
+									void onUpdate({ ui: { codeThemeDark: value as "github-dark" | "one-dark" } }, "深色代码主题已更新");
+								}}
+							/>
+						}
 					/>
 					<SettingsRow
 						label="显示行号"
-						description="在代码内容与差异视图中显示行号。"
-						control={<Toggle checked disabled />}
+						description="在代码内容、文件预览与差异视图中显示行号。"
+						control={
+							<Toggle
+								checked={ui.codeLineNumbers}
+								onChange={(checked) => {
+									void onUpdate({ ui: { codeLineNumbers: checked } }, "行号设置已更新");
+								}}
+							/>
+						}
 					/>
 					<SettingsRow
 						label="自动换行"
-						description="超出可视宽度的代码行自动折行。"
-						control={<Toggle checked={false} disabled />}
+						description="超出可视宽度的代码行自动折行；差异视图始终不换行以保留对齐。"
+						control={
+							<Toggle
+								checked={ui.codeWrap}
+								onChange={(checked) => {
+									void onUpdate({ ui: { codeWrap: checked } }, "自动换行已更新");
+								}}
+							/>
+						}
 					/>
 					<SettingsRow
 						label="代码字号"
 						description="代码块、文件预览与差异视图的默认字号。"
 						control={
-							<span className="settings-number is-disabled">
-								<span>12</span>
-								<span>px</span>
-							</span>
+							<NumberStepper
+								value={ui.codeFontSize}
+								min={11}
+								max={18}
+								suffix="px"
+								onChange={(parsed) => void onUpdate({ ui: { codeFontSize: parsed } })}
+							/>
 						}
 					/>
 				</SettingsCard>
@@ -562,13 +874,23 @@ function AppearanceSettings({
 
 			<SettingsSection title="主题预览" description="并排预览浅色与深色代码主题，当前生效的主题会标注出来。">
 				<div className="code-preview-grid">
-					<CodePreview title="浅色预览" theme="GitHub Light" current badge="当前生效" />
-					<CodePreview title="深色预览" theme="GitHub Dark" badge="备选" />
+					<CodePreview title="浅色预览" themeId={ui.codeThemeLight} current={resolvedTheme === "light"} />
+					<CodePreview title="深色预览" themeId={ui.codeThemeDark} current={resolvedTheme === "dark"} />
 				</div>
 			</SettingsSection>
 		</>
 	);
 }
+
+const CODE_THEME_LIGHT_OPTIONS = [
+	{ value: "github-light", label: "GitHub Light" },
+	{ value: "one-light", label: "One Light" },
+] as const;
+
+const CODE_THEME_DARK_OPTIONS = [
+	{ value: "github-dark", label: "GitHub Dark" },
+	{ value: "one-dark", label: "One Dark" },
+] as const;
 
 const APPROVAL_OPTIONS: ReadonlyArray<{ readonly value: "ask" | "auto" | "yolo"; readonly label: string }> = [
 	{ value: "ask", label: "每次询问" },
@@ -576,11 +898,32 @@ const APPROVAL_OPTIONS: ReadonlyArray<{ readonly value: "ask" | "auto" | "yolo";
 	{ value: "yolo", label: "完全访问" },
 ];
 
+const CLIENT_IDENTITY_OPTIONS: ReadonlyArray<{
+	readonly value: "default" | "codex" | "claude-code" | "cline" | "opencode" | "zcode";
+	readonly label: string;
+}> = [
+	{ value: "default", label: "保持默认" },
+	{ value: "codex", label: "Codex" },
+	{ value: "claude-code", label: "Claude Code" },
+	{ value: "cline", label: "Cline" },
+	{ value: "opencode", label: "OpenCode" },
+	{ value: "zcode", label: "ZCode" },
+];
+
 const NOTIFY_OPTIONS: ReadonlyArray<{ readonly value: "auto" | "bell" | "desktop" | "off"; readonly label: string }> = [
 	{ value: "auto", label: "自动" },
 	{ value: "bell", label: "提示音" },
 	{ value: "desktop", label: "桌面通知" },
 	{ value: "off", label: "关闭" },
+];
+
+const PROXY_MODE_OPTIONS: ReadonlyArray<{
+	readonly value: "direct" | "system" | "manual";
+	readonly label: string;
+}> = [
+	{ value: "direct", label: "直接连接" },
+	{ value: "system", label: "跟随系统" },
+	{ value: "manual", label: "手动配置" },
 ];
 
 /** 校验函数：返回 undefined 表示合法，否则返回面向用户的错误原因。 */
@@ -657,6 +1000,8 @@ function GeneralSettings({
 	readonly onUpdate: (patch: SettingsPatch, message?: string) => Promise<SettingsSnapshot | undefined>;
 }): JSX.Element {
 	const config = settings.config;
+	const [diagnostics, setDiagnostics] = useState<string | undefined>(undefined);
+	const [diagnosing, setDiagnosing] = useState(false);
 
 	return (
 		<>
@@ -670,6 +1015,17 @@ function GeneralSettings({
 								value={config.approval}
 								options={APPROVAL_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
 								onChange={(value) => void onUpdate({ approval: value as SettingsPatch["approval"] })}
+							/>
+						}
+					/>
+					<SettingsRow
+						label="客户端标识"
+						description="调用模型时呈现的 UA；保持默认则不修改供应商 headers，仅用 Moros 默认 UA。"
+						control={
+							<Dropdown
+								value={config.clientIdentity}
+								options={CLIENT_IDENTITY_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+								onChange={(value) => void onUpdate({ clientIdentity: value as SettingsPatch["clientIdentity"] })}
 							/>
 						}
 					/>
@@ -706,17 +1062,38 @@ function GeneralSettings({
 						}
 					/>
 					<SettingsRow
-						label="HTTP 代理"
-						description="例如 http://127.0.0.1:7890；留空则不使用代理。"
+						label="网络代理"
+						description="直接连接不使用代理；跟随系统读取 HTTPS_PROXY 环境变量；手动配置使用下方地址。"
 						control={
-							<AutoSaveInput
-								value={config.httpProxy ?? ""}
-								validate={validateHttpProxy}
-								onCommit={(value) => void onUpdate({ httpProxy: value.trim().length === 0 ? null : value.trim() })}
-								placeholder="http://127.0.0.1:7890"
+							<Dropdown
+								value={config.proxyMode}
+								options={PROXY_MODE_OPTIONS}
+								onChange={(value) => {
+									// 切离手动模式时清掉旧地址，避免残留配置在未来的手动切换中被误用。
+									void onUpdate(
+										value === "manual"
+											? { proxyMode: "manual" }
+											: { proxyMode: value as "system" | "direct", httpProxy: null },
+										"网络代理已更新",
+									);
+								}}
 							/>
 						}
 					/>
+					{config.proxyMode === "manual" ? (
+						<SettingsRow
+							label="代理地址"
+							description="例如 http://127.0.0.1:7890；留空则按直连处理。"
+							control={
+								<AutoSaveInput
+									value={config.httpProxy ?? ""}
+									validate={validateHttpProxy}
+									onCommit={(value) => void onUpdate({ httpProxy: value.trim().length === 0 ? null : value.trim() })}
+									placeholder="http://127.0.0.1:7890"
+								/>
+							}
+						/>
+					) : null}
 				</SettingsCard>
 			</SettingsSection>
 
@@ -840,6 +1217,44 @@ function GeneralSettings({
 							/>
 						}
 					/>
+				</SettingsCard>
+			</SettingsSection>
+
+			<SettingsSection title="运行诊断" description="检查配置、供应商、MCP 与本机工具探测；不启动 MCP 进程。">
+				<SettingsCard>
+					<SettingsRow
+						label="环境诊断"
+						description="运行与终端 moros doctor 相同的检查，结果显示在下方。"
+						control={
+							<button
+								className="secondary-button"
+								disabled={diagnosing}
+								onClick={() => {
+									setDiagnosing(true);
+									void call(window.moros.doctor())
+										.then((report) => {
+											const lines = [
+												`Node ${report.nodeVersion} · 配置${report.configLoaded ? "已加载" : "未加载"}`,
+												...report.providers.map(
+													(provider) =>
+														`供应商 ${provider.name}: ${provider.available ? "可用" : "不可用"} · ${provider.modelCount} 个模型`,
+												),
+												...report.mcpServers.map(
+													(server) => `MCP ${server.name}: ${server.type} · ${server.enabled ? "启用" : "禁用"}`,
+												),
+												...report.errors.map((error) => `错误: ${error}`),
+											];
+											setDiagnostics(lines.join("\n"));
+										})
+										.catch((error: unknown) => setDiagnostics(errorMessage(error)))
+										.finally(() => setDiagnosing(false));
+								}}
+							>
+								{diagnosing ? "检查中…" : "开始检查"}
+							</button>
+						}
+					/>
+					{diagnostics === undefined ? null : <pre className="diagnostics-view">{diagnostics}</pre>}
 				</SettingsCard>
 			</SettingsSection>
 		</>
@@ -1210,6 +1625,281 @@ function McpPanel({
 	);
 }
 
+function PersonalizationPanel({
+	snapshot,
+	draft,
+	loading,
+	saving,
+	readError,
+	error,
+	conflict,
+	notice,
+	hasDraft,
+	onChange,
+	onSave,
+	onCancel,
+	onCopyDraft,
+	onReload,
+	onDiscardAndReload,
+}: {
+	readonly snapshot: UserInstructionsSnapshot | undefined;
+	readonly draft: string;
+	readonly loading: boolean;
+	readonly saving: boolean;
+	readonly readError: boolean;
+	readonly error: string | undefined;
+	readonly conflict: boolean;
+	readonly notice: string | undefined;
+	readonly hasDraft: boolean;
+	readonly onChange: (value: string) => void;
+	readonly onSave: () => void;
+	readonly onCancel: () => void;
+	readonly onCopyDraft: () => void;
+	readonly onReload: () => void;
+	readonly onDiscardAndReload: () => void;
+}): JSX.Element {
+	const maxBytes = snapshot?.maxBytes ?? 0;
+	const bytes = new TextEncoder().encode(draft).byteLength;
+	const changed = snapshot !== undefined && !snapshot.oversized && instructionContentChanged(draft, snapshot.content);
+	const canEdit = snapshot !== undefined && !snapshot.oversized && !readError;
+	return (
+		<SettingsSection
+			title="用户级指令"
+			description="这些规则会用于本机之后开始的所有回合。项目级 AGENTS.md 仍受工作区信任设置控制。"
+		>
+			{loading && snapshot === undefined ? <div className="settings-loading">正在载入个性化指令…</div> : null}
+			{snapshot?.oversized ? (
+				<div className="inline-notice notice-warn personalize-state">
+					<span>
+						当前文件超过 {maxBytes.toLocaleString()} 字节上限，内容未载入且无法保存。请在外部编辑器缩减后重新载入。
+					</span>
+					<button className="ghost-button small" disabled={loading} onClick={onReload}>
+						重新载入
+					</button>
+				</div>
+			) : null}
+			{readError ? (
+				<div className="inline-notice notice-error personalize-state">
+					<span>未能读取当前指令文件。已有草稿已保留；可重试读取后再编辑或保存。</span>
+					<button className="ghost-button small" disabled={loading} onClick={onReload}>
+						{loading ? "正在重试…" : "重试读取"}
+					</button>
+				</div>
+			) : null}
+			<label className="personalize-editor-label" htmlFor="user-instructions-editor">
+				AGENTS.md
+			</label>
+			<textarea
+				id="user-instructions-editor"
+				className="personalize-editor"
+				value={draft}
+				disabled={!canEdit || loading || saving}
+				spellCheck={false}
+				aria-label="用户级个性化指令"
+				onChange={(event) => onChange(event.target.value)}
+			/>
+			<div className="personalize-meta">
+				<span className={maxBytes > 0 && bytes > maxBytes ? "is-over-limit" : ""}>
+					{bytes.toLocaleString()} / {maxBytes.toLocaleString()} 字节
+				</span>
+				<span>保存不会改变审批模式或工作区信任。</span>
+			</div>
+			{error === undefined ? null : (
+				<div className="inline-notice notice-error personalize-state">
+					<span>{error}</span>
+					{conflict ? (
+						<div className="personalize-conflict-actions">
+							<button className="ghost-button small" onClick={onCopyDraft}>
+								<CopyIcon size={13} />
+								复制草稿
+							</button>
+							<button className="ghost-button small" disabled={loading || !hasDraft} onClick={onDiscardAndReload}>
+								丢弃草稿并重新载入
+							</button>
+						</div>
+					) : null}
+				</div>
+			)}
+			{notice === undefined ? null : <div className="inline-notice notice-ok">{notice}</div>}
+			<div className="personalize-actions">
+				<button className="ghost-button" disabled={!changed || saving || loading} onClick={onCancel}>
+					取消更改
+				</button>
+				<button
+					className="primary-button"
+					disabled={!changed || saving || loading || !canEdit || maxBytes === 0 || bytes > maxBytes}
+					onClick={onSave}
+				>
+					<CheckIcon size={14} />
+					{saving ? "正在保存…" : "保存指令"}
+				</button>
+			</div>
+		</SettingsSection>
+	);
+}
+
+function ArchiveManagementPanel({
+	page,
+	loading,
+	initialLoading,
+	error,
+	query,
+	projectRoot,
+	actionId,
+	cursor,
+	taskRoot,
+	platform,
+	onQueryChange,
+	onProjectChange,
+	onRefresh,
+	onLoadMore,
+	onRestore,
+	onDelete,
+}: {
+	readonly page: ArchivedSessionPage | undefined;
+	readonly loading: boolean;
+	readonly initialLoading: boolean;
+	readonly error: string | undefined;
+	readonly query: string;
+	readonly projectRoot: string;
+	readonly actionId: string | undefined;
+	readonly cursor: number | undefined;
+	readonly taskRoot: string;
+	readonly platform: NodeJS.Platform;
+	readonly onQueryChange: (query: string) => void;
+	readonly onProjectChange: (root: string) => void;
+	readonly onRefresh: () => void;
+	readonly onLoadMore: () => void;
+	readonly onRestore: (id: string) => void;
+	readonly onDelete: (id: string, title: string, projectRoot: string) => void;
+}): JSX.Element {
+	const projectName = (root: string): string =>
+		workspaceRootsMatch(root, taskRoot, platform) ? "任务" : root.replaceAll("\\", "/").split("/").at(-1) || root;
+	const projectNameCounts = new Map<string, number>();
+	const [openMenuId, setOpenMenuId] = useState<string | undefined>(undefined);
+	const menuRootRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (openMenuId === undefined) return;
+		const closeMenu = (): void => setOpenMenuId(undefined);
+		const onPointerDown = (event: PointerEvent): void => {
+			if (menuRootRef.current !== null && !menuRootRef.current.contains(event.target as Node)) closeMenu();
+		};
+		const onKeyDown = (event: KeyboardEvent): void => {
+			if (event.key === "Escape") closeMenu();
+		};
+		document.addEventListener("pointerdown", onPointerDown);
+		document.addEventListener("keydown", onKeyDown);
+		return () => {
+			document.removeEventListener("pointerdown", onPointerDown);
+			document.removeEventListener("keydown", onKeyDown);
+		};
+	}, [openMenuId]);
+	for (const root of page?.projects ?? []) {
+		const name = projectName(root);
+		projectNameCounts.set(name, (projectNameCounts.get(name) ?? 0) + 1);
+	}
+	const projectLabel = (root: string): string => {
+		const name = projectName(root);
+		return (projectNameCounts.get(name) ?? 0) > 1 ? `${name} · ${root}` : name;
+	};
+	return (
+		<SettingsSection title="已归档会话" description="跨项目查看 Moros 本机保存的归档会话。恢复会保留原会话与历史。">
+			<div className="archive-toolbar">
+				<label className="search-box">
+					<SearchIcon size={14} />
+					<input value={query} placeholder="搜索标题" onChange={(event) => onQueryChange(event.target.value)} />
+				</label>
+				<Dropdown
+					className="archive-project-select"
+					value={projectRoot}
+					options={[
+						{ value: "", label: "所有项目" },
+						...(page?.projects.map((root) => ({ value: root, label: projectLabel(root) })) ?? []),
+					]}
+					onChange={onProjectChange}
+				/>
+				<button className="ghost-button small" disabled={loading} onClick={onRefresh}>
+					<RefreshIcon size={13} />
+					刷新
+				</button>
+			</div>
+			{initialLoading ? <div className="settings-loading">正在载入归档会话…</div> : null}
+			{error === undefined ? null : (
+				<div className="inline-notice notice-error archive-error" role="alert">
+					<span>{error}</span>
+					{!loading ? (
+						<button className="ghost-button small" onClick={onRefresh}>
+							重试
+						</button>
+					) : null}
+				</div>
+			)}
+			{!loading && error === undefined && page?.items.length === 0 ? (
+				<div className="settings-empty-hint">
+					{page.projects.length === 0 ? "还没有归档会话。" : "没有符合当前搜索和项目筛选的归档会话。"}
+				</div>
+			) : null}
+			{page !== undefined && page.items.length > 0 ? (
+				<div className="archive-list">
+					{page.items.map((meta) => (
+						<div className="archive-row" key={meta.id}>
+							<span className="archive-row-main">
+								<strong title={displaySessionTitle(meta.title)}>{displaySessionTitle(meta.title)}</strong>
+								<small title={meta.projectRoot}>
+									{projectLabel(meta.projectRoot)} · {relativeTime(meta.updatedAt)} · {meta.id}
+								</small>
+							</span>
+							<button
+								type="button"
+								className="primary-button small"
+								disabled={actionId !== undefined}
+								onClick={() => onRestore(meta.id)}
+							>
+								恢复
+							</button>
+							<div className="archive-row-menu" ref={openMenuId === meta.id ? menuRootRef : undefined}>
+								<button
+									type="button"
+									className="ghost-button small archive-more-trigger"
+									aria-label="会话操作"
+									aria-haspopup="menu"
+									aria-expanded={openMenuId === meta.id}
+									disabled={actionId !== undefined}
+									onClick={() => setOpenMenuId((current) => (current === meta.id ? undefined : meta.id))}
+								>
+									<MoreIcon size={15} />
+								</button>
+								{openMenuId === meta.id ? (
+									<div className="archive-row-dropdown" role="menu">
+										<button
+											type="button"
+											role="menuitem"
+											className="archive-row-delete"
+											disabled={actionId !== undefined}
+											onClick={() => {
+												setOpenMenuId(undefined);
+												onDelete(meta.id, displaySessionTitle(meta.title), meta.projectRoot);
+											}}
+										>
+											<TrashIcon size={14} />
+											永久删除
+										</button>
+									</div>
+								) : null}
+							</div>
+						</div>
+					))}
+				</div>
+			) : null}
+			{cursor !== undefined && page !== undefined && page.items.length > 0 ? (
+				<button className="load-older" disabled={loading} onClick={onLoadMore}>
+					加载更多
+				</button>
+			) : null}
+		</SettingsSection>
+	);
+}
+
 function ComingSoon({ label }: { readonly label: string }): JSX.Element {
 	return (
 		<div className="settings-coming-soon">
@@ -1217,7 +1907,7 @@ function ComingSoon({ label }: { readonly label: string }): JSX.Element {
 				<SettingsIcon size={22} />
 			</div>
 			<h2>{label}</h2>
-			<p>该分组的设置项即将推出。当前版本可先使用外观、模型、供应商与工作区等分组。</p>
+			<p>该分组的设置项即将推出。当前版本可先使用外观、模型、供应商与归档管理等分组。</p>
 		</div>
 	);
 }
@@ -1264,25 +1954,6 @@ function SettingsRow({
 	);
 }
 
-function DisabledSelect({ label }: { readonly label: string }): JSX.Element {
-	return (
-		<button className="settings-select is-disabled" disabled>
-			<span>{label}</span>
-			<svg
-				width="12"
-				height="12"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				strokeWidth="2"
-				aria-hidden="true"
-			>
-				<path d="M6 9l6 6 6-6" />
-			</svg>
-		</button>
-	);
-}
-
 function Toggle({
 	checked,
 	disabled,
@@ -1310,27 +1981,32 @@ function Toggle({
 	);
 }
 
+const CODE_THEME_LABELS: Readonly<Record<string, string>> = {
+	"github-light": "GitHub Light",
+	"one-light": "One Light",
+	"github-dark": "GitHub Dark",
+	"one-dark": "One Dark",
+};
+
 function CodePreview({
 	title,
-	theme,
-	badge,
+	themeId,
 	current,
 }: {
 	readonly title: string;
-	readonly theme: string;
-	readonly badge: string;
-	readonly current?: boolean;
+	readonly themeId: string;
+	readonly current: boolean;
 }): JSX.Element {
 	return (
-		<div className={`code-preview ${current === true ? "is-current" : ""}`}>
+		<div className={`code-preview ${current ? "is-current" : ""}`}>
 			<div className="code-preview-head">
 				<div>
 					<div className="code-preview-title">{title}</div>
-					<div className="code-preview-theme">{theme}</div>
+					<div className="code-preview-theme">{CODE_THEME_LABELS[themeId] ?? themeId}</div>
 				</div>
-				<span className={`code-preview-badge ${current === true ? "is-current" : ""}`}>{badge}</span>
+				<span className={`code-preview-badge ${current ? "is-current" : ""}`}>{current ? "当前生效" : "备选"}</span>
 			</div>
-			<pre className="code-preview-code">
+			<pre className="code-preview-code" data-code-theme={themeId}>
 				<code>
 					<span className="tok-key">const</span> themePreview: <span className="tok-type">ThemeConfig</span> = {"{"}
 					{"\n"} surfaces: <span className="tok-string">"sidebar"</span>,{"\n"} accent:{" "}
