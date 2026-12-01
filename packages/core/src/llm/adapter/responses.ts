@@ -55,7 +55,7 @@ export const responsesAdapter: ProtocolAdapter = {
 		let usage: ModelUsage | undefined;
 		let stopReason: ModelResponse["stopReason"] = "end_turn";
 		let completed = false;
-		const tools = new Map<string, { id: string; name: string; json: string }>();
+		const tools = new Map<string, { id: string; name: string; json: string; itemId?: string }>();
 		for await (const event of parseSse(stream, {
 			idleTimeoutMs: request.streamIdleTimeoutSec ? request.streamIdleTimeoutSec * 1000 : 0,
 			...(signal ? { signal } : {}),
@@ -80,10 +80,12 @@ export const responsesAdapter: ProtocolAdapter = {
 				const item = objectAt(data, "item");
 				if (stringAt(item, "type") === "function_call") {
 					const index = String(numberAt(data, "output_index"));
+					const itemId = stringAt(item, "id");
 					tools.set(index, {
 						id: stringAt(item, "call_id") ?? "",
 						name: stringAt(item, "name") ?? "",
 						json: stringAt(item, "arguments") ?? "",
+						...(itemId === undefined ? {} : { itemId }),
 					});
 				}
 			} else if (type === "response.function_call_arguments.delta") {
@@ -131,6 +133,8 @@ function toInput(message: Exclude<CanonicalMessage, { role: "system" }>): Record
 		for (const call of message.toolCalls ?? [])
 			content.push({
 				type: "function_call",
+				// HTTP 回传历史必须带原始 item id，服务端据此配对 function_call_output。
+				...(call.itemId === undefined ? {} : { id: call.itemId }),
 				call_id: call.id,
 				name: call.name,
 				arguments: JSON.stringify(call.arguments),
@@ -154,7 +158,7 @@ function toPart(part: CanonicalPart): Record<string, unknown> {
 
 function addFinalOutput(
 	response: Record<string, unknown> | undefined,
-	tools: Map<string, { id: string; name: string; json: string }>,
+	tools: Map<string, { id: string; name: string; json: string; itemId?: string }>,
 	setText: (text: string) => void,
 ): void {
 	const output = response?.output;
@@ -163,16 +167,20 @@ function addFinalOutput(
 		if (!value || typeof value !== "object" || Array.isArray(value)) continue;
 		const item = value as Record<string, unknown>;
 		if (item.type === "function_call") {
-			const key = String(item.id ?? item.call_id ?? "");
-			const existing = [...tools.values()].some(
-				(call) => call.id === (stringAt(item, "call_id") ?? stringAt(item, "id")),
-			);
-			if (!tools.has(key) && !existing)
-				tools.set(key, {
-					id: stringAt(item, "call_id") ?? stringAt(item, "id") ?? "",
+			const callId = stringAt(item, "call_id") ?? stringAt(item, "id") ?? "";
+			const itemId = stringAt(item, "id");
+			// 流式事件可能没带 item id；终态响应里补全，供 HTTP 回传时配对。
+			const existing = [...tools.values()].find((call) => call.id === callId);
+			if (existing !== undefined) {
+				if (itemId !== undefined) existing.itemId = itemId;
+			} else {
+				tools.set(String(item.id ?? callId), {
+					id: callId,
 					name: stringAt(item, "name") ?? "",
 					json: stringAt(item, "arguments") ?? "",
+					...(itemId === undefined ? {} : { itemId }),
 				});
+			}
 		} else if (item.type === "message" && Array.isArray(item.content)) {
 			for (const valuePart of item.content) {
 				if (valuePart && typeof valuePart === "object" && !Array.isArray(valuePart)) {

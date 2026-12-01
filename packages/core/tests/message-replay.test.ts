@@ -92,6 +92,37 @@ describe("replayMessages 压缩折叠", () => {
 	});
 });
 
+describe("replayMessages 工具调用 itemId", () => {
+	it("从事件流恢复 Responses 的 itemId，供后续请求原样回传", async () => {
+		const events: EventRecord[] = [
+			{
+				seq: 1,
+				ts: "2026-01-01T00:00:00.000Z",
+				type: "llm.response",
+				payload: {
+					text: "",
+					toolCalls: [{ id: "call_abc", name: "bash", arguments: { command: "ls" }, itemId: "fc_123" }],
+					usage: { inputTokens: 1, outputTokens: 1 },
+					stopReason: "tool_use",
+				},
+			},
+			{
+				seq: 2,
+				ts: "2026-01-01T00:00:00.000Z",
+				type: "tool.result",
+				payload: { tool: "bash", result: "ok", isError: false, toolCallId: "call_abc" },
+			},
+		];
+
+		const replayed = await replayMessages(events);
+
+		expect(replayed.messages[0]).toMatchObject({
+			role: "assistant",
+			toolCalls: [{ id: "call_abc", itemId: "fc_123" }],
+		});
+	});
+});
+
 describe("replayMessages 图片预算", () => {
 	it("只加载预算内的历史图片，更旧的图片不解码", async () => {
 		const records = [

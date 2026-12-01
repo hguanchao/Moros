@@ -14,6 +14,11 @@ export interface CanonicalToolCall {
 	id: string;
 	name: string;
 	arguments: Record<string, unknown>;
+	/**
+	 * Responses 协议下 function_call 的 item id（`fc_xxx`），与 `id`（call_id）不同。
+	 * HTTP 回传历史时服务端要求用原始 item id 配对 function_call_output，必须原样保留。
+	 */
+	itemId?: string;
 }
 export interface ModelRequest {
 	provider: string;

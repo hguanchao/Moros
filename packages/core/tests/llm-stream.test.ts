@@ -59,3 +59,49 @@ describe("流式协议完成标记", () => {
 		});
 	});
 });
+
+describe("Responses function_call item id 回传", () => {
+	const responsesRequest = (messages: ModelRequest["messages"]): ModelRequest => ({
+		...REQUEST,
+		api: "responses",
+		messages,
+	});
+
+	it("流式解析保留 function_call 的 item id", async () => {
+		const body =
+			'event: response.output_item.added\ndata: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc_123","call_id":"call_abc","name":"bash","arguments":""}}\n\n' +
+			'event: response.function_call_arguments.delta\ndata: {"type":"response.function_call_arguments.delta","output_index":0,"delta":"{\\"command\\":\\"ls\\"}"}\n\n' +
+			'event: response.completed\ndata: {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","id":"fc_123","call_id":"call_abc","name":"bash","arguments":"{\\"command\\":\\"ls\\"}"}],"usage":{"input_tokens":1,"output_tokens":1}}}\n\n';
+
+		const response = await responsesAdapter.parse(streamOf(body), responsesRequest([]));
+
+		expect(response.toolCalls).toEqual([
+			{ id: "call_abc", name: "bash", arguments: { command: "ls" }, itemId: "fc_123" },
+		]);
+	});
+
+	it("回传历史的 function_call 带原始 item id，与 function_call_output 的 call_id 配对", () => {
+		const body = responsesAdapter.body(
+			responsesRequest([
+				{
+					role: "assistant",
+					content: "",
+					toolCalls: [{ id: "call_abc", name: "bash", arguments: { command: "ls" }, itemId: "fc_123" }],
+				},
+				{ role: "tool", toolCallId: "call_abc", content: "ok" },
+			]),
+		);
+		const input = body.input as Array<Record<string, unknown>>;
+		const assistant = input[0] as { role: string; content: Array<Record<string, unknown>> };
+
+		expect(assistant.role).toBe("assistant");
+		expect(assistant.content[0]).toEqual({
+			type: "function_call",
+			id: "fc_123",
+			call_id: "call_abc",
+			name: "bash",
+			arguments: '{"command":"ls"}',
+		});
+		expect(input[1]).toEqual({ type: "function_call_output", call_id: "call_abc", output: "ok" });
+	});
+});

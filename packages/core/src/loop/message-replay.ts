@@ -16,6 +16,8 @@ export interface ToolInvocation {
 	readonly id: string;
 	readonly name: string;
 	readonly arguments: Record<string, unknown>;
+	/** Responses 协议的 function_call item id，随事件流保存以便重放时原样回传。 */
+	readonly itemId?: string;
 }
 
 /** 重放结果：消息、每条消息对应的事件序号，以及运行控制所需的计数。 */
@@ -185,7 +187,8 @@ export function parseToolCalls(value: unknown): ToolInvocation[] {
 		if (!item || typeof item !== "object" || Array.isArray(item)) continue;
 		const call = item as Record<string, unknown>;
 		if (typeof call.id !== "string" || typeof call.name !== "string" || !isRecord(call.arguments)) continue;
-		calls.push({ id: call.id, name: call.name, arguments: call.arguments });
+		const itemId = typeof call.itemId === "string" ? call.itemId : undefined;
+		calls.push({ id: call.id, name: call.name, arguments: call.arguments, ...(itemId ? { itemId } : {}) });
 	}
 	return calls;
 }

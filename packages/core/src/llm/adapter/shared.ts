@@ -36,10 +36,11 @@ export function mergeUsage(previous: ModelUsage | undefined, next: ModelUsage | 
 }
 
 /** 把流式累积的工具参数拼成结构化调用；参数不是合法 JSON 时报错。 */
-export function parseToolCall(value: { id: string; name: string; json: string }) {
+export function parseToolCall(value: { id: string; name: string; json: string; itemId?: string }) {
 	return {
 		id: value.id,
 		name: value.name,
 		arguments: parseJsonObject(value.json || "{}", `Malformed arguments for tool ${value.name}`),
+		...(value.itemId === undefined ? {} : { itemId: value.itemId }),
 	};
 }
