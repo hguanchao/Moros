@@ -68,9 +68,7 @@ async function makeHarness(projectRoot: string, options: HarnessOptions = {}): P
 	// max_retries = 0：标题调用失败立即抛错，测试不必等退避
 	await writeFile(
 		join(home, ".moros", "config.toml"),
-		['provider = "fake"', 'model = "fake-model"', 'approval = "yolo"', "", "[retry]", "max_retries = 0", ""].join(
-			"\n",
-		),
+		['provider = "fake"', 'model = "fake-model"', 'approval = "yolo"', "", "[retry]", "max_retries = 0", ""].join("\n"),
 	);
 	await writeFile(
 		join(home, ".moros", "providers.json"),
@@ -138,7 +136,10 @@ describe("LLM 自动生成会话标题", () => {
 			const result = await core.runSession(session, "帮我写一个贪吃蛇游戏");
 			expect(result.messages.at(-1)).toMatchObject({ role: "assistant", content: "done" });
 
-			await waitFor("标题写入列表投影", async () => (await titleOf(core, projectRoot, session.meta.id)) === "贪吃蛇游戏开发");
+			await waitFor(
+				"标题写入列表投影",
+				async () => (await titleOf(core, projectRoot, session.meta.id)) === "贪吃蛇游戏开发",
+			);
 
 			// 标题请求形态：防注入包裹、无工具声明、留足推理余量的 maxTokens
 			expect(titleRequests).toHaveLength(1);
@@ -183,7 +184,9 @@ describe("LLM 自动生成会话标题", () => {
 
 	it("创建即命名的会话（如 Code review）不接管", async () => {
 		const projectRoot = await makeRoot("moros-title-proj-");
-		const { core, session, titleRequests } = await makeHarness(projectRoot, { createOptions: { title: "Code review" } });
+		const { core, session, titleRequests } = await makeHarness(projectRoot, {
+			createOptions: { title: "Code review" },
+		});
 		try {
 			await core.runSession(session, "审查我的提交");
 			await new Promise((resume) => setTimeout(resume, 200));
@@ -193,23 +196,30 @@ describe("LLM 自动生成会话标题", () => {
 		}
 	});
 
-	it("标题调用失败不影响主回合，下一回合重试", async () => {		const projectRoot = await makeRoot("moros-title-proj-");
+	it("标题调用失败不影响主回合，下一回合重试", async () => {
+		const projectRoot = await makeRoot("moros-title-proj-");
 		let failTitle = true;
 		const { core, session, titleRequests, warnings } = await makeHarness(projectRoot, {
-			titleResponse: () => (failTitle ? new Response("provider exploded", { status: 500 }) : sseTitle("贪吃蛇游戏开发")),
+			titleResponse: () =>
+				failTitle ? new Response("provider exploded", { status: 500 }) : sseTitle("贪吃蛇游戏开发"),
 		});
 		try {
 			const result = await core.runSession(session, "帮我写一个贪吃蛇游戏");
 			expect(result.messages.at(-1)).toMatchObject({ role: "assistant", content: "done" });
 
-			await waitFor("失败上报 warning", () => warnings.some((message) => message.startsWith("Session title generation failed")));
+			await waitFor("失败上报 warning", () =>
+				warnings.some((message) => message.startsWith("Session title generation failed")),
+			);
 			// 生成失败：派生标题（首条消息首行）仍在
 			expect(await titleOf(core, projectRoot, session.meta.id)).toBe("帮我写一个贪吃蛇游戏");
 
 			// 下一回合自动重试并成功写回
 			failTitle = false;
 			await core.runSession(session, "继续");
-			await waitFor("重试成功写回", async () => (await titleOf(core, projectRoot, session.meta.id)) === "贪吃蛇游戏开发");
+			await waitFor(
+				"重试成功写回",
+				async () => (await titleOf(core, projectRoot, session.meta.id)) === "贪吃蛇游戏开发",
+			);
 			expect(titleRequests).toHaveLength(2);
 		} finally {
 			await core.dispose();
@@ -232,16 +242,17 @@ describe("LLM 自动生成会话标题", () => {
 		});
 		try {
 			await core.runSession(session, "帮我写一个贪吃蛇游戏");
-			await waitFor("截断上报 warning", () =>
-				warnings.some((message) => message.includes("truncated by max_tokens")),
-			);
+			await waitFor("截断上报 warning", () => warnings.some((message) => message.includes("truncated by max_tokens")));
 			// 半截标题不落盘，派生标题仍在
 			expect(await titleOf(core, projectRoot, session.meta.id)).toBe("帮我写一个贪吃蛇游戏");
 
 			// 下一回合重试并成功写回完整标题
 			truncated = false;
 			await core.runSession(session, "继续");
-			await waitFor("重试成功写回", async () => (await titleOf(core, projectRoot, session.meta.id)) === "贪吃蛇游戏开发");
+			await waitFor(
+				"重试成功写回",
+				async () => (await titleOf(core, projectRoot, session.meta.id)) === "贪吃蛇游戏开发",
+			);
 			expect(titleRequests).toHaveLength(2);
 		} finally {
 			await core.dispose();

@@ -34,9 +34,7 @@ export interface TitleGeneratorOptions {
  * @returns 异步生成回调：入参是首条用户消息文本；返回清洗后的标题，失败或无有效输出
  *   返回 undefined（通过 onWarning 留诊断痕迹）。
  */
-export function createTitleGenerator(
-	options: TitleGeneratorOptions,
-): (text: string) => Promise<string | undefined> {
+export function createTitleGenerator(options: TitleGeneratorOptions): (text: string) => Promise<string | undefined> {
 	return async (text) => {
 		const controller = new AbortController();
 		const timeoutMs = Math.max(1, options.timeoutSec ?? TITLE_TIMEOUT_SEC) * 1000;
@@ -104,7 +102,10 @@ export function cleanGeneratedTitle(text: string): string | undefined {
 		.map((candidate) => candidate.trim())
 		.find((candidate) => candidate.length > 0);
 	if (line === undefined) return undefined;
-	const unwrapped = line.replace(/^["'“”‘’「『]+/, "").replace(/["'“”‘’」』]+$/, "").trim();
+	const unwrapped = line
+		.replace(/^["'“”‘’「『]+/, "")
+		.replace(/["'“”‘’」』]+$/, "")
+		.trim();
 	return unwrapped.length > 0 ? unwrapped : undefined;
 }
 

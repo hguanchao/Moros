@@ -69,7 +69,10 @@ describe("replayMessages 压缩折叠", () => {
 
 		expect(replayed.messages).toHaveLength(3);
 		expect(replayed.seqs).toHaveLength(3);
-		expect(replayed.messages[0]).toEqual({ role: "system", content: "Earlier conversation summary:\nsummary of first turn" });
+		expect(replayed.messages[0]).toEqual({
+			role: "system",
+			content: "Earlier conversation summary:\nsummary of first turn",
+		});
 		expect(replayed.seqs).toEqual([2, 3, 4]);
 	});
 

@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	countTools,
-	describeToolGroup,
-	isEditTool,
-	isExploreTool,
-	toolVerb,
-} from "../src/utils/tool-labels.ts";
+import { countTools, describeToolGroup, isEditTool, isExploreTool, toolVerb } from "../src/utils/tool-labels.ts";
 
 describe("工具文案映射", () => {
 	it("单工具中文动词", () => {

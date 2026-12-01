@@ -84,7 +84,7 @@ export function createApprovalBroker(options: ApprovalBrokerOptions = {}): Appro
 		publish();
 	};
 
-		return {
+	return {
 		request(request, signal, sessionId) {
 			if (pending.has(request.id)) return Promise.reject(new Error(`Approval ${request.id} is already pending`));
 			if (signal?.aborted) return Promise.reject(asAbortError(signal.reason));
