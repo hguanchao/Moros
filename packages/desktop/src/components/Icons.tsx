@@ -47,7 +47,6 @@ import {
 	Moon,
 	Palette,
 	Paperclip,
-	Pause,
 	PanelLeft,
 	PanelRight,
 	Pencil,
@@ -125,7 +124,6 @@ export const CheckIcon = wrap(Check);
 export const CircleCheckIcon = wrap(CircleCheck);
 export const CircleXIcon = wrap(CircleX);
 export const PlayIcon = wrap(Play);
-export const PauseIcon = wrap(Pause);
 export const ClockIcon = wrap(Clock);
 export const ImageIcon = wrap(Image);
 export const VideoIcon = wrap(Video);

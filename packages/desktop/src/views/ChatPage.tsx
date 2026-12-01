@@ -14,8 +14,6 @@ import {
 	ArrowDownIcon,
 	CheckIcon,
 	ChevronDownIcon,
-	PauseIcon,
-	PlayIcon,
 	PanelRightIcon,
 	SearchIcon,
 	SparklesIcon,
@@ -166,29 +164,6 @@ export function ChatPage(): JSX.Element {
 		}
 	};
 
-	/** 断点暂停 / 继续：runStates 为 paused 表示当前会话被用户暂停。 */
-	const runState = current === undefined ? undefined : state.runStates[current.meta.id];
-	const paused = runState === "paused";
-	const togglePause = (): void => {
-		if (current === undefined || (runState !== "running" && runState !== "paused")) return;
-		void call(paused ? window.moros.chatResume() : window.moros.chatPause()).catch(report);
-	};
-
-	/** Ctrl+P 断点暂停 / 继续，与 TUI 一致；仅在聊天页生效。 */
-	useEffect(() => {
-		const onKeyDown = (event: KeyboardEvent): void => {
-			const isMac = (state.app?.platform ?? "win32").toLowerCase().includes("mac");
-			const modifier = isMac ? event.metaKey : event.ctrlKey;
-			if (!modifier || event.key.toLowerCase() !== "p") return;
-			const target = event.target as HTMLElement | null;
-			if (target?.isContentEditable === true || target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
-			event.preventDefault();
-			togglePause();
-		};
-		window.addEventListener("keydown", onKeyDown);
-		return () => window.removeEventListener("keydown", onKeyDown);
-	});
-
 	const approvePlan = (plan: string): void => {
 		if (current === undefined) return;
 		void (async () => {
@@ -236,16 +211,6 @@ export function ChatPage(): JSX.Element {
 							) : null}
 						</div>
 						<div className="main-bar-right">
-							{runState === "running" || paused ? (
-								<button
-									className={`icon-button ${paused ? "is-active" : ""}`}
-									aria-label={paused ? "继续任务" : "暂停任务"}
-									data-tooltip={paused ? "继续任务 (Ctrl+P)" : "暂停任务 (Ctrl+P)"}
-									onClick={togglePause}
-								>
-									{paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
-								</button>
-							) : null}
 							<button
 								className={`icon-button ${searchOpen ? "is-active" : ""}`}
 								aria-label="搜索对话"
