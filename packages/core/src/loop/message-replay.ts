@@ -78,9 +78,10 @@ export async function replayMessages(
 		}
 	}
 
+	const folded = foldCompacted(messages, seqs, records);
 	return {
-		messages: foldCompacted(messages, seqs, records),
-		seqs,
+		messages: folded.messages,
+		seqs: folded.seqs,
 		turns,
 		pendingCalls: [...pending.values()],
 		lastSeq: records.at(-1)?.seq ?? 0,
@@ -98,7 +99,7 @@ function foldCompacted(
 	messages: CanonicalMessage[],
 	seqs: number[],
 	records: readonly EventRecord[],
-): CanonicalMessage[] {
+): { messages: CanonicalMessage[]; seqs: number[] } {
 	let current = messages;
 	let currentSeqs = seqs;
 	for (const event of records) {
@@ -128,7 +129,7 @@ function foldCompacted(
 		current = keptMessages;
 		currentSeqs = keptSeqs;
 	}
-	return current;
+	return { messages: current, seqs: currentSeqs };
 }
 
 /**

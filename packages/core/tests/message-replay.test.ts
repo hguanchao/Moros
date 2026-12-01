@@ -38,6 +38,57 @@ function partsOf(message: CanonicalMessage | undefined): Array<{ type: string; t
 	return message.content;
 }
 
+describe("replayMessages 压缩折叠", () => {
+	function responseEvent(seq: number, text: string): EventRecord {
+		return {
+			seq,
+			ts: "2026-01-01T00:00:00.000Z",
+			type: "llm.response",
+			payload: { text, toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 }, stopReason: "stop" },
+		};
+	}
+
+	function compactionEvent(seq: number, fromSeq: number, toSeq: number, summary: string): EventRecord {
+		return {
+			seq,
+			ts: "2026-01-01T00:00:00.000Z",
+			type: "compaction.done",
+			payload: { fromSeq, toSeq, summaryChars: summary.length, summary },
+		};
+	}
+
+	it("折叠后摘要消息的 seq 与消息一一对应，并指向区间末条事件", async () => {
+		const records = [
+			inputEvent(1, "first", []),
+			responseEvent(2, "first answer"),
+			inputEvent(3, "second", []),
+			responseEvent(4, "second answer"),
+			compactionEvent(5, 1, 2, "summary of first turn"),
+		];
+		const replayed = await replayMessages(records);
+
+		expect(replayed.messages).toHaveLength(3);
+		expect(replayed.seqs).toHaveLength(3);
+		expect(replayed.messages[0]).toEqual({ role: "system", content: "Earlier conversation summary:\nsummary of first turn" });
+		expect(replayed.seqs).toEqual([2, 3, 4]);
+	});
+
+	it("二次压缩基于折叠后的 seq 定位区间", async () => {
+		const records = [
+			inputEvent(1, "first", []),
+			responseEvent(2, "first answer"),
+			inputEvent(3, "second", []),
+			responseEvent(4, "second answer"),
+			compactionEvent(5, 1, 2, "first summary"),
+			compactionEvent(6, 1, 4, "second summary"),
+		];
+		const replayed = await replayMessages(records);
+
+		expect(replayed.messages).toEqual([{ role: "system", content: "Earlier conversation summary:\nsecond summary" }]);
+		expect(replayed.seqs).toEqual([4]);
+	});
+});
+
 describe("replayMessages 图片预算", () => {
 	it("只加载预算内的历史图片，更旧的图片不解码", async () => {
 		const records = [
