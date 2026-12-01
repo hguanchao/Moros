@@ -166,7 +166,7 @@ export class DesktopHost {
 	#projectRoot: string | undefined;
 	#current: Session | undefined;
 	#sessions = new Map<string, Session>();
-	#subscriptions = new Map<string, () => void>();
+	#subscriptions = new Map<string, { readonly session: Session; readonly unsubscribe: () => void }>();
 	#createdSessionIds = new Set<string>();
 	#readOnlyIds = new Set<string>();
 	#metas: SessionMeta[] = [];
@@ -492,8 +492,10 @@ export class DesktopHost {
 			this.#push({ type: "session-pins", ids: this.#store.pinnedSessionIds() });
 			if (wasCurrent) {
 				const latest = this.#metas.filter((meta) => !meta.archived).at(-1);
-				if (latest !== undefined) await this.#activateSession(latest.id);
-				else this.#push({ type: "session-cleared", sessionId: deletedSessionId });
+				if (latest !== undefined) {
+					const context = await this.#activateSession(latest.id);
+					this.#push({ type: "session-activated", view: context.session });
+				} else this.#push({ type: "session-cleared", sessionId: deletedSessionId });
 			}
 		});
 	}
@@ -604,7 +606,8 @@ export class DesktopHost {
 		if (clearedId !== undefined) {
 			const latest = this.#metas.filter((meta) => !meta.archived).at(-1);
 			if (latest !== undefined) {
-				await this.#activateSession(latest.id);
+				const context = await this.#activateSession(latest.id);
+				this.#push({ type: "session-activated", view: context.session });
 			} else {
 				this.#push({ type: "session-cleared", sessionId: clearedId });
 			}
@@ -976,9 +979,11 @@ export class DesktopHost {
 	}
 
 	clearQueue(): void {
-		const affected = [...this.#queues.keys()];
-		this.#queues.clear();
-		for (const id of affected) this.#pushQueue(id);
+		// 队列按会话隔离；清空只影响当前会话，后台会话的排队消息不能被顺手丢弃。
+		const sessionId = this.#current?.meta.id;
+		if (sessionId === undefined) return;
+		this.#queues.delete(sessionId);
+		this.#pushQueue(sessionId);
 	}
 
 	respondApproval(id: string, decision: ApprovalDecision): void {
@@ -1392,19 +1397,19 @@ export class DesktopHost {
 					throw new DesktopSessionBusyError();
 				}
 				const mutationSession = leasedSession ?? session;
+				const cachedBefore = this.#sessions.get(sessionId);
 				await core.refreshSessionUnderLease(mutationSession);
 				if (mutationSession.meta.id !== sessionId) throw new Error("A full session ID is required");
 				const result = await operation(mutationSession);
-				// 刷新后的事件流句柄才是权威版本：替换缓存并重新挂订阅，避免旧句柄继续按过期 seq 追加。
-				if (this.#sessions.get(sessionId) !== mutationSession) {
-					const wasSubscribed = this.#subscriptions.has(sessionId);
-					if (this.#sessions.has(sessionId)) this.#sessions.set(sessionId, mutationSession);
-					if (this.#current?.meta.id === sessionId) this.#current = mutationSession;
-					if (wasSubscribed) {
-						this.#dropSubscription(sessionId);
-						this.#ensureSubscribed(mutationSession);
-					}
+				// 操作可能替换缓存句柄（归档恢复返回新 Session）；以缓存里的最新句柄为准。
+				const cachedAfter = this.#sessions.get(sessionId);
+				const authoritative = cachedAfter !== cachedBefore ? (cachedAfter ?? mutationSession) : mutationSession;
+				if (this.#sessions.has(sessionId) && cachedAfter === cachedBefore) {
+					this.#sessions.set(sessionId, authoritative);
 				}
+				if (this.#current?.meta.id === sessionId) this.#current = authoritative;
+				// ensureSubscribed 会识别句柄变化并重挂订阅，避免事件流换成新实例后丢事件。
+				if (this.#subscriptions.has(sessionId)) this.#ensureSubscribed(authoritative);
 				return result;
 			} finally {
 				if (!hadLease) await core.releaseSessionLease(sessionId);
@@ -1487,6 +1492,7 @@ export class DesktopHost {
 	async #openProject(input: string): Promise<ProjectSnapshot> {
 		const root = await assertProjectDirectory(input, this.#taskRoot);
 		const previousRoot = this.#projectRoot;
+		const previousSessionId = this.#current?.meta.id;
 		if (!(await this.#switchWorkspace(root))) return this.projectSnapshot();
 		try {
 			await this.#rememberProject(root);
@@ -1495,10 +1501,8 @@ export class DesktopHost {
 			if (latest !== undefined) return (await this.#activateSession(latest.id)).project;
 			return await this.projectSnapshot();
 		} catch (error) {
-			// 打开失败把视图退回原工作区；Core 与后台任务不动（不回滚也不销毁）。
-			if (previousRoot !== undefined && normalizeProjectRoot(previousRoot) !== normalizeProjectRoot(root)) {
-				await this.#switchWorkspace(previousRoot).catch(() => undefined);
-			}
+			// 打开失败把视图退回原工作区与原会话；Core 与后台任务不动（不回滚也不销毁）。
+			await this.#restoreWorkspaceState(previousRoot, previousSessionId);
 			throw error;
 		}
 	}
@@ -1655,28 +1659,51 @@ export class DesktopHost {
 		if (normalizeProjectRoot(candidate.meta.projectRoot) !== normalizeProjectRoot(root)) {
 			throw new DesktopWorkspaceError("invalid-project", "The session workspace directory changed");
 		}
-		await this.#switchWorkspace(root);
-		await this.#rememberProject(root);
-		const previous = this.#current;
-		const session = await this.#sessionFor(candidate.meta.id);
-		let context: SessionContext;
+		const previousRoot = this.#projectRoot;
+		const previousSessionId = this.#current?.meta.id;
+		let session: Session | undefined;
 		try {
+			await this.#switchWorkspace(root);
+			await this.#rememberProject(root);
+			const previous = this.#current;
+			session = await this.#sessionFor(candidate.meta.id);
 			await this.#acquireLease(session);
-			context = await this.#sessionContext(session);
+			const context = await this.#sessionContext(session);
+			if (previous !== undefined) {
+				await this.#discardIfEmpty(previous.meta.id);
+				await this.#releaseIfIdle(previous.meta.id);
+				this.#dropSubscriptionIfIdle(previous.meta.id);
+			}
+			this.#current = session;
+			this.#ensureSubscribed(session);
+			this.#push({ type: "project", project: context.project });
+			this.#push({ type: "session-view", view: context.session });
+			return context;
 		} catch (error) {
-			await this.#releaseIfIdle(session.meta.id);
+			if (session !== undefined) await this.#releaseIfIdle(session.meta.id);
+			// 切根或校验失败时回到原工作区与原会话，避免主进程与渲染层状态分叉。
+			await this.#restoreWorkspaceState(previousRoot, previousSessionId);
 			throw error;
 		}
-		if (previous !== undefined) {
-			await this.#discardIfEmpty(previous.meta.id);
-			await this.#releaseIfIdle(previous.meta.id);
-			this.#dropSubscriptionIfIdle(previous.meta.id);
+	}
+
+	/** 切换失败时把视图退回原工作区与原会话；二次失败只记日志，不覆盖原始错误。 */
+	async #restoreWorkspaceState(previousRoot: string | undefined, previousSessionId: string | undefined): Promise<void> {
+		if (
+			previousRoot !== undefined &&
+			(this.#projectRoot === undefined ||
+				normalizeProjectRoot(this.#projectRoot) !== normalizeProjectRoot(previousRoot))
+		) {
+			await this.#switchWorkspace(previousRoot).catch(() => undefined);
 		}
-		this.#current = session;
-		this.#ensureSubscribed(session);
-		this.#push({ type: "project", project: context.project });
-		this.#push({ type: "session-view", view: context.session });
-		return context;
+		const previous = previousSessionId === undefined ? undefined : this.#sessions.get(previousSessionId);
+		this.#current = previous;
+		if (previous === undefined) return;
+		try {
+			this.#push({ type: "session-view", view: await this.#buildView(previous) });
+		} catch (error) {
+			console.warn(`[moros] Could not restore the previous session view: ${messageOf(error)}`);
+		}
 	}
 
 	async #teardownProject(): Promise<void> {
@@ -1688,7 +1715,7 @@ export class DesktopHost {
 		}
 		this.#watcher?.close();
 		this.#watcher = undefined;
-		for (const unsubscribe of this.#subscriptions.values()) unsubscribe();
+		for (const entry of this.#subscriptions.values()) entry.unsubscribe();
 		this.#subscriptions.clear();
 		for (const timer of this.#streams.values()) {
 			if (timer.timer !== undefined) clearTimeout(timer.timer);
@@ -1956,13 +1983,19 @@ export class DesktopHost {
 
 	#ensureSubscribed(session: Session): void {
 		const id = session.meta.id;
-		if (this.#subscriptions.has(id)) return;
+		const existing = this.#subscriptions.get(id);
+		if (existing?.session === session) return;
+		// 同一会话可能换了事件流句柄（归档恢复、刷新后替换）；旧订阅收不到新句柄的事件。
+		if (existing !== undefined) {
+			existing.unsubscribe();
+			this.#subscriptions.delete(id);
+		}
 		const unsubscribe = this.#requiredCore().subscribeEvents(session, (event) => {
 			this.#flushSessionStreams(id);
 			this.#push({ type: "event", sessionId: id, event });
 			this.#observeEvent(id, event);
 		});
-		this.#subscriptions.set(id, unsubscribe);
+		this.#subscriptions.set(id, { session, unsubscribe });
 	}
 
 	#dropSubscriptionIfIdle(id: string): void {
@@ -1971,9 +2004,9 @@ export class DesktopHost {
 	}
 
 	#dropSubscription(id: string): void {
-		const unsubscribe = this.#subscriptions.get(id);
-		if (unsubscribe === undefined) return;
-		unsubscribe();
+		const entry = this.#subscriptions.get(id);
+		if (entry === undefined) return;
+		entry.unsubscribe();
 		this.#subscriptions.delete(id);
 	}
 

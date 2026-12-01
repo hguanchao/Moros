@@ -685,4 +685,20 @@ describe("session-view 运行状态", () => {
 		});
 		expect(state.runStates[SESSION.meta.id]).toBe("paused");
 	});
+
+	it("session-activated 无视旧 current 直接切换并保留暂停态", () => {
+		const activated: SessionView = {
+			...SESSION,
+			meta: { ...SESSION.meta, id: "activated-session" },
+			running: true,
+			live: { ...SESSION.live, running: true, paused: true },
+		};
+		const state = reducer(activeState(), {
+			type: "push",
+			message: { type: "session-activated", view: activated },
+		});
+		expect(state.current?.meta.id).toBe("activated-session");
+		expect(state.runStates["activated-session"]).toBe("paused");
+		expect(state.history.at(-1)).toEqual({ type: "session", sessionId: "activated-session" });
+	});
 });

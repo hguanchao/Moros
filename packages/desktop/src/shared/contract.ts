@@ -486,6 +486,8 @@ export type PushMessage =
 	| { readonly type: "session-pins"; readonly ids: readonly string[] }
 	| { readonly type: "sidebar-width"; readonly width: number }
 	| { readonly type: "session-view"; readonly view: SessionView }
+	/** 宿主主动切换当前会话（如删除当前会话后激活下一条）；渲染层必须无视旧 current id 直接应用。 */
+	| { readonly type: "session-activated"; readonly view: SessionView }
 	| { readonly type: "session-cleared"; readonly sessionId: string }
 	| { readonly type: "sessions-changed" }
 	| { readonly type: "workspace"; readonly paths: readonly string[] }

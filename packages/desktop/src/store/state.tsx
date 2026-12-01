@@ -682,6 +682,20 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 				},
 			};
 		}
+		case "session-activated": {
+			// 删除当前会话后宿主会主动激活下一条；渲染层 current 还是已删除 id，
+			// 不能走 session-view 的“只刷新当前会话”分支。
+			return {
+				...selectSession(state, message.view),
+				draftGeneration: state.draftGeneration + 1,
+				draftWorkspace: undefined,
+				runStates: {
+					...state.runStates,
+					[message.view.meta.id]: message.view.live.paused ? "paused" : message.view.running ? "running" : "idle",
+				},
+				...pushHistory(state, { type: "session", sessionId: message.view.meta.id }),
+			};
+		}
 		case "sessions-changed":
 			return { ...state, sessionsVersion: state.sessionsVersion + 1 };
 		case "workspace":

@@ -217,6 +217,30 @@ describe("DesktopHost initialization", () => {
 		await input.core.releaseSessionLease(session.meta.id);
 	});
 
+	it("跨项目激活失败时恢复原工作区与原会话，并释放失败会话租约", async () => {
+		const input = await fixture();
+		const rootA = await projectDirectory(input, "project-a");
+		const rootB = await projectDirectory(input, "project-b");
+		const sessionA = await savedSession(input.core, rootA, "alpha");
+		const sessionB = await savedSession(input.core, rootB, "beta");
+		const { host, messages } = await openHost(input);
+		await host.initialize();
+		const opened = await host.openProject(rootA);
+		expect(opened.session?.meta.id).toBe(sessionA.meta.id);
+
+		vi.spyOn(Core.prototype, "getSessionMetrics").mockRejectedValueOnce(new Error("metrics unavailable"));
+		await expect(host.openProject(rootB)).rejects.toThrow("metrics unavailable");
+
+		expect(host.workspaceRoot()).toBe(rootA);
+		expect(host.liveState().sessionId).toBe(sessionA.meta.id);
+		const views = messages.filter((message) => message.type === "session-view");
+		expect(views.at(-1)).toMatchObject({ view: { meta: { id: sessionA.meta.id } } });
+		// 失败会话的租约已释放，其他窗口仍能加锁。
+		const leased = await input.core.openSession(sessionB.meta.id);
+		await input.core.acquireSessionLease(leased);
+		await input.core.releaseSessionLease(sessionB.meta.id);
+	});
+
 	it("最近目录已不存在时安全回到 tasks，不弹 picker", async () => {
 		const input = await fixture();
 		await (await DesktopStore.open(input.userDataDir)).rememberProject(join(input.directory, "missing"));
@@ -464,6 +488,23 @@ describe("DesktopHost explicit session ownership", () => {
 			archived.meta.id,
 		]);
 		expect(messages).toContainEqual({ type: "session-cleared", sessionId: current.session.meta.id });
+	});
+
+	it("删除当前会话且仍有其它会话时推送 session-activated", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		const initial = await host.initialize();
+		const first = await savedSession(input.core, initial.taskRoot, "first");
+		const second = await savedSession(input.core, initial.taskRoot, "second");
+		await host.activateSession(second.meta.id);
+
+		const result = await host.deleteSessions([second.meta.id]);
+
+		expect(result.deleted).toEqual([second.meta.id]);
+		const activated = messages.filter((message) => message.type === "session-activated");
+		expect(activated).toHaveLength(1);
+		expect(activated[0]).toMatchObject({ view: { meta: { id: first.meta.id } } });
+		expect(host.liveState().sessionId).toBe(first.meta.id);
 	});
 
 	it("草稿选项在返回前生效且不修改 Core 全局默认配置", async () => {
