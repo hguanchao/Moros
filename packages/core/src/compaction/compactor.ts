@@ -10,6 +10,8 @@ export interface CompactionOptions {
 export interface CompactionResult {
 	messages: CanonicalMessage[];
 	compacted: boolean;
+	/** 与 messages 一一对应的事件 seq；调用方传入的 eventSeqs 与 messages 不等长时缺省。 */
+	seqs?: number[];
 	/** 压缩前的估算 token 数 */
 	tokensBefore?: number;
 	/** 压缩后的估算 token 数 */
@@ -90,25 +92,35 @@ export class ContextCompactor {
 			await this.#events.append({ type: "error", payload: { kind: "compaction", message, recoverable: true } });
 		}
 
+		const compactedSeqs = eventSeqs.slice(0, firstRecent);
 		let result: CanonicalMessage[];
+		let resultSeqs: number[] | undefined;
 		let folded: string;
+		// seq 只在调用方传入了与 messages 等长的映射时才可用，避免错位写进 compaction.done
+		const seqsAligned = eventSeqs.length === messages.length;
 		if (summary?.trim()) {
 			folded = summary.trim();
 			result = [{ role: "system", content: `Earlier conversation summary:\n${folded}` }, ...recentMessages];
+			resultSeqs = seqsAligned ? [compactedSeqs.at(-1) ?? 0, ...eventSeqs.slice(firstRecent)] : undefined;
 		} else {
 			// 摘要失败时丢弃最旧消息保底；用固定说明作为折叠文本，重放时同样按它折叠
 			folded = "Earlier messages were dropped to fit the context window.";
 			const retained = [...recentMessages];
+			const retainedSeqs = seqsAligned ? eventSeqs.slice(firstRecent) : undefined;
 			let retainedTokens = recentTokens;
-			while (retained.length > 1 && retainedTokens > keepTokens) retainedTokens -= estimateTokens([retained.shift()!]);
+			while (retained.length > 1 && retainedTokens > keepTokens) {
+				retainedTokens -= estimateTokens([retained.shift()!]);
+				retainedSeqs?.shift();
+			}
 			// 二次收窄同样不能从 tool 结果开头
 			while (retained.length > 0 && retained[0]?.role === "tool") {
 				retained.shift();
+				retainedSeqs?.shift();
 				retainedTokens = estimateTokens(retained);
 			}
 			result = retained;
+			resultSeqs = retainedSeqs;
 		}
-		const compactedSeqs = eventSeqs.slice(0, firstRecent);
 		await this.#events.append({
 			type: "compaction.done",
 			payload: {
@@ -121,6 +133,7 @@ export class ContextCompactor {
 		});
 		return {
 			messages: result,
+			...(resultSeqs === undefined ? {} : { seqs: resultSeqs }),
 			compacted: true,
 			tokensBefore: currentTokens,
 			tokensAfter: estimateTokens(result),

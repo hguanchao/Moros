@@ -65,6 +65,8 @@ export class AgentLoop {
 	#pendingCalls: Array<{ corr: string; invocation: ToolInvocation }> = [];
 	#consecutiveFailures = 0;
 	#turns = 0;
+	/** 本次 run() 的模型请求步数；maxTurns 只限制单回合，不累计历史。 */
+	#runTurns = 0;
 
 	constructor(options: LoopOptions) {
 		this.#options = options;
@@ -117,6 +119,9 @@ export class AgentLoop {
 		const { events } = this.#options;
 		await this.#restoreContext();
 		if (text || images.length > 0) {
+			// 上一回合可能因中止/触顶留下未执行的 toolCalls；先补齐取消结果，
+			// 否则新请求会带着悬空 tool_use，供应商直接 400。
+			await this.#settlePendingCalls("Tool call was cancelled before execution.");
 			const userMessage = await createUserMessage(text, images, this.#options.loadImage);
 			const userEvent = await events.append({
 				type: "user.input",
@@ -124,13 +129,13 @@ export class AgentLoop {
 			});
 			this.#messages.push(userMessage);
 			this.#messageSeqs.push(userEvent.seq);
-			this.#pendingCalls = [];
 		}
 
 		while (!this.#abort.signal.aborted) {
 			await this.#checkpoint();
 			if (this.#abort.signal.aborted) break;
-			if (this.#options.maxTurns > 0 && this.#turns >= this.#options.maxTurns) {
+			if (this.#options.maxTurns > 0 && this.#runTurns >= this.#options.maxTurns) {
+				await this.#settlePendingCalls("Tool call was cancelled: turn limit reached.");
 				await events.append({ type: "breakpoint.paused", payload: { reason: "turn-limit" } });
 				return { messages: this.#messages, turns: this.#turns, paused: true };
 			}
@@ -138,6 +143,7 @@ export class AgentLoop {
 			if (this.#pendingCalls.length > 0) {
 				const toolResult = await this.#executePendingTools();
 				if (toolResult.paused || this.#abort.signal.aborted) {
+					await this.#settlePendingCalls("Tool call was cancelled.");
 					return { messages: this.#messages, turns: this.#turns, paused: true };
 				}
 				continue;
@@ -146,19 +152,22 @@ export class AgentLoop {
 			// 图片按「最近优先」裁剪后再发请求：常驻消息与请求体都只保留预算内的 Base64，
 			// 旧图替换为文本占位。数组长度与顺序不变，#messageSeqs 的对应关系不受影响。
 			this.#messages = applyImageBudget(this.#messages);
-			const compactedMessages = this.#options.compactor
-				? (
-						await this.#options.compactor.compact(
-							this.#messages,
-							this.#options.contextWindow,
-							this.#abort.signal,
-							this.#messageSeqs,
-						)
-					).messages
-				: this.#messages;
+			if (this.#options.compactor) {
+				const compacted = await this.#options.compactor.compact(
+					this.#messages,
+					this.#options.contextWindow,
+					this.#abort.signal,
+					this.#messageSeqs,
+				);
+				// 压缩结果必须回写：否则下一轮仍按完整历史判断阈值，每回合重复摘要。
+				if (compacted.compacted) {
+					this.#messages = compacted.messages;
+					if (compacted.seqs !== undefined) this.#messageSeqs = compacted.seqs;
+				}
+			}
 			const inputMessages = this.#options.systemMessage
-				? [{ role: "system" as const, content: this.#options.systemMessage }, ...compactedMessages]
-				: compactedMessages;
+				? [{ role: "system" as const, content: this.#options.systemMessage }, ...this.#messages]
+				: this.#messages;
 			const corr = (this.#options.createId ?? randomUUID)();
 			const request = { ...this.#options.request, messages: inputMessages };
 			await events.append({
@@ -190,6 +199,7 @@ export class AgentLoop {
 			}
 
 			this.#turns += 1;
+			this.#runTurns += 1;
 			await this.#recordResponse(response, corr);
 			if (response.toolCalls.length === 0) break;
 			this.#pendingCalls = response.toolCalls.map((call) => ({
@@ -197,7 +207,35 @@ export class AgentLoop {
 				invocation: { id: call.id, name: call.name, arguments: call.arguments },
 			}));
 		}
+		if (this.#abort.signal.aborted) await this.#settlePendingCalls("Tool call was cancelled.");
 		return { messages: this.#messages, turns: this.#turns, paused: this.#paused };
+	}
+
+	/**
+	 * 为尚未执行的工具调用补一条取消结果。
+	 *
+	 * 模型响应里的 toolCalls 必须与 tool 消息成对出现；中止或触顶后直接丢弃会让
+	 * 下一次重放发出悬空 tool_use，Anthropic 与 Chat Completions 都会返回 400。
+	 */
+	async #settlePendingCalls(reason: string): Promise<void> {
+		if (this.#pendingCalls.length === 0) return;
+		const pending = this.#pendingCalls;
+		this.#pendingCalls = [];
+		for (const call of pending) {
+			const event = await this.#options.events.append({
+				type: "tool.result",
+				corr: call.corr,
+				payload: {
+					tool: call.invocation.name,
+					result: reason,
+					isError: true,
+					elapsedMs: 0,
+					toolCallId: call.invocation.id,
+				},
+			});
+			this.#messages.push({ role: "tool", toolCallId: call.invocation.id, content: reason, isError: true });
+			this.#messageSeqs.push(event.seq);
+		}
 	}
 
 	async #executePendingTools(): Promise<{ paused: boolean }> {
