@@ -205,11 +205,15 @@ const SECTION_KEYS = {
 		theme: ["theme"],
 		notify: ["notify"],
 		fontSize: ["fontSize", "font_size"],
-		fontFamily: ["fontFamily", "font_family"],
 		workStepDetail: ["workStepDetail", "work_step_detail"],
 		collapseTiming: ["collapseTiming", "collapse_timing"],
 		collapsedReplies: ["collapsedReplies", "collapsed_replies"],
 		codeWorkspace: ["codeWorkspace", "code_workspace"],
+		codeThemeLight: ["codeThemeLight", "code_theme_light"],
+		codeThemeDark: ["codeThemeDark", "code_theme_dark"],
+		codeLineNumbers: ["codeLineNumbers", "code_line_numbers"],
+		codeWrap: ["codeWrap", "code_wrap"],
+		codeFontSize: ["codeFontSize", "code_font_size"],
 	},
 } as const;
 
@@ -221,7 +225,9 @@ export interface ScalarSettingsPatch {
 	readonly model?: string | undefined;
 	readonly reasoningEffort?: string | undefined;
 	readonly approval?: string | undefined;
+	readonly clientIdentity?: string | null | undefined;
 	readonly shellPath?: string | null | undefined;
+	readonly proxyMode?: string | null | undefined;
 	readonly httpProxy?: string | null | undefined;
 }
 
@@ -230,7 +236,9 @@ const SCALAR_KEYS: Readonly<Record<keyof ScalarSettingsPatch, readonly string[]>
 	model: ["model"],
 	reasoningEffort: ["reasoning_effort", "reasoningEffort"],
 	approval: ["approval"],
+	clientIdentity: ["client_identity", "clientIdentity"],
 	shellPath: ["shell_path", "shellPath"],
+	proxyMode: ["proxy_mode", "proxyMode"],
 	httpProxy: ["http_proxy", "httpProxy"],
 };
 
@@ -239,7 +247,9 @@ const SCALAR_CANONICAL: Readonly<Record<keyof ScalarSettingsPatch, string>> = {
 	model: "model",
 	reasoningEffort: "reasoning_effort",
 	approval: "approval",
+	clientIdentity: "client_identity",
 	shellPath: "shell_path",
+	proxyMode: "proxy_mode",
 	httpProxy: "http_proxy",
 };
 
@@ -396,11 +406,15 @@ const SECTION_CANONICAL: Readonly<Record<SectionName, Readonly<Record<string, st
 		theme: "theme",
 		notify: "notify",
 		fontSize: "font_size",
-		fontFamily: "font_family",
 		workStepDetail: "work_step_detail",
 		collapseTiming: "collapse_timing",
 		collapsedReplies: "collapsed_replies",
 		codeWorkspace: "code_workspace",
+		codeThemeLight: "code_theme_light",
+		codeThemeDark: "code_theme_dark",
+		codeLineNumbers: "code_line_numbers",
+		codeWrap: "code_wrap",
+		codeFontSize: "code_font_size",
 	},
 };
 

@@ -49,6 +49,13 @@ type SessionState = z.infer<typeof SessionStateSchema>;
 
 export type SessionMeta = z.infer<typeof SessionMetaSchema>;
 
+export class SessionNotArchivedError extends Error {
+	constructor() {
+		super("会话已不在归档状态");
+		this.name = "SessionNotArchivedError";
+	}
+}
+
 /** 会话目录内的事件流文件名；会话元数据的唯一来源是这里的事件。 */
 const STREAM_FILENAME = "stream.jsonl";
 /** 改名/归档的列表投影文件名；缺失时回退到事件流派生。 */
@@ -61,14 +68,23 @@ const TAIL_WINDOW_BYTES = 8 * 1024;
 /** 管理单个会话的元数据视图与事件追加入口。 */
 export class Session {
 	readonly events: EventStore;
-	readonly meta: SessionMeta;
+	#meta: SessionMeta;
 	/** 会话目录：附件、报告等边车文件都放在该目录下。 */
 	readonly directory: string;
 
 	constructor(meta: SessionMeta, events: EventStore, directory: string) {
-		this.meta = meta;
+		this.#meta = meta;
 		this.events = events;
 		this.directory = directory;
+	}
+
+	get meta(): SessionMeta {
+		return this.#meta;
+	}
+
+	/** @internal Refresh the snapshot after rereading the event stream under its lease. */
+	refreshMeta(meta: SessionMeta): void {
+		this.#meta = meta;
 	}
 
 	/** 追加一个通过 schema 校验的领域事件。 */
@@ -154,6 +170,18 @@ export class SessionManager {
 		return new Session(meta, events, directory);
 	}
 
+	/** Open a session handle without loading or repairing its event stream. */
+	async openForMutation(id: string): Promise<Session> {
+		const directory = await this.#locateSessionDirectory(id);
+		const meta = await this.#tryReadMeta(directory, id);
+		if (meta === undefined) throw new Error("Session metadata is unavailable");
+		return new Session(meta, this.#createEventStore(directory), directory);
+	}
+
+	async resolveIdForMutation(spec: string): Promise<string> {
+		return this.resolveId(spec);
+	}
+
 	/**
 	 * 修改会话标题：追加 `session.renamed` 事件并更新列表投影。
 	 * @param session 目标会话。
@@ -163,8 +191,9 @@ export class SessionManager {
 	async rename(session: Session, title: string): Promise<void> {
 		const clean = firstLine(sanitizeSessionTitle(title)).replace(/\s+/g, " ");
 		if (clean.length === 0) throw new Error("Session title must not be empty");
-		await session.append({ type: "session.renamed", payload: { title: clean } });
+		const event = await session.append({ type: "session.renamed", payload: { title: clean } });
 		await this.#writeState(session.directory, { title: clean });
+		session.refreshMeta({ ...session.meta, title: clean, updatedAt: event.ts });
 	}
 
 	/**
@@ -203,8 +232,15 @@ export class SessionManager {
 	 * @param archived 是否归档。
 	 */
 	async archive(session: Session, archived: boolean): Promise<void> {
-		await session.append({ type: "session.archived", payload: { archived } });
+		const event = await session.append({ type: "session.archived", payload: { archived } });
 		await this.#writeState(session.directory, { archived });
+		session.refreshMeta({ ...session.meta, archived, updatedAt: event.ts });
+	}
+
+	/** Refresh one session snapshot from its event stream while the caller holds its lease. */
+	async refresh(session: Session): Promise<void> {
+		const events = await session.events.reload();
+		session.refreshMeta(deriveSessionMeta(session.meta.id, events));
 	}
 
 	/**

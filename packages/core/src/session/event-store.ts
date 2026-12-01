@@ -37,6 +37,20 @@ export class EventStore {
 		return this.#events;
 	}
 
+	/** Reload the stream while preserving listeners; callers must hold its session lease. */
+	async reload(): Promise<readonly EventRecord[]> {
+		const operation = this.#pending.then(async () => {
+			this.#events = [];
+			this.#loaded = undefined;
+			return this.load();
+		});
+		this.#pending = operation.then(
+			() => undefined,
+			() => undefined,
+		);
+		return operation;
+	}
+
 	async #loadFromDisk(): Promise<void> {
 		await mkdir(dirname(this.#path), { recursive: true });
 		let bytes: Buffer;

@@ -20,6 +20,8 @@ export interface ModelRequest {
 	model: string;
 	api: "anthropic-messages" | "chat-completions" | "responses";
 	baseUrl: string;
+	/** 网络代理模式：direct 强制直连（忽略环境变量）；缺省沿用 httpProxy 有无的旧行为。 */
+	proxyMode?: "system" | "direct" | "manual";
 	httpProxy?: string;
 	apiKey: string;
 	headers?: Record<string, string>;

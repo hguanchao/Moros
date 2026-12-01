@@ -24,7 +24,7 @@ import {
 } from "./config/model-discovery.ts";
 import { parseModelRef } from "./config/model-ref.ts";
 import { resolveActiveProvider, type ResolvedProvider } from "./config/resolve-providers.ts";
-import { redactSecrets, runSecretCommand } from "./config/secrets.ts";
+import { resolveSecret, redactSecrets, runSecretCommand } from "./config/secrets.ts";
 import {
 	parseProvidersFile,
 	type AppConfig,
@@ -57,6 +57,7 @@ import type {
 	ToolContext,
 	ToolResult,
 } from "./harness/types.ts";
+import { CLIENT_IDENTITIES } from "./llm/client-identity.ts";
 import { LlmClient } from "./llm/client.ts";
 import { MAX_IMAGE_BYTES_PER_REQUEST, MAX_IMAGES_PER_REQUEST, formatImageBytes } from "./llm/image-limits.ts";
 import { validateMcpServerDraft, type McpServerDraft } from "./mcp/config.ts";
@@ -65,13 +66,14 @@ import type { McpServerConfig, McpStatus } from "./mcp/types.ts";
 import { VERSION } from "./version.ts";
 import { AgentLoop, type LoopResult } from "./loop/agent-loop.ts";
 import { replayMessages } from "./loop/message-replay.ts";
-import { Session, SessionManager, type SessionMeta } from "./session/session-manager.ts";
+import { Session, SessionManager, SessionNotArchivedError, type SessionMeta } from "./session/session-manager.ts";
 import { SessionLease } from "./session/session-lease.ts";
 import { AttachmentStore } from "./session/attachment-store.ts";
 import { prepareImageBuffer, prepareImageFile, type SessionImageInput } from "./session/image-file.ts";
 import { prepareImageUrl as prepareImageFromUrl } from "./session/image-url.ts";
 import { renderSessionExport, type SessionExportFormat, type SessionExportResult } from "./session/session-export.ts";
 import { createTitleGenerator } from "./session/title-generator.ts";
+import { readUserInstructions, writeUserInstructions, type UserInstructionsSnapshot } from "./instructions.ts";
 import { resolveSandboxPath } from "./harness/path-sandbox.ts";
 import { createCommandReviewer } from "./review.ts";
 export type { SessionExportFormat, SessionExportResult } from "./session/session-export.ts";
@@ -351,6 +353,15 @@ export class Core {
 	readonly #sessionPlans = new Map<string, boolean>();
 	/** 当前实例持有的会话租约；存 Promise 让同一实例的并发获取也串行。 */
 	readonly #sessionLeases = new Map<string, Promise<SessionLease>>();
+	/** 每个租约对应的事件流句柄；同一 Core 内写操作必须复用该实例。 */
+	readonly #sessionLeaseSessions = new Map<string, Session>();
+	/** 同一 Core 内归档、恢复和删除按会话串行。 */
+	readonly #sessionManagementQueues = new Map<string, Promise<void>>();
+	readonly #sessionManagementActive = new Set<string>();
+	/** runSession 的准备阶段也算活跃，避免尚未创建 AgentLoop 时删除会话。 */
+	readonly #sessionRuns = new Set<string>();
+	/** 同一 Core 实例内串行保存全局用户指令，避免两个设置页互相覆盖。 */
+	#userInstructionsWrite: Promise<void> = Promise.resolve();
 	/** 每个项目一份 MCP 连接管理；键是归一化项目根。 */
 	readonly #mcpManagers = new Map<string, McpManager>();
 	#disposed = false;
@@ -419,6 +430,43 @@ export class Core {
 		return session;
 	}
 
+	/** Resolve a full session ID or unique prefix without reading the event stream. */
+	async resolveSessionId(sessionSpec: string): Promise<string> {
+		return this.#sessions.resolveIdForMutation(sessionSpec);
+	}
+
+	/** Open an exact session ID without loading or repairing its event stream. */
+	async openSessionForMutation(sessionId: string): Promise<Session> {
+		const session = await this.#sessions.openForMutation(sessionId);
+		if (session.meta.id !== sessionId) throw new Error("A full session ID is required");
+		return session;
+	}
+
+	/** Refresh a session snapshot from disk while its write lease is held by this Core. */
+	async refreshSessionUnderLease(session: Session): Promise<void> {
+		if (!this.#sessionLeases.has(session.meta.id)) throw new Error("Session lease is required");
+		await this.#sessions.refresh(session);
+	}
+
+	/** Read the editable user-level instructions file for the current Core home directory. */
+	async getUserInstructions(): Promise<UserInstructionsSnapshot> {
+		return readUserInstructions(this.#homeDir);
+	}
+
+	/** Save user-level instructions if the previously read revision still matches. */
+	async saveUserInstructions(content: string, expectedRevision: string | null): Promise<UserInstructionsSnapshot> {
+		let result!: UserInstructionsSnapshot;
+		const operation = this.#userInstructionsWrite.then(async () => {
+			result = await writeUserInstructions(this.#homeDir, content, expectedRevision);
+		});
+		this.#userInstructionsWrite = operation.then(
+			() => undefined,
+			() => undefined,
+		);
+		await operation;
+		return result;
+	}
+
 	/**
 	 * 从事件流折叠最近一次真实请求的路由，恢复会话级模型与推理档位覆盖。
 	 *
@@ -464,10 +512,12 @@ export class Core {
 			...(options.force ? { force: true } : {}),
 		});
 		this.#sessionLeases.set(id, pending);
+		this.#sessionLeaseSessions.set(id, session);
 		try {
 			await pending;
 		} catch (error) {
 			this.#sessionLeases.delete(id);
+			this.#sessionLeaseSessions.delete(id);
 			throw error;
 		}
 	}
@@ -477,8 +527,14 @@ export class Core {
 		const pending = this.#sessionLeases.get(sessionId);
 		if (!pending) return;
 		this.#sessionLeases.delete(sessionId);
+		this.#sessionLeaseSessions.delete(sessionId);
 		const lease = await pending.catch(() => undefined);
 		await lease?.release();
+	}
+
+	/** Return the event-stream handle bound to a lease owned by this Core, if any. */
+	getSessionLeaseSession(sessionId: string): Session | undefined {
+		return this.#sessionLeaseSessions.get(sessionId);
 	}
 
 	/** 当前实例是否持有该会话租约。 */
@@ -565,6 +621,33 @@ export class Core {
 		return this.#sessions.list(projectRoot);
 	}
 
+	/** List archived sessions across all project roots, filtering before applying pagination. */
+	async listArchivedSessionsPage(
+		options: {
+			cursor?: number;
+			limit?: number;
+			query?: string;
+			projectRoot?: string;
+		} = {},
+	): Promise<{ items: readonly SessionMeta[]; projects: readonly string[]; nextCursor?: number }> {
+		const archived = (await this.#sessions.list()).filter((meta) => meta.archived);
+		const projects = [...new Set(archived.map((meta) => meta.projectRoot))].sort((left, right) =>
+			left.localeCompare(right),
+		);
+		const query = options.query?.trim().toLocaleLowerCase() ?? "";
+		const normalizedProject =
+			options.projectRoot === undefined ? undefined : normalizeProjectRoot(resolve(options.projectRoot));
+		const filtered = archived
+			.filter((meta) => normalizedProject === undefined || normalizeProjectRoot(meta.projectRoot) === normalizedProject)
+			.filter((meta) => query.length === 0 || meta.title.toLocaleLowerCase().includes(query))
+			.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id));
+		const limit = Math.min(Math.max(options.limit ?? 50, 1), 100);
+		const offset = Math.max(0, options.cursor ?? 0);
+		const items = filtered.slice(offset, offset + limit);
+		const next = offset + items.length;
+		return { items, projects, ...(next < filtered.length ? { nextCursor: next } : {}) };
+	}
+
 	/**
 	 * 分页列出会话：按最后活动时间倒序，支持关键词与归档过滤。
 	 * @param projectRoot 工作区根目录。
@@ -591,12 +674,80 @@ export class Core {
 	 * @throws 标题为空或会话被其他窗口占用时抛出错误。
 	 */
 	async renameSession(session: Session, title: string): Promise<void> {
-		await this.#withSessionLease(session, () => this.#sessions.rename(session, title));
+		await this.#withSessionManagement(session.meta.id, async (current) => {
+			await this.#sessions.rename(current, title);
+		});
 	}
 
 	/** 归档或取消归档会话。 */
 	async archiveSession(session: Session, archived: boolean): Promise<void> {
-		await this.#withSessionLease(session, () => this.#sessions.archive(session, archived));
+		await this.#withSessionManagement(session.meta.id, async (current) => {
+			await this.#sessions.archive(current, archived);
+		});
+	}
+
+	/** Restore an archived session after verifying its event-derived state under the write lease. */
+	async restoreArchivedSession(sessionSpec: string): Promise<Session> {
+		const sessionId = await this.#sessions.resolveIdForMutation(sessionSpec);
+		return this.#withSessionManagement(sessionId, async (session) => {
+			if (!session.meta.archived) throw new SessionNotArchivedError();
+			await this.#sessions.archive(session, false);
+			return session;
+		});
+	}
+
+	/** Delete a session only if it remains archived while the session lease is held. */
+	async deleteArchivedSession(sessionSpec: string): Promise<Session> {
+		const sessionId = await this.#sessions.resolveIdForMutation(sessionSpec);
+		const session = await this.#withSessionManagement(sessionId, async (current) => {
+			if (!current.meta.archived) throw new SessionNotArchivedError();
+			await this.#sessions.delete(sessionId);
+			this.#sessionApprovedScopes.delete(sessionId);
+			return current;
+		});
+		await this.releaseSessionLease(sessionId);
+		return session;
+	}
+
+	async #withSessionManagement<T>(
+		sessionId: string,
+		operation: (session: Session) => Promise<T>,
+		options: { force?: boolean } = {},
+	): Promise<T> {
+		const previous = this.#sessionManagementQueues.get(sessionId) ?? Promise.resolve();
+		let release!: () => void;
+		const queued = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const tail = previous.then(() => queued);
+		this.#sessionManagementQueues.set(sessionId, tail);
+		await previous.catch(() => undefined);
+		try {
+			if (this.#sessionRuns.has(sessionId) || this.#sessionLoops.has(sessionId)) {
+				throw new Error("Session has an active run");
+			}
+			this.#sessionManagementActive.add(sessionId);
+			try {
+				const existingLease = this.#sessionLeases.has(sessionId);
+				const session = this.#sessionLeaseSessions.get(sessionId) ?? (await this.#sessions.openForMutation(sessionId));
+				if (session.meta.id !== sessionId) throw new Error("A full session ID is required");
+				if (!existingLease) await this.acquireSessionLease(session, options);
+				try {
+					if (this.#sessionRuns.has(sessionId) || this.#sessionLoops.has(sessionId)) {
+						throw new Error("Session has an active run");
+					}
+					await this.#sessions.refresh(session);
+					return await operation(session);
+				} finally {
+					if (!existingLease) await this.releaseSessionLease(sessionId);
+				}
+			} finally {
+				this.#sessionManagementActive.delete(sessionId);
+			}
+		} finally {
+			release();
+			if (this.#sessionManagementQueues.get(sessionId) === tail) this.#sessionManagementQueues.delete(sessionId);
+		}
 	}
 
 	/**
@@ -613,12 +764,14 @@ export class Core {
 		const failed: { id: string; error: string }[] = [];
 		for (const id of sessionIds) {
 			try {
-				if (this.#sessionLoops.has(id)) throw new Error(`Session ${id} has an active run`);
-				const session = await this.#sessions.open(id);
-				if (options.force) await this.acquireSessionLease(session, { force: true });
-				await this.#withSessionLease(session, () => this.#sessions.delete(id));
-				await this.releaseSessionLease(id);
-				this.#sessionApprovedScopes.delete(id);
+				await this.#withSessionManagement(
+					id,
+					async () => {
+						await this.#sessions.delete(id);
+						this.#sessionApprovedScopes.delete(id);
+					},
+					options,
+				);
 				deleted.push(id);
 			} catch (error) {
 				failed.push({ id, error: error instanceof Error ? error.message : String(error) });
@@ -634,9 +787,7 @@ export class Core {
 	 * @throws 会话不存在或事件流损坏（seq 不连续）时抛出错误。
 	 */
 	async discardEmptySession(sessionId: string): Promise<boolean> {
-		if (this.#sessionLoops.has(sessionId)) return false;
-		const session = await this.#sessions.open(sessionId);
-		return this.#withSessionLease(session, async () => {
+		return this.#withSessionManagement(sessionId, async (session) => {
 			const events = await session.events.read();
 			// 模式切换不算对话活动；改名/归档是用户显式动作，保留会话。
 			const hasActivity = events.some((event) => !["session.created", "mode.switched"].includes(event.type));
@@ -652,12 +803,11 @@ export class Core {
 	 * @throws 会话不存在或仍有活跃运行时抛出错误。
 	 */
 	async deleteSession(sessionId: string): Promise<void> {
-		if (this.#sessionLoops.has(sessionId)) throw new Error(`Session ${sessionId} has an active run`);
-		const session = await this.#sessions.open(sessionId);
-		await this.#withSessionLease(session, async () => {
+		await this.#withSessionManagement(sessionId, async () => {
 			await this.#sessions.delete(sessionId);
 			this.#sessionApprovedScopes.delete(sessionId);
 		});
+		await this.releaseSessionLease(sessionId);
 	}
 
 	/**
@@ -1011,6 +1161,16 @@ export class Core {
 			}
 		}
 		const client = this.#createLlmClient({ maxRetries: 0, maxDelayMs: 0 });
+		// 测试请求与实际对话保持一致：带上全局客户端标识与所测供应商的 headers。
+		const loaded = await this.#getConfig("");
+		const providerHeaders: Record<string, string> = {};
+		const provider = input.providerName === undefined ? undefined : loaded.providers.providers[input.providerName];
+		for (const [name, value] of Object.entries(provider?.headers ?? {})) {
+			providerHeaders[name] = await resolveSecret(value, {
+				runCommand: runSecretCommand,
+				...(this.#options.env ? { env: this.#options.env } : {}),
+			});
+		}
 		try {
 			const response = await client.complete({
 				provider: input.providerName ?? "test",
@@ -1019,6 +1179,7 @@ export class Core {
 				baseUrl: input.baseUrl,
 				...(input.httpProxy ? { httpProxy: input.httpProxy } : {}),
 				apiKey,
+				...requestClientHeaders(providerHeaders, loaded.config.clientIdentity),
 				...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
 				maxTokens: 16,
 				reasoningEffort: "off",
@@ -1371,9 +1532,11 @@ export class Core {
 			model: active.modelId,
 			api: active.api,
 			baseUrl: active.baseUrl,
-			...(config.httpProxy ? { httpProxy: config.httpProxy } : {}),
+			// 手动模式缺地址时按直连处理，避免意外回退到系统代理。
+			proxyMode: config.proxyMode === "manual" && config.httpProxy === undefined ? "direct" : config.proxyMode,
+			...(config.proxyMode === "manual" && config.httpProxy ? { httpProxy: config.httpProxy } : {}),
 			apiKey: active.apiKey,
-			...(Object.keys(active.headers).length > 0 ? { headers: active.headers } : {}),
+			...requestClientHeaders(active.headers, config.clientIdentity),
 			timeoutMs: active.timeoutMs,
 			streamIdleTimeoutSec: config.limits.streamIdleTimeoutSec,
 			maxTokens: overrides.maxTokens ?? active.maxTokens,
@@ -1400,7 +1563,16 @@ export class Core {
 	 * @throws 配置无效、图片数据不合规、模型不支持图片或同会话已有运行时抛出错误。
 	 */
 	async runSession(session: Session, text = "", options: RunSessionOptions = {}): Promise<LoopResult> {
-		return this.#withSessionLease(session, () => this.#runSessionUnlocked(session, text, options));
+		const sessionId = session.meta.id;
+		if (this.#sessionManagementActive.has(sessionId) || this.#sessionRuns.has(sessionId)) {
+			throw new Error("Session is busy");
+		}
+		this.#sessionRuns.add(sessionId);
+		try {
+			return await this.#withSessionLease(session, () => this.#runSessionUnlocked(session, text, options));
+		} finally {
+			this.#sessionRuns.delete(sessionId);
+		}
 	}
 
 	async #runSessionUnlocked(session: Session, text: string, options: RunSessionOptions): Promise<LoopResult> {
@@ -2317,8 +2489,14 @@ export class Core {
 					api: active.api,
 					baseUrl: active.baseUrl,
 					apiKey: active.apiKey,
-					...(Object.keys(active.headers).length > 0 ? { headers: active.headers } : {}),
-					...(loaded.config.httpProxy ? { httpProxy: loaded.config.httpProxy } : {}),
+					...requestClientHeaders(active.headers, loaded.config.clientIdentity),
+					proxyMode:
+						loaded.config.proxyMode === "manual" && loaded.config.httpProxy === undefined
+							? "direct"
+							: loaded.config.proxyMode,
+					...(loaded.config.proxyMode === "manual" && loaded.config.httpProxy
+						? { httpProxy: loaded.config.httpProxy }
+						: {}),
 					timeoutMs: active.timeoutMs,
 					maxTokens: active.maxTokens,
 					reasoningEffort: loaded.config.reasoningEffort,
@@ -2341,6 +2519,26 @@ function lastAssistantText(messages: readonly CanonicalMessage[]): string {
 		if (message?.role === "assistant") return typeof message.content === "string" ? message.content : "";
 	}
 	return "";
+}
+
+/**
+ * 按客户端标识生成请求的 headers（仅作用于本次请求，不修改 provider.headers）。
+ * - default：原样沿用解析后的 headers。有 UA 用配置的，没有则由 HttpTransport 补 Moros UA。
+ * - 预设值：复制一份 headers 并覆盖 User-Agent（大小写不敏感的旧 UA 键先移除）。
+ */
+function requestClientHeaders(
+	providerHeaders: Readonly<Record<string, string>>,
+	identity: keyof typeof CLIENT_IDENTITIES,
+): { readonly headers?: Record<string, string> } {
+	if (identity === "default") {
+		return Object.keys(providerHeaders).length > 0 ? { headers: { ...providerHeaders } } : {};
+	}
+	const headers: Record<string, string> = {};
+	for (const [name, value] of Object.entries(providerHeaders)) {
+		if (name.toLowerCase() !== "user-agent") headers[name] = value;
+	}
+	headers["User-Agent"] = CLIENT_IDENTITIES[identity];
+	return { headers };
 }
 
 function providerHasConfiguredCredential(provider: ProviderConfig, env: NodeJS.ProcessEnv): boolean {

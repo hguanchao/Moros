@@ -1,6 +1,9 @@
-import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { lstat, open, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { TextDecoder } from "node:util";
 
+import { atomicWriteFile } from "./atomic-file.ts";
 import { isMissingPath } from "./fs-error.ts";
 
 /**
@@ -13,8 +16,23 @@ import { isMissingPath } from "./fs-error.ts";
  * 读取失败的条目跳过并经 onSkip 上报，不拖累其他层。
  */
 
-/** 单文件的最大字节数；超过即截断并标注。 */
-const MAX_INSTRUCTION_BYTES = 32 * 1024;
+/** 单文件的最大字节数；运行时读取超限截断，设置保存超限拒绝。 */
+export const MAX_INSTRUCTION_BYTES = 32 * 1024;
+
+export interface UserInstructionsSnapshot {
+	readonly content: string;
+	/** 当前文件内容的 SHA-256；文件不存在或超限未读取内容时为 null。 */
+	readonly revision: string | null;
+	readonly oversized: boolean;
+	readonly maxBytes: number;
+}
+
+export class UserInstructionsConflictError extends Error {
+	constructor() {
+		super("个性化指令文件已在其他位置修改，请重新加载后再保存");
+		this.name = "UserInstructionsConflictError";
+	}
+}
 
 export interface WorkspaceInstructionFile {
 	/** 指令文件的绝对路径（展示给模型，标注来源）。 */
@@ -45,12 +63,96 @@ export interface WorkspaceInstructionsOptions {
 function truncateUtf8(content: string, maxBytes: number): { content: string; truncated: boolean } {
 	const buffer = Buffer.from(content, "utf8");
 	if (buffer.byteLength <= maxBytes) return { content, truncated: false };
-	let slice = buffer.subarray(0, maxBytes);
-	// 退到完整码点边界：多字节序列的首字节形如 110xxxxx/1110xxxx/11110xxx
-	while (slice.length > 0 && (slice[slice.length - 1]! & 0xc0) === 0x80) {
-		slice = slice.subarray(0, slice.length - 1);
+	for (let length = maxBytes; length >= maxBytes - 3; length -= 1) {
+		try {
+			const content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, length));
+			return { content: content.replace(/\s+$/, ""), truncated: true };
+		} catch {
+			// The boundary split a multi-byte code point; retry with fewer bytes.
+		}
 	}
-	return { content: slice.toString("utf8").replace(/\s+$/, ""), truncated: true };
+	return { content: "", truncated: true };
+}
+
+function userInstructionPath(homeDir: string): string {
+	return join(homeDir, ".moros", "AGENTS.md");
+}
+
+function revisionOf(content: Uint8Array): string {
+	return createHash("sha256").update(content).digest("hex");
+}
+
+/** Read the editable user-level instruction file without runtime truncation. */
+export async function readUserInstructions(homeDir: string): Promise<UserInstructionsSnapshot> {
+	const current = await readCurrentUserInstructions(userInstructionPath(homeDir));
+	if (current.oversized) {
+		return { content: "", revision: null, oversized: true, maxBytes: MAX_INSTRUCTION_BYTES };
+	}
+	if (current.bytes === undefined) {
+		return { content: "", revision: null, oversized: false, maxBytes: MAX_INSTRUCTION_BYTES };
+	}
+	let content: string;
+	try {
+		// 保留 BOM：编辑器原样保存时不应悄悄改写字节；运行时读取同样保留。
+		content = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(current.bytes);
+	} catch {
+		throw new Error("个性化指令文件不是有效的 UTF-8 文本");
+	}
+	return { content, revision: revisionOf(current.bytes), oversized: false, maxBytes: MAX_INSTRUCTION_BYTES };
+}
+
+/** Save user-level instructions only if the file still matches the revision read by the editor. */
+export async function writeUserInstructions(
+	homeDir: string,
+	content: string,
+	expectedRevision: string | null,
+): Promise<UserInstructionsSnapshot> {
+	const bytes = Buffer.from(content, "utf8");
+	if (bytes.byteLength > MAX_INSTRUCTION_BYTES) throw new Error("个性化指令不能超过 32 KiB");
+	const path = userInstructionPath(homeDir);
+	const current = await readCurrentUserInstructions(path);
+	if (current.oversized) throw new Error("现有个性化指令超过 32 KiB，请在外部缩减后重新载入");
+	if (current.revision !== expectedRevision) throw new UserInstructionsConflictError();
+	try {
+		await atomicWriteFile(path, bytes);
+	} catch {
+		throw new Error("无法保存个性化指令文件");
+	}
+	return { content, revision: revisionOf(bytes), oversized: false, maxBytes: MAX_INSTRUCTION_BYTES };
+}
+
+async function readCurrentUserInstructions(path: string): Promise<{
+	readonly bytes: Buffer | undefined;
+	readonly revision: string | null;
+	readonly oversized: boolean;
+}> {
+	let info;
+	try {
+		info = await lstat(path);
+	} catch (error) {
+		if (isMissingPath(error)) return { bytes: undefined, revision: null, oversized: false };
+		throw new Error("无法读取个性化指令文件");
+	}
+	if (!info.isFile()) throw new Error("个性化指令路径不是普通文件");
+	let handle;
+	try {
+		handle = await open(path, "r");
+	} catch {
+		throw new Error("无法读取个性化指令文件");
+	}
+	try {
+		const stats = await handle.stat();
+		if (stats.size > MAX_INSTRUCTION_BYTES) {
+			// 超限文件不整份读入内存：只标记状态，避免大文件拖慢设置页。
+			return { bytes: undefined, revision: null, oversized: true };
+		}
+		const bytes = await handle.readFile();
+		return { bytes, revision: revisionOf(bytes), oversized: false };
+	} catch {
+		throw new Error("无法读取个性化指令文件");
+	} finally {
+		await handle.close().catch(() => undefined);
+	}
 }
 
 async function readInstructionFile(

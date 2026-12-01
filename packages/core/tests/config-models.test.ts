@@ -45,22 +45,22 @@ describe("辅助模型配置", () => {
 });
 
 describe("外观配置键别名", () => {
-	it("font_family 与 review_timeout_sec 归一为 camelCase", () => {
+	it("font_size、work_step_detail 与 review_timeout_sec 归一为 camelCase", () => {
 		expect(
 			normalizeConfigKeys({
 				limits: { review_timeout_sec: 120 },
-				ui: { font_family: "maple", font_size: 16 },
+				ui: { work_step_detail: "detailed", font_size: 16 },
 			}),
 		).toEqual({
 			limits: { reviewTimeoutSec: 120 },
-			ui: { fontFamily: "maple", fontSize: 16 },
+			ui: { workStepDetail: "detailed", fontSize: 16 },
 		});
 	});
 
-	it("[ui] 补写的 font_family 读回时生效，不按未知键剥离", () => {
-		const { config, skipped } = parseConfig(normalizeConfigKeys({ ui: { font_family: "maple" } }));
+	it("[ui] 补写的 work_step_detail 读回时生效，不按未知键剥离", () => {
+		const { config, skipped } = parseConfig(normalizeConfigKeys({ ui: { work_step_detail: "detailed" } }));
 
-		expect(config.ui.fontFamily).toBe("maple");
+		expect(config.ui.workStepDetail).toBe("detailed");
 		expect(skipped).toEqual([]);
 	});
 });

@@ -1,6 +1,8 @@
 const KEY_ALIASES: Readonly<Record<string, string>> = {
 	reasoning_effort: "reasoningEffort",
+	client_identity: "clientIdentity",
 	shell_path: "shellPath",
+	proxy_mode: "proxyMode",
 	http_proxy: "httpProxy",
 	max_turns: "maxTurns",
 	spill_threshold: "spillThreshold",
@@ -14,11 +16,15 @@ const KEY_ALIASES: Readonly<Record<string, string>> = {
 	compact_model: "compactModel",
 	review_model: "reviewModel",
 	font_size: "fontSize",
-	font_family: "fontFamily",
 	work_step_detail: "workStepDetail",
 	collapse_timing: "collapseTiming",
 	collapsed_replies: "collapsedReplies",
 	code_workspace: "codeWorkspace",
+	code_theme_light: "codeThemeLight",
+	code_theme_dark: "codeThemeDark",
+	code_line_numbers: "codeLineNumbers",
+	code_wrap: "codeWrap",
+	code_font_size: "codeFontSize",
 	mcp_servers: "mcpServers",
 };
 

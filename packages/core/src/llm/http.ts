@@ -43,7 +43,12 @@ export class HttpTransport {
 			// 客户端标识：未显式配置时补默认 UA，供应商 headers 里的同名头（大小写不敏感）优先
 			const hasUserAgent = [...headers.keys()].some((key) => key.toLowerCase() === "user-agent");
 			if (!hasUserAgent) headers.set("user-agent", CLIENT_USER_AGENT);
-			const proxyUrl = request.httpProxy ?? (this.#fetch === fetch ? this.#env.HTTPS_PROXY : undefined);
+			// 显式 direct 强制直连（忽略 HTTPS_PROXY）；其余沿用旧行为：
+			// 有显式 httpProxy 用它，否则回退到系统 HTTPS_PROXY。
+			const proxyUrl =
+				request.proxyMode === "direct"
+					? undefined
+					: (request.httpProxy ?? (this.#fetch === fetch ? this.#env.HTTPS_PROXY : undefined));
 			if (proxyUrl) {
 				if (this.#fetch !== fetch) throw new Error("Custom fetch implementations cannot be combined with httpProxy");
 				// 只有配了代理才需要 undici：静态导入会让每个用户都付它的加载成本（实测约 127 ms），

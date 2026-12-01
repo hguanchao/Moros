@@ -59,7 +59,11 @@ const ConfigSchema = z.object({
 	reviewModel: z.string().optional(),
 	reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "max"]).default("off"),
 	approval: z.enum(["ask", "auto", "yolo"]).default("ask"),
+	/** 调用时呈现的客户端标识（UA 预设）；default 保持现有行为，不改 provider.headers。 */
+	clientIdentity: z.enum(["default", "codex", "claude-code", "cline", "opencode", "zcode"]).default("default"),
 	shellPath: z.string().optional(),
+	/** 网络代理模式：system 跟随系统 HTTPS_PROXY；direct 强制直连；manual 使用 httpProxy 显式地址。 */
+	proxyMode: z.enum(["system", "direct", "manual"]).default("system"),
 	httpProxy: z.string().url().optional(),
 	limits: z
 		.object({
@@ -89,8 +93,6 @@ const ConfigSchema = z.object({
 			notify: z.enum(["auto", "bell", "desktop", "off"]).default("auto"),
 			/** 界面文字基准字号（px）；图标与布局尺寸不受影响。 */
 			fontSize: z.number().int().min(12).max(20).default(14),
-			/** 界面字体：system 用平台栈；wenkai/maple 使用应用内置的web字体。 */
-			fontFamily: z.enum(["system", "wenkai", "maple"]).default("system"),
 			/** 工作步骤展示的详细程度：minimal 仅摘要；standard 工具名+关键参数；detailed 展开参数与结果；full 额外含原始事件。 */
 			workStepDetail: z.enum(["minimal", "standard", "detailed", "full"]).default("standard"),
 			/** 工作步骤自动收起时机：never 不收起；immediately 工具完成即收起；afterToolCall 每步完成后收起；afterAnswer 回答结束后收起。 */
@@ -99,16 +101,29 @@ const ConfigSchema = z.object({
 			collapsedReplies: z.enum(["all", "last", "key", "none"]).default("all"),
 			/** 是否显示代码工作视图（轨迹、本轮代码差异、Agent 预设切换入口）。 */
 			codeWorkspace: z.boolean().default(true),
+			/** 代码区语法高亮主题：浅色/深色外观各自独立选择，独立于界面主题。 */
+			codeThemeLight: z.enum(["github-light", "one-light"]).default("github-light"),
+			codeThemeDark: z.enum(["github-dark", "one-dark"]).default("github-dark"),
+			/** 代码块与文件预览是否显示行号。 */
+			codeLineNumbers: z.boolean().default(true),
+			/** 代码块超宽时是否自动换行；Diff 视图始终不换行以保留对齐。 */
+			codeWrap: z.boolean().default(false),
+			/** 代码块、文件预览、差异视图的字号（px），独立于界面字号。 */
+			codeFontSize: z.number().int().min(11).max(18).default(12),
 		})
 		.default({
 			theme: "auto",
 			notify: "auto",
 			fontSize: 14,
-			fontFamily: "system",
 			workStepDetail: "standard",
 			collapseTiming: "afterAnswer",
 			collapsedReplies: "all",
 			codeWorkspace: true,
+			codeThemeLight: "github-light",
+			codeThemeDark: "github-dark",
+			codeLineNumbers: true,
+			codeWrap: false,
+			codeFontSize: 12,
 		}),
 	/** 按项目路径记录的工作区信任决定；键为归一化路径（win32 小写）。 */
 	trusts: z.record(z.string(), z.boolean()).optional(),
@@ -231,7 +246,9 @@ export function parseConfig(
 		"reviewModel",
 		"reasoningEffort",
 		"approval",
+		"clientIdentity",
 		"shellPath",
+		"proxyMode",
 		"httpProxy",
 		"limits",
 		"retry",
@@ -254,11 +271,15 @@ export function parseConfig(
 				"theme",
 				"notify",
 				"fontSize",
-				"fontFamily",
 				"workStepDetail",
 				"collapseTiming",
 				"collapsedReplies",
 				"codeWorkspace",
+				"codeThemeLight",
+				"codeThemeDark",
+				"codeLineNumbers",
+				"codeWrap",
+				"codeFontSize",
 			],
 		],
 	];

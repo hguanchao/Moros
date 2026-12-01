@@ -57,7 +57,9 @@ export const SettingsPatchSchema = z
 		model: z.string().min(1).optional(),
 		reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "max"]).optional(),
 		approval: z.enum(["ask", "auto", "yolo"]).optional(),
+		clientIdentity: z.enum(["default", "codex", "claude-code", "cline", "opencode", "zcode"]).optional(),
 		shellPath: z.string().nullable().optional(),
+		proxyMode: z.enum(["system", "direct", "manual"]).optional(),
 		httpProxy: optionalNullableUrl.optional(),
 		limits: z
 			.object({
@@ -84,11 +86,15 @@ export const SettingsPatchSchema = z
 				theme: z.enum(["auto", "light", "dark"]).optional(),
 				notify: z.enum(["auto", "bell", "desktop", "off"]).optional(),
 				fontSize: z.number().int().min(12).max(20).optional(),
-				fontFamily: z.enum(["system", "wenkai", "maple"]).optional(),
 				workStepDetail: z.enum(["minimal", "standard", "detailed", "full"]).optional(),
 				collapseTiming: z.enum(["never", "immediately", "afterToolCall", "afterAnswer"]).optional(),
 				collapsedReplies: z.enum(["all", "last", "key", "none"]).optional(),
 				codeWorkspace: z.boolean().optional(),
+				codeThemeLight: z.enum(["github-light", "one-light"]).optional(),
+				codeThemeDark: z.enum(["github-dark", "one-dark"]).optional(),
+				codeLineNumbers: z.boolean().optional(),
+				codeWrap: z.boolean().optional(),
+				codeFontSize: z.number().int().min(11).max(18).optional(),
 			})
 			.optional(),
 	})
