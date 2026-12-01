@@ -361,6 +361,8 @@ export class Core {
 	readonly #sessionRuns = new Set<string>();
 	/** 同一 Core 实例内串行保存全局用户指令，避免两个设置页互相覆盖。 */
 	#userInstructionsWrite: Promise<void> = Promise.resolve();
+	/** 全局配置/供应商写操作串行：writeSettings 是读-改-写，并发会互相覆盖。 */
+	#settingsWrites: Promise<void> = Promise.resolve();
 	/** 每个项目一份 MCP 连接管理；键是归一化项目根。 */
 	readonly #mcpManagers = new Map<string, McpManager>();
 	#disposed = false;
@@ -1100,9 +1102,25 @@ export class Core {
 	 * @throws 补丁不合法或配置文件损坏时抛出错误。
 	 */
 	async updateSettings(patch: SettingsPatch): Promise<SettingsSnapshot> {
-		const snapshot = await writeSettings(this.#homeDir, patch);
-		this.#loadedConfigs.clear();
-		return snapshot;
+		return this.#withSettingsWrite(async () => {
+			const snapshot = await writeSettings(this.#homeDir, patch);
+			this.#loadedConfigs.clear();
+			return snapshot;
+		});
+	}
+
+	/** 串行执行全局配置写操作，避免并发读-改-写丢失更新。 */
+	async #withSettingsWrite<T>(operation: () => Promise<T>): Promise<T> {
+		let result!: T;
+		const run = this.#settingsWrites.then(async () => {
+			result = await operation();
+		});
+		this.#settingsWrites = run.then(
+			() => undefined,
+			() => undefined,
+		);
+		await run;
+		return result;
 	}
 
 	/** 读取供应商原始密钥表达式（`${ENV}` / `!command` 原样返回）。 */
@@ -1200,23 +1218,29 @@ export class Core {
 
 	/** 新增或更新供应商；`apiKey: "***"` 保留原密钥。 */
 	async upsertProvider(name: string, draft: ProviderDraft): Promise<SettingsSnapshot> {
-		const snapshot = await upsertProvider(this.#homeDir, name, draft);
-		this.#loadedConfigs.clear();
-		return snapshot;
+		return this.#withSettingsWrite(async () => {
+			const snapshot = await upsertProvider(this.#homeDir, name, draft);
+			this.#loadedConfigs.clear();
+			return snapshot;
+		});
 	}
 
 	/** 删除供应商。 */
 	async deleteProvider(name: string): Promise<SettingsSnapshot> {
-		const snapshot = await deleteProvider(this.#homeDir, name);
-		this.#loadedConfigs.clear();
-		return snapshot;
+		return this.#withSettingsWrite(async () => {
+			const snapshot = await deleteProvider(this.#homeDir, name);
+			this.#loadedConfigs.clear();
+			return snapshot;
+		});
 	}
 
 	/** 重命名供应商，保留原配置（含密钥与 headers）。 */
 	async renameProvider(from: string, to: string): Promise<SettingsSnapshot> {
-		const snapshot = await renameProvider(this.#homeDir, from, to);
-		this.#loadedConfigs.clear();
-		return snapshot;
+		return this.#withSettingsWrite(async () => {
+			const snapshot = await renameProvider(this.#homeDir, from, to);
+			this.#loadedConfigs.clear();
+			return snapshot;
+		});
 	}
 
 	/**
@@ -1397,7 +1421,7 @@ export class Core {
 	async upsertMcpServer(projectRoot: string, name: string, draft: McpServerDraft): Promise<McpServerConfig> {
 		if (this.#disposed) throw new Error("Core is disposed");
 		const config = validateMcpServerDraft(name, draft);
-		await updateGlobalMcpServers({ set: { [name]: draft } }, { homeDir: this.#homeDir });
+		await this.#withSettingsWrite(() => updateGlobalMcpServers({ set: { [name]: draft } }, { homeDir: this.#homeDir }));
 		await this.#invalidateMcp(projectRoot);
 		const manager = await this.#ensureMcpManager(projectRoot);
 		manager?.start();
@@ -1407,7 +1431,7 @@ export class Core {
 	/** 删除一个 MCP server：写回 config.toml 后重建运行时（删掉最后一个时状态自然为空）。 */
 	async removeMcpServer(projectRoot: string, name: string): Promise<void> {
 		if (this.#disposed) throw new Error("Core is disposed");
-		await updateGlobalMcpServers({ remove: [name] }, { homeDir: this.#homeDir });
+		await this.#withSettingsWrite(() => updateGlobalMcpServers({ remove: [name] }, { homeDir: this.#homeDir }));
 		await this.#invalidateMcp(projectRoot);
 		const manager = await this.#ensureMcpManager(projectRoot);
 		manager?.start();
