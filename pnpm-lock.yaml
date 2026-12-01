@@ -69,6 +69,9 @@ importers:
       '@lexical/react':
         specifier: ^0.53.0
         version: 0.53.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)(yjs@13.6.33)
+      '@mixmark-io/domino':
+        specifier: ^2.2.0
+        version: 2.2.0
       '@moros/core':
         specifier: workspace:*
         version: link:../core
