@@ -282,6 +282,10 @@ function keyActionStatus(state: AdapterState, text: string, tone: "error" | "not
 
 /** 新建会话并让 UI 切换到空对话流；Ctrl+N 与 /new 共用这一条路径。 */
 async function createAndSwitchSession(state: AdapterState): Promise<void> {
+	// 回合/审查进行中切走会释放旧会话租约，而旧回合仍会继续向它写入。
+	if (state.host?.state.activeTurn !== undefined || state.host?.state.reviewing === true) {
+		throw new Error("Wait for the current turn to finish");
+	}
 	const previousId = state.currentSessionId;
 	const created = await state.core.createSession(state.projectRoot, { mode: "creator" });
 	await state.core.acquireSessionLease(created);
@@ -300,6 +304,10 @@ async function createAndSwitchSession(state: AdapterState): Promise<void> {
 
 /** 删除当前会话并切到最近的其它会话；没有其它会话时新建一个，避免停在空状态。 */
 async function deleteAndSwitchSession(state: AdapterState): Promise<void> {
+	// 运行中删除会让旧回合继续写已删除的会话目录。
+	if (state.host?.state.activeTurn !== undefined || state.host?.state.reviewing === true) {
+		throw new Error("Wait for the current turn to finish");
+	}
 	const id = state.currentSessionId;
 	await state.core.deleteSession(id);
 	await state.core.releaseSessionLease(id);

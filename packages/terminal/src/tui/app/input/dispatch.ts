@@ -188,6 +188,13 @@ export function createInputHandler(host: TuiHost, deps: InputDeps): (chunk: Buff
 				return;
 			}
 			if (decoded.includes("\x0c")) {
+				// 整屏页打开时菜单不会绘制，别让按键落进一个看不见的菜单里。
+				if (state.openPage !== undefined) {
+					host.setStatus("Close the current page first", "notice");
+					host.scheduleStatusClear();
+					deps.render();
+					return;
+				}
 				openSessionMenu(host);
 				return;
 			}
@@ -221,6 +228,13 @@ export function createInputHandler(host: TuiHost, deps: InputDeps): (chunk: Buff
 			return;
 		}
 
+		// 整屏页是模态视图：渲染时不画审批卡与菜单，输入也必须先交给页面，
+		// 否则按键会落进一个看不见的审批卡/菜单里。
+		if (state.openPage !== undefined) {
+			handlePageInput(host, deps, eventText, mouseOf);
+			return;
+		}
+
 		if (state.approvalPrompt !== undefined) {
 			// 审批卡只认按键：粘贴内容里的换行或字母不能被当成确认/允许
 			handleApprovalInput(host, deps, eventText, mouseOf);
@@ -229,11 +243,6 @@ export function createInputHandler(host: TuiHost, deps: InputDeps): (chunk: Buff
 
 		if (host.modalMenuOpen()) {
 			if (handleModalMenuInput(host, eventText, mouseOf)) return;
-		}
-
-		if (state.openPage !== undefined) {
-			handlePageInput(host, deps, eventText, mouseOf);
-			return;
 		}
 
 		handleTranscriptInput(host, deps, decoded, mouseOf, pasting);

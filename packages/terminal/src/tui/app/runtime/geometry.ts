@@ -159,6 +159,8 @@ export function todoPanelHeight(state: TuiState, options: TuiOptions): number {
 	}
 	const shown = Math.min(todo.items.length, TODO_PANEL_MAX_ITEMS);
 	const overflow = todo.items.length > TODO_PANEL_MAX_ITEMS ? 1 : 0;
+	// 折叠态与 cardPanelLines 一致：只画头行，否则预留高度会把页脚与光标顶偏。
+	if (todo.collapsed === true) return panelBreathingLines(state, options) + 1;
 	return panelBreathingLines(state, options) + 1 + shown + overflow;
 }
 

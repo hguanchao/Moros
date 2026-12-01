@@ -28,6 +28,11 @@ export function showPage(state: TuiState, kind: PageKind): void {
 	state.pageCache = undefined;
 	// 整屏页是模态视图：@ 补全还开着的话，它的面板会盖在页面上，页面也会被挤出屏幕
 	closeFileMenuState(state);
+	// 模态菜单同理：页面打开后它们不再绘制，留着只会截走页面按键。
+	state.commandMenu = undefined;
+	state.modelMenu = undefined;
+	state.effortMenu = undefined;
+	state.sessionMenu = undefined;
 	// 上一次打开 MCP 页留下的操作反馈不属于这一次
 	if (kind === "mcps") {
 		state.mcpStatus = undefined;
