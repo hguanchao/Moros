@@ -427,7 +427,9 @@ export class SessionManager {
 				const info = await handle.stat();
 				const tailSize = Math.min(info.size, TAIL_WINDOW_BYTES);
 				const tail = await handle.read(Buffer.alloc(tailSize), 0, tailSize, Math.max(0, info.size - tailSize));
-				updatedAt = lastEventTimestamp(tail.buffer.subarray(0, tail.bytesRead));
+				// 末条事件超过尾部窗口时解析不到完整行；退回 mtime 至少保住排序语义，
+				// 比回退到创建时间更接近真实最后活动时间。
+				updatedAt = lastEventTimestamp(tail.buffer.subarray(0, tail.bytesRead)) ?? new Date(info.mtimeMs).toISOString();
 			} finally {
 				await handle.close();
 			}

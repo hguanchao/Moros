@@ -333,7 +333,6 @@ export class Core {
 	readonly #sessionLoops = new Map<string, AgentLoop>();
 	/** 当前回合活跃的工具管线；审批/模式在运行中切换时据此即时推送新策略。 */
 	readonly #sessionPipelines = new Map<string, ToolPipeline>();
-	readonly #sessionSignals = new Map<string, AbortController>();
 	/** 在飞的会话标题任务（按会话 ID 去重）；后台锦上添花，绝不阻塞主回合。 */
 	readonly #titleTasks = new Map<string, Promise<void>>();
 	/** 会话内 `/model` 切换产生的内存级模型选择；仅影响后续 runSession，不写入配置文件。 */
@@ -548,6 +547,9 @@ export class Core {
 		if (this.#sessionLeases.has(id)) return operation();
 		await this.acquireSessionLease(session);
 		try {
+			// 句柄可能在无租约期间被其他进程追加过事件；取得租约后必须重读，
+			// 否则用陈旧 lastSeq 追加会写出重复 seq，直接损坏事件流。
+			await this.#sessions.refresh(session);
 			return await operation();
 		} finally {
 			await this.releaseSessionLease(id);
@@ -561,8 +563,8 @@ export class Core {
 	async dispose(): Promise<void> {
 		if (this.#disposed) return;
 		this.#disposed = true;
-		for (const sessionId of [...this.#sessionSignals.keys()]) this.abortSession(sessionId, "session");
-		this.#sessionSignals.clear();
+		// 先中止在飞回合，再丢引用：否则工具/模型回调仍会向已释放租约的会话追加事件。
+		for (const loop of this.#sessionLoops.values()) loop.abort("session");
 		this.#sessionLoops.clear();
 		this.#sessionPipelines.clear();
 		await Promise.allSettled([...this.#mcpManagers.values()].map((manager) => manager.close()));
@@ -1712,7 +1714,7 @@ export class Core {
 		text: string,
 	): void {
 		const sessionId = session.meta.id;
-		if (this.#titleTasks.has(sessionId)) return;
+		if (this.#disposed || this.#titleTasks.has(sessionId)) return;
 		const generateTitle = createTitleGenerator({
 			llm,
 			request,
@@ -1721,7 +1723,7 @@ export class Core {
 		const task = (async () => {
 			if (!(await this.#sessions.isAutoTitleable(session))) return;
 			const title = await generateTitle(text);
-			if (title === undefined) return;
+			if (title === undefined || this.#disposed) return;
 			await this.#withSessionLease(session, async () => {
 				if (!(await this.#sessions.isAutoTitleable(session))) return;
 				await this.#sessions.rename(session, title);
@@ -1792,7 +1794,7 @@ export class Core {
 				...(signal ? { signal } : {}),
 			});
 			const finalText = lastAssistantText(result.messages);
-			const stats = await this.#subagentStats(session, Date.now() - startedAt);
+			const stats = await this.#subagentStats(session, Date.now() - startedAt, result.paused);
 			// abort 的语义由外层回合统一描述；这里只区分「有产出」与「没跑完」
 			const aborted = signal?.aborted ?? false;
 			await parent
@@ -1846,7 +1848,7 @@ export class Core {
 	}
 
 	/** 汇总子会话事件流里的请求步数与 token 用量；事件读不出来时按 0 处理。 */
-	async #subagentStats(session: Session, durationMs: number): Promise<SubagentRunStats> {
+	async #subagentStats(session: Session, durationMs: number, paused = false): Promise<SubagentRunStats> {
 		let steps = 0;
 		let totalTokens = 0;
 		try {
@@ -1863,7 +1865,7 @@ export class Core {
 		} catch {
 			// 审计失败不阻断结果回传
 		}
-		return { steps, totalTokens, durationMs, paused: false };
+		return { steps, totalTokens, durationMs, paused };
 	}
 
 	/** 在当前模型或工具步骤结束后暂停指定会话。 */

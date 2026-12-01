@@ -89,6 +89,17 @@ async function searchFiles(args: Record<string, unknown>): Promise<ToolResult> {
 			}
 			if (!entry.isFile() || (args.glob && !micromatch.isMatch(entry.name, args.glob as string, { dot: true })))
 				continue;
+			// 先按大小跳过超大文件，避免为一次搜索把数百 MB 读进内存
+			try {
+				const info = await stat(path);
+				if (info.size > MAX_FILE_BYTES) {
+					skippedLarge += 1;
+					continue;
+				}
+			} catch {
+				skippedUnreadable += 1;
+				continue;
+			}
 			let data: Buffer;
 			try {
 				data = await readFile(path);
@@ -110,6 +121,8 @@ async function searchFiles(args: Record<string, unknown>): Promise<ToolResult> {
 				.toString("utf8")
 				.replace(/^\uFEFF/, "")
 				.split(/\r?\n/);
+			// 单文件目标的命中行只写文件名，避免 relative(文件, 文件) 得到空串
+			const label = singleFile !== undefined ? entry.name : `${relative(root, path).split(sep).join("/")}`;
 			for (const [index, fullLine] of lines.entries()) {
 				const cut = fullLine.length > MAX_LINE_LENGTH;
 				const line = cut ? `${fullLine.slice(0, MAX_LINE_LENGTH)}…` : fullLine;
@@ -118,8 +131,6 @@ async function searchFiles(args: Record<string, unknown>): Promise<ToolResult> {
 					: args.ignoreCase
 						? line.toLocaleLowerCase("en-US").includes(expected)
 						: line.includes(expected);
-				// 单文件目标的命中行只写文件名，避免 relative(文件, 文件) 得到空串
-				const label = singleFile !== undefined ? entry.name : `${relative(root, path).split(sep).join("/")}`;
 				if (matched) matches.push(`${label}:${index + 1}:${line}`);
 				if (matches.length >= limit) {
 					truncated = true;

@@ -236,7 +236,8 @@ export async function lookupModelMetadata(
 ): Promise<ModelMetadata | null> {
 	const now = options.now ?? Date.now;
 	const ttl = options.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
-	const base = options.catalog ?? bundledModelCatalog;
+	// 内置快照约 731KB：只在真正查询元数据时加载，避免每次 Core 启动都解析整份目录。
+	const base = options.catalog ?? (await import("./snapshot.ts")).bundledModelCatalog;
 
 	if (options.cachePath !== undefined) {
 		const cached = await readCache(options.cachePath, now, ttl);
@@ -250,5 +251,3 @@ export async function lookupModelMetadata(
 	}
 	return lookupCatalogEntry(base, id) ?? null;
 }
-
-import { bundledModelCatalog } from "./snapshot.ts";

@@ -47,6 +47,7 @@ export const anthropicMessagesAdapter: ProtocolAdapter = {
 		let reasoningText = "";
 		let usage: ModelUsage | undefined;
 		let stopReason: ModelResponse["stopReason"] = "end_turn";
+		let completed = false;
 		const tools = new Map<number, { id: string; name: string; json: string }>();
 		for await (const event of parseSse(stream, {
 			idleTimeoutMs: request.streamIdleTimeoutSec ? request.streamIdleTimeoutSec * 1000 : 0,
@@ -88,11 +89,14 @@ export const anthropicMessagesAdapter: ProtocolAdapter = {
 				stopReason = reason === "tool_use" ? "tool_use" : reason === "max_tokens" ? "max_tokens" : "end_turn";
 				usage = mergeUsage(usage, parseUsage(objectAt(data, "usage"), "input_tokens", "output_tokens"));
 			}
+			if (event.event === "message_stop") completed = true;
 			if (event.event === "error") {
 				const error = objectAt(data, "error");
 				throw new ProviderError(stringAt(error, "message") ?? "Anthropic stream error");
 			}
 		}
+		// 连接被正常关闭但流没有 message_stop：按可重试的截断处理，不能把半截回答当成功。
+		if (!completed) throw new ProviderError("Anthropic stream ended before message_stop", undefined, undefined, true);
 		return {
 			text,
 			...(reasoningText.length > 0 ? { reasoning: reasoningText } : {}),

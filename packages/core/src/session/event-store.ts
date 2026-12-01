@@ -103,7 +103,16 @@ export class EventStore {
 				await file.close();
 			}
 			this.#events.push(result);
-			for (const listener of [...this.#listeners]) listener(result);
+			for (const listener of [...this.#listeners]) {
+				// 订阅方（IPC 推送等）抛错不能让已落盘的 append 失败：调用方会误以为事件没写成。
+				try {
+					listener(result);
+				} catch (error) {
+					this.#onRecoveryWarning(
+						`Event listener failed after appending seq ${result.seq}: ${error instanceof Error ? error.message : String(error)}`,
+					);
+				}
+			}
 		});
 		this.#pending = operation.catch(() => undefined);
 		await operation;

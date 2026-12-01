@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { deflate, inflate } from "node:zlib";
 import { promisify } from "node:util";
-import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { access, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { isMissingPath, isExists } from "../fs-error.ts";
@@ -47,7 +47,8 @@ export class SnapshotStore {
 		const target = this.#objectPath(hash);
 		await mkdir(dirname(target), { recursive: true });
 		try {
-			await readFile(target);
+			// 只为判断对象是否已存在；readFile 会把整份压缩对象读进内存再丢弃。
+			await access(target);
 			return hash;
 		} catch (error) {
 			if (!isMissingPath(error)) throw error;

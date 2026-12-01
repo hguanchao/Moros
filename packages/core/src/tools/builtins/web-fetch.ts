@@ -163,13 +163,21 @@ async function fetchWithGuards(
 		for (;;) {
 			const { done, value } = await reader.read();
 			if (done || value === undefined) break;
-			bytes += value.byteLength;
-			if (bytes > MAX_BODY_BYTES) {
+			const remaining = MAX_BODY_BYTES - bytes;
+			if (remaining <= 0) {
 				bodyTruncated = true;
 				void reader.cancel();
 				break;
 			}
-			chunks.push(value);
+			// 只接收放得下的部分；把整块计入 bytes 会让 concat 出来的尾部多出零填充。
+			const accepted = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+			chunks.push(accepted);
+			bytes += accepted.byteLength;
+			if (accepted.byteLength < value.byteLength) {
+				bodyTruncated = true;
+				void reader.cancel();
+				break;
+			}
 		}
 		const body = new TextDecoder("utf-8").decode(concatChunks(chunks, bytes));
 		return {

@@ -54,6 +54,7 @@ export const responsesAdapter: ProtocolAdapter = {
 		let reasoningText = "";
 		let usage: ModelUsage | undefined;
 		let stopReason: ModelResponse["stopReason"] = "end_turn";
+		let completed = false;
 		const tools = new Map<string, { id: string; name: string; json: string }>();
 		for await (const event of parseSse(stream, {
 			idleTimeoutMs: request.streamIdleTimeoutSec ? request.streamIdleTimeoutSec * 1000 : 0,
@@ -88,11 +89,17 @@ export const responsesAdapter: ProtocolAdapter = {
 			} else if (type === "response.function_call_arguments.delta") {
 				const tool = tools.get(String(numberAt(data, "output_index")));
 				if (tool) tool.json += stringAt(data, "delta") ?? "";
-			} else if (type === "response.completed") {
+			} else if (type === "response.completed" || type === "response.incomplete") {
+				completed = true;
 				const response = objectAt(data, "response");
 				usage = parseUsage(objectAt(response, "usage"));
 				const status = stringAt(response, "status");
-				stopReason = status === "incomplete" ? "max_tokens" : tools.size ? "tool_use" : "end_turn";
+				stopReason =
+					type === "response.incomplete" || status === "incomplete"
+						? "max_tokens"
+						: tools.size
+							? "tool_use"
+							: "end_turn";
 				addFinalOutput(response, tools, (piece) => {
 					if (text.length === 0) text += piece;
 				});
@@ -101,6 +108,9 @@ export const responsesAdapter: ProtocolAdapter = {
 				throw new ProviderError(stringAt(error, "message") ?? stringAt(data, "message") ?? "Responses stream error");
 			}
 		}
+		// 与 Anthropic 同理：没有终态事件说明流被截断，按可重试错误处理。
+		if (!completed)
+			throw new ProviderError("Responses stream ended before response.completed", undefined, undefined, true);
 		return {
 			text,
 			...(reasoningText.length > 0 ? { reasoning: reasoningText } : {}),

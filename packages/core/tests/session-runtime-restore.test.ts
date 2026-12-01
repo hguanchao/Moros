@@ -166,3 +166,37 @@ describe("会话模型/档位选择的折叠恢复", () => {
 		}
 	});
 });
+
+describe("会话租约刷新", () => {
+	it("取得租约后重读事件流，多实例追加不会写出重复 seq", async () => {
+		const home = await makeRoot("moros-lease-home-");
+		const projectRoot = await makeRoot("moros-lease-proj-");
+		await writeFixture(home);
+		const fetchImpl: typeof fetch = async () => MAIN_RESPONSE();
+
+		const coreA = await makeCore(home, fetchImpl);
+		const coreB = await makeCore(home, fetchImpl);
+		let sessionId: string;
+		try {
+			const session = await coreA.createSession(projectRoot, { mode: "creator", title: "Lease test" });
+			sessionId = session.meta.id;
+			await coreA.runSession(session, "first");
+			// B 在 A 继续写入之前打开：句柄里的 lastSeq 从此落后于磁盘
+			const stale = await coreB.openSession(sessionId);
+			await coreA.runSession(session, "second");
+			await coreB.runSession(stale, "third");
+		} finally {
+			await coreA.dispose();
+			await coreB.dispose();
+		}
+
+		const verifier = await makeCore(home, fetchImpl);
+		try {
+			const reopened = await verifier.openSession(sessionId);
+			const events = await reopened.events.read();
+			expect(events.map((event) => event.seq)).toEqual(events.map((_, index) => index + 1));
+		} finally {
+			await verifier.dispose();
+		}
+	});
+});
