@@ -119,8 +119,8 @@ export function markerAtColumn(line: string, column: number): number | undefined
 /**
  * 把一枚标记换回原文，光标落在展开内容的末尾。
  *
- * 展开后这枚标记就消失了，原文不再需要留在表里；不删的话一次会话里反复折叠展开会让
- * 整份文本一直挂在内存里。
+ * 展开后不删除登记：Ctrl+Z 可能把带标记的旧文本恢复回来，删掉原文会让这枚标记
+ * 失去对应内容，提交时以普通文本发给模型。条目随会话结束统一释放。
  */
 export function expandPaste(
 	store: PasteStore,
@@ -132,7 +132,6 @@ export function expandPaste(
 	const marker = pasteMarkerOf(id, entry);
 	const at = input.indexOf(marker);
 	if (at < 0) return undefined;
-	store.entries.delete(id);
 	return {
 		text: input.slice(0, at) + entry + input.slice(at + marker.length),
 		cursor: at + entry.length,

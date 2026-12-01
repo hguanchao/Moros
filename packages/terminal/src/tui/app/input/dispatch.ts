@@ -245,7 +245,7 @@ export function createInputHandler(host: TuiHost, deps: InputDeps): (chunk: Buff
 			if (handleModalMenuInput(host, eventText, mouseOf)) return;
 		}
 
-		handleTranscriptInput(host, deps, decoded, mouseOf, pasting);
+		handleTranscriptInput(host, deps, decoded, eventText, mouseOf, pasting);
 	};
 
 	const flushTail = (): void => {

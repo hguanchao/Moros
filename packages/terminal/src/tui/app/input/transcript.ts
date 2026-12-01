@@ -2,8 +2,6 @@ import {
 	MOUSE_BUTTON_MASK,
 	MOUSE_MOTION_BIT,
 	MOUSE_WHEEL_BIT,
-	MOUSE_WHEEL_DOWN,
-	MOUSE_WHEEL_UP,
 	displayWidth,
 	historyKey,
 	menuKey,
@@ -12,6 +10,7 @@ import {
 	stripMouseEvents,
 	type MouseInput,
 } from "../../term/index.ts";
+import { SCROLL_BUTTON_THRESHOLD } from "../runtime/constants.ts";
 import { inputRowSpans, inputView, moveInputRow } from "../widget/footer.ts";
 import { imageMarker } from "../image.ts";
 import { editInput } from "./keys.ts";
@@ -71,6 +70,7 @@ export function handleTranscriptInput(
 	host: TuiHost,
 	deps: InputDeps,
 	text: string,
+	keys: string,
 	mouseOf: () => readonly MouseInput[],
 	pasting: boolean,
 ): void {
@@ -96,7 +96,7 @@ export function handleTranscriptInput(
 	/** 置底按钮；命中判定与悬停都用同一份位置，保证画在哪里就能点在哪里。 */
 	const bottomButton = menuOpen ? undefined : scrollButtonPlacement(width, mainHeight);
 	/** 按钮此刻是否真的画着：没画出来的位置不该被点中，也不该响应悬停。 */
-	const buttonShown = bottomButton !== undefined && state.scrollTop < host.maxScroll();
+	const buttonShown = bottomButton !== undefined && host.maxScroll() - state.scrollTop >= SCROLL_BUTTON_THRESHOLD;
 	/** 补全面板画在输入框上方，落在它上面的点击不参与焦点判定。 */
 	const completionOpen =
 		state.commandMenu !== undefined || state.fileMenu !== undefined || state.skillMenu !== undefined;
@@ -136,11 +136,12 @@ export function handleTranscriptInput(
 			continue;
 		}
 
-		if (event.press && event.button === MOUSE_WHEEL_UP) {
+		// 带修饰键时按钮码是 64+修饰位；先看滚轮位，再用低两位区分上下。
+		if (event.press && (event.button & MOUSE_WHEEL_BIT) !== 0) {
+			const direction = event.button & MOUSE_BUTTON_MASK;
 			// 停在菜单上时滚轮归菜单；停在别处时仍然滚动对话流
-			if (!overInlineMenu) wheelSteps -= 1;
-		} else if (event.press && event.button === MOUSE_WHEEL_DOWN) {
-			if (!overInlineMenu) wheelSteps += 1;
+			if (direction === 0 && !overInlineMenu) wheelSteps -= 1;
+			else if (direction === 1 && !overInlineMenu) wheelSteps += 1;
 		} else if (event.press && left && !motion) {
 			// 置底按钮盖在对话流上，命中就回到底部并恢复跟随，不再往下走双击与聚焦判断
 			if (buttonShown && scrollButtonHit(bottomButton, event.row, event.column)) {
@@ -312,7 +313,7 @@ export function handleTranscriptInput(
 			return;
 		}
 
-		const key = menuKey(text);
+		const key = menuKey(keys);
 		if (key === "up" || key === "down") {
 			host.moveMenu(key === "up" ? -1 : 1);
 			return;
@@ -347,7 +348,7 @@ export function handleTranscriptInput(
 			return;
 		}
 
-		if (inlineCompletionKeys(host, text, menu, insert, (dismissed) => host.closeFileMenu(dismissed), deps.render)) {
+		if (inlineCompletionKeys(host, keys, menu, insert, (dismissed) => host.closeFileMenu(dismissed), deps.render)) {
 			return;
 		}
 	}
@@ -369,7 +370,7 @@ export function handleTranscriptInput(
 			return;
 		}
 
-		if (inlineCompletionKeys(host, text, menu, insert, (dismissed) => host.closeSkillMenu(dismissed), deps.render)) {
+		if (inlineCompletionKeys(host, keys, menu, insert, (dismissed) => host.closeSkillMenu(dismissed), deps.render)) {
 			return;
 		}
 	}
@@ -425,19 +426,19 @@ export function handleTranscriptInput(
 
 	const previous = state.input;
 	const previousCursor = state.inputCursor;
-	if (state.commandMenu === undefined && handleToggleKey(state, text)) {
+	if (state.commandMenu === undefined && handleToggleKey(state, keys)) {
 		deps.render();
 		return;
 	}
-	if (handleScrollKey(host, state, text, mainHeight)) {
+	if (handleScrollKey(host, state, keys, mainHeight)) {
 		deps.render();
 		return;
 	}
 	// 排队消息的三个操作：Esc 中止并立即发队首，Alt+Up 撤回队尾，Alt+Down 丢弃队尾
 	if (state.commandMenu === undefined) {
-		if (withoutMouse === "\x1b" && state.activeTurn !== undefined && state.queued.length > 0) {
-			// 中止默认不续发队列；这是唯一的例外——使用者明确要求立刻发出去
-			state.sendQueuedAfterAbort = true;
+		if (withoutMouse === "\x1b" && state.activeTurn !== undefined) {
+			// Esc 就是中止当前回合；只有存在排队消息时才额外约定「中止后立即发队首」。
+			if (state.queued.length > 0) state.sendQueuedAfterAbort = true;
 			host.options.approval?.denyAll();
 			state.activeTurn.controller.abort("user");
 			host.setStatus(STATUS.stopping);

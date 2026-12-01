@@ -1,4 +1,4 @@
-import { MOUSE_WHEEL_DOWN, MOUSE_WHEEL_UP, menuKey, scrollKey, type MouseInput } from "../../term/index.ts";
+import { MOUSE_BUTTON_MASK, MOUSE_WHEEL_BIT, menuKey, scrollKey, type MouseInput } from "../../term/index.ts";
 import { MCP_ACTION_HEIGHT } from "../page/frame.ts";
 import { PLAN_ACTION_HEIGHT } from "../page/plan.ts";
 import { VIEWER_ACTION_HEIGHT } from "../page/viewer.ts";
@@ -47,12 +47,14 @@ export function handlePageInput(
 					? VIEWER_ACTION_HEIGHT
 					: 0;
 	const rows = Math.max(1, host.mainAreaHeight() - actionHeight);
-	const width = host.terminalWidth();
+	const width = Math.max(1, host.terminalWidth() - 1);
 	const total = host.pageLines(page, width).length;
 	let steps = 0;
 	for (const event of mouseOf()) {
-		if (event.press && event.button === MOUSE_WHEEL_UP) steps -= 1;
-		else if (event.press && event.button === MOUSE_WHEEL_DOWN) steps += 1;
+		if (!event.press || (event.button & MOUSE_WHEEL_BIT) === 0) continue;
+		const direction = event.button & MOUSE_BUTTON_MASK;
+		if (direction === 0) steps -= 1;
+		else if (direction === 1) steps += 1;
 	}
 	if (key === "up") steps -= 1;
 	if (key === "down") steps += 1;
@@ -61,7 +63,9 @@ export function handlePageInput(
 	if (scroll === "pageDown") steps += rows;
 
 	if (key === "escape") {
-		dismissPage(state);
+		// 计划页的 Esc 是「离开审批」：关闭后把因审批暂停的队列接上。
+		if (page === "plan") host.closePlanReview();
+		else dismissPage(state);
 		deps.render();
 		return;
 	}

@@ -26,7 +26,7 @@ const TRUST_NOTE = PAGE.trustNote;
 const SKIP_NOTE = PAGE.trustSkipNote;
 const PENDING = STATUS.recordingDecision;
 
-interface TrustPageInput {
+export interface TrustPageInput {
 	readonly root: string;
 	readonly files: readonly string[];
 	readonly skillDirectories: readonly string[];
@@ -80,6 +80,17 @@ export function trustPageLines(input: TrustPageInput, width: number, height: num
 		lines[1 + margin + index] = rest[start + index] ?? "";
 	}
 	return [...lines, ...actions].slice(0, rows);
+}
+
+/** 信任页可滚动的最大偏移；与 trustPageLines 使用同一套高度计算。 */
+export function trustScrollLimit(input: TrustPageInput, width: number, height: number): number {
+	const columns = Math.max(1, width);
+	const rows = Math.max(0, height);
+	const actions = actionLines(input, columns);
+	const contentHeight = Math.max(0, rows - actions.length);
+	const rest = bodyLines(input, columns).slice(1);
+	const available = Math.max(0, contentHeight - 1);
+	return Math.max(0, rest.length - available);
 }
 
 /** 标题左对齐，其余内容逐行水平居中。 */

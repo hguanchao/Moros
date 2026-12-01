@@ -1,7 +1,6 @@
 import {
 	MOUSE_BUTTON_MASK,
-	MOUSE_WHEEL_DOWN,
-	MOUSE_WHEEL_UP,
+	MOUSE_WHEEL_BIT,
 	dragMotion,
 	menuKey,
 	scrollKey,
@@ -43,15 +42,17 @@ export function handleApprovalInput(
 	for (const event of mouseOf()) {
 		const motion = dragMotion(event.button);
 		const action = event.row === actionRow ? approvalActionAt(panelWidth, prompt, event.column - 1) : undefined;
-		if (event.press && event.button === MOUSE_WHEEL_UP) {
+		// 滚轮位判断要放在精确比较之前：Shift/Ctrl+滚轮会带上修饰位。
+		if (event.press && (event.button & MOUSE_WHEEL_BIT) !== 0) {
+			const direction = event.button & MOUSE_BUTTON_MASK;
 			// 指针在展开的详情上就滚详情，在对话流上仍滚对话流
-			if (state.approvalExpanded && detailCapacity > 0 && event.row > panelTop) previewSteps -= 1;
-			else wheelSteps -= 1;
-			continue;
-		}
-		if (event.press && event.button === MOUSE_WHEEL_DOWN) {
-			if (state.approvalExpanded && detailCapacity > 0 && event.row > panelTop) previewSteps += 1;
-			else wheelSteps += 1;
+			if (direction === 0) {
+				if (state.approvalExpanded && detailCapacity > 0 && event.row > panelTop) previewSteps -= 1;
+				else wheelSteps -= 1;
+			} else if (direction === 1) {
+				if (state.approvalExpanded && detailCapacity > 0 && event.row > panelTop) previewSteps += 1;
+				else wheelSteps += 1;
+			}
 			continue;
 		}
 		if (motion) {

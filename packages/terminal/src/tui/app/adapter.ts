@@ -297,6 +297,7 @@ async function createAndSwitchSession(state: AdapterState): Promise<void> {
 	state.histories.set(created.meta.id, { turns: [] });
 	state.currentSessionId = created.meta.id;
 	restoreSelection(state, created.meta.id);
+	refreshMetrics(state);
 	await refreshSessions(state);
 	state.host?.applySession({ changed: true, history: [], notes: [`New session ${created.meta.id}`] });
 	state.host?.render();
@@ -341,6 +342,7 @@ async function deleteAndSwitchSession(state: AdapterState): Promise<void> {
 	await state.core.acquireSessionLease(target);
 	state.currentSessionId = target.meta.id;
 	restoreSelection(state, target.meta.id);
+	refreshMetrics(state);
 	state.host?.applySession({ ...switchPayload(state.histories.get(target.meta.id)), notes: [`Deleted session ${id}`] });
 	state.host?.render();
 }
@@ -802,6 +804,7 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 				await refreshSessions(state);
 				state.currentSessionId = session.meta.id;
 				restoreSelection(state, session.meta.id);
+				refreshMetrics(state);
 				return { ...switchPayload(history), fork: { sourceId: id, copied }, notes: [] };
 			},
 			select: async (id) => {
@@ -828,6 +831,7 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 				await discardSessionIfEmpty(state, state.currentSessionId);
 				state.currentSessionId = id;
 				restoreSelection(state, id);
+				refreshMetrics(state);
 				let history = state.histories.get(id);
 				if (history === undefined) {
 					history = await buildHistory(state.core, target, state.projectRoot);
@@ -996,7 +1000,11 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 			},
 		},
 		pluginCommands: commands,
-		notify: "auto",
+		// 跟随 config.toml 的 notify；未配置或非法值保持 auto。
+		notify: () => {
+			const value = state.config.notify;
+			return value === "bell" || value === "desktop" || value === "off" ? value : "auto";
+		},
 		...historyFields(state),
 		workspaceRoot: projectRoot,
 		stdin: process.stdin as unknown as TuiInput,

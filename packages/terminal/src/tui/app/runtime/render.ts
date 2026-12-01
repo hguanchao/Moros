@@ -139,11 +139,13 @@ export function render(host: TuiHost): void {
 		sweepPhase: state.sweepPhase,
 	};
 	const selection = state.selection !== undefined && selectionSpans(state.selection) ? state.selection : undefined;
+	// 整屏页右侧可能画滚动条：正文让出最后一列，避免滚动条盖住行尾字符。
+	const pageWidth = state.openPage === undefined ? width : Math.max(1, width - 1);
 	const main =
 		trust !== undefined
 			? trustPageLines(trust, width, mainHeight, state.trustScrollTop)
 			: state.openPage !== undefined
-				? framedPageFor(host, state.openPage, width, mainHeight)
+				? framedPageFor(host, state.openPage, pageWidth, mainHeight)
 				: transcriptShown
 					? renderTranscriptView(view, mainHeight, state.scrollTop, animation, selection)
 					: // 启动画面:没有横幅,主区域留空,第一轮对话开始后才由 transcript 接管
@@ -193,7 +195,7 @@ export function render(host: TuiHost): void {
 	// 滚动条、整屏页滚动条与置底按钮都单独定位，按自己的行列坐标盖在整帧之上
 	const gutterShown = transcriptShown && !state.layoutOverflow;
 	const pageGutter =
-		state.openPage !== undefined && !state.layoutOverflow ? pageScrollbar(host, width, mainHeight) : undefined;
+		state.openPage !== undefined && !state.layoutOverflow ? pageScrollbar(host, pageWidth, mainHeight) : undefined;
 	// 滚离底部超过阈值才出现（SCROLL_BUTTON_THRESHOLD）：一档滚轮回看尾巴不该惊动按钮，
 	// 流式输出在身后持续堆积超过阈值时它才真正有用
 	const showButton =

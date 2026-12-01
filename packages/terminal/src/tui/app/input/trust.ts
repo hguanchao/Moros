@@ -3,6 +3,7 @@ import { approvalKey } from "./keys.ts";
 import type { InputDeps } from "./deps.ts";
 import type { TuiHost } from "../runtime/types.ts";
 import type { TrustAnswer } from "../page/trust.ts";
+import { trustScrollLimit } from "../page/trust.ts";
 
 /** 选项顺序：左右键按它移动，最后一项是不信任。 */
 const ORDER: readonly TrustAnswer[] = ["trust", "session", "skip"];
@@ -18,16 +19,20 @@ export function handleTrustInput(host: TuiHost, deps: InputDeps, text: string): 
 	if (prompt === undefined || prompt.pending) return;
 
 	// 文件清单很长时正文放不下：上下键与翻页键滚动，不改变选项高亮
+	const scrollLimit = trustScrollLimit(prompt, host.terminalWidth(), host.mainAreaHeight());
 	const nav = menuKey(text);
 	if (nav === "up" || nav === "down") {
-		host.state.trustScrollTop = Math.max(0, host.state.trustScrollTop + (nav === "up" ? -1 : 1));
+		host.state.trustScrollTop = Math.min(scrollLimit, Math.max(0, host.state.trustScrollTop + (nav === "up" ? -1 : 1)));
 		deps.render();
 		return;
 	}
 	const scroll = scrollKey(text);
 	if (scroll === "pageUp" || scroll === "pageDown") {
 		const step = Math.max(1, host.mainAreaHeight() - 4);
-		host.state.trustScrollTop = Math.max(0, host.state.trustScrollTop + (scroll === "pageUp" ? -step : step));
+		host.state.trustScrollTop = Math.min(
+			scrollLimit,
+			Math.max(0, host.state.trustScrollTop + (scroll === "pageUp" ? -step : step)),
+		);
 		deps.render();
 		return;
 	}

@@ -28,6 +28,7 @@ import { closeFileMenuState } from "./panels.ts";
 import { closePlanReview, closePlanReviewAndResume, showPage } from "./pages.ts";
 import { openEffortMenu, openModelMenu, openSessionMenu, selectEffort, selectModel } from "./panels.ts";
 import { startRun } from "./run.ts";
+import { stripImageMarkers } from "../image.ts";
 import type { TuiHost } from "./types.ts";
 
 /** 一次性状态提示：重置计时元数据、写文案并安排自动清除，随后重绘。 */
@@ -226,6 +227,11 @@ export function applyConversation(host: TuiHost, result: SessionSwitchResult): v
 	state.selection = undefined;
 	if (state.openPage === "plan") closePlanReview(state);
 	else state.planReview = undefined;
+	// viewer 指向旧会话的工具输出，切换后继续显示只会误导。
+	if (state.openPage === "viewer") {
+		state.openPage = undefined;
+		state.viewer = undefined;
+	}
 	markTranscriptDirty(state);
 	state.initialScroll = false;
 	state.scrollTop = 0;
@@ -236,7 +242,10 @@ export function applyConversation(host: TuiHost, result: SessionSwitchResult): v
 	// 排队消息是发给旧位置的，换位置后没有意义
 	state.queued.length = 0;
 	closeFileMenuState(state);
+	// 附件随会话清空；正文里的 [image: ...] 标记也必须一起去掉，否则会当普通文本发出去。
 	host.clearAttachments();
+	state.input = stripImageMarkers(state.input);
+	state.inputCursor = Math.min(state.inputCursor, state.input.length);
 }
 
 /**

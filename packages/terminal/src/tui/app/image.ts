@@ -104,6 +104,11 @@ export function imageMarker(name?: string): string {
 
 const IMAGE_MARKER_PATTERN = /\[image:[^\]\r\n]*\]/g;
 
+/** 去掉正文里的图片标记；切换会话时附件已失效，标记不能留成普通文本发给模型。 */
+export function stripImageMarkers(text: string): string {
+	return text.replace(IMAGE_MARKER_PATTERN, "");
+}
+
 /**
  * 给正文里的图片标记换色。
  *
