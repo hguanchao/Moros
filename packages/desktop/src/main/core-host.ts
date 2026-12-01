@@ -1250,15 +1250,14 @@ export class DesktopHost {
 	}
 
 	async mcpServerDetail(name: string): Promise<McpServerDetail | null> {
-		// 配置完整字段只在 core 内存里；通过 configSummary 只能拿到 name/type/enabled。
-		// 为避免在 host 里重复解析 TOML，detail 只回填已知基础信息，表单未覆盖的高级项
-		// 由 core writer 在 upsert 时原位保留（见 updateGlobalMcpServers）。
-		const summary = await this.configSummary();
-		const entry = summary.mcpServers.find((server) => server.name === name);
-		if (entry === undefined) return null;
-		return entry.type === "stdio"
-			? { name, type: "stdio", command: "" }
-			: { name, type: entry.type === "sse" ? "sse" : "http", url: "" };
+		// 完整字段只在 core 的已解析配置里；configSummary 只有 name/type/enabled，回填会得到空表单。
+		const loaded = await this.#requiredCore().loadConfig(this.#requiredProject());
+		const config = loaded.config.mcpServers.find((server) => server.name === name);
+		if (config === undefined) return null;
+		// 表单未覆盖的高级项（timeout/disabled）由 core writer 在 upsert 时原位保留。
+		return config.type === "stdio"
+			? { name, type: "stdio", command: config.command ?? "", args: config.args, env: config.env }
+			: { name, type: config.type, url: config.url ?? "", headers: config.headers };
 	}
 
 	async prepareImageFromDialog(): Promise<PreparedImage | null> {

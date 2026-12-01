@@ -1118,6 +1118,12 @@ describe("desktop workspace IPC and preload", () => {
 		if (!status.ok) throw new Error(`status failed: ${status.error.message}`);
 		expect((status.value as readonly { name: string }[]).map((server) => server.name)).toContain("docs");
 
+		const detail = await client.request(IPC.mcpServerDetail, "docs");
+		expect(detail).toEqual({
+			ok: true,
+			value: { name: "docs", type: "stdio", command: process.execPath, args: ["-v"], env: {} },
+		});
+
 		const removed = await client.request(IPC.mcpServerRemove, "docs");
 		expect(removed.ok).toBe(true);
 		expect(await readFile(join(input.homeDir, ".moros", "config.toml"), "utf8")).not.toContain("[mcp_servers.docs]");
