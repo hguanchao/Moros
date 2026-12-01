@@ -873,6 +873,16 @@ function upsertMeta(sessions: readonly SessionMeta[], meta: SessionMeta): readon
 
 function mergeEvents(existing: readonly EventRecord[], incoming: readonly EventRecord[]): readonly EventRecord[] {
 	if (incoming.length === 0) return existing;
+	// 实时推送是严格递增的尾部追加：直接拼接，避免每条事件都重建 Map 并全量排序。
+	const lastSeq = existing.at(-1)?.seq ?? 0;
+	let ordered = true;
+	for (let index = 1; index < incoming.length; index += 1) {
+		if (incoming[index]!.seq <= incoming[index - 1]!.seq) {
+			ordered = false;
+			break;
+		}
+	}
+	if (ordered && incoming[0]!.seq > lastSeq) return [...existing, ...incoming];
 	const bySeq = new Map<number, EventRecord>();
 	for (const event of existing) bySeq.set(event.seq, event);
 	for (const event of incoming) bySeq.set(event.seq, event);

@@ -7,6 +7,7 @@ import { riskText } from "../utils/labels.ts";
 import { ListTreeIcon, RefreshIcon } from "../components/Icons.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { useApp } from "../store/state.tsx";
+import { useDebouncedValue } from "../hooks/use-debounced.ts";
 
 interface Selection {
 	readonly turn: TraceTurn;
@@ -22,6 +23,8 @@ export function TracePage(): JSX.Element {
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
 	const eventCount = current === undefined ? 0 : (state.events[current.meta.id]?.length ?? 0);
+	// 事件流稳定 300ms 后再重读轨迹，避免每个工具事件都全量扫描历史。
+	const debouncedEventCount = useDebouncedValue(eventCount, 300);
 
 	useEffect(() => {
 		if (current === undefined) {
@@ -54,7 +57,7 @@ export function TracePage(): JSX.Element {
 		return () => {
 			cancelled = true;
 		};
-	}, [current?.meta.id, eventCount, version]);
+	}, [current?.meta.id, debouncedEventCount, version]);
 
 	if (current === undefined) {
 		return (

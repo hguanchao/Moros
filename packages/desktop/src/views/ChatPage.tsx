@@ -25,7 +25,13 @@ import { Markdown } from "../components/Markdown.tsx";
 import { ConversationPanel } from "../components/ConversationPanel.tsx";
 import { ConversationSearch } from "../components/ConversationSearch.tsx";
 import { useApp } from "../store/state.tsx";
-import { buildTimeline, currentTodoView, Transcript, type WorkStepsConfig } from "../components/Transcript.tsx";
+import {
+	applyLiveState,
+	buildTimelineBase,
+	currentTodoView,
+	Transcript,
+	type WorkStepsConfig,
+} from "../components/Transcript.tsx";
 import { TodoPanel } from "../components/TodoPanel.tsx";
 import { SelectionQuote } from "../components/SelectionQuote.tsx";
 
@@ -59,9 +65,11 @@ export function ChatPage(): JSX.Element {
 					collapseTiming: uiConfig.collapseTiming,
 					collapsedReplies: uiConfig.collapsedReplies,
 				};
+	// 已完成回合只随事件流重建；流式增量只克隆受影响的最后一条回合与工具块。
+	const baseTurns = useMemo(() => buildTimelineBase(events), [events]);
 	const turns = useMemo(
-		() => (live === undefined ? [] : buildTimeline(events, live, subagents)),
-		[events, live, subagents],
+		() => (live === undefined ? baseTurns : applyLiveState(baseTurns, live, subagents)),
+		[baseTurns, live, subagents],
 	);
 	// 当前未收尾任务列表（底部常驻面板）；已收尾的由 TodoCard 落入对话流。
 	const currentTodo = useMemo(() => currentTodoView(turns), [turns]);

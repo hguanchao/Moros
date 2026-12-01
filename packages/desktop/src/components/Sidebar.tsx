@@ -613,14 +613,16 @@ function orderedForRoot(
 	platform: NodeJS.Platform,
 	pinned: readonly string[],
 ): SessionMeta[] {
+	// 每次比较都 indexOf 是 O(pinned)；先建索引，排序比较回到 O(1)。
+	const pinIndex = new Map(pinned.map((id, index) => [id, index]));
 	return sessions
 		.filter((meta) => workspaceRootsMatch(meta.projectRoot, root, platform))
 		.sort((left, right) => {
-			const leftPinned = pinned.indexOf(left.id);
-			const rightPinned = pinned.indexOf(right.id);
-			if (leftPinned !== -1 && rightPinned !== -1) return leftPinned - rightPinned;
-			if (leftPinned !== -1) return -1;
-			if (rightPinned !== -1) return 1;
+			const leftPinned = pinIndex.get(left.id);
+			const rightPinned = pinIndex.get(right.id);
+			if (leftPinned !== undefined && rightPinned !== undefined) return leftPinned - rightPinned;
+			if (leftPinned !== undefined) return -1;
+			if (rightPinned !== undefined) return 1;
 			return right.updatedAt.localeCompare(left.updatedAt);
 		});
 }

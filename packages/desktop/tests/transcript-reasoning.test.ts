@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import type { LiveState } from "../src/shared/contract.ts";
-import { buildTimeline } from "../src/components/Transcript.tsx";
+import { applyLiveState, buildTimeline, buildTimelineBase } from "../src/components/Transcript.tsx";
 
 const emptyLive: LiveState = {
 	running: false,
@@ -56,6 +56,40 @@ describe("buildTimeline 推理块净化", () => {
 	it("live 状态纯空白 reasoning 不单独生成回合", () => {
 		const live: LiveState = { ...emptyLive, reasoning: " " };
 		expect(buildTimeline([], live, {})).toHaveLength(0);
+	});
+});
+
+describe("buildTimeline 基础时间线与 live 叠加", () => {
+	it("叠加 live 与一次性构建等价，且不修改基础时间线", () => {
+		const events: EventRecord[] = [
+			{ seq: 1, ts: "2026-11-21T16:10:00.000Z", type: "user.input", payload: { text: "任务" } },
+			{
+				seq: 2,
+				ts: "2026-11-21T16:10:01.000Z",
+				type: "tool.call",
+				payload: { tool: "task", args: { task: "子任务" }, toolCallId: "call-1" },
+			},
+			{
+				seq: 3,
+				ts: "2026-11-21T16:10:02.000Z",
+				type: "subagent.started",
+				payload: { toolCallId: "call-1", task: "子任务" },
+			},
+		];
+		const live: LiveState = {
+			...emptyLive,
+			running: true,
+			text: "流式输出",
+			toolOutputs: { "call-1": "部分输出" },
+		};
+		const subagents = { "call-1": { steps: 2, totalTokens: 12, elapsedMs: 1_000 } };
+		const base = buildTimelineBase(events);
+		const before = JSON.stringify(base);
+
+		const combined = applyLiveState(base, live, subagents);
+
+		expect(combined).toEqual(buildTimeline(events, live, subagents));
+		expect(JSON.stringify(base)).toBe(before);
 	});
 });
 

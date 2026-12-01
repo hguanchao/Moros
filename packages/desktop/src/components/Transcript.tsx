@@ -137,11 +137,17 @@ function hasReasoningText(value: string | undefined): boolean {
  * 只保留用户能读懂的内容：正文、工具调用、计划、文件变更与错误；审批/回放细节在轨迹页。
  * 流式增量和工具实时输出不落盘，只能从 live 状态拼接在当前回合末尾。
  */
+/** 兼容入口：事件流 + 运行中状态合成完整时间线（测试与旧调用方使用）。 */
 export function buildTimeline(
 	events: readonly EventRecord[],
 	live: LiveState,
 	subagents: Readonly<Record<string, SubagentProgressView>>,
 ): readonly TurnView[] {
+	return applyLiveState(buildTimelineBase(events), live, subagents);
+}
+
+/** 只依赖事件流的稳定时间线；live 状态由 applyLiveState 叠加。 */
+export function buildTimelineBase(events: readonly EventRecord[]): readonly TurnView[] {
 	const turns: MutableTurn[] = [];
 	let current: MutableTurn | undefined;
 	const tools = new Map<string, ToolBlock>();
@@ -375,40 +381,60 @@ export function buildTimeline(
 	}
 
 	for (const turn of turns) {
-		for (const block of turn.blocks) {
-			if (block.kind !== "tool" || block.result !== undefined) continue;
-			const output = live.toolOutputs[block.callId];
-			if (output !== undefined) block.output = output;
-		}
-	}
-
-	if (live.text.length > 0 || hasReasoningText(live.reasoning)) {
-		const last = turns.at(-1);
-		const reasoning = hasReasoningText(live.reasoning) ? live.reasoning : "";
-		const block: LiveBlock = { kind: "live", text: live.text, reasoning };
-		if (last === undefined) {
-			turns.push({ key: "turn-live", prompt: "", images: 0, blocks: [block] });
-		} else {
-			last.blocks.push(block);
-		}
-	}
-
-	for (const turn of turns) {
-		for (const block of turn.blocks) {
-			if (block.kind !== "tool") continue;
-			const progress = subagents[block.callId];
-			if (progress === undefined || block.subagent === undefined) continue;
-			block.subagent = { ...block.subagent, steps: progress.steps, totalTokens: progress.totalTokens };
-		}
-	}
-
-	for (const turn of turns) {
 		if (turn.startedTs === undefined || turn.endedTs === undefined) continue;
 		const elapsed = Date.parse(turn.endedTs) - Date.parse(turn.startedTs);
 		if (Number.isFinite(elapsed) && elapsed >= 0) turn.durationMs = elapsed;
 	}
 
 	return turns;
+}
+
+/**
+ * 把运行中的 live 状态叠加到已完成的时间线上。
+ *
+ * 基础时间线只依赖事件流，流式增量不应触发全量重建；这里只克隆受影响的回合与工具块。
+ */
+export function applyLiveState(
+	base: readonly TurnView[],
+	live: LiveState,
+	subagents: Readonly<Record<string, SubagentProgressView>>,
+): readonly TurnView[] {
+	const changed = new Map<number, TurnView>();
+	base.forEach((turn, index) => {
+		let blocks: Block[] | undefined;
+		for (const [blockIndex, block] of turn.blocks.entries()) {
+			if (block.kind !== "tool") continue;
+			const output = block.result === undefined ? live.toolOutputs[block.callId] : undefined;
+			const progress = block.subagent === undefined ? undefined : subagents[block.callId];
+			if (output === undefined && progress === undefined) continue;
+			blocks ??= [...turn.blocks];
+			blocks[blockIndex] = {
+				...block,
+				...(output === undefined ? {} : { output }),
+				...(progress === undefined || block.subagent === undefined
+					? {}
+					: { subagent: { ...block.subagent, steps: progress.steps, totalTokens: progress.totalTokens } }),
+			};
+		}
+		if (blocks !== undefined) changed.set(index, { ...turn, blocks });
+	});
+
+	if (live.text.length > 0 || hasReasoningText(live.reasoning)) {
+		const block: LiveBlock = {
+			kind: "live",
+			text: live.text,
+			reasoning: hasReasoningText(live.reasoning) ? live.reasoning : "",
+		};
+		if (base.length === 0) {
+			return [{ key: "turn-live", prompt: "", images: 0, blocks: [block] }];
+		}
+		const lastIndex = base.length - 1;
+		const last = changed.get(lastIndex) ?? base[lastIndex]!;
+		changed.set(lastIndex, { ...last, blocks: [...last.blocks, block] });
+	}
+
+	if (changed.size === 0) return base;
+	return base.map((turn, index) => changed.get(index) ?? turn);
 }
 
 /**

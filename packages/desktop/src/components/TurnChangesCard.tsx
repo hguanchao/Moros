@@ -37,30 +37,38 @@ export function TurnChangesCard({
 	const [stats, setStats] = useState<{ added: number; removed: number } | undefined>(undefined);
 	const [open, setOpen] = useState(false);
 	const [diffs, setDiffs] = useState<Readonly<Record<number, FileDiffState>>>({});
+	// 父组件每次流式增量都会重建 files 数组；用 seq 签名做依赖，内容不变就不重复拉 diff。
+	const signature = files.map((file) => `${file.seq}:${file.op}:${file.path}`).join("\n");
 
-	// 汇总行数：仅为统计拉取一次（逐文件），失败的文件忽略。
+	// 汇总行数：仅为统计拉取一次（逐文件并行），失败的文件忽略。
 	useEffect(() => {
 		if (files.length === 0) return;
 		let cancelled = false;
 		void (async () => {
+			const results = await Promise.all(
+				files.map(async (file) => {
+					try {
+						return await call(window.moros.diffGet(file.seq));
+					} catch {
+						// 单个文件 diff 失败时忽略其行数，不影响整体。
+						return undefined;
+					}
+				}),
+			);
+			if (cancelled) return;
 			let added = 0;
 			let removed = 0;
-			for (const file of files) {
-				try {
-					const diff = await call(window.moros.diffGet(file.seq));
-					if (cancelled) return;
-					added += diff.added;
-					removed += diff.removed;
-				} catch {
-					// 单个文件 diff 失败时忽略其行数，不影响整体。
-				}
+			for (const diff of results) {
+				if (diff === undefined) continue;
+				added += diff.added;
+				removed += diff.removed;
 			}
-			if (!cancelled) setStats({ added, removed });
+			setStats({ added, removed });
 		})();
 		return () => {
 			cancelled = true;
 		};
-	}, [files]);
+	}, [signature]);
 
 	if (files.length === 0) return null;
 

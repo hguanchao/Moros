@@ -9,6 +9,7 @@ import { PageHeader } from "../components/PageHeader.tsx";
 import { AlertIcon, ArrowLeftIcon, DiffIcon, RefreshIcon, RestoreIcon, RotateCcwIcon } from "../components/Icons.tsx";
 import { useConfirm } from "../components/ConfirmDialog.tsx";
 import { useApp } from "../store/state.tsx";
+import { useDebouncedValue } from "../hooks/use-debounced.ts";
 
 export function ChangesPage(): JSX.Element {
 	const { state, dispatch } = useApp();
@@ -23,6 +24,8 @@ export function ChangesPage(): JSX.Element {
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
 	const eventCount = current === undefined ? 0 : (state.events[current.meta.id]?.length ?? 0);
+	// 每个事件都重读全量历史代价太高；事件流稳定 300ms 后再刷新。
+	const debouncedEventCount = useDebouncedValue(eventCount, 300);
 
 	useEffect(() => {
 		if (current === undefined) {
@@ -59,7 +62,7 @@ export function ChangesPage(): JSX.Element {
 		return () => {
 			cancelled = true;
 		};
-	}, [current?.meta.id, eventCount, version]);
+	}, [current?.meta.id, debouncedEventCount, version]);
 
 	useEffect(() => {
 		if (current === undefined || selected === undefined) {
