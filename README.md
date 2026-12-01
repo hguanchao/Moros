@@ -47,7 +47,7 @@ pnpm --filter @moros/core update-model-catalog  # 联网更新 models.dev 模型
 pnpm check                   # Prettier + TypeScript + Vitest + 桌面端构建
 ```
 
-桌面端设计与限制见 [docs/desktop.md](docs/desktop.md)。MCP 接入见 [docs/mcp.md](docs/mcp.md)，产品需求见 [docs/product-requirements.md](docs/product-requirements.md)。
+产品需求见 [docs/product-requirements.md](docs/product-requirements.md)。
 
 ## 目录
 
