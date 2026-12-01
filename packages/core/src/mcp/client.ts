@@ -263,6 +263,11 @@ export class McpClient {
 			this.#pending.set(id, entry);
 			this.#armTimeout(id, entry);
 			options.signal?.addEventListener("abort", entry.onAbort, { once: true });
+			// 初始检查与注册之间若刚好中止，事件已派发过，这里补一次取消。
+			if (options.signal?.aborted) {
+				entry.onAbort();
+				return;
+			}
 			void this.#send(message, sendController.signal).catch((error: unknown) => {
 				this.#cancelPending(id, toError(error), undefined);
 			});

@@ -182,12 +182,7 @@ function computeOps(before: readonly string[], after: readonly string[]): readon
 			degraded: false,
 		});
 	}
-	return ops.filter((op, index, all) => {
-		if (index === 0) return true;
-		// 新建/删除末尾空行时 split 会留下一个空串；保留首尾真实行，去掉纯尾随换行伪行
-		const previous = all[index - 1];
-		return !(op.text === "" && previous?.text === "" && op.kind === previous.kind);
-	});
+	return ops;
 }
 
 /** 标准 LCS 回溯；行号从 1 起，offset 是裁剪前缀长度。 */
@@ -284,7 +279,10 @@ function buildHunks(ops: readonly Operation[]): readonly DiffHunk[] {
 /** 按 LF 切行；CRLF 归一成 LF。空文本返回空数组。 */
 function splitLines(text: string): readonly string[] {
 	if (text.length === 0) return [];
-	return text.replaceAll("\r\n", "\n").split("\n");
+	const lines = text.replaceAll("\r\n", "\n").split("\n");
+	// 末尾换行只是行终止符，不是额外的一行；只去掉这一个伪行，连续空行仍是真实内容。
+	if (lines.at(-1) === "") lines.pop();
+	return lines;
 }
 
 /** 文本是否像二进制：前 8 KiB 含 NUL。 */

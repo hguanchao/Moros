@@ -194,6 +194,11 @@ function withTimeout<T>(
 			timeoutMs,
 		);
 		signal?.addEventListener("abort", abort, { once: true });
+		// 注册监听器之后复查：若期间已中止，事件不会再次派发，直接收尾。
+		if (signal?.aborted) {
+			abort();
+			return;
+		}
 		try {
 			operation(summarySignal).then(
 				(value) => finish(() => resolve(value)),

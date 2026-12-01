@@ -48,10 +48,10 @@ describe("summarizeChangeStats 会话变更汇总", () => {
 	it("新建文件：before 为 null，统计全部为新增行", async () => {
 		const { get, hashOf } = makeGetter();
 		const content = hashOf("line1\nline2\n");
-		// diffLines 按 splitLines 计行，末尾换行产生一个空行：共 3 行。
+		// 末尾换行只是行终止符，不额外产生一行：共 2 行。
 		expect(await summarizeChangeStats([{ path: "new.txt", before: null, after: content }], get)).toEqual({
 			files: 1,
-			added: 3,
+			added: 2,
 			removed: 0,
 		});
 	});
@@ -62,7 +62,19 @@ describe("summarizeChangeStats 会话变更汇总", () => {
 		expect(await summarizeChangeStats([{ path: "old.txt", before: content, after: null }], get)).toEqual({
 			files: 1,
 			added: 0,
-			removed: 3,
+			removed: 2,
+		});
+	});
+
+	it("连续空行是真实变更，不被当成尾随换行伪行丢弃", async () => {
+		const { get, hashOf } = makeGetter();
+		const before = hashOf("a\n\n\nb");
+		const after = hashOf("a\nb");
+
+		expect(await summarizeChangeStats([{ path: "blank.txt", before, after }], get)).toEqual({
+			files: 1,
+			added: 0,
+			removed: 2,
 		});
 	});
 
@@ -86,6 +98,6 @@ describe("summarizeChangeStats 会话变更汇总", () => {
 			{ path: "broken.txt", before: "0".repeat(64), after: good },
 			{ path: "good.txt", before: null, after: good },
 		];
-		expect(await summarizeChangeStats(entries, get)).toEqual({ files: 1, added: 2, removed: 0 });
+		expect(await summarizeChangeStats(entries, get)).toEqual({ files: 1, added: 1, removed: 0 });
 	});
 });

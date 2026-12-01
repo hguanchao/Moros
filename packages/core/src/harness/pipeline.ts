@@ -578,6 +578,11 @@ async function requestApprovalWithTimeout(
 		const abort = () => finish("deny");
 		const timeout = setTimeout(() => finish("deny"), 120_000);
 		signal?.addEventListener("abort", abort, { once: true });
+		// 检查与注册之间若刚好中止，abort 事件已经派发过，补一次判定避免挂到超时。
+		if (signal?.aborted) {
+			finish("deny");
+			return;
+		}
 		requestApproval(request, sessionId, signal).then(finish, () => finish("deny"));
 	});
 }
