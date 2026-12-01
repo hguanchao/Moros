@@ -130,8 +130,9 @@ function toInput(message: Exclude<CanonicalMessage, { role: "system" }>): Record
 		return { type: "function_call_output", call_id: message.toolCallId, output: message.content };
 	if (message.role === "assistant") {
 		const content: Record<string, unknown>[] = [];
-		if (message.content)
-			content.push({ type: "message", role: "assistant", content: [{ type: "output_text", text: message.content }] });
+		// assistant 文本直接是 output_text part；不能再包一层 {type:"message"}——
+		// 那会把 message item 塞进 content 数组，严格校验的网关会返回 400。
+		if (message.content) content.push({ type: "output_text", text: message.content });
 		for (const call of message.toolCalls ?? [])
 			content.push({
 				type: "function_call",

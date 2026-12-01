@@ -137,3 +137,43 @@ describe("三家协议请求参数格式", () => {
 		expect((responsesAdapter.body(max).reasoning as { effort: string }).effort).toBe("xhigh");
 	});
 });
+
+describe("Responses 历史 assistant 消息结构", () => {
+	const withResponses = (messages: ModelRequest["messages"]): ModelRequest => ({
+		...REQUEST,
+		api: "responses",
+		messages,
+	});
+
+	it("文本直接用 output_text part，不再嵌套 message item", () => {
+		const body = responsesAdapter.body(
+			withResponses([
+				{ role: "user", content: "第一问" },
+				{ role: "assistant", content: "第一答" },
+				{ role: "user", content: "第二问" },
+			]),
+		);
+		const input = body.input as Array<Record<string, unknown>>;
+
+		expect(input[1]).toEqual({
+			role: "assistant",
+			content: [{ type: "output_text", text: "第一答" }],
+		});
+	});
+
+	it("文本 + 工具调用并存时，两类 part 平铺在同一 content 里", () => {
+		const body = responsesAdapter.body(
+			withResponses([
+				{
+					role: "assistant",
+					content: "答",
+					toolCalls: [{ id: "call_1", name: "bash", arguments: {}, itemId: "fc_1" }],
+				},
+			]),
+		);
+		const input = body.input as Array<{ content: Array<Record<string, unknown>> }>;
+		expect(input[0]!.content).toHaveLength(2);
+		expect(input[0]!.content[0]).toEqual({ type: "output_text", text: "答" });
+		expect(input[0]!.content[1]).toMatchObject({ type: "function_call", id: "fc_1", call_id: "call_1" });
+	});
+});
