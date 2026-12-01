@@ -27,6 +27,7 @@ import {
 	FileText,
 	Folder,
 	FolderOpen,
+	History,
 	FolderPlus,
 	GitBranch,
 	GitFork,
@@ -47,6 +48,7 @@ import {
 	Moon,
 	Palette,
 	Paperclip,
+	Pause,
 	PanelLeft,
 	PanelRight,
 	Pencil,
@@ -124,6 +126,7 @@ export const CheckIcon = wrap(Check);
 export const CircleCheckIcon = wrap(CircleCheck);
 export const CircleXIcon = wrap(CircleX);
 export const PlayIcon = wrap(Play);
+export const PauseIcon = wrap(Pause);
 export const ClockIcon = wrap(Clock);
 export const ImageIcon = wrap(Image);
 export const VideoIcon = wrap(Video);
@@ -183,6 +186,7 @@ export const ThumbsUpIcon = wrap(ThumbsUp);
 export const ThumbsDownIcon = wrap(ThumbsDown);
 export const QuoteIcon = wrap(Quote);
 export const RotateCcwIcon = wrap(RotateCcw);
+export const HistoryIcon = wrap(History);
 
 /** Meta 品牌 ∞ 标志（来自 @lobehub/icons，用作应用标识；lucide 无此品牌图标）。 */
 export function MetaIcon(props: IconProps): JSX.Element {

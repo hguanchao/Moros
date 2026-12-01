@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
 import { CheckIcon, ChevronDownIcon } from "./Icons.tsx";
 
@@ -78,8 +78,29 @@ export function Dropdown({
 }): JSX.Element {
 	const [open, setOpen] = useState(false);
 	const rootRef = useRef<HTMLDivElement>(null);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const menuRef = useRef<HTMLDivElement>(null);
 	const selected = options.find((option) => option.value === value && option.disabled !== true);
 	const label = selected?.label ?? placeholder;
+
+	const close = (returnFocus = false): void => {
+		setOpen(false);
+		onOpenChange?.(false);
+		if (returnFocus) triggerRef.current?.focus();
+	};
+
+	/** 菜单内可聚焦项：禁用项跳过，保持与鼠标操作一致的可选项集合。 */
+	const enabledItems = (): HTMLButtonElement[] => [
+		...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []),
+	];
+
+	// 打开后把焦点移入菜单：优先当前选中项，否则第一项；关闭时由调用方决定是否归还触发器。
+	useEffect(() => {
+		if (!open) return;
+		const items = enabledItems();
+		const selectedItem = items.find((item) => item.getAttribute("aria-selected") === "true");
+		(selectedItem ?? items[0])?.focus();
+	}, [open]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -88,29 +109,47 @@ export function Dropdown({
 			onOpenChange?.(false);
 			return;
 		}
-		const close = (): void => {
-			setOpen(false);
-			onOpenChange?.(false);
-		};
 		const onPointerDown = (event: PointerEvent): void => {
 			if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) close();
 		};
-		const onKeyDown = (event: KeyboardEvent): void => {
-			if (event.key === "Escape") close();
-		};
 		document.addEventListener("pointerdown", onPointerDown);
-		document.addEventListener("keydown", onKeyDown);
 		return () => {
 			document.removeEventListener("pointerdown", onPointerDown);
-			document.removeEventListener("keydown", onKeyDown);
 		};
 	}, [open, disabled, onOpenChange]);
+
+	const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+		const items = enabledItems();
+		const index = items.indexOf(document.activeElement as HTMLButtonElement);
+		if (event.key === "Escape") {
+			event.preventDefault();
+			close(true);
+			return;
+		}
+		if (event.key === "Tab") {
+			// Tab 离开菜单即收起，焦点按浏览器默认顺序继续前进。
+			close();
+			return;
+		}
+		if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+		event.preventDefault();
+		const next =
+			event.key === "Home"
+				? 0
+				: event.key === "End"
+					? items.length - 1
+					: event.key === "ArrowDown"
+						? (index + 1) % items.length
+						: (index - 1 + items.length) % items.length;
+		items[next]?.focus();
+	};
 
 	const groups = groupOptions(options);
 
 	return (
 		<div className={`dropdown dropdown-${variant} ${className ?? ""}`} ref={rootRef} data-tooltip={tooltip}>
 			<button
+				ref={triggerRef}
 				type="button"
 				className={`dropdown-trigger ${open ? "is-open" : ""}`}
 				aria-haspopup="listbox"
@@ -118,8 +157,12 @@ export function Dropdown({
 				disabled={disabled}
 				onClick={() => {
 					const next = !open;
-					setOpen(next);
-					onOpenChange?.(next);
+					if (next) {
+						setOpen(true);
+						onOpenChange?.(true);
+					} else {
+						close(true);
+					}
 				}}
 			>
 				{trigger ?? (
@@ -131,7 +174,7 @@ export function Dropdown({
 				<ChevronDownIcon size={variant === "inline" ? 12 : 15} />
 			</button>
 			{open && !disabled ? (
-				<div className="dropdown-menu" role="listbox">
+				<div className="dropdown-menu" role="listbox" ref={menuRef} onKeyDown={onMenuKeyDown}>
 					{menuHeader === undefined ? null : <div className="dropdown-menu-header">{menuHeader}</div>}
 					{options.length === 0 && emptyState !== undefined ? emptyState : null}
 					{groups.map((group, groupIndex) => (
@@ -155,6 +198,7 @@ export function Dropdown({
 											if (!keep) {
 												setOpen(false);
 												onOpenChange?.(false);
+												triggerRef.current?.focus();
 											}
 										}}
 									>

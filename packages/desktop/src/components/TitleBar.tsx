@@ -2,16 +2,7 @@ import { useEffect, type JSX } from "react";
 
 import { call, errorMessage } from "../api/api.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
-import {
-	ArrowLeftIcon,
-	ArrowRightIcon,
-	MaximizeIcon,
-	MinusIcon,
-	PanelIcon,
-	RestoreIcon,
-	SearchIcon,
-	XIcon,
-} from "./Icons.tsx";
+import { ArrowLeftIcon, ArrowRightIcon, MaximizeIcon, MinusIcon, PanelIcon, RestoreIcon, XIcon } from "./Icons.tsx";
 import { useApp } from "../store/state.tsx";
 
 export interface TitleBarProps {
@@ -19,12 +10,12 @@ export interface TitleBarProps {
 	readonly onToggleSidebar: () => void;
 }
 
-/** Windows 11 风格标题栏：左侧侧栏开关与前进/后退/搜索占位（设置页隐藏），右侧自绘窗口控制。 */
+/** Windows 11 风格标题栏：左侧侧栏开关与前进/后退（设置页隐藏），右侧自绘窗口控制。 */
 export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.Element {
 	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
 	const isMac = state.app?.platform === "darwin";
-	// 设置页是独立视图，不参与会话历史，隐藏整组导航按钮。
+	// 设置页是独立视图，不参与历史导航，隐藏整组导航按钮。
 	const inSettings = state.page === "settings";
 	const canGoBack = state.historyIndex > 0;
 	const canGoForward = state.historyIndex < state.history.length - 1;
@@ -74,9 +65,6 @@ export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.E
 							onClick={() => void actions.goForward().catch(report)}
 						>
 							<ArrowRightIcon size={16} />
-						</button>
-						<button className="titlebar-action" aria-label="搜索" disabled>
-							<SearchIcon size={16} />
 						</button>
 					</div>
 				)}

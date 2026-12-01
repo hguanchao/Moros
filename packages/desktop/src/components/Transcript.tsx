@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
-import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { EventRecord, UserInputImage } from "@moros/core/events/schema.ts";
 import type { LiveState } from "../shared/contract.ts";
+import { call } from "../api/api.ts";
 import { displayPath, firstLine, formatDuration } from "../utils/format.ts";
 import { describeToolGroup, toolVerb } from "../utils/tool-labels.ts";
 import type { FeedbackRating } from "../utils/message-actions.ts";
@@ -115,6 +116,8 @@ export interface TurnView {
 	readonly key: string;
 	readonly prompt: string;
 	readonly images: number;
+	/** 用户输入的图片附件元数据；字节按需通过 attachmentRead 获取。 */
+	readonly imageAttachments?: readonly UserInputImage[];
 	readonly blocks: readonly Block[];
 	/** 本回合从用户输入到结束的时长（毫秒）；用于完成态的「已工作 X」摘要。 */
 	readonly durationMs?: number;
@@ -169,6 +172,7 @@ export function buildTimeline(
 					key: `turn-${event.seq}`,
 					prompt: event.payload.text,
 					images: event.payload.images?.length ?? 0,
+					...(event.payload.images === undefined ? {} : { imageAttachments: event.payload.images }),
 					blocks: [],
 					startedTs: event.ts,
 					endedTs: event.ts,
@@ -425,6 +429,7 @@ interface MutableTurn {
 	readonly key: string;
 	readonly prompt: string;
 	readonly images: number;
+	readonly imageAttachments?: readonly UserInputImage[];
 	readonly blocks: Block[];
 	/** 事件时间戳字符串，末事件减首事件得到回合时长。 */
 	startedTs?: string;
@@ -451,6 +456,8 @@ export interface WorkStepsConfig {
 
 export interface TranscriptProps {
 	readonly turns: readonly TurnView[];
+	/** 当前会话 id，用于按需读取历史图片附件。 */
+	readonly sessionId?: string;
 	/** 会话级警告/错误，直接显示在对话流顶部。 */
 	readonly inlineNotices: readonly InlineNotice[];
 	readonly planning: boolean;
@@ -475,6 +482,7 @@ const DEFAULT_WORK_STEPS: WorkStepsConfig = {
 
 export function Transcript({
 	turns,
+	sessionId,
 	inlineNotices,
 	planning,
 	running,
@@ -512,7 +520,11 @@ export function Transcript({
 					{turn.prompt.length > 0 || turn.images > 0 ? (
 						<div className="user-message">
 							<div className="bubble">
-								{turn.images > 0 ? <span className="image-count">{turn.images} 张图片</span> : null}
+								{turn.imageAttachments !== undefined && turn.imageAttachments.length > 0 ? (
+									<MessageImages sessionId={sessionId} images={turn.imageAttachments} />
+								) : turn.images > 0 ? (
+									<span className="image-count">{turn.images} 张图片</span>
+								) : null}
 								{turn.prompt}
 							</div>
 						</div>
@@ -1026,14 +1038,20 @@ function PlanCard({
 	readonly onApprove: (plan: string) => void;
 	readonly onRevise: () => void;
 }): JSX.Element {
+	// 计划正文通常以 Markdown `# 标题` 开头：把它提为卡片标题，正文不再重复渲染一级标题。
+	const lines = plan.split("\n");
+	const headingIndex = lines.findIndex((line) => line.trim().length > 0);
+	const hasHeading = headingIndex >= 0 && /^#\s+/.test(lines[headingIndex] ?? "");
+	const heading = hasHeading ? (lines[headingIndex] ?? "").replace(/^#\s+/, "").trim() : "实施计划";
+	const body = hasHeading ? lines.slice(headingIndex + 1).join("\n") : plan;
 	return (
 		<div className="plan-card">
 			<div className="plan-head">
 				<SparklesIcon size={15} />
-				<span>实施计划</span>
+				<span className="plan-title">{heading}</span>
 				{planning ? <span className="pill">计划模式</span> : null}
 			</div>
-			<Markdown text={plan} />
+			<Markdown text={body.trim()} />
 			{planning ? (
 				<div className="plan-actions">
 					<button className="primary-button" disabled={running} onClick={() => onApprove(plan)}>
@@ -1106,4 +1124,56 @@ function formatArgs(value: unknown): string {
 	} catch {
 		return String(value);
 	}
+}
+
+/** 历史图片 bytes 以 attachmentId 为键缓存，避免重复 RPC。null 表示读取失败，不再重试。 */
+const attachmentDataUrlCache = new Map<string, string | null>();
+
+/** 用户消息中的图片附件：按需从主进程读取字节并渲染缩略图。 */
+function MessageImages({
+	sessionId,
+	images,
+}: {
+	readonly sessionId: string | undefined;
+	readonly images: readonly UserInputImage[];
+}): JSX.Element {
+	const [, setTick] = useState(0);
+
+	useEffect(() => {
+		if (sessionId === undefined) return;
+		let cancelled = false;
+		for (const image of images) {
+			if (attachmentDataUrlCache.has(image.attachmentId)) continue;
+			void call(window.moros.attachmentRead(sessionId, image.attachmentId))
+				.then((result) => {
+					attachmentDataUrlCache.set(image.attachmentId, result.dataUrl);
+				})
+				.catch(() => {
+					attachmentDataUrlCache.set(image.attachmentId, null);
+				})
+				.finally(() => {
+					if (!cancelled) setTick((value) => value + 1);
+				});
+		}
+		return () => {
+			cancelled = true;
+		};
+	}, [sessionId, images]);
+
+	return (
+		<div className="message-images">
+			{images.map((image) => {
+				const dataUrl = attachmentDataUrlCache.get(image.attachmentId);
+				return (
+					<div className="message-image" key={image.attachmentId}>
+						{dataUrl === undefined || dataUrl === null ? (
+							<span className="image-count">{dataUrl === null ? "图片不可用" : "图片加载中…"}</span>
+						) : (
+							<img src={dataUrl} alt="用户附加的图片" />
+						)}
+					</div>
+				);
+			})}
+		</div>
+	);
 }

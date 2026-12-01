@@ -15,7 +15,7 @@ export function EmptyBrand({
 				<MetaIcon size={30} />
 			</span>
 			<h2 className="welcome-brand-name">Moros Harness</h2>
-			<p className="welcome-brand-desc">轻量、本地优先的办公与编程双场景 Agent</p>
+			<p className="welcome-brand-desc">本地优先的办公与编程 Agent：会话、文件与模型都在你自己的机器上。</p>
 			{onExample === undefined ? null : (
 				<div className="welcome-brand-examples">
 					<p className="welcome-brand-hint">给它一个任务，试试：</p>
@@ -32,4 +32,5 @@ export function EmptyBrand({
 	);
 }
 
-const EXAMPLE_TASKS = ["修复这个报错", "给这个函数写测试", "解释这段代码"] as const;
+/** 示例按「本地 / 项目 / 代码」三类场景给，而不是三条同质提示。 */
+const EXAMPLE_TASKS = ["总结这个项目的结构", "运行测试并修复失败", "把这个函数改成异步"] as const;

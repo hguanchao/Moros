@@ -1,9 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type JSX, type KeyboardEvent } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type ClipboardEvent as ReactClipboardEvent,
+	type DragEvent,
+	type JSX,
+	type KeyboardEvent,
+} from "react";
 import { createPortal } from "react-dom";
 
 import type { PreparedImage, SessionView } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { currentNavigationEpoch, useDesktopActions } from "../hooks/actions.ts";
+import { effortText } from "../utils/labels.ts";
 import { Dropdown, type DropdownOption } from "./Dropdown.tsx";
 import { ProjectPicker } from "./ProjectPicker.tsx";
 import {
@@ -541,6 +552,22 @@ export function Composer(): JSX.Element {
 		if (!disabled && event.dataTransfer.files.length > 0) void addFiles(event.dataTransfer.files);
 	};
 
+	/** 直接粘贴剪贴板图片：仅纯图片时拦截，文本 / 文件引用等仍交 Lexical 正常处理。 */
+	const handlePaste = (event: ReactClipboardEvent<HTMLElement>): void => {
+		if (disabled) return;
+		const clipboard = event.clipboardData;
+		const images = Array.from(clipboard.files).filter((file) => file.type.startsWith("image/"));
+		if (images.length === 0) return;
+		// 同时含文本时不拦截，避免吞掉用户复制的文字；图片仍可作为附件加入。
+		if (clipboard.getData("text/plain").length > 0) {
+			void addFiles(images);
+			return;
+		}
+		event.preventDefault();
+		event.stopPropagation();
+		void addFiles(images);
+	};
+
 	const changeModel = async (value: string): Promise<void> => {
 		const selected = state.models.providers
 			.flatMap((provider) => provider.models.map((entry) => ({ provider: provider.name, model: entry.id })))
@@ -698,6 +725,7 @@ export function Composer(): JSX.Element {
 								? "该会话正在另一个窗口中使用，当前为只读"
 								: "描述你的任务，/调用指令，@文件，$技能"
 					}
+					onPasteCapture={handlePaste}
 					onKeyDown={(event) => {
 						if (handleCompletionKeyDown(event)) return;
 						if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -887,12 +915,12 @@ function YoloConfirmModal({
 }
 
 const EFFORT_OPTIONS: readonly { readonly value: SessionView["effort"]; readonly label: string }[] = [
-	{ value: "off", label: "Off" },
-	{ value: "minimal", label: "Minimal" },
-	{ value: "low", label: "Low" },
-	{ value: "medium", label: "Medium" },
-	{ value: "high", label: "High" },
-	{ value: "max", label: "Max" },
+	{ value: "off", label: effortText("off") },
+	{ value: "minimal", label: effortText("minimal") },
+	{ value: "low", label: effortText("low") },
+	{ value: "medium", label: effortText("medium") },
+	{ value: "high", label: effortText("high") },
+	{ value: "max", label: effortText("max") },
 ];
 
 /**
@@ -1118,12 +1146,7 @@ function approvalIcon(mode: SessionView["approval"]): JSX.Element {
 }
 
 function effortLabel(effort: SessionView["effort"]): string {
-	if (effort === "off") return "Off";
-	if (effort === "minimal") return "Minimal";
-	if (effort === "low") return "Low";
-	if (effort === "medium") return "Medium";
-	if (effort === "high") return "High";
-	return "Max";
+	return effortText(effort);
 }
 
 function truncate(text: string, limit: number): string {

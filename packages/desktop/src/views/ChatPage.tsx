@@ -5,6 +5,8 @@ import { call, errorMessage } from "../api/api.ts";
 import { Composer } from "../components/Composer.tsx";
 import { EmptyBrand } from "../components/EmptyBrand.tsx";
 import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
+import { displayPath, fileName } from "../utils/format.ts";
+import { approvalReasonText, displaySessionTitle, riskText } from "../utils/labels.ts";
 import { resolveFeedbacks } from "../utils/message-actions.ts";
 import { useExitingItems } from "../hooks/use-exiting.ts";
 import {
@@ -12,6 +14,8 @@ import {
 	ArrowDownIcon,
 	CheckIcon,
 	ChevronDownIcon,
+	PauseIcon,
+	PlayIcon,
 	PanelRightIcon,
 	SearchIcon,
 	SparklesIcon,
@@ -124,10 +128,14 @@ export function ChatPage(): JSX.Element {
 		return () => cancelAnimationFrame(frame);
 	}, [events.length, live?.text, live?.reasoning, current?.meta.id]);
 
+	/** 动画滚动遵从系统的「减少动态效果」偏好。 */
+	const scrollBehavior = (): ScrollBehavior =>
+		window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+
 	const scrollToBottom = (): void => {
 		const element = scrollRef.current;
 		if (element === null) return;
-		element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+		element.scrollTo({ top: element.scrollHeight, behavior: scrollBehavior() });
 		stickToBottom.current = true;
 		setShowScrollBottom(false);
 	};
@@ -136,7 +144,7 @@ export function ChatPage(): JSX.Element {
 	const jumpToTurn = (turnKey: string): void => {
 		const target = document.getElementById(turnKey);
 		if (target === null) return;
-		target.scrollIntoView({ behavior: "smooth", block: "center" });
+		target.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
 		target.classList.add("is-search-hit");
 		window.setTimeout(() => target.classList.remove("is-search-hit"), 1600);
 	};
@@ -149,6 +157,29 @@ export function ChatPage(): JSX.Element {
 			console.error(`[moros] ${errorMessage(error)}`);
 		}
 	};
+
+	/** 断点暂停 / 继续：runStates 为 paused 表示当前会话被用户暂停。 */
+	const runState = current === undefined ? undefined : state.runStates[current.meta.id];
+	const paused = runState === "paused";
+	const togglePause = (): void => {
+		if (current === undefined || (runState !== "running" && runState !== "paused")) return;
+		void call(paused ? window.moros.chatResume() : window.moros.chatPause()).catch(report);
+	};
+
+	/** Ctrl+P 断点暂停 / 继续，与 TUI 一致；仅在聊天页生效。 */
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent): void => {
+			const isMac = (state.app?.platform ?? "win32").toLowerCase().includes("mac");
+			const modifier = isMac ? event.metaKey : event.ctrlKey;
+			if (!modifier || event.key.toLowerCase() !== "p") return;
+			const target = event.target as HTMLElement | null;
+			if (target?.isContentEditable === true || target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
+			event.preventDefault();
+			togglePause();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	});
 
 	const approvePlan = (plan: string): void => {
 		if (current === undefined) return;
@@ -182,44 +213,65 @@ export function ChatPage(): JSX.Element {
 		<div className={`chat-page ${current === undefined ? "is-new-task" : ""}`}>
 			{current === undefined ? null : (
 				<header className="main-bar">
-					<div className="main-bar-left">
-						<span className="conversation-title">{current.meta.title}</span>
-						{current.readOnly === true ? <span className="pill warn">只读</span> : null}
-					</div>
-					<div className="main-bar-right">
-						<button
-							className={`icon-button ${searchOpen ? "is-active" : ""}`}
-							aria-label="搜索对话"
-							data-tooltip="搜索对话"
-							onClick={() => {
-								setSearchOpen((open) => !open);
-								setPanelOpen(false);
-							}}
-						>
-							<SearchIcon size={16} />
-						</button>
-						<button
-							className={`icon-button ${panelOpen ? "is-active" : ""}`}
-							aria-label="会话面板"
-							data-tooltip="会话面板"
-							onClick={() => {
-								setPanelOpen((open) => !open);
-								setSearchOpen(false);
-							}}
-						>
-							<PanelRightIcon size={16} />
-						</button>
-						{searchOpen ? (
-							<div className="conversation-search-popover">
-								<ConversationSearch
-									events={events}
-									query={searchQuery}
-									onQueryChange={setSearchQuery}
-									onJump={jumpToTurn}
-									onClose={() => setSearchOpen(false)}
-								/>
-							</div>
-						) : null}
+					<div className="main-bar-inner">
+						<div className="main-bar-left">
+							<span className="conversation-title">{displaySessionTitle(current.meta.title)}</span>
+							{current.readOnly === true ? <span className="pill warn">只读</span> : null}
+							{current.metrics.contextUsed > 0 ? (
+								<span
+									className="pill usage-pill"
+									data-tooltip={`上下文 ${current.metrics.contextUsed.toLocaleString()} tokens · 缓存命中 ${(current.metrics.cacheHitRate * 100).toFixed(0)}% · 输入 ${current.metrics.inputTokens.toLocaleString()} / 输出 ${current.metrics.outputTokens.toLocaleString()}`}
+								>
+									{current.metrics.contextUsed.toLocaleString()} tok · {(current.metrics.cacheHitRate * 100).toFixed(0)}
+									% 缓存
+								</span>
+							) : null}
+						</div>
+						<div className="main-bar-right">
+							{runState === "running" || paused ? (
+								<button
+									className={`icon-button ${paused ? "is-active" : ""}`}
+									aria-label={paused ? "继续任务" : "暂停任务"}
+									data-tooltip={paused ? "继续任务 (Ctrl+P)" : "暂停任务 (Ctrl+P)"}
+									onClick={togglePause}
+								>
+									{paused ? <PlayIcon size={16} /> : <PauseIcon size={16} />}
+								</button>
+							) : null}
+							<button
+								className={`icon-button ${searchOpen ? "is-active" : ""}`}
+								aria-label="搜索对话"
+								data-tooltip="搜索对话"
+								onClick={() => {
+									setSearchOpen((open) => !open);
+									setPanelOpen(false);
+								}}
+							>
+								<SearchIcon size={16} />
+							</button>
+							<button
+								className={`icon-button ${panelOpen ? "is-active" : ""}`}
+								aria-label="会话面板"
+								data-tooltip="会话面板"
+								onClick={() => {
+									setPanelOpen((open) => !open);
+									setSearchOpen(false);
+								}}
+							>
+								<PanelRightIcon size={16} />
+							</button>
+							{searchOpen ? (
+								<div className="conversation-search-popover">
+									<ConversationSearch
+										events={events}
+										query={searchQuery}
+										onQueryChange={setSearchQuery}
+										onJump={jumpToTurn}
+										onClose={() => setSearchOpen(false)}
+									/>
+								</div>
+							) : null}
+						</div>
 					</div>
 				</header>
 			)}
@@ -258,6 +310,7 @@ export function ChatPage(): JSX.Element {
 									) : null}
 									<Transcript
 										turns={turns}
+										sessionId={current.meta.id}
 										inlineNotices={inlineNotices}
 										planning={current.plan === true}
 										running={current.running === true}
@@ -338,6 +391,8 @@ function ApprovalPanel({
 	const { dispatch } = useApp();
 	const [expanded, setExpanded] = useState(false);
 	const [busy, setBusy] = useState(false);
+	const reason = approvalReasonText(card.reason);
+
 	const respond = async (decision: "allow" | "deny" | "allow-session"): Promise<void> => {
 		if (busy) return;
 		setBusy(true);
@@ -358,10 +413,10 @@ function ApprovalPanel({
 			<div className="approval-head">
 				<AlertIcon size={16} />
 				<span className="approval-title">需要审批 · {card.tool}</span>
-				<span className={`risk-badge risk-${card.risk}`}>{card.risk}</span>
+				<span className={`risk-badge risk-${card.risk}`}>{riskText(card.risk)}</span>
 				{card.sessionId !== currentSessionId ? <span className="pill">来自另一个会话</span> : null}
 			</div>
-			<div className="approval-reason">{card.reason}</div>
+			<div className="approval-reason">{reason}</div>
 			<div className="approval-summary">{card.summary}</div>
 			<button className="approval-expand" onClick={() => setExpanded(!expanded)}>
 				{expanded ? "收起参数" : "查看参数"}
@@ -395,6 +450,34 @@ function ApprovalPanel({
 function TrustGate(): JSX.Element {
 	const { state, dispatch } = useApp();
 	const project = state.project;
+	const cardRef = useRef<HTMLDivElement | null>(null);
+	const primaryRef = useRef<HTMLButtonElement | null>(null);
+
+	// 安全决策弹窗：打开即聚焦主操作，Tab 在三个选项间循环，Escape 视为不信任。
+	useEffect(() => {
+		if (project === undefined) return;
+		primaryRef.current?.focus();
+		const previous = document.activeElement as HTMLElement | null;
+		const onKeyDown = (event: KeyboardEvent): void => {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				void deny();
+				return;
+			}
+			if (event.key !== "Tab" || cardRef.current === null) return;
+			const items = [...cardRef.current.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+			if (items.length === 0) return;
+			const index = items.indexOf(document.activeElement as HTMLButtonElement);
+			const next = event.shiftKey ? (index <= 0 ? items.length - 1 : index - 1) : (index + 1) % items.length;
+			event.preventDefault();
+			items[next]?.focus();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => {
+			window.removeEventListener("keydown", onKeyDown);
+			previous?.focus();
+		};
+	}, [project]);
 	if (project === undefined) return <></>;
 	const accept = async (remember: boolean): Promise<void> => {
 		try {
@@ -418,7 +501,7 @@ function TrustGate(): JSX.Element {
 	};
 	return (
 		<div className="trust-overlay">
-			<div className="trust-card" role="dialog" aria-modal="true" aria-label="信任这个工作区">
+			<div className="trust-card" role="dialog" aria-modal="true" aria-label="信任这个工作区" ref={cardRef}>
 				<div className="modal-head trust-heading">
 					<span className="trust-icon">
 						<SparklesIcon size={22} />
@@ -426,15 +509,18 @@ function TrustGate(): JSX.Element {
 					<h2>信任这个工作区？</h2>
 				</div>
 				<p>项目配置、项目技能与 AGENTS.md 会在信任后生效；未信任时只加载全局配置。</p>
+				<div className="trust-workspace">{project.root}</div>
 				{project.trust.files.length > 0 ? (
 					<ul className="trust-files">
 						{project.trust.files.map((file) => (
-							<li key={file}>{file}</li>
+							<li key={file} title={file}>
+								{fileName(displayPath(file))}
+							</li>
 						))}
 					</ul>
 				) : null}
 				<div className="trust-actions">
-					<button className="primary-button" onClick={() => void accept(true)}>
+					<button className="primary-button" ref={primaryRef} onClick={() => void accept(true)}>
 						信任并记住
 					</button>
 					<button className="ghost-button" onClick={() => void accept(false)}>

@@ -83,8 +83,9 @@ export function TurnChangesCard({
 				<span className="turn-changes-count">{files.length} 个文件已更改</span>
 				{stats === undefined ? null : (
 					<span className="diff-stats">
-						<span className="added">+{stats.added}</span>
-						<span className="removed">−{stats.removed}</span>
+						{/* 零值省略：`+2 −0` 只会制造噪声 */}
+						{stats.added > 0 ? <span className="added">+{stats.added}</span> : null}
+						{stats.removed > 0 ? <span className="removed">−{stats.removed}</span> : null}
 					</span>
 				)}
 				{open ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}

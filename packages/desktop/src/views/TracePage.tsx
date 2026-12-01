@@ -3,6 +3,7 @@ import { useEffect, useState, type JSX } from "react";
 import type { TraceStep, TraceTurn } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { firstLine, formatDuration, relativeTime } from "../utils/format.ts";
+import { riskText } from "../utils/labels.ts";
 import { ListTreeIcon, RefreshIcon } from "../components/Icons.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { useApp } from "../store/state.tsx";
@@ -19,6 +20,7 @@ export function TracePage(): JSX.Element {
 	const [selection, setSelection] = useState<Selection | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [version, setVersion] = useState(0);
+	const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
 	const eventCount = current === undefined ? 0 : (state.events[current.meta.id]?.length ?? 0);
 
 	useEffect(() => {
@@ -70,6 +72,14 @@ export function TracePage(): JSX.Element {
 				subtitle="按回合展开模型请求、工具调用、审批与文件变更；事件流是唯一事实源。"
 				actions={
 					<>
+						<div className="view-toggle">
+							<button className={viewMode === "graph" ? "is-active" : ""} onClick={() => setViewMode("graph")}>
+								图谱
+							</button>
+							<button className={viewMode === "list" ? "is-active" : ""} onClick={() => setViewMode("list")}>
+								列表
+							</button>
+						</div>
 						<span className="trace-stats">
 							{turns.length} 回合 · {turns.reduce((sum, turn) => sum + turn.steps.length, 0)} 步
 						</span>
@@ -95,22 +105,20 @@ export function TracePage(): JSX.Element {
 								<span className="turn-prompt">{firstLine(turn.prompt || "(无输入)", 90)}</span>
 								<small>{relativeTime(turn.startedAt)}</small>
 							</div>
-							<div className="trace-steps">
-								{turn.steps.map((step) => (
-									<button
-										key={step.id}
-										className={`trace-step lane-${laneOf(step.kind)} ${
-											selection?.step.id === step.id && selection.turn.id === turn.id ? "is-selected" : ""
-										}`}
-										onClick={() => setSelection({ turn, step })}
-									>
-										<span className={`trace-dot status-${step.status}`} />
-										<span className="trace-tag">{tagOf(step.kind)}</span>
-										<span className="trace-title">{step.title}</span>
-										{step.durationMs !== undefined ? <small>{formatDuration(step.durationMs)}</small> : null}
-									</button>
-								))}
-							</div>
+							{viewMode === "graph" ? (
+								<TraceGraph turn={turn} selection={selection} onSelect={(step) => setSelection({ turn, step })} />
+							) : (
+								<div className="trace-steps">
+									{turn.steps.map((step) => (
+										<StepRow
+											key={step.id}
+											step={step}
+											selected={selection?.step.id === step.id && selection.turn.id === turn.id}
+											onSelect={() => setSelection({ turn, step })}
+										/>
+									))}
+								</div>
+							)}
 						</div>
 					))}
 				</div>
@@ -130,7 +138,7 @@ export function TracePage(): JSX.Element {
 							<div className="trace-meta">
 								<span>Turn {selection.turn.index}</span>
 								{selection.step.tool !== undefined ? <span>{selection.step.tool}</span> : null}
-								{selection.step.risk !== undefined ? <span>risk {selection.step.risk}</span> : null}
+								{selection.step.risk !== undefined ? <span>{riskText(selection.step.risk)}</span> : null}
 								{selection.step.ts !== undefined ? (
 									<span>{new Date(selection.step.ts).toLocaleString("zh-CN")}</span>
 								) : null}
@@ -154,6 +162,69 @@ export function TracePage(): JSX.Element {
 					)}
 				</div>
 			</div>
+		</div>
+	);
+}
+
+/** 列表视图的单步行。 */
+function StepRow({
+	step,
+	selected,
+	onSelect,
+}: {
+	readonly step: TraceStep;
+	readonly selected: boolean;
+	readonly onSelect: () => void;
+}): JSX.Element {
+	return (
+		<button className={`trace-step lane-${laneOf(step.kind)} ${selected ? "is-selected" : ""}`} onClick={onSelect}>
+			<span className={`trace-dot status-${step.status}`} />
+			<span className="trace-tag">{tagOf(step.kind)}</span>
+			<span className="trace-title">{step.title}</span>
+			{step.durationMs !== undefined ? <small>{formatDuration(step.durationMs)}</small> : null}
+		</button>
+	);
+}
+
+/**
+ * 图谱视图：把一个回合的步骤渲染为带连接线的流程链。
+ * 节点按 lane 分色，tool/approval/subagent 等归入工具泳道，自上而下按时间顺序串联。
+ * 无图库依赖，连线由 CSS 绘制。
+ */
+function TraceGraph({
+	turn,
+	selection,
+	onSelect,
+}: {
+	readonly turn: TraceTurn;
+	readonly selection: Selection | undefined;
+	readonly onSelect: (step: TraceStep) => void;
+}): JSX.Element {
+	if (turn.steps.length === 0) return <div className="trace-graph-empty">本回合没有步骤</div>;
+	return (
+		<div className="trace-graph">
+			{turn.steps.map((step, index) => {
+				const selected = selection?.step.id === step.id && selection.turn.id === turn.id;
+				return (
+					<div className="graph-row" key={step.id}>
+						<div className={`graph-lane lane-${laneOf(step.kind)}`}>{tagOf(step.kind)}</div>
+						<div className="graph-connector" aria-hidden="true">
+							<span className={`trace-dot status-${step.status}`} />
+							{index < turn.steps.length - 1 ? <span className="graph-line" /> : null}
+						</div>
+						<button className={`graph-node ${selected ? "is-selected" : ""}`} onClick={() => onSelect(step)}>
+							<span className="graph-node-title">{step.title}</span>
+							<span className="graph-node-meta">
+								{step.tool !== undefined ? <span className="graph-tool">{step.tool}</span> : null}
+								{step.status !== "ok" ? (
+									<span className={`status-pill status-${step.status}`}>{step.status}</span>
+								) : null}
+								{step.durationMs !== undefined ? <small>{formatDuration(step.durationMs)}</small> : null}
+							</span>
+						</button>
+					</div>
+				);
+			})}
 		</div>
 	);
 }

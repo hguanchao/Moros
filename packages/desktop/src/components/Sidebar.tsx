@@ -9,6 +9,7 @@ import {
 	AlertIcon,
 	ArchiveIcon,
 	CheckIcon,
+	ChevronDownIcon,
 	CopyIcon,
 	FolderIcon,
 	FolderOpenIcon,
@@ -21,6 +22,7 @@ import {
 	PencilIcon,
 	PinIcon,
 	PinOffIcon,
+	PuzzleIcon,
 	SettingsIcon,
 	TrashIcon,
 	XIcon,
@@ -29,6 +31,7 @@ import { useConfirm } from "./ConfirmDialog.tsx";
 import { useApp } from "../store/state.tsx";
 import { groupByTarget, type BatchEntry } from "../utils/batch.ts";
 import { relativeTime } from "../utils/format.ts";
+import { displaySessionTitle } from "../utils/labels.ts";
 import { workspaceRootsMatch } from "../utils/workspace.ts";
 
 type MenuKey = string;
@@ -240,7 +243,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							) : null}
 						</span>
 					)}
-					<MarqueeTitle title={meta.title} />
+					<MarqueeTitle title={displaySessionTitle(meta.title)} />
 				</button>
 				<span className="row-trailing">
 					<span className="session-time">{relativeTime(meta.updatedAt)}</span>
@@ -329,10 +332,36 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 			</div>
 
 			<div className="side-menu">
-				<button className="menu-row" onClick={actions.newTask}>
+				<button
+					className={`menu-row menu-row-primary ${openMenu === "side-create" ? "is-menu-open" : ""}`}
+					aria-haspopup="menu"
+					aria-expanded={openMenu === "side-create"}
+					onClick={(event) => toggleMenu("side-create", event.currentTarget)}
+				>
 					<MessagePlusIcon size={16} />
 					<span className="menu-label">新建任务</span>
+					<ChevronDownIcon size={14} className="menu-chevron" />
 				</button>
+				{openMenu === "side-create" ? (
+					<RowMenu anchor={menuAnchor}>
+						<MenuItem
+							icon={<MessagePlusIcon size={14} />}
+							label="新建任务"
+							onClick={() => {
+								setOpenMenu(undefined);
+								actions.newTask();
+							}}
+						/>
+						<MenuItem
+							icon={<PuzzleIcon size={14} />}
+							label="插件·技能·连接器"
+							onClick={() => {
+								setOpenMenu(undefined);
+								dispatch({ type: "page", page: "settings", settingsSection: "extensions" });
+							}}
+						/>
+					</RowMenu>
+				) : null}
 			</div>
 
 			<div className="sidebar-body">
@@ -454,7 +483,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							<div className={`project-tasks ${isExpanded ? "is-expanded" : ""}`}>
 								{/* 内容常驻挂载（折叠时 visibility 隐藏），grid-rows 过渡才有高度动画 */}
 								<div className="project-tasks-inner">
-									{items.length === 0 ? <div className="side-empty">暂无任务</div> : null}
+									{items.length === 0 ? <div className="side-empty">暂无会话</div> : null}
 									{items.map((meta) => sessionRow(meta, { target, project: projectRef }, `project:${project.root}`))}
 								</div>
 							</div>

@@ -13,6 +13,7 @@ import {
 	FolderIcon,
 	FolderOpenIcon,
 	RefreshIcon,
+	SearchIcon,
 	XIcon,
 } from "../components/Icons.tsx";
 import { useApp } from "../store/state.tsx";
@@ -33,7 +34,32 @@ export function FilesPage(): JSX.Element {
 	const [selected, setSelected] = useState<string | undefined>(undefined);
 	const [preview, setPreview] = useState<Preview>({ kind: "empty" });
 	const [localVersion, setLocalVersion] = useState(0);
+	const [query, setQuery] = useState("");
+	const [matches, setMatches] = useState<readonly string[]>([]);
+	const [searching, setSearching] = useState(false);
 	const version = state.workspaceVersion + localVersion;
+
+	/** 文件名搜索：递归遍历工作区（忽略目录由 listDirectory 统一处理），大小写不敏感。 */
+	useEffect(() => {
+		const needle = query.trim().toLocaleLowerCase();
+		if (needle.length === 0) {
+			setMatches([]);
+			setSearching(false);
+			return;
+		}
+		let cancelled = false;
+		setSearching(true);
+		void (async () => {
+			const found = await collectMatchingFiles("", needle);
+			if (!cancelled) {
+				setMatches(found);
+				setSearching(false);
+			}
+		})();
+		return () => {
+			cancelled = true;
+		};
+	}, [query, version]);
 
 	useEffect(() => {
 		if (selected === undefined || project === undefined) {
@@ -108,15 +134,51 @@ export function FilesPage(): JSX.Element {
 			/>
 			<div className="files-body">
 				<div className="file-tree-pane">
-					<DirectoryNode
-						path=""
-						name={project.name}
-						depth={0}
-						version={version}
-						selected={selected}
-						onSelect={setSelected}
-						defaultOpen
-					/>
+					<div className="file-search">
+						<SearchIcon size={14} />
+						<input
+							value={query}
+							placeholder="搜索文件名"
+							aria-label="搜索文件名"
+							onChange={(event) => setQuery(event.target.value)}
+						/>
+						{query.length > 0 ? (
+							<button className="icon-button" aria-label="清除搜索" onClick={() => setQuery("")}>
+								<XIcon size={13} />
+							</button>
+						) : null}
+					</div>
+					{query.trim().length > 0 ? (
+						<div className="file-search-results">
+							{searching ? (
+								<div className="tree-empty">搜索中…</div>
+							) : matches.length === 0 ? (
+								<div className="tree-empty">没有匹配的文件</div>
+							) : (
+								matches.map((path) => (
+									<button
+										key={path}
+										className={`tree-row file ${selected === path ? "is-selected" : ""}`}
+										data-tooltip={path}
+										onClick={() => setSelected(path)}
+									>
+										<FileIcon size={14} />
+										<span>{path.split("/").at(-1) ?? path}</span>
+									</button>
+								))
+							)}
+						</div>
+					) : (
+						<DirectoryNode
+							path=""
+							name={project.name}
+							depth={0}
+							version={version}
+							selected={selected}
+							onSelect={setSelected}
+							defaultOpen
+						/>
+					)}
 				</div>
 				<div className="file-preview-pane">
 					{selected === undefined ? (
@@ -287,4 +349,29 @@ function TextPreview({ data }: { readonly data: ReadTextFileResult }): JSX.Eleme
 function isImage(path: string): boolean {
 	const extension = path.split(".").at(-1)?.toLowerCase() ?? "";
 	return IMAGE_EXTENSIONS.has(extension);
+}
+
+/** 递归收集文件名含 needle 的路径；忽略目录与上限由 workspaceList 内部处理。 */
+async function collectMatchingFiles(dir: string, needle: string, limit = 500): Promise<readonly string[]> {
+	const found: string[] = [];
+	const pending: string[] = [dir];
+	while (pending.length > 0 && found.length < limit) {
+		const current = pending.shift();
+		if (current === undefined) break;
+		let entries: readonly WorkspaceEntry[];
+		try {
+			entries = await call(window.moros.workspaceList(current));
+		} catch {
+			continue;
+		}
+		for (const entry of entries) {
+			if (found.length >= limit) break;
+			if (entry.kind === "directory") {
+				pending.push(entry.path);
+			} else if (entry.kind === "file" && entry.name.toLocaleLowerCase().includes(needle)) {
+				found.push(entry.path);
+			}
+		}
+	}
+	return found;
 }

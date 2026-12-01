@@ -4,6 +4,7 @@ import {
 	useEffect,
 	useImperativeHandle,
 	useRef,
+	type ClipboardEvent as ReactClipboardEvent,
 	type JSX,
 	type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
@@ -47,6 +48,8 @@ export interface ComposerEditorProps {
 	readonly placeholder?: string;
 	/** 编辑器键盘事件（外层处理补全拦截、Enter 发送等）。 */
 	readonly onKeyDown?: (event: ReactKeyboardEvent<HTMLElement>) => void;
+	/** 粘贴事件（捕获阶段，外层处理纯图片剪贴板）。 */
+	readonly onPasteCapture?: (event: ReactClipboardEvent<HTMLElement>) => void;
 	/** 编辑器获得焦点、光标位置变化时回调（供外层 trigger 补全定位）。 */
 	readonly onSelectionChange?: (text: string, cursor: number, rect: DOMRect | undefined) => void;
 }
@@ -178,7 +181,15 @@ function EditorBridge({
 
 /** 富文本输入区：文字与 chip 同排，光标由 Lexical 原生保证正确。 */
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(
-	{ draft, onChange, disabled, placeholder = "描述你的任务，/调用指令，@文件，$技能", onKeyDown, onSelectionChange },
+	{
+		draft,
+		onChange,
+		disabled,
+		placeholder = "描述你的任务，/调用指令，@文件，$技能",
+		onKeyDown,
+		onPasteCapture,
+		onSelectionChange,
+	},
 	ref,
 ) {
 	const handleRef = useRef<ComposerEditorHandle | null>(null);
@@ -203,7 +214,11 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 	// 用捕获阶段：Lexical 在 contenteditable 上注册了原生 keydown，冒泡阶段的外层
 	// onKeyDown 晚于它执行：Enter 会先被 Lexical 插入换行、清空补全态，导致外层误发送。
 	return (
-		<div className={`composer-editor ${disabled === true ? "is-disabled" : ""}`} onKeyDownCapture={onKeyDown}>
+		<div
+			className={`composer-editor ${disabled === true ? "is-disabled" : ""}`}
+			onKeyDownCapture={onKeyDown}
+			onPasteCapture={onPasteCapture}
+		>
 			<LexicalComposer initialConfig={initialConfig}>
 				<RichTextPlugin
 					contentEditable={<ContentEditable className="composer-input" aria-label="消息输入" />}

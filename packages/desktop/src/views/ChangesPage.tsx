@@ -1,12 +1,12 @@
 import { useEffect, useState, type JSX } from "react";
 
-import type { FileChangeDiff } from "@moros/core/core.ts";
+import type { ChangeStats, FileChangeDiff } from "@moros/core/core.ts";
 import type { DiffHunk, DiffLine } from "@moros/core/diff/line-diff.ts";
 import type { CheckpointView, FileChangeSummary } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { displayPath, relativeTime } from "../utils/format.ts";
 import { PageHeader } from "../components/PageHeader.tsx";
-import { AlertIcon, ArrowLeftIcon, DiffIcon, RefreshIcon, RestoreIcon } from "../components/Icons.tsx";
+import { AlertIcon, ArrowLeftIcon, DiffIcon, RefreshIcon, RestoreIcon, RotateCcwIcon } from "../components/Icons.tsx";
 import { useConfirm } from "../components/ConfirmDialog.tsx";
 import { useApp } from "../store/state.tsx";
 
@@ -18,6 +18,7 @@ export function ChangesPage(): JSX.Element {
 	const [selected, setSelected] = useState<number | undefined>(undefined);
 	const [diff, setDiff] = useState<FileChangeDiff | undefined>(undefined);
 	const [checkpoint, setCheckpoint] = useState<CheckpointView | null>(null);
+	const [stats, setStats] = useState<ChangeStats | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
@@ -26,6 +27,7 @@ export function ChangesPage(): JSX.Element {
 	useEffect(() => {
 		if (current === undefined) {
 			setChanges([]);
+			setStats(undefined);
 			return;
 		}
 		let cancelled = false;
@@ -46,6 +48,12 @@ export function ChangesPage(): JSX.Element {
 				if (!cancelled) setCheckpoint(point);
 			} catch {
 				if (!cancelled) setCheckpoint(null);
+			}
+			try {
+				const result = await call(window.moros.sessionsChangeStats(current.meta.id));
+				if (!cancelled) setStats(result);
+			} catch {
+				if (!cancelled) setStats(undefined);
 			}
 		})();
 		return () => {
@@ -134,6 +142,33 @@ export function ChangesPage(): JSX.Element {
 						) : null}
 						<button
 							className="icon-button danger"
+							data-tooltip="回滚整个任务"
+							aria-label="回滚整个任务"
+							onClick={async () => {
+								const confirmed = await confirm({
+									title: "回滚整个任务",
+									message: "回滚该会话内的全部文件改动？所有文件将恢复到任务开始前的状态，该操作不可恢复。",
+									confirmLabel: "全部回滚",
+									danger: true,
+								});
+								if (!confirmed) return;
+								try {
+									await call(window.moros.sessionsRollbackTask());
+									setVersion((value) => value + 1);
+								} catch (rollbackError) {
+									dispatch({
+										type: "inline-notice",
+										sessionId: current.meta.id,
+										tone: "error",
+										text: errorMessage(rollbackError),
+									});
+								}
+							}}
+						>
+							<RotateCcwIcon size={16} />
+						</button>
+						<button
+							className="icon-button danger"
 							data-tooltip="回滚最近一步"
 							aria-label="回滚最近一步"
 							onClick={async () => {
@@ -170,6 +205,13 @@ export function ChangesPage(): JSX.Element {
 			{error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null}
 			<div className="changes-body">
 				<div className="change-list">
+					{stats !== undefined && stats.files > 0 ? (
+						<div className="change-summary">
+							<span className="change-summary-files">{stats.files} 个文件</span>
+							<span className="added">+{stats.added}</span>
+							<span className="removed">−{stats.removed}</span>
+						</div>
+					) : null}
 					{changes.length === 0 ? <div className="side-empty">当前会话还没有文件变更</div> : null}
 					{[...changes].reverse().map((change) => (
 						<button
