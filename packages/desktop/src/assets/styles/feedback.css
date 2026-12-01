@@ -44,7 +44,7 @@
 
 /* ---------- 通用交互动效 keyframes ---------- */
 
-/* 遮罩淡入：所有模态框/弹窗共用 */
+/* 遮罩淡入：所有模态框/弹窗共用。退场时反向淡出，与卡片退场同步。 */
 @keyframes overlay-in {
 	from {
 		opacity: 0;
@@ -54,15 +54,35 @@
 	}
 }
 
-/* 模态卡片：轻微上浮 + 缩放回弹，落在画面中心 */
-@keyframes modal-in {
+@keyframes overlay-out {
 	from {
-		opacity: 0;
-		transform: translateY(8px) scale(0.97);
+		opacity: 1;
 	}
 	to {
-		opacity: 1;
+		opacity: 0;
+	}
+}
+
+/* 模态卡片：只做上浮与缩放，不淡入。
+   卡片在 opacity 过渡期间会透出背后的正文，对安全确认类弹窗尤其像串字；
+   遮罩已负责整体淡入，卡片保持实底更干净。
+   入场用更明显的位移 + emphasized-out 曲线收尾更柔，观感更「丝滑」。 */
+@keyframes modal-in {
+	from {
+		transform: translateY(12px) scale(0.96);
+	}
+	to {
 		transform: translateY(0) scale(1);
+	}
+}
+
+/* 模态卡片退场：轻微下沉 + 收缩，起步干脆。 */
+@keyframes modal-out {
+	from {
+		transform: translateY(0) scale(1);
+	}
+	to {
+		transform: translateY(6px) scale(0.98);
 	}
 }
 
@@ -112,8 +132,9 @@
 	}
 }
 
-/* 页面切换：纯淡入。刻意不用 transform——页面根内含 position:fixed 弹窗，
-   位移会短暂创建 containing block，干扰弹窗定位。 */
+/* 页面切换：纯淡入（唯一定义）。刻意不用 transform——页面根内含 position:fixed
+   弹窗，位移会短暂创建 containing block，干扰弹窗定位。
+   丝滑度由 --duration-page + --ease-emphasized 提供，不靠位移。 */
 @keyframes page-in {
 	from {
 		opacity: 0;
@@ -212,7 +233,7 @@
 	display: flex;
 	align-items: center;
 	padding: 2px;
-	border-radius: 7px;
+	border-radius: var(--r-sm);
 	background: var(--fill-soft);
 }
 

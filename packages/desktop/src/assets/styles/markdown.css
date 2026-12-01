@@ -57,7 +57,7 @@
 .prose pre code {
 	background: transparent;
 	padding: 0;
-	font-size: var(--text-small);
+	font-size: var(--code-font-size);
 	line-height: 1.58;
 }
 

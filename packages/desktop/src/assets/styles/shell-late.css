@@ -81,8 +81,8 @@
 	color: var(--text-secondary);
 	-webkit-app-region: no-drag;
 	transition:
-		background 0.12s ease,
-		color 0.12s ease;
+		background var(--duration-fast) var(--ease-standard),
+		color var(--duration-fast) var(--ease-standard);
 }
 
 .caption:hover {
@@ -160,7 +160,7 @@ html.is-resizing-sidebar .sidebar > * {
 	left: 5px;
 	width: 2px;
 	background: transparent;
-	transition: background 120ms ease;
+	transition: background var(--duration-fast) var(--ease-standard);
 }
 
 .sidebar-resize-handle:hover::after,
@@ -222,7 +222,7 @@ html.is-resizing-sidebar .sidebar > * {
 	min-height: 36px;
 	padding: 0 10px;
 	border: none;
-	border-radius: 9px;
+	border-radius: var(--r-lg);
 	background: transparent;
 	color: var(--text-secondary);
 	text-align: left;
@@ -236,6 +236,34 @@ html.is-resizing-sidebar .sidebar > * {
 
 .menu-row > svg {
 	color: var(--text-dim);
+}
+
+/* 「新建任务」是侧栏唯一主操作：用填充底与其它导航行区分。 */
+.menu-row.menu-row-primary {
+	background: var(--accent);
+	color: var(--on-accent);
+	font-weight: var(--weight-medium);
+}
+
+.menu-row.menu-row-primary:hover:not(:disabled) {
+	background: var(--accent);
+	color: var(--on-accent);
+	opacity: 0.88;
+}
+
+.menu-row.menu-row-primary > svg {
+	color: currentcolor;
+}
+
+/* 「新建任务」是菜单按钮：收起时显示向下的箭头，展开时旋转 180°。 */
+.menu-row-primary .menu-chevron {
+	flex: none;
+	opacity: 0.75;
+	transition: transform var(--duration-normal) var(--ease-standard);
+}
+
+.menu-row-primary.is-menu-open .menu-chevron {
+	transform: rotate(180deg);
 }
 
 .menu-label {
@@ -410,13 +438,13 @@ html.is-resizing-sidebar .sidebar > * {
 	min-width: 0;
 	flex: 1;
 	background: transparent;
-	transition: padding-right 120ms ease;
+	transition: padding-right var(--duration-fast) var(--ease-standard);
 }
 
 /* 悬停时给行尾更多图标预留空间，标题扩展到图标前而非与它重叠。 */
 .sidebar-row:hover .row-main,
 .sidebar-row:has(.row-menu-trigger[aria-expanded="true"]) .row-main {
-	padding-right: 26px;
+	padding-right: 30px;
 }
 
 .sidebar-row .row-main:hover {
@@ -437,8 +465,8 @@ html.is-resizing-sidebar .sidebar > * {
 	height: 22px;
 	margin-right: 4px;
 	transition:
-		width 120ms ease,
-		margin-right 120ms ease;
+		width var(--duration-fast) var(--ease-standard),
+		margin-right var(--duration-fast) var(--ease-standard);
 }
 
 /* 悬停/菜单展开：时间绝对定位脱离文档流，行尾塌缩，标题得以扩展到行尾。 */
@@ -458,8 +486,9 @@ html.is-resizing-sidebar .sidebar > * {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	width: 22px;
-	height: 22px;
+	/* 22px 对鼠标偏小，26px 在不增加行高的前提下提高命中率。 */
+	width: 26px;
+	height: 26px;
 	padding: 0;
 	border: none;
 	border-radius: var(--r-md);
@@ -487,12 +516,12 @@ html.is-resizing-sidebar .sidebar > * {
 
 /* 项目行：悬停时「在项目中新建任务」位于更多按钮左侧，两者同时显形 */
 .project-line .project-add {
-	right: 28px;
+	right: 32px;
 }
 
 .project-line:hover .row-main,
 .project-line:has(.row-menu-trigger[aria-expanded="true"]) .row-main {
-	padding-right: 54px;
+	padding-right: 60px;
 }
 
 /* 时间：静态时在流内靠右显示；悬停时绝对定位并淡出，不占据宽度。 */
@@ -516,14 +545,14 @@ html.is-resizing-sidebar .sidebar > * {
 	position: absolute;
 	right: 4px;
 	top: calc(100% + 4px);
-	z-index: 30;
+	z-index: var(--z-popover);
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
 	min-width: 136px;
 	padding: 5px;
 	border: 1px solid var(--line-strong);
-	border-radius: 9px;
+	border-radius: var(--r-lg);
 	background: var(--surface-chrome);
 	box-shadow: var(--shadow);
 	animation: menu-down-in var(--duration-fast) var(--ease-out);
@@ -536,7 +565,7 @@ html.is-resizing-sidebar .sidebar > * {
 	right: auto;
 	top: 0;
 	left: 0;
-	z-index: 120;
+	z-index: var(--z-menu-portal);
 }
 
 .row-menu-item {
@@ -585,7 +614,7 @@ html.is-resizing-sidebar .sidebar > * {
 	min-height: 36px;
 	padding: 0 8px;
 	border: 1px solid var(--line-strong);
-	border-radius: 9px;
+	border-radius: var(--r-lg);
 	background: var(--fill-soft);
 }
 
@@ -758,14 +787,24 @@ html.is-resizing-sidebar .sidebar > * {
 
 .main-bar {
 	display: flex;
+	justify-content: center;
+	flex: none;
+	height: 50px;
+	padding: 0;
+	box-shadow: inset 0 -1px var(--line);
+	color: var(--text-muted);
+}
+
+/* 顶栏横跨整个主区：标题贴左、操作按钮贴右，不与正文共用居中的内容列。 */
+.main-bar-inner {
+	width: 100%;
+	padding: 0 24px;
+	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 16px;
-	flex: none;
-	height: 50px;
-	padding: 0 20px;
-	box-shadow: inset 0 -1px var(--line);
-	color: var(--text-muted);
+	min-width: 0;
+	height: 100%;
 }
 
 .main-bar-left {
@@ -826,7 +865,7 @@ html.is-resizing-sidebar .sidebar > * {
 	background: var(--line);
 	opacity: 0;
 	overflow: hidden;
-	transition: opacity var(--duration-normal) var(--ease-standard);
+	transition: opacity var(--duration-fast) var(--ease-standard);
 }
 
 .turn-lifeline::after {
@@ -861,7 +900,7 @@ html.is-resizing-sidebar .sidebar > * {
 	bottom: 14px;
 	left: 50%;
 	transform: translateX(-50%);
-	z-index: 10;
+	z-index: var(--z-sticky);
 	width: 34px;
 	height: 34px;
 	display: grid;
@@ -894,17 +933,8 @@ html.is-resizing-sidebar .sidebar > * {
 	}
 }
 
-/* 页面切换：条件渲染重挂载时轻淡入上移 */
-.main > * {
-	animation: page-in var(--duration-fast) var(--ease-out);
-}
-
-@keyframes page-in {
-	from {
-		opacity: 0;
-		transform: translateY(4px);
-	}
-}
+/* 页面切换动画统一由 pages.css 的页面根规则（.chat-page 等）管理，
+   此处不再对 .main > * 重复绑定，避免同一元素链上淡入被播放两次。 */
 
 .transcript {
 	width: calc(100% - 48px);
@@ -934,7 +964,7 @@ html.is-resizing-sidebar .sidebar > * {
 .bubble {
 	max-width: 76%;
 	padding: 10px 15px;
-	border-radius: 16px;
+	border-radius: var(--r-2xl);
 	background: var(--surface-chrome);
 	color: var(--text-primary);
 	font-size: var(--text-body);

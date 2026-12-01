@@ -49,7 +49,7 @@
 	height: 28px;
 	padding: 0 9px;
 	font-size: var(--text-small);
-	border-radius: 7px;
+	border-radius: var(--r-sm);
 }
 
 /* ---------- 欢迎层 / 弹层 ---------- */
@@ -87,4 +87,39 @@
 	display: none;
 	width: 0;
 	height: 0;
+}
+
+/* 操作栏统一垂直居中：按钮高度不一（图标按钮 28px、.small 26px、标准 32px）时，
+   缺 align-items 会造成底部错位；集中在此兜底，避免逐个遗漏。
+   注意：conv-wb-actions / dropdown-actions 是纵向排列（flex-direction: column），
+   不在此列，保持原有 stretch/左对齐行为。 */
+.plan-actions,
+.approval-actions,
+.session-table-actions,
+.batch-actions,
+.personalize-conflict-actions,
+.mcp-actions,
+.prov-model-panel-actions,
+.prov-detail-actions {
+	align-items: center;
+}
+
+/* 列表行 / 菜单项 / 卡片的悬停与选中态：统一补柔和过渡，避免背景色瞬间跳变。
+   只过渡颜色类属性，不碰布局尺寸，避免影响折叠、形变等其它动效。 */
+.tree-row,
+.change-row,
+.session-table-row,
+.dropdown-option,
+.provider-card,
+.skill-row,
+.settings-nav-item,
+.settings-tab,
+.trace-step,
+.graph-node,
+.message-image,
+.audit-row {
+	transition:
+		background-color var(--duration-fast) var(--ease-standard),
+		color var(--duration-fast) var(--ease-standard),
+		border-color var(--duration-fast) var(--ease-standard);
 }

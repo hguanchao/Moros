@@ -39,7 +39,7 @@
 	align-items: center;
 	justify-content: center;
 	border: none;
-	border-radius: 7px;
+	border-radius: var(--r-sm);
 	background: transparent;
 	color: var(--text-secondary);
 	flex: none;

@@ -1,0 +1,95 @@
+/* ============================================================
+   代码区语法主题：由 html[data-code-theme] 选择，通过覆盖语义变量
+   --code-bg / --syn-* 让对话代码块、文件预览、Diff 与主题预览统一换肤。
+   App.tsx 按当前浅/深外观从 ui.codeThemeLight / codeThemeDark 写入 data 属性。
+   ============================================================ */
+
+/* GitHub Light（浅色默认） */
+:is(:root, .code-preview-code)[data-code-theme="github-light"] {
+	--code-fg: #1f2328;
+	--code-bg: #f6f8fa;
+	--syn-keyword: #cf222e;
+	--syn-string: #0a3069;
+	--syn-number: #0550ae;
+	--syn-comment: #6e7781;
+	--syn-function: #8250df;
+	--syn-variable: #953800;
+}
+
+/* One Light */
+:is(:root, .code-preview-code)[data-code-theme="one-light"] {
+	--code-fg: #383a42;
+	--code-bg: #fafafa;
+	--syn-keyword: #a626a4;
+	--syn-string: #50a14f;
+	--syn-number: #986801;
+	--syn-comment: #a0a1a7;
+	--syn-function: #4078f2;
+	--syn-variable: #e45649;
+}
+
+/* GitHub Dark（深色默认） */
+:is(:root, .code-preview-code)[data-code-theme="github-dark"] {
+	--code-fg: #e6edf3;
+	--code-bg: #0d1117;
+	--syn-keyword: #ff7b72;
+	--syn-string: #a5d6ff;
+	--syn-number: #79c0ff;
+	--syn-comment: #8b949e;
+	--syn-function: #d2a8ff;
+	--syn-variable: #ffa657;
+}
+
+/* One Dark */
+:is(:root, .code-preview-code)[data-code-theme="one-dark"] {
+	--code-fg: #abb2bf;
+	--code-bg: #282c34;
+	--syn-keyword: #c678dd;
+	--syn-string: #98c379;
+	--syn-number: #d19a66;
+	--syn-comment: #7f848e;
+	--syn-function: #61afef;
+	--syn-variable: #e06c75;
+}
+
+/* ---------- 自动换行：仅作用于代码块；Diff 始终不换行以保留左右对齐 ---------- */
+:root[data-code-wrap="true"] .prose pre,
+:root[data-code-wrap="true"] .code-view,
+:root[data-code-wrap="true"] .tool-detail-panel pre,
+:root[data-code-wrap="true"] .detail-block pre,
+:root[data-code-wrap="true"] .approval-preview {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	word-break: break-word;
+}
+
+/* ---------- 行号显隐 ---------- */
+/* 文件预览与 Diff 的行号已由 JSX 渲染，关闭时隐藏其列。 */
+:root[data-code-line-numbers="false"] .code-view .line-number,
+:root[data-code-line-numbers="false"] .diff-number {
+	display: none;
+}
+
+/* 对话代码块用 CSS counter 显示行号：每行一个 .code-row，::before 输出序号。 */
+:root[data-code-line-numbers="true"] .prose pre {
+	counter-reset: code-line;
+}
+
+:root[data-code-line-numbers="true"] .prose pre .code-row::before {
+	counter-increment: code-line;
+	content: counter(code-line);
+	display: inline-block;
+	width: 2.5em;
+	padding-right: 0.8em;
+	margin-right: 0.4em;
+	text-align: right;
+	color: var(--text-faint);
+	user-select: none;
+	font-variant-numeric: tabular-nums;
+	box-shadow: inset -1px 0 var(--line);
+}
+
+.prose pre .code-row {
+	display: block;
+	min-height: 1.58em;
+}

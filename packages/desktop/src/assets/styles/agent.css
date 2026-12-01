@@ -130,16 +130,16 @@
 }
 
 .tool-row {
-	border-radius: 7px;
+	border-radius: var(--r-sm);
 }
 
 /* 工具完成瞬间给一次轻微反馈；running 态无动画，状态切换时才触发 */
 .tool-row.status-ok {
-	animation: tool-success-flash 0.6s var(--ease-out);
+	animation: tool-success-flash var(--duration-normal) var(--ease-out);
 }
 
 .tool-row.status-error {
-	animation: tool-error-shake 0.32s var(--ease-standard);
+	animation: tool-error-shake var(--duration-slow) var(--ease-standard);
 }
 
 .tool-row-main {
@@ -150,7 +150,7 @@
 	gap: 7px;
 	padding: 2px 7px;
 	border: none;
-	border-radius: 7px;
+	border-radius: var(--r-sm);
 	background: transparent;
 	color: var(--text-secondary);
 	text-align: left;
@@ -188,7 +188,7 @@
 .tool-raw-id {
 	color: var(--text-faint);
 	font-size: var(--text-micro);
-	font-family: var(--font-mono, monospace);
+	font-family: var(--font-code);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -254,7 +254,7 @@
 	overflow: auto;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-	font-size: var(--text-caption);
+	font-size: var(--code-font-size);
 	line-height: 1.55;
 	color: var(--text-secondary);
 }
@@ -381,7 +381,7 @@ pre.is-error {
 	margin: 12px 0;
 	padding: 14px 16px;
 	border: 1px solid var(--line-strong);
-	border-radius: 12px;
+	border-radius: var(--r-2xl);
 	background: var(--surface-chrome);
 }
 
@@ -389,9 +389,16 @@ pre.is-error {
 	display: flex;
 	align-items: center;
 	gap: 7px;
-	font-size: var(--text-small);
-	color: var(--text-secondary);
+	font-size: var(--text-ui);
+	color: var(--text-primary);
 	margin-bottom: 10px;
+}
+
+/* 计划标题来自正文首个 `#`，字号高于正文但不与页面标题同级。 */
+.plan-title {
+	font-size: var(--text-h5);
+	font-weight: var(--weight-semibold);
+	color: var(--text-primary);
 }
 
 .plan-actions {
@@ -427,7 +434,7 @@ pre.is-error {
 
 .approval-card {
 	border: 1px solid var(--line-strong);
-	border-radius: 12px;
+	border-radius: var(--r-2xl);
 	background: var(--surface-chrome);
 	padding: 12px 14px;
 	box-shadow:
@@ -511,7 +518,7 @@ pre.is-error {
 	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--code-bg);
-	font-size: var(--text-caption);
+	font-size: var(--code-font-size);
 	line-height: 1.55;
 	white-space: pre-wrap;
 }

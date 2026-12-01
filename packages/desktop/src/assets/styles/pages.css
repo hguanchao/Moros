@@ -4,12 +4,7 @@
 .skeleton-line {
 	display: block;
 	border-radius: var(--r-sm);
-	background: linear-gradient(
-		90deg,
-		var(--fill-soft) 25%,
-		var(--fill-strong) 37%,
-		var(--fill-soft) 63%
-	);
+	background: linear-gradient(90deg, var(--fill-soft) 25%, var(--fill-strong) 37%, var(--fill-soft) 63%);
 	background-size: 400% 100%;
 	animation: skeleton-shimmer 1.5s ease-in-out infinite;
 }
@@ -45,6 +40,7 @@
 
 /* 主区页面根：切换时轻量淡入，弱化整块内容跳变。
    只加动画、不碰各页面自身的布局定义。 */
+/* 页面切换只做淡入，时长统一到 --duration-normal；位移会创建 containing block，影响 fixed 浮层。 */
 .chat-page,
 .files-page,
 .changes-page,
@@ -52,7 +48,7 @@
 .sessions-page,
 .settings-page,
 .settings-app {
-	animation: page-in var(--duration-normal) var(--ease-out);
+	animation: page-in var(--duration-page) var(--ease-emphasized);
 }
 
 .files-page,
@@ -80,6 +76,38 @@
 	overflow: auto;
 	border-right: 1px solid var(--line);
 	padding: 8px 6px 12px;
+}
+
+/* 文件树搜索框与结果列表 */
+.file-search {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 30px;
+	padding: 0 6px;
+	margin-bottom: 6px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-md);
+	background: var(--control-bg);
+	color: var(--text-faint);
+}
+
+.file-search:focus-within {
+	border-color: var(--accent);
+}
+
+.file-search input {
+	flex: 1;
+	min-width: 0;
+	border: none;
+	outline: none;
+	background: transparent;
+	color: var(--text-primary);
+	font-size: var(--text-small);
+}
+
+.file-search-results .tree-row.file {
+	padding-left: 8px;
 }
 
 .tree-row {
@@ -191,7 +219,7 @@
 
 .code-view {
 	margin: 0;
-	font-size: var(--text-small);
+	font-size: var(--code-font-size);
 	line-height: 1.58;
 }
 
@@ -230,6 +258,30 @@
 	padding: 8px;
 }
 
+/* 净变更统计条：累计新增/删除行数与涉及文件数。 */
+.change-summary {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 6px 8px 10px;
+	margin-bottom: 4px;
+	border-bottom: 1px solid var(--line);
+	font-size: var(--text-caption);
+	font-variant-numeric: tabular-nums;
+}
+
+.change-summary-files {
+	color: var(--text-secondary);
+}
+
+.change-summary .added {
+	color: var(--ok);
+}
+
+.change-summary .removed {
+	color: var(--danger);
+}
+
 .change-row {
 	width: 100%;
 	height: 34px;
@@ -238,7 +290,7 @@
 	gap: 8px;
 	padding: 0 8px;
 	border: none;
-	border-radius: 7px;
+	border-radius: var(--r-sm);
 	background: transparent;
 	color: var(--text-secondary);
 	font-size: var(--text-small);
@@ -333,7 +385,7 @@
 	display: grid;
 	grid-template-columns: 44px 44px 18px 1fr;
 	min-height: 19px;
-	font-size: var(--text-caption);
+	font-size: var(--code-font-size);
 	line-height: 1.55;
 }
 
@@ -524,6 +576,136 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/* ---------- 执行轨迹图谱 ---------- */
+.trace-graph {
+	display: flex;
+	flex-direction: column;
+	padding-left: 4px;
+}
+
+.graph-row {
+	display: flex;
+	align-items: stretch;
+	gap: 6px;
+	min-height: 46px;
+}
+
+.graph-lane {
+	width: 60px;
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	padding-top: 10px;
+	font-size: var(--text-micro);
+	letter-spacing: 0.04em;
+	font-weight: 600;
+}
+
+.graph-lane.lane-model {
+	color: var(--lane-model);
+}
+
+.graph-lane.lane-tools {
+	color: var(--lane-tools);
+}
+
+.graph-lane.lane-input {
+	color: var(--lane-input);
+}
+
+.graph-lane.lane-system {
+	color: var(--text-faint);
+}
+
+/* 连接线：小圆点 + 竖线；最后一行无竖线由组件不渲染 line 实现 */
+.graph-connector {
+	position: relative;
+	width: 16px;
+	flex: none;
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	padding-top: 13px;
+}
+
+.graph-connector .trace-dot {
+	position: relative;
+	z-index: 1;
+	margin-left: 0;
+}
+
+.graph-line {
+	position: absolute;
+	top: 20px;
+	bottom: -4px;
+	left: 50%;
+	width: 1px;
+	background: var(--line-strong);
+	transform: translateX(-50%);
+}
+
+.graph-node {
+	flex: 1;
+	min-width: 0;
+	margin: 2px 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 3px;
+	padding: 6px 10px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--fill-soft);
+	color: var(--text-secondary);
+	text-align: left;
+	font-size: var(--text-small);
+}
+
+.graph-node:hover {
+	background: var(--fill-hover);
+}
+
+.graph-node.is-selected {
+	border-color: var(--accent);
+	background: var(--row-selected);
+	color: var(--text-primary);
+}
+
+.graph-node-title {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.graph-node-meta {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.graph-tool {
+	font-size: var(--text-micro);
+	color: var(--lane-tools);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.graph-node-meta small {
+	font-size: var(--text-micro);
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+	flex: none;
+}
+
+.trace-graph-empty {
+	padding: 10px 0;
+	font-size: var(--text-caption);
+	color: var(--text-faint);
+}
+
 .trace-detail {
 	flex: 1;
 	min-width: 0;
@@ -587,6 +769,14 @@
 	border-bottom: 1px solid var(--line);
 }
 
+.session-notice {
+	padding: 7px 22px;
+	background: var(--fill-soft);
+	border-bottom: 1px solid var(--line);
+	color: var(--text-secondary);
+	font-size: var(--text-caption);
+}
+
 .search-box {
 	height: 32px;
 	width: 280px;
@@ -594,10 +784,16 @@
 	align-items: center;
 	gap: 7px;
 	padding: 0 10px;
-	border: 1px solid var(--line);
+	/* 与其他输入框统一：更强的边框 + 控件底色 + 聚焦高亮。 */
+	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
-	background: var(--surface-chrome);
+	background: var(--control-bg);
 	color: var(--text-faint);
+	transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.search-box:focus-within {
+	border-color: var(--accent-ring);
 }
 
 .search-box input {
@@ -606,15 +802,65 @@
 	border: none;
 	outline: none;
 	background: transparent;
-	font-size: var(--text-small);
+	color: var(--text-primary);
+	font-size: var(--text-ui);
+}
+
+.search-box input::placeholder {
+	color: var(--text-faint);
 }
 
 .toggle-label {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 7px;
 	color: var(--text-secondary);
 	font-size: var(--text-small);
+	cursor: pointer;
+	user-select: none;
+}
+
+/* 会话工具栏勾选框：方形自定义样式，与应用内其它控件语言一致。 */
+.toggle-label input[type="checkbox"] {
+	appearance: none;
+	width: 15px;
+	height: 15px;
+	margin: 0;
+	flex: none;
+	border: 1px solid var(--line-strong);
+	border-radius: 4px;
+	background: var(--control-bg);
+	cursor: pointer;
+	position: relative;
+	transition:
+		background var(--duration-fast) var(--ease-standard),
+		border-color var(--duration-fast) var(--ease-standard);
+}
+
+.toggle-label input[type="checkbox"]:hover {
+	border-color: var(--text-faint);
+}
+
+.toggle-label input[type="checkbox"]:checked {
+	background: var(--accent);
+	border-color: var(--accent);
+}
+
+.toggle-label input[type="checkbox"]:checked::after {
+	content: "";
+	position: absolute;
+	left: 4px;
+	top: 1px;
+	width: 4px;
+	height: 8px;
+	border: solid var(--accent-contrast);
+	border-width: 0 2px 2px 0;
+	transform: rotate(45deg);
+}
+
+.toggle-label input[type="checkbox"]:focus-visible {
+	outline: 2px solid var(--accent-ring);
+	outline-offset: 2px;
 }
 
 .sessions-table {
@@ -723,6 +969,42 @@
 .text-icon {
 	font-size: var(--text-caption);
 	font-weight: 600;
+}
+
+.replay-player {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.replay-controls {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.replay-progress-text {
+	margin-left: auto;
+	font-size: var(--text-caption);
+	color: var(--text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.replay-progress {
+	width: 100%;
+	accent-color: var(--accent);
+	cursor: pointer;
+}
+
+.replay-row.is-current {
+	background: var(--row-selected);
+}
+
+.replay-empty {
+	padding: 18px 10px;
+	text-align: center;
+	font-size: var(--text-caption);
+	color: var(--text-faint);
 }
 
 .replay-list {

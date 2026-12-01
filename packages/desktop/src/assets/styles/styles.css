@@ -1,5 +1,7 @@
 /* 桌面端全局样式：按职责拆分，以下 @import 顺序即级联顺序，勿随意调整。 */
+@import "./fonts.css";
 @import "./base.css";
+@import "./code-themes.css";
 @import "./shell.css";
 @import "./welcome.css";
 @import "./chat.css";
@@ -17,3 +19,4 @@
 @import "./settings-app.css";
 @import "./providers.css";
 @import "./tooltip.css";
+@import "./a11y.css";

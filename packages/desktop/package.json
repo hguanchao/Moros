@@ -11,16 +11,16 @@
 		"smoke": "electron-vite build && node scripts/desktop-smoke.mjs"
 	},
 	"dependencies": {
+		"@fontsource/noto-sans-sc": "^5.3.1",
+		"@fontsource/roboto": "^5.3.0",
 		"@lexical/react": "^0.53.0",
 		"@mixmark-io/domino": "^2.2.0",
-		"@mogeko/maple-mono-cn": "^7.9.0",
 		"@moros/core": "workspace:*",
 		"dompurify": "^3.4.18",
 		"highlight.js": "11.11.2",
 		"lexical": "^0.53.0",
 		"lowlight": "^3.3.0",
 		"lucide-react": "^1.76.0",
-		"lxgw-wenkai-screen-webfont": "^1.7.0",
 		"marked": "18.1.1",
 		"react": "^19.3.1",
 		"react-dom": "^19.3.1",

@@ -1,16 +1,20 @@
 :root {
 	color-scheme: dark;
-	--surface-sidebar: #202020;
-	--surface-main: #131313;
+	/* 海拔语义：侧栏 < 主区 < 卡片 < 浮起控件；深色主题越靠上越亮，浅色主题越靠上越白。 */
+	--surface-sidebar: #1a1a1a;
+	--surface-main: #1d1d1d;
 	--surface-chrome: #262626;
-	--surface-raised: #333333;
-	--surface-sunken: #0f0f0f;
+	--surface-raised: #303030;
+	--surface-sunken: #161616;
+	/* 表单控件底色：深色主题沿用主区色（保持原观感），浅色主题用纯白。 */
+	--control-bg: #1d1d1d;
 	/* 深色主题正文略降亮度，避免纯白在深色背景上的光晕/刺眼；--accent 保持纯白用于反色强调 */
-	--text-primary: #e6e6e6;
+	--text-primary: #e8e8e8;
 	--text-secondary: #d6d6d6;
 	--text-muted: #c4c4c4;
-	--text-dim: #9a9a9a;
-	--text-faint: #6e6e6e;
+	--text-dim: #a3a3a3;
+	/* 元信息在卡片底上仍需 ≥4.5:1；#8f8f8f 对 #262626 为 4.68。 */
+	--text-faint: #8f8f8f;
 	--line: rgba(255, 255, 255, 0.09);
 	--line-strong: rgba(255, 255, 255, 0.14);
 	--fill-soft: rgba(255, 255, 255, 0.06);
@@ -26,6 +30,9 @@
 	--caption-press: rgba(255, 255, 255, 0.13);
 	--close-hover: #e81123;
 	--close-press: #c50e1f;
+	/* 品牌色：只用于品牌标识、链接与当前导航，不撒到普通按钮上。 */
+	--brand: #3b8cff;
+	--brand-contrast: #ffffff;
 	--danger: #ff7b72;
 	--danger-soft: rgba(255, 123, 114, 0.12);
 	--ok: #72d69e;
@@ -35,6 +42,8 @@
 	--shadow: 0 24px 72px rgba(0, 0, 0, 0.32);
 	--shadow-soft: rgba(0, 0, 0, 0.1);
 	--code-bg: #0f0f0f;
+	/* 代码字号兜底：settings 加载后由 App.tsx 按 ui.codeFontSize 覆盖。 */
+	--code-font-size: 12px;
 	--diff-add: rgba(63, 185, 80, 0.18);
 	--diff-remove: rgba(248, 81, 73, 0.17);
 	--diff-add-text: #7ee787;
@@ -71,26 +80,54 @@
 	--duration-sidebar: 220ms;
 	--ease-sidebar: cubic-bezier(0.4, 0, 0.2, 1);
 
-	/* 通用交互动效：浮层入场、页面切换、状态反馈共用，便于统一调节节奏 */
+	/* 交互动效只保留三档：120ms 即时反馈、180ms 浮层入场、240ms 大面板；
+	   退场统一走 --duration-exit，避免出现十几个互不对齐的时长。 */
 	--duration-fast: 120ms;
 	--duration-normal: 180ms;
-	--duration-slow: 260ms;
+	--duration-slow: 240ms;
+	--duration-exit: 100ms;
+	/* 页面/弹窗换场：稍慢 + 更强缓出，过渡更连贯丝滑。 */
+	--duration-page: 260ms;
+	--duration-modal-in: 220ms;
+	--duration-modal-out: 130ms;
 	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 	--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+	/* 入场用 emphasized-out（收尾更柔），退场用 ease-in（起步干脆不拖沓）。 */
+	--ease-emphasized: cubic-bezier(0.2, 0.9, 0.25, 1);
+	--ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+	/* 圆角与阴影梯度：组件只引用 token，不再散落 7/9/12/14/16px。 */
+	--r-2xl: 14px;
+	--elevation-1: 0 1px 2px rgba(0, 0, 0, 0.16);
+	--elevation-2: 0 4px 16px var(--shadow-soft);
+	--elevation-3: var(--shadow);
+
+	/* 层叠顺序：所有浮层从这里取值，避免 20/30/32/50/60/70/120/200/210 各写各的。 */
+	--z-sticky: 10;
+	--z-nav: 20;
+	--z-popover: 60;
+	--z-modal: 70;
+	--z-parent-menu: 65;
+	--z-menu-portal: 120;
+	--z-tooltip: 200;
+	--z-overlay-top: 210;
 }
 
 :root[data-theme="light"] {
 	color-scheme: light;
-	--surface-sidebar: #ebebeb;
-	--surface-main: #f5f5f5;
-	--surface-chrome: #ececec;
+	--surface-sidebar: #ececec;
+	--surface-main: #f7f7f7;
+	--surface-chrome: #ffffff;
 	--surface-raised: #ffffff;
-	--surface-sunken: #f7f7f7;
-	--text-primary: #0a0a0a;
-	--text-secondary: #262626;
+	--surface-sunken: #f1f1f1;
+	/* 表单控件（输入框/下拉/文本框/步进器）统一纯白底。 */
+	--control-bg: #ffffff;
+	--text-primary: #111111;
+	--text-secondary: #2b2b2b;
 	--text-muted: #4a4a4a;
-	--text-dim: #707070;
-	--text-faint: #9e9e9e;
+	--text-dim: #6b6b6b;
+	/* 元信息在白色卡片上仍需 ≥4.5:1；#6f6f6f 对 #ffffff 为 5.02。 */
+	--text-faint: #6f6f6f;
 	--line: rgba(0, 0, 0, 0.08);
 	--line-strong: rgba(0, 0, 0, 0.14);
 	--fill-soft: rgba(0, 0, 0, 0.05);
@@ -106,12 +143,15 @@
 	--caption-press: rgba(0, 0, 0, 0.11);
 	--close-hover: #e81123;
 	--close-press: #c50e1f;
+	--brand: #086fe3;
+	--brand-contrast: #ffffff;
 	--danger: #c93c37;
 	--danger-soft: rgba(201, 60, 55, 0.1);
-	--ok: #1f8a4c;
-	--warn: #9a6b00;
+	/* 语义色小字在浅色卡片上需 ≥4.5:1，深一档避免只在深色主题可用。 */
+	--ok: #18773f;
+	--warn: #8a5f00;
 	--bubble: #ececec;
-	--send-idle-fg: rgba(10, 10, 10, 0.42);
+	--send-idle-fg: rgba(10, 10, 10, 0.5);
 	--shadow: 0 24px 72px rgba(0, 0, 0, 0.14);
 	--shadow-soft: rgba(0, 0, 0, 0.08);
 	--code-bg: #f7f7f7;
@@ -130,8 +170,8 @@
 	--syn-function: #2f6fd0;
 	--syn-variable: #b23b3b;
 
-	/* 浅色主题：弹窗卡片统一为浅灰底 */
-	--modal-card-bg: #f5f5f5;
+	/* 浅色主题：弹窗卡片为高于主区的白色，避免与 #f7f7f7 主区同层 */
+	--modal-card-bg: #ffffff;
 }
 
 /* ============================================================
@@ -143,11 +183,13 @@
    ============================================================ */
 
 :root {
-	/* 系统字体栈：界面字体的缺省与回退；内置字体通过 data-font 覆盖 --font-ui */
-	--font-ui-system:
-		-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-		"Helvetica Neue", Helvetica, Arial, sans-serif;
-	--font-ui: var(--font-ui-system);
+	/* 系统默认界面字体：英文 Roboto、中文思源黑体（Noto Sans SC），均随应用打包、商用免费；
+	   末尾保留平台回退，避免个别字形缺失。 */
+	--font-ui:
+		"Roboto", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+		"Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+	/* 代码字体与界面字体分离，代码块保持等宽。 */
+	--font-code: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
 
 	/* 对话内容列的最大宽度：对话流与输入栏共用；宽视口下由 responsive.css 放大 */
 	--content-max: 760px;
@@ -183,20 +225,11 @@
 	--weight-bold: 700;
 }
 
-/* 内置界面字体：由「外观设置」的 ui.fontFamily 驱动（data-font 写在 html 上） */
-:root[data-font="wenkai"] {
-	--font-ui: "LXGW WenKai Screen", var(--font-ui-system);
-}
-
-:root[data-font="maple"] {
-	--font-ui: "Maple Mono CN", ui-monospace, Consolas, var(--font-ui-system);
-}
-
 html {
 	font-size: 16px;
 }
 
-/* 全站唯一字体栈；表单控件与代码块也继承，避免回退到浏览器默认字体 */
+/* 界面文字统一继承 --font-ui；代码元素单独走 --font-code，保持等宽。 */
 html,
 body,
 button,
@@ -204,13 +237,16 @@ input,
 select,
 textarea,
 option,
-optgroup,
+optgroup {
+	font-family: var(--font-ui);
+}
+
 code,
 kbd,
 samp,
 pre,
 tt {
-	font-family: var(--font-ui);
+	font-family: var(--font-code);
 }
 
 body {
@@ -331,13 +367,7 @@ html[data-theme-transition] *,
 html[data-theme-transition] *::before,
 html[data-theme-transition] *::after {
 	transition-property:
-		color,
-		background-color,
-		border-color,
-		fill,
-		stroke,
-		box-shadow,
-		text-decoration-color !important;
+		color, background-color, border-color, fill, stroke, box-shadow, text-decoration-color !important;
 	transition-duration: 150ms !important;
 	transition-timing-function: ease !important;
 }

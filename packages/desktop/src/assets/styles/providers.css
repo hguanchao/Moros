@@ -3,8 +3,9 @@
    仅覆盖本页元素，不改动其他设置分组复用的通用样式。
    ============================================================ */
 
+/* 供应商页沿用统一的设置内容宽度；宽屏信息改用两栏内部布局，不再加宽整页。 */
 .settings-content-inner.is-wide {
-	width: min(940px, calc(100% - 64px));
+	width: min(860px, calc(100% - 64px));
 }
 
 .prov-page {
@@ -62,7 +63,8 @@
 	min-height: 0;
 	padding: 12px 10px;
 	border-right: 1px solid var(--line);
-	background: var(--surface-main);
+	/* 浅色主题纯白，与右侧详情面板一致；深色主题沿用原主区色。 */
+	background: var(--control-bg);
 }
 
 .prov-sidebar-label {
@@ -110,7 +112,7 @@
 
 /* 浅色主题下选中项使用固定的中性灰，深色主题沿用 --row-selected */
 :root[data-theme="light"] .prov-sidebar .provider-card.prov-item.is-active {
-	background: #d3d3d3;
+	background: #f7f7f7;
 }
 
 .prov-sidebar .provider-card.prov-item > svg {
@@ -205,7 +207,7 @@
 	position: absolute;
 	top: calc(100% + 6px);
 	right: 0;
-	z-index: 20;
+	z-index: var(--z-popover);
 	min-width: 132px;
 	display: flex;
 	flex-direction: column;
@@ -281,7 +283,7 @@
 	padding: 0 8px;
 	border: 1px solid var(--line-strong);
 	border-radius: 7px;
-	background: var(--surface-main);
+	background: var(--control-bg);
 	color: var(--text-primary);
 	font-size: var(--text-ui);
 	outline: none;
@@ -291,7 +293,7 @@
 	border-color: var(--text-faint);
 }
 
-/* 行内重命名：无边框/下划线，贴近标题排版且减少上下边距 */
+/* 行内重命名：无底色，仅用下划线标示可编辑，贴近标题排版且减少上下边距 */
 .prov-name-input.is-inline {
 	width: auto;
 	min-width: 120px;
@@ -300,16 +302,16 @@
 	padding: 2px 4px;
 	margin: -3px 0;
 	border: none;
-	border-bottom: none;
-	border-radius: var(--r-sm);
-	background: var(--fill-soft);
+	border-bottom: 1px solid var(--line-strong);
+	border-radius: 0;
+	background: transparent;
 	font-size: var(--text-h2);
 	font-weight: var(--weight-semibold);
 }
 
 .prov-name-input.is-inline:focus {
 	border: none;
-	border-bottom: none;
+	border-bottom: 1px solid var(--accent);
 	outline: none;
 }
 
@@ -358,7 +360,7 @@
 	padding: 0 11px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
-	background: var(--surface-main);
+	background: var(--control-bg);
 	color: var(--text-primary);
 	font-size: var(--text-body);
 	outline: none;
@@ -410,7 +412,7 @@
 	padding: 0 11px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
-	background: var(--surface-main);
+	background: var(--control-bg);
 	color: var(--text-primary);
 	font-size: var(--text-body);
 	text-align: left;
@@ -470,7 +472,7 @@
 .dropdown-trigger > svg:last-child {
 	flex: none;
 	color: var(--text-dim);
-	transition: transform 0.15s ease;
+	transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .dropdown-inline .dropdown-trigger > svg:last-child {
@@ -486,7 +488,7 @@
 	position: absolute;
 	left: 0;
 	min-width: 100%;
-	z-index: 20;
+	z-index: var(--z-popover);
 	display: flex;
 	flex-direction: column;
 	gap: 0;
@@ -872,16 +874,16 @@
 	padding: 0 8px;
 	margin-left: -1px;
 	border: 1px solid var(--line-strong);
-	background: var(--surface-main);
+	background: var(--control-bg);
 	color: var(--text-secondary);
 	font-size: var(--text-ui);
 	white-space: nowrap;
 	cursor: pointer;
 	user-select: none;
 	transition:
-		background-color 0.15s ease,
-		color 0.15s ease,
-		border-color 0.15s ease;
+		background-color var(--duration-fast) var(--ease-standard),
+		color var(--duration-fast) var(--ease-standard),
+		border-color var(--duration-fast) var(--ease-standard);
 }
 
 .prov-checkbox-button:first-child {
@@ -972,7 +974,7 @@
 	padding: 4px 8px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
-	background: var(--surface-main);
+	background: var(--control-bg);
 	color: var(--text-primary);
 	font-size: var(--text-body);
 	cursor: pointer;
@@ -1054,7 +1056,7 @@
 .multi-select-trigger > svg:last-child {
 	flex: none;
 	color: var(--text-faint);
-	transition: transform 0.15s ease;
+	transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .multi-select-trigger.is-open > svg:last-child {
@@ -1063,7 +1065,7 @@
 
 .multi-select-menu {
 	position: fixed;
-	z-index: 70;
+	z-index: var(--z-parent-menu);
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
@@ -1185,7 +1187,7 @@
 }
 
 .search-select-chevron > svg {
-	transition: transform 0.15s ease;
+	transition: transform var(--duration-fast) var(--ease-standard);
 }
 
 .search-select-trigger.is-open .search-select-chevron > svg {
@@ -1194,7 +1196,7 @@
 
 .search-select-menu {
 	position: fixed;
-	z-index: 70;
+	z-index: var(--z-parent-menu);
 	display: flex;
 	flex-direction: column;
 	padding: 6px;
@@ -1389,9 +1391,10 @@
 	flex: none;
 }
 
+/* 三个行内操作按钮的命中区放大到 32px：删除与编辑只差 4px 时容易误点。 */
 .prov-model-actions .icon-button {
-	width: 28px;
-	height: 28px;
+	width: 32px;
+	height: 32px;
 }
 
 .prov-detail-actions {
@@ -1545,7 +1548,7 @@
 }
 
 .discover-item-id {
-	font-family: ui-monospace, Consolas, "SF Mono", monospace;
+	font-family: var(--font-code);
 }
 
 .discover-item-name {

@@ -5,7 +5,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	z-index: 20;
+	z-index: var(--z-nav);
 }
 
 .welcome {
@@ -77,10 +77,10 @@
 	height: 60px;
 	display: grid;
 	place-items: center;
-	border-radius: 16px;
-	background: #086fe3;
-	color: #ffffff;
-	box-shadow: 0 8px 24px rgba(8, 111, 227, 0.24);
+	border-radius: var(--r-2xl);
+	background: var(--brand);
+	color: var(--brand-contrast);
+	box-shadow: var(--elevation-2);
 }
 
 .welcome-brand-name {

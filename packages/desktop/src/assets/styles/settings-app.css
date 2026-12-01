@@ -105,7 +105,7 @@
 	gap: 9px;
 	padding: 0 10px;
 	border: none;
-	border-radius: 7px;
+	border-radius: var(--r-sm);
 	background: transparent;
 	color: var(--text-secondary);
 	text-align: left;
@@ -147,8 +147,9 @@
 	border-top-left-radius: var(--r-surface);
 }
 
+/* 所有设置分组共用同一内容宽度，切换标签时不发生横向跳动。 */
 .settings-content-inner {
-	width: min(680px, calc(100% - 64px));
+	width: min(860px, calc(100% - 64px));
 	margin: 40px auto 80px;
 }
 
@@ -255,8 +256,8 @@
 	min-width: 130px;
 	padding: 0 10px;
 	border: 1px solid var(--line-strong);
-	border-radius: 7px;
-	background: var(--surface-main);
+	border-radius: var(--r-sm);
+	background: var(--control-bg);
 	color: var(--text-primary);
 	font-size: var(--text-small);
 	outline: none;
@@ -290,7 +291,7 @@
 	height: 34px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
-	background: var(--surface-main);
+	background: var(--control-bg);
 	overflow: hidden;
 	transition: border-color var(--duration-fast) var(--ease-standard);
 }
@@ -362,7 +363,7 @@
 	border: 0;
 	border-radius: var(--r-pill);
 	background: var(--fill-strong);
-	transition: background 0.18s ease;
+	transition: background var(--duration-normal) var(--ease-standard);
 }
 
 .settings-toggle:not(.is-disabled) {
@@ -383,7 +384,7 @@
 	height: 16px;
 	border-radius: 50%;
 	background: var(--surface-main);
-	transition: transform 0.18s ease;
+	transition: transform var(--duration-normal) var(--ease-standard);
 }
 
 .settings-toggle.is-on .settings-toggle-knob {
@@ -443,15 +444,11 @@
 	padding: 12px;
 	border-radius: var(--r-lg);
 	background: var(--code-bg);
-	font-size: var(--text-caption);
+	font-size: var(--code-font-size);
 	line-height: 1.7;
 	overflow-x: auto;
-	color: var(--text-secondary);
-}
-
-.code-preview:last-child .code-preview-code {
-	background: #0f0f0f;
-	color: #d4d4d4;
+	/* 预览前景色随所选代码主题（浅色主题预览在浅色应用内也保持深色文字）。 */
+	color: var(--code-fg, var(--text-secondary));
 }
 
 .code-preview-code .tok-key {
@@ -483,7 +480,7 @@
 	display: grid;
 	place-items: center;
 	margin: 0 auto 14px;
-	border-radius: 14px;
+	border-radius: var(--r-2xl);
 	background: var(--fill-soft);
 	color: var(--text-dim);
 }
@@ -571,7 +568,7 @@
 	position: absolute;
 	top: calc(100% + 6px);
 	right: 0;
-	z-index: 20;
+	z-index: var(--z-popover);
 	min-width: 132px;
 	padding: 5px;
 	border: 1px solid var(--line-strong);
@@ -652,6 +649,183 @@
 	font-size: var(--text-caption);
 }
 
+/* 个性化纯文本编辑器与字节计数 */
+.personalize-editor-label {
+	display: block;
+	margin: 16px 0 6px;
+	color: var(--text-secondary);
+	font-size: var(--text-small);
+}
+
+.personalize-editor {
+	width: 100%;
+	min-height: 360px;
+	resize: vertical;
+	padding: 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-lg);
+	background: var(--control-bg);
+	color: var(--text-primary);
+	font-family: var(--font-code);
+	font-size: var(--text-small);
+	line-height: 1.6;
+	white-space: pre-wrap;
+	tab-size: 4;
+	outline: none;
+}
+
+.personalize-editor:focus {
+	border-color: var(--accent-ring);
+}
+
+.personalize-editor:disabled {
+	opacity: 0.7;
+	cursor: wait;
+}
+
+.personalize-meta,
+.personalize-actions,
+.archive-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.personalize-meta {
+	justify-content: space-between;
+	margin-top: 8px;
+	color: var(--text-faint);
+	font-size: var(--text-caption);
+}
+
+.personalize-meta .is-over-limit {
+	color: var(--danger);
+}
+
+.personalize-actions {
+	justify-content: flex-end;
+	margin-top: 16px;
+}
+
+.personalize-state {
+	align-items: flex-start;
+}
+
+.personalize-state > span {
+	flex: 1;
+	min-width: 0;
+}
+
+.personalize-conflict-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.archive-toolbar {
+	margin-bottom: 12px;
+}
+
+.archive-toolbar .search-box {
+	flex: 1;
+}
+
+/* 项目筛选下拉：与表单下拉同款，固定宽度避免选项名长短引起跳动。 */
+.archive-project-select {
+	width: 180px;
+	flex: none;
+}
+
+.archive-error {
+	justify-content: space-between;
+	margin-bottom: 12px;
+}
+
+.archive-list {
+	border: 1px solid var(--line);
+	border-radius: var(--r-xl);
+	background: var(--surface-chrome);
+}
+
+.archive-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 12px;
+}
+
+.archive-row + .archive-row {
+	border-top: 1px solid var(--line);
+}
+
+.archive-row-main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+	gap: 2px;
+}
+
+.archive-row-main strong,
+.archive-row-main small {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.archive-row-main strong {
+	font-size: var(--text-small);
+}
+
+.archive-row-main small {
+	color: var(--text-faint);
+	font-size: var(--text-caption);
+}
+
+.archive-row-menu {
+	position: relative;
+	flex: none;
+}
+
+.archive-more-trigger {
+	min-width: 32px;
+	justify-content: center;
+	padding: 0 8px;
+}
+
+.archive-row-dropdown {
+	position: absolute;
+	right: 0;
+	top: calc(100% + 4px);
+	z-index: var(--z-popover);
+	min-width: 156px;
+	padding: 5px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-lg);
+	background: var(--surface-chrome);
+	box-shadow: var(--shadow);
+}
+
+.archive-row-delete {
+	width: 100%;
+	min-height: 32px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 9px;
+	border: none;
+	border-radius: var(--r-md);
+	background: transparent;
+	color: var(--danger);
+	font-size: var(--text-small);
+	text-align: left;
+	cursor: pointer;
+}
+
+.archive-row-delete:hover {
+	background: var(--danger-soft);
+}
+
 /* 空态提示：与列表同宽的浅色说明块 */
 .settings-empty-hint {
 	padding: 16px;
@@ -682,7 +856,7 @@
 .mcp-health {
 	padding: 4px 0;
 	color: var(--text-secondary);
-	font-family: monospace;
+	font-family: var(--font-code);
 	font-size: var(--text-caption);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
@@ -730,7 +904,7 @@
 	padding: 7px 9px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-md);
-	background: var(--surface-main);
+	background: var(--control-bg);
 	color: var(--text-primary);
 	font-family: inherit;
 	font-size: var(--text-small);
@@ -746,4 +920,20 @@
 .mcp-field .form-hint {
 	color: var(--text-faint);
 	font-size: var(--text-caption);
+}
+
+/* 运行诊断结果 */
+.diagnostics-view {
+	max-height: 220px;
+	overflow: auto;
+	margin: 10px 0 0;
+	padding: 10px 12px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--surface-sunken);
+	color: var(--text-secondary);
+	font-size: var(--text-caption);
+	line-height: 1.6;
+	white-space: pre-wrap;
+	word-break: break-word;
 }

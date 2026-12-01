@@ -1,12 +1,12 @@
 /* ---------- 宽视窗：对话内容列随窗口放大，减少两侧留白 ---------- */
 
-@media (min-width: 1440px) {
+@media (min-width: 1300px) {
 	:root {
 		--content-max: 920px;
 	}
 }
 
-@media (min-width: 1800px) {
+@media (min-width: 1700px) {
 	:root {
 		--content-max: 1080px;
 	}
@@ -24,16 +24,10 @@
 	}
 }
 
-/* 标题栏按钮不显示浏览器默认的按钮底与焦点框；窗口控件由自绘 hover 表达状态 */
+/* 标题栏按钮不显示浏览器默认底与边框；键盘焦点环由 a11y.css 统一以 inset 绘制。 */
 .titlebar button {
 	background: transparent;
 	border: none;
-	outline: none;
-}
-
-.titlebar button:focus,
-.titlebar button:focus-visible {
-	outline: none;
 }
 
 .titlebar-toggle.is-active {

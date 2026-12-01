@@ -11,14 +11,22 @@ const marked = new Marked({
 	renderer: {
 		code({ text, lang }) {
 			const language = typeof lang === "string" && lang.length > 0 && lowlight.registered(lang) ? lang : undefined;
-			let highlighted: string;
-			try {
-				highlighted = language === undefined ? escapeHtml(text) : hastToHtml(lowlight.highlight(language, text));
-			} catch {
-				highlighted = escapeHtml(text);
-			}
+			// 逐行高亮：每行包成 .code-row，供 CSS counter 显示行号；
+			// 逐行独立序列化避免高亮 span 跨越换行时被拆分破坏。
+			const rows = text.replace(/\n$/, "").split("\n");
+			const body = rows
+				.map((row) => {
+					let fragment: string;
+					try {
+						fragment = language === undefined ? escapeHtml(row) : hastToHtml(lowlight.highlight(language, row));
+					} catch {
+						fragment = escapeHtml(row);
+					}
+					return `<span class="code-row">${fragment}</span>`;
+				})
+				.join("");
 			const className = language === undefined ? "hljs" : `hljs language-${escapeHtml(language)}`;
-			return `<pre><code class="${className}">${highlighted}</code></pre>`;
+			return `<pre><code class="${className}">${body}</code></pre>`;
 		},
 		html({ text }) {
 			// 模型输出里的原始 HTML 一律当文本；渲染层只接受 Markdown 生成的标签。

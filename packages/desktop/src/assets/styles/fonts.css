@@ -1,0 +1,62 @@
+/* 内置界面字体：英文 Roboto（Apache-2.0）+ 中文思源黑体 / Noto Sans SC（SIL OFL），均商用免费。
+   仅引入 woff2 与实际用到的 400/500/600/700 字重，避免 fontsource 默认 CSS 连 woff 一并打包。 */
+
+/* Roboto：拉丁字形。放在字体栈首位，英文与数字由它渲染。 */
+@font-face {
+	font-family: "Roboto";
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url("@fontsource/roboto/files/roboto-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Roboto";
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url("@fontsource/roboto/files/roboto-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Roboto";
+	font-style: normal;
+	font-weight: 600;
+	font-display: swap;
+	src: url("@fontsource/roboto/files/roboto-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Roboto";
+	font-style: normal;
+	font-weight: 700;
+	font-display: swap;
+	src: url("@fontsource/roboto/files/roboto-latin-700-normal.woff2") format("woff2");
+}
+
+/* 思源黑体（Noto Sans SC）：中文简体字形，按字体栈顺序作为中文回退。 */
+@font-face {
+	font-family: "Noto Sans SC";
+	font-style: normal;
+	font-weight: 400;
+	font-display: swap;
+	src: url("@fontsource/noto-sans-sc/files/noto-sans-sc-chinese-simplified-400-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Noto Sans SC";
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url("@fontsource/noto-sans-sc/files/noto-sans-sc-chinese-simplified-500-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Noto Sans SC";
+	font-style: normal;
+	font-weight: 600;
+	font-display: swap;
+	src: url("@fontsource/noto-sans-sc/files/noto-sans-sc-chinese-simplified-600-normal.woff2") format("woff2");
+}
+@font-face {
+	font-family: "Noto Sans SC";
+	font-style: normal;
+	font-weight: 700;
+	font-display: swap;
+	src: url("@fontsource/noto-sans-sc/files/noto-sans-sc-chinese-simplified-700-normal.woff2") format("woff2");
+}

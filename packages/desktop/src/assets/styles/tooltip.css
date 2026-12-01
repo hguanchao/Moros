@@ -1,7 +1,7 @@
 /* 全局 Tooltip：由 TooltipHost 用 portal 渲染到 body，fixed 定位避开裁剪容器。 */
 .ui-tooltip {
 	position: fixed;
-	z-index: 200;
+	z-index: var(--z-tooltip);
 	/* 位置（含水平钳制与上下翻转）由 TooltipHost 测量后直接写入 left/top。 */
 	width: max-content;
 	padding: 6px 9px;
@@ -16,7 +16,7 @@
 	white-space: normal;
 	overflow-wrap: anywhere;
 	pointer-events: none;
-	animation: tooltip-in 0.1s ease-out;
+	animation: tooltip-in var(--duration-fast) var(--ease-out);
 }
 
 @keyframes tooltip-in {

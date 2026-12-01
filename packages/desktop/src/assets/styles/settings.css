@@ -108,7 +108,7 @@
 	margin: 4px 0 18px;
 	padding: 12px 14px;
 	border: 1px solid var(--line);
-	border-radius: 9px;
+	border-radius: var(--r-lg);
 	background: var(--surface-chrome);
 }
 
@@ -197,7 +197,7 @@
 	margin-top: 18px;
 	padding: 16px;
 	border: 1px solid var(--line-strong);
-	border-radius: 12px;
+	border-radius: var(--r-2xl);
 	background: var(--surface-chrome);
 }
 
@@ -219,8 +219,8 @@
 .model-row input:not([type]) {
 	height: 31px;
 	border: 1px solid var(--line);
-	border-radius: 7px;
-	background: var(--surface-main);
+	border-radius: var(--r-sm);
+	background: var(--control-bg);
 	padding: 0 8px;
 	outline: none;
 	font-size: var(--text-caption);
@@ -254,7 +254,7 @@
 	align-items: center;
 	gap: 8px;
 	padding: 7px 9px;
-	border-radius: 7px;
+	border-radius: var(--r-sm);
 	background: var(--surface-chrome);
 	font-size: var(--text-caption);
 	color: var(--text-secondary);
@@ -270,7 +270,7 @@
 	align-items: center;
 	gap: 8px;
 	padding: 7px 9px;
-	border-radius: 7px;
+	border-radius: var(--r-sm);
 	background: var(--surface-chrome);
 	font-size: var(--text-caption);
 }
@@ -305,7 +305,7 @@
 	margin-top: 12px;
 	padding: 12px 14px;
 	border: 1px solid var(--line);
-	border-radius: 9px;
+	border-radius: var(--r-lg);
 	color: var(--text-faint);
 	font-size: var(--text-micro);
 	overflow-wrap: anywhere;

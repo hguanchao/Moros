@@ -1,0 +1,31 @@
+/* 键盘可达性：最后导入，统一补齐各组件为鼠标精简掉的焦点框。
+   只在 :focus-visible（键盘或辅助技术触发）时出现，不影响鼠标点击观感。 */
+
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+select:focus-visible,
+[role="button"]:focus-visible,
+[role="option"]:focus-visible,
+[role="menuitem"]:focus-visible,
+[tabindex]:focus-visible {
+	outline: 2px solid var(--accent-ring);
+	outline-offset: 2px;
+}
+
+/* 标题栏与窗口控件贴着窗口边缘，外扩焦点环会被裁切，改为内嵌。 */
+.titlebar button:focus-visible,
+.caption:focus-visible,
+.titlebar-toggle:focus-visible,
+.titlebar-action:focus-visible {
+	outline: 2px solid var(--accent-ring);
+	outline-offset: -2px;
+}
+
+/* 文本输入类控件本身有边框聚焦态，再叠加焦点环会显得脏。 */
+input:focus-visible,
+textarea:focus-visible,
+.composer-editor:focus-visible,
+.prose :focus-visible {
+	outline: none;
+}
