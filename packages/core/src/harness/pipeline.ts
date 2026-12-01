@@ -6,6 +6,7 @@ import { dirname, join, relative } from "node:path";
 import micromatch from "micromatch";
 
 import { OutputCollector } from "../tools/output-collector.ts";
+import { splitCommandSegments, tokenizeCommandSegment } from "./command-text.ts";
 import { approvalScope } from "./approval-scope.ts";
 import { createPolicy } from "./policy.ts";
 import { resolveSandboxPath } from "./path-sandbox.ts";
@@ -582,15 +583,14 @@ async function requestApprovalWithTimeout(
 }
 
 function isDeniedCommand(command: string): boolean {
+	// 先按 shell 语义切段并去壳：引号内的分隔符不切段，引号本身也不参与匹配，
+	// 否则 `rm -rf "/"` 这类写法能绕过按原文匹配的 denylist。
 	const normalized = command
 		.replace(/\\\\[\s\S]/g, " ")
-		.replace(/#[^\r\n]*/g, " ")
-		.replace(/[\r\n]+/g, ";")
-		.replace(/\s+/g, " ")
-		.toLowerCase();
-	const segments = normalized
-		.split(/[;&|]+/)
-		.map((segment) => segment.trim())
+		.replace(/\\\r?\n/g, " ")
+		.replace(/#[^\r\n]*/g, " ");
+	const segments = splitCommandSegments(normalized)
+		.map((segment) => tokenizeCommandSegment(segment).join(" ").toLowerCase())
 		.filter(Boolean);
 	return segments.some((segment) =>
 		DENYLIST.some((pattern) => {

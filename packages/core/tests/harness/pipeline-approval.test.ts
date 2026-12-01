@@ -127,6 +127,26 @@ describe("ToolPipeline 审批闸门", () => {
 		expect(result.content).toContain("denylist");
 	});
 
+	it.each(['rm -rf "/"', "rm -rf '/'", "rm -rf / --no-preserve-root", "rm -rf \\\n/"])(
+		"yolo 档硬拦 denylist 的等价写法：%s",
+		async (command) => {
+			const pipeline = createPipeline("yolo", async () => "allow");
+
+			const result = await pipeline.run("bash", { command }, "turn-yolo-denylist-quoted");
+
+			expect(result.isError).toBe(true);
+			expect(result.content).toContain("denylist");
+		},
+	);
+
+	it("denylist 不误伤工作区内的普通删除", async () => {
+		const pipeline = createPipeline("yolo", async () => "allow");
+
+		const result = await pipeline.run("bash", { command: "rm -rf ./build" }, "turn-yolo-denylist-safe");
+
+		expect(result.isError).toBeFalsy();
+	});
+
 	it("运行中切到 yolo 后，后续调用不再请求审批", async () => {
 		let asked = 0;
 		const pipeline = createPipeline("ask", async () => {
