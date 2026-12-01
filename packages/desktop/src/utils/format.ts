@@ -31,11 +31,6 @@ export function fileName(path: string): string {
 	return parts.at(-1) ?? path;
 }
 
-export function dirName(path: string): string {
-	const parts = path.split("/");
-	return parts.slice(0, -1).join("/");
-}
-
 export function firstLine(text: string, limit = 120): string {
 	const line = text.replaceAll(/\s+/g, " ").trim();
 	return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;

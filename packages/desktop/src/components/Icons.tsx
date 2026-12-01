@@ -27,7 +27,6 @@ import {
 	FileText,
 	Folder,
 	FolderOpen,
-	History,
 	FolderPlus,
 	GitBranch,
 	GitFork,
@@ -186,7 +185,6 @@ export const ThumbsUpIcon = wrap(ThumbsUp);
 export const ThumbsDownIcon = wrap(ThumbsDown);
 export const QuoteIcon = wrap(Quote);
 export const RotateCcwIcon = wrap(RotateCcw);
-export const HistoryIcon = wrap(History);
 
 /** Meta 品牌 ∞ 标志（来自 @lobehub/icons，用作应用标识；lucide 无此品牌图标）。 */
 export function MetaIcon(props: IconProps): JSX.Element {

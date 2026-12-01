@@ -14,7 +14,3 @@ export const CLIENT_IDENTITIES = {
 	opencode: "opencode/1.0.0",
 	zcode: "zcode/1.0.0",
 } as const;
-
-export type ClientIdentity = keyof typeof CLIENT_IDENTITIES;
-
-export const CLIENT_IDENTITY_VALUES = Object.keys(CLIENT_IDENTITIES) as readonly ClientIdentity[];
