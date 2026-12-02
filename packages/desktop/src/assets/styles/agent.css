@@ -172,6 +172,9 @@
 	font-weight: 500;
 	color: var(--text-primary);
 	white-space: nowrap;
+	/* 工作步骤标题与图标同排时墨迹视觉偏上；统一光学补偿。 */
+	position: relative;
+	top: var(--optical-offset);
 }
 
 .tool-detail {

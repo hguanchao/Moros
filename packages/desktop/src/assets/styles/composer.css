@@ -162,7 +162,7 @@
 	max-width: 160px;
 	padding: 0 6px;
 	border-radius: var(--r-md);
-	background: #d7d7d7;
+	background: #eaeaea;
 	color: var(--text-primary);
 	font-size: var(--text-caption);
 	line-height: 1.5;
@@ -198,7 +198,7 @@
 /* 所有 chip 背景统一为同色，种类差异只由图标区分。 */
 .editor-chip-skill,
 .editor-chip-quote {
-	background: #d7d7d7;
+	background: #eaeaea;
 }
 
 .composer-toolbar {

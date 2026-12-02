@@ -9,8 +9,8 @@ import { atomicWriteFile } from "../../atomic-file.ts";
 import { isMissingPath } from "../../fs-error.ts";
 
 const WRITE_SCHEMA = z.object({
-	path: z.string().min(1).describe("Project file path to create or overwrite."),
-	content: z.string().describe("Complete file content to write."),
+	path: z.string().min(1).describe("Workspace file path to create or overwrite."),
+	content: z.string().describe("Complete file content; this replaces the existing file."),
 });
 
 /**
@@ -20,7 +20,9 @@ const WRITE_SCHEMA = z.object({
 export function createWriteTool(): ToolDefinition {
 	return {
 		name: "write",
-		description: "Create or overwrite a project file with the supplied content.",
+		description:
+			"Create a new workspace file or overwrite an existing one with complete content. " +
+			"Prefer edit for small changes to an existing file, and read before overwriting.",
 		schema: WRITE_SCHEMA,
 		resource: "write",
 		paths: (args) => [asToolArguments(args).path as string],

@@ -9,7 +9,6 @@ import {
 	AlertIcon,
 	ArchiveIcon,
 	CheckIcon,
-	ChevronDownIcon,
 	CopyIcon,
 	FolderIcon,
 	FolderOpenIcon,
@@ -332,36 +331,17 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 			</div>
 
 			<div className="side-menu">
-				<button
-					className={`menu-row menu-row-primary ${openMenu === "side-create" ? "is-menu-open" : ""}`}
-					aria-haspopup="menu"
-					aria-expanded={openMenu === "side-create"}
-					onClick={(event) => toggleMenu("side-create", event.currentTarget)}
-				>
-					<MessagePlusIcon size={16} />
-					<span className="menu-label">新建任务</span>
-					<ChevronDownIcon size={14} className="menu-chevron" />
+				<button className="row-menu-item" onClick={() => actions.newTask()}>
+					<MessagePlusIcon size={14} />
+					<span>新建任务</span>
 				</button>
-				{openMenu === "side-create" ? (
-					<RowMenu anchor={menuAnchor}>
-						<MenuItem
-							icon={<MessagePlusIcon size={14} />}
-							label="新建任务"
-							onClick={() => {
-								setOpenMenu(undefined);
-								actions.newTask();
-							}}
-						/>
-						<MenuItem
-							icon={<PuzzleIcon size={14} />}
-							label="插件·技能·连接器"
-							onClick={() => {
-								setOpenMenu(undefined);
-								dispatch({ type: "page", page: "settings", settingsSection: "extensions" });
-							}}
-						/>
-					</RowMenu>
-				) : null}
+				<button
+					className="row-menu-item"
+					onClick={() => dispatch({ type: "page", page: "settings", settingsSection: "extensions" })}
+				>
+					<PuzzleIcon size={14} />
+					<span>插件·技能·连接器</span>
+				</button>
 			</div>
 
 			<div className="sidebar-body">

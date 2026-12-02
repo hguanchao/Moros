@@ -10,8 +10,10 @@ import { DesktopHost } from "../src/main/core-host.ts";
 import { registerIpc } from "../src/main/ipc.ts";
 import { DesktopStore } from "../src/main/store.ts";
 import {
+	DEFAULT_PANEL_WIDTH,
 	DEFAULT_SIDEBAR_WIDTH,
 	IPC,
+	MIN_PANEL_WIDTH,
 	MIN_SIDEBAR_WIDTH,
 	type DesktopBridge,
 	type PushMessage,
@@ -507,6 +509,51 @@ describe("DesktopHost explicit session ownership", () => {
 		expect(host.liveState().sessionId).toBe(first.meta.id);
 	});
 
+	it("归档当前会话后清空视图回新建任务页，即使仍有其它未归档会话", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		const initial = await host.initialize();
+		const other = await savedSession(input.core, initial.taskRoot, "other");
+		const current = await host.createSession({ target: { kind: "tasks" } });
+		const currentId = current.session.meta.id;
+
+		await host.archiveSession(currentId, true);
+
+		expect((await host.projectSnapshot()).session).toBeUndefined();
+		expect(() => host.liveState()).toThrow("No session is active");
+		expect(messages).toContainEqual({ type: "session-cleared", sessionId: currentId });
+		expect(messages.filter((message) => message.type === "session-activated")).toHaveLength(0);
+		expect((await host.listSessions({})).items.map((session) => session.id)).toContain(other.meta.id);
+	});
+
+	it("归档非当前会话不影响当前视图", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		const initial = await host.initialize();
+		const other = await savedSession(input.core, initial.taskRoot, "other");
+		const current = await host.createSession({ target: { kind: "tasks" } });
+		const currentId = current.session.meta.id;
+
+		await host.archiveSession(other.meta.id, true);
+
+		expect((await host.projectSnapshot()).session?.meta.id).toBe(currentId);
+		expect(messages.filter((message) => message.type === "session-cleared")).toHaveLength(0);
+	});
+
+	it("取消归档当前会话不清空视图", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		await host.initialize();
+		const current = await host.createSession({ target: { kind: "tasks" } });
+		const currentId = current.session.meta.id;
+		await host.archiveSession(currentId, true);
+		const clearedCount = messages.filter((message) => message.type === "session-cleared").length;
+
+		await host.archiveSession(currentId, false);
+
+		expect(messages.filter((message) => message.type === "session-cleared")).toHaveLength(clearedCount);
+	});
+
 	it("草稿选项在返回前生效且不修改 Core 全局默认配置", async () => {
 		const input = await fixture();
 		await input.core.upsertProvider("fixture", {
@@ -618,6 +665,21 @@ describe("DesktopHost explicit session ownership", () => {
 		expect(initial.taskRoot.length).toBeGreaterThan(0);
 	});
 
+	it("按明确 target 归档当前会话也清空视图回新建任务页", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		const initial = await host.initialize();
+		const current = await host.createSession({ target: { kind: "tasks" } });
+		const currentId = current.session.meta.id;
+		const target: WorkspaceTarget = { kind: "tasks" };
+
+		await host.archiveSessionInTarget(currentId, true, target);
+
+		expect((await host.projectSnapshot()).session).toBeUndefined();
+		expect(messages).toContainEqual({ type: "session-cleared", sessionId: currentId });
+		expect(initial.taskRoot.length).toBeGreaterThan(0);
+	});
+
 	it("明确 target 与会话归属不符时拒绝操作", async () => {
 		const input = await fixture();
 		const projectRoot = await projectDirectory(input, "owner");
@@ -663,6 +725,19 @@ describe("DesktopHost explicit session ownership", () => {
 		expect((await DesktopStore.open(input.userDataDir)).sidebarWidth()).toBe(320);
 		expect(messages).toContainEqual({ type: "sidebar-width", width: 320 });
 		expect(await host.setSidebarWidth(100)).toBe(MIN_SIDEBAR_WIDTH);
+	});
+
+	it("面板宽度在快照中返回默认值，设置后持久化并推送更新", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		const initial = await host.initialize();
+		expect(initial.panelWidth).toBe(DEFAULT_PANEL_WIDTH);
+
+		expect(await host.setPanelWidth(400)).toBe(400);
+		expect((await host.initialize()).panelWidth).toBe(400);
+		expect((await DesktopStore.open(input.userDataDir)).panelWidth()).toBe(400);
+		expect(messages).toContainEqual({ type: "panel-width", width: 400 });
+		expect(await host.setPanelWidth(100)).toBe(MIN_PANEL_WIDTH);
 	});
 
 	it("项目文件夹/路径/移除操作只接受已登记目录，且不切换工作区", async () => {
@@ -1252,6 +1327,7 @@ describe("desktop workspace IPC and preload", () => {
 		await bridge.sessionsDeleteInTarget(["session-id"], target);
 		await bridge.sessionPin("session-id", true);
 		await bridge.sidebarSetWidth(320);
+		await bridge.panelSetWidth(400);
 		await bridge.chatSend({ sessionId: "session-id", text: "message" });
 		await bridge.mcpServerUpsert("docs", { type: "stdio", command: "npx" });
 		await bridge.mcpServerRemove("docs");
@@ -1282,6 +1358,7 @@ describe("desktop workspace IPC and preload", () => {
 			[IPC.sessionsDeleteInTarget, ["session-id"], target],
 			[IPC.sessionPin, "session-id", true],
 			[IPC.sidebarSetWidth, 320],
+			[IPC.panelSetWidth, 400],
 			[IPC.chatSend, { sessionId: "session-id", text: "message" }],
 			[IPC.mcpServerUpsert, "docs", { type: "stdio", command: "npx" }],
 			[IPC.mcpServerRemove, "docs"],

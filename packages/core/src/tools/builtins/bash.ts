@@ -9,8 +9,8 @@ import type { ToolContext, ToolDefinition, ToolResult } from "../../harness/type
 import { asToolArguments } from "../tool-utils.ts";
 
 const BASH_SCHEMA = z.object({
-	command: z.string().min(1).describe("Shell command to execute from the project root."),
-	timeout: z.number().positive().max(86_400).optional().describe("Optional command timeout in seconds."),
+	command: z.string().min(1).describe("Command to execute; the workspace root is the working directory."),
+	timeout: z.number().positive().max(86_400).optional().describe("Optional timeout in seconds; defaults to 120."),
 });
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
@@ -23,23 +23,42 @@ export interface BashToolOptions {
 }
 
 /**
- * 建立本机 Bash 或 PowerShell 工具；只负责启动命令，不处理审批与沙箱。
+ * 建立单个 shell 工具；配置的 shellPath 只用于同类型的工具。
+ * @param kind 工具名与解释器类型。
  * @param options Shell 可执行文件、环境、超时及时钟配置。
  * @returns 交由统一 Harness 管线控制的 Shell 工具。
  */
-export function createBashTool(options: BashToolOptions = {}): ToolDefinition {
+export function createShellTool(kind: "bash" | "powershell", options: BashToolOptions = {}): ToolDefinition {
 	const platform = options.platform ?? process.platform;
-	const shellPath = options.shellPath ?? defaultShell(platform, options.env ?? process.env);
-	const powerShell = isPowerShell(shellPath);
+	const env = options.env ?? process.env;
+	const configured = options.shellPath ?? env.MOROS_SHELL;
+	const shellPath =
+		configured !== undefined && shellKind(configured) === kind ? configured : defaultShellFor(kind, platform, env);
 	return {
-		name: powerShell ? "powershell" : "bash",
+		name: kind,
 		description:
-			"Run a local shell command from the project root. Commands require approval and auditing; the shell is not an OS-level sandbox.",
+			kind === "powershell"
+				? "Run a PowerShell command from the workspace root. Use it for git, builds, tests, package managers, and other CLI work; use read, glob, or grep to inspect files and edit or write to change them. Commands require approval and are audited; the shell is not an OS-level sandbox."
+				: "Run a Bash command from the workspace root. Use it for git, builds, tests, package managers, and other CLI work; use read, glob, or grep to inspect files and edit or write to change them. Commands require approval and are audited; the shell is not an OS-level sandbox.",
 		schema: BASH_SCHEMA,
 		resource: "shell",
 		command: (args) => asToolArguments(args).command as string,
 		execute: (args, context) => executeCommand(asToolArguments(args), context, shellPath, platform, options),
 	};
+}
+
+/**
+ * 按运行平台装载单个 shell 工具：Windows 用 PowerShell，其余平台用 Bash。
+ * 显式配置的 shellPath 优先决定工具类型，便于使用 Git Bash 或 pwsh。
+ * @param options Shell 可执行文件、环境、超时及时钟配置。
+ * @returns 当前平台对应的 shell 工具定义。
+ */
+export function createShellToolForPlatform(options: BashToolOptions = {}): ToolDefinition {
+	const platform = options.platform ?? process.platform;
+	const env = options.env ?? process.env;
+	const configured = options.shellPath ?? env.MOROS_SHELL;
+	const kind = configured !== undefined ? shellKind(configured) : platform === "win32" ? "powershell" : "bash";
+	return createShellTool(kind, options);
 }
 
 async function executeCommand(
@@ -151,10 +170,13 @@ function isCmd(shellPath: string): boolean {
 	return /(?:^|[\\/])cmd(?:\.exe)?$/i.test(shellPath);
 }
 
-function defaultShell(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
-	if (env.MOROS_SHELL) return env.MOROS_SHELL;
-	if (platform === "win32") return "powershell.exe";
-	return env.SHELL ?? "/bin/sh";
+function shellKind(shellPath: string): "bash" | "powershell" {
+	return isPowerShell(shellPath) ? "powershell" : "bash";
+}
+
+function defaultShellFor(kind: "bash" | "powershell", platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string {
+	if (kind === "powershell") return platform === "win32" ? "powershell.exe" : "pwsh";
+	return platform === "win32" ? "bash" : (env.SHELL ?? "/bin/sh");
 }
 
 function waitForChild(child: ReturnType<typeof spawn>): Promise<number> {

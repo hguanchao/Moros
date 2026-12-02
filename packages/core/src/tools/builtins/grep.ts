@@ -10,11 +10,11 @@ import { isMissingPath } from "../../fs-error.ts";
 
 const GREP_SCHEMA = z.object({
 	pattern: z.string().max(512).describe("Literal text or regular expression to search for."),
-	path: z.string().default(".").describe("File or directory to search."),
-	glob: z.string().optional().describe("Optional glob filter applied to file names."),
+	path: z.string().default(".").describe("File or directory to search; defaults to the workspace root."),
+	glob: z.string().optional().describe("Optional glob filter for file names, for example `*.ts`."),
 	ignoreCase: z.boolean().default(false).describe("Perform a case-insensitive search."),
-	literal: z.boolean().default(false).describe("Treat the pattern as literal text."),
-	limit: z.number().int().positive().max(1000).default(100).describe("Maximum number of matching lines."),
+	literal: z.boolean().default(false).describe("Treat the pattern as literal text instead of a regular expression."),
+	limit: z.number().int().positive().max(1000).default(100).describe("Maximum number of matching lines to return."),
 });
 const IGNORED_DIRECTORIES = new Set([".git", ".moros", "node_modules", "dist"]);
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
@@ -28,7 +28,9 @@ export function createGrepTool(): ToolDefinition {
 	return {
 		name: "grep",
 		description:
-			"Search a file or project directory for a literal string or regular expression. Returns path:line:text matches.",
+			"Search file contents for a literal string or regular expression. " +
+			"Use it for content search; use glob to find files by name. " +
+			"Returns path:line:text matches. Set literal=true to treat the pattern as plain text.",
 		schema: GREP_SCHEMA,
 		resource: "read",
 		paths: (args) => [asToolArguments(args).path as string],

@@ -135,6 +135,9 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	/* 中文标签与图标同排时墨迹视觉偏上；统一光学补偿。 */
+	position: relative;
+	top: var(--optical-offset);
 }
 
 /* 内容区：居中固定宽度列 */

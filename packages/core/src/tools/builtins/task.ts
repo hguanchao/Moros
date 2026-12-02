@@ -7,7 +7,7 @@ const TASK_SCHEMA = z.object({
 	task: z
 		.string()
 		.min(1)
-		.describe("Complete, self-contained instructions for the subagent; it cannot see this conversation."),
+		.describe("Complete, self-contained instructions; the subagent cannot see this conversation or ask questions."),
 });
 
 /**
@@ -30,9 +30,11 @@ export function createTaskTool(runner: TaskRunner): ToolDefinition {
 	return {
 		name: "task",
 		description:
-			"Delegate a self-contained subtask to a one-shot subagent (read/write tools, no further delegation). " +
-			"Use for isolated work such as exploring the codebase, gathering research, or batch editing. " +
-			"The task text must be complete: the subagent cannot see this conversation. Only the subagent's final answer is returned.",
+			"Delegate a self-contained subtask to a one-shot subagent. " +
+			"Use it for isolated research, exploration, or batch work that does not need this conversation; " +
+			"do not delegate work you can finish directly. " +
+			"Write a complete brief: the subagent cannot see the chat, ask questions, or delegate further. " +
+			"Only its final answer returns.",
 		schema: TASK_SCHEMA,
 		resource: "read",
 		execute: (args, context) => runner(extractTask(args), context),

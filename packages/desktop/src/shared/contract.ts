@@ -46,6 +46,7 @@ export const IPC = {
 	windowState: "moros:window-state",
 	windowSetTheme: "moros:window-set-theme",
 	sidebarSetWidth: "moros:sidebar-set-width",
+	panelSetWidth: "moros:panel-set-width",
 	sessionsList: "moros:sessions-list",
 	sessionsCreate: "moros:sessions-create",
 	sessionsActivate: "moros:sessions-activate",
@@ -130,6 +131,11 @@ export const MIN_SIDEBAR_WIDTH = 200;
 export const MAX_SIDEBAR_WIDTH = 480;
 /** 内容区保底宽度：窗口收窄时侧栏自动让位，避免对话与输入框被挤变形。 */
 export const MIN_CONTENT_WIDTH = 480;
+
+/** 右侧面板宽度默认值与拖拽范围；比侧栏略窄，避免挤占对话正文。 */
+export const DEFAULT_PANEL_WIDTH = 320;
+export const MIN_PANEL_WIDTH = 260;
+export const MAX_PANEL_WIDTH = 560;
 
 export interface RpcError {
 	readonly message: string;
@@ -245,6 +251,8 @@ export interface AppSnapshot {
 	readonly recentProjects: readonly RecentProject[];
 	/** 侧栏本地宽度；启动时由宿主读取持久化值。 */
 	readonly sidebarWidth: number;
+	/** 右侧面板宽度；启动时由宿主读取持久化值。 */
+	readonly panelWidth: number;
 	/** 侧栏本地置顶的会话 ID；按最近置顶时间排序。 */
 	readonly pinnedSessionIds: readonly string[];
 	readonly project?: ProjectSnapshot;
@@ -485,6 +493,7 @@ export type PushMessage =
 	| { readonly type: "session-updated"; readonly meta: SessionMeta }
 	| { readonly type: "session-pins"; readonly ids: readonly string[] }
 	| { readonly type: "sidebar-width"; readonly width: number }
+	| { readonly type: "panel-width"; readonly width: number }
 	| { readonly type: "session-view"; readonly view: SessionView }
 	/** 宿主主动切换当前会话（如删除当前会话后激活下一条）；渲染层必须无视旧 current id 直接应用。 */
 	| { readonly type: "session-activated"; readonly view: SessionView }
@@ -542,6 +551,8 @@ export interface DesktopBridge {
 	windowSetTheme(dark: boolean): Promise<RpcResult<void>>;
 	/** 持久化拖拽调整后的侧栏宽度，返回钳制后的实际值。 */
 	sidebarSetWidth(width: number): Promise<RpcResult<number>>;
+	/** 持久化拖拽调整后的右侧面板宽度，返回钳制后的实际值。 */
+	panelSetWidth(width: number): Promise<RpcResult<number>>;
 
 	sessionsList(query: SessionListQuery): Promise<RpcResult<SessionPage>>;
 	/** 在 input.target 下创建一次会话并应用草稿选项；错误以 RpcError 返回，不使用隐含项目。 */

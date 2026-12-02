@@ -231,6 +231,13 @@ export class DesktopHost {
 		return clamped;
 	}
 
+	/** 持久化右侧面板宽度；渲染层拖拽结束后调用，返回钳制后的实际值。 */
+	async setPanelWidth(width: number): Promise<number> {
+		const clamped = await this.#store.setPanelWidth(width);
+		this.#push({ type: "panel-width", width: clamped });
+		return clamped;
+	}
+
 	/**
 	 * 建立初始工作区并返回应用快照。
 	 * 首次启动始终落在内部任务根的新建任务页：最近项目只保留在侧栏列表，
@@ -252,6 +259,7 @@ export class DesktopHost {
 				taskRoot: this.#taskRoot,
 				recentProjects: this.#recentProjects(),
 				sidebarWidth: this.#store.sidebarWidth(),
+				panelWidth: this.#store.panelWidth(),
 				pinnedSessionIds: this.#store.pinnedSessionIds(),
 				project,
 			};
@@ -544,8 +552,23 @@ export class DesktopHost {
 			await this.#refreshMetas();
 			this.#pushMeta(session.meta.id);
 			this.#push({ type: "sessions-changed" });
-			await this.#pushViewIfCurrent(session.meta.id);
+			await this.#finishArchiveView(id, archived);
 		});
+	}
+
+	/**
+	 * 归档收尾：归档当前会话时清空视图回新建任务页；非当前会话或取消归档则继续刷新当前视图。
+	 * 与删除当前会话一致，空闲时释放租约与订阅，避免归档会话仍占用视图资源。
+	 */
+	async #finishArchiveView(id: string, archived: boolean): Promise<void> {
+		if (!archived || this.#current?.meta.id !== id) {
+			await this.#pushViewIfCurrent(id);
+			return;
+		}
+		await this.#releaseIfIdle(id);
+		this.#dropSubscriptionIfIdle(id);
+		this.#current = undefined;
+		this.#push({ type: "session-cleared", sessionId: id });
 	}
 
 	async deleteSessions(
@@ -647,7 +670,7 @@ export class DesktopHost {
 			await this.#refreshMetas();
 			this.#pushMeta(session.meta.id);
 			this.#push({ type: "sessions-changed" });
-			await this.#pushViewIfCurrent(id);
+			await this.#finishArchiveView(id, archived);
 		});
 	}
 

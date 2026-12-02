@@ -10,7 +10,7 @@ import { asToolArguments } from "../tool-utils.ts";
 import { isMissingPath } from "../../fs-error.ts";
 
 const READ_SCHEMA = z.object({
-	path: z.string().min(1).describe("Project-relative or absolute file path."),
+	path: z.string().min(1).describe("Workspace-relative or absolute file path."),
 	offset: z
 		.number()
 		.int()
@@ -36,7 +36,9 @@ export function createReadTool(): ToolDefinition {
 	return {
 		name: "read",
 		description:
-			"Read a project text file, optionally restricted to a line range. Images and binary files return a short description instead of content.",
+			"Read a text file from the workspace, optionally restricted to a line range. " +
+			"Use it to inspect source, configuration, and documents; read before editing a file. " +
+			"Images and binary files return metadata instead of content.",
 		schema: READ_SCHEMA,
 		resource: "read",
 		paths: (args) => [asToolArguments(args).path as string],

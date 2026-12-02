@@ -7,7 +7,7 @@ import { readSkillBody, type SkillSummary } from "../../skills.ts";
 import { asToolArguments } from "../tool-utils.ts";
 
 const SKILL_SCHEMA = z.object({
-	name: z.string().min(1).describe("The skill name, exactly as listed in the Skills section."),
+	name: z.string().min(1).describe("Exact skill name from the Skills section."),
 });
 
 /**
@@ -22,7 +22,9 @@ export function createSkillTool(skills: readonly SkillSummary[]): ToolDefinition
 	return {
 		name: "skill",
 		description:
-			"Load the full instructions of a named skill before following it. Use only the names listed in the Skills section.",
+			"Load a skill's full instructions by name. " +
+			"Use it when a skill listed in the Skills section matches the task; call it before following that skill's workflow. " +
+			"The name must match the list exactly.",
 		schema: SKILL_SCHEMA,
 		resource: "read",
 		execute: async (args) => loadSkill(asToolArguments(args), skills),

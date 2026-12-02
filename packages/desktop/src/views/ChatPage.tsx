@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type Dispatch,
+	type JSX,
+	type PointerEvent as ReactPointerEvent,
+} from "react";
 
-import type { ApprovalCard } from "../shared/contract.ts";
+import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH, type ApprovalCard } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { Composer } from "../components/Composer.tsx";
 import { EmptyBrand } from "../components/EmptyBrand.tsx";
@@ -22,7 +31,7 @@ import {
 import { Markdown } from "../components/Markdown.tsx";
 import { ConversationPanel } from "../components/ConversationPanel.tsx";
 import { ConversationSearch } from "../components/ConversationSearch.tsx";
-import { useApp } from "../store/state.tsx";
+import { useApp, type Action } from "../store/state.tsx";
 import {
 	applyLiveState,
 	buildTimelineBase,
@@ -32,6 +41,7 @@ import {
 } from "../components/Transcript.tsx";
 import { TodoPanel } from "../components/TodoPanel.tsx";
 import { SelectionQuote } from "../components/SelectionQuote.tsx";
+import { clampPanelToViewport } from "../utils/layout.ts";
 
 const IMPLEMENTATION_PREFIX = "Implement this plan:\n\n";
 const IMPLEMENTATION_SUFFIX = "\n\nRe-read the files you need before changing them.";
@@ -48,6 +58,27 @@ export function ChatPage(): JSX.Element {
 	const [searchOpen, setSearchOpen] = useState(false);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [panelOpen, setPanelOpen] = useState(false);
+
+	// 窗口收窄时自动收窄右侧面板，与侧栏一起为对话区保底；放大不自动放宽。
+	useEffect(() => {
+		const apply = (): void => {
+			const next = clampPanelToViewport(
+				state.panelWidth,
+				window.innerWidth,
+				panelOpen,
+				state.sidebarWidth,
+				state.sidebarOpen,
+			);
+			if (next === undefined) return;
+			dispatch({ type: "panel-width", width: next });
+			void call(window.moros.panelSetWidth(next)).catch((error: unknown) => {
+				console.warn(`[moros] 无法保存面板宽度：${errorMessage(error)}`);
+			});
+		};
+		apply();
+		window.addEventListener("resize", apply);
+		return () => window.removeEventListener("resize", apply);
+	}, [state.panelWidth, state.sidebarWidth, state.sidebarOpen, panelOpen, dispatch]);
 
 	const events = current === undefined ? [] : (state.events[current.meta.id] ?? []);
 	const live = current === undefined ? undefined : (state.live[current.meta.id] ?? current.live);
@@ -194,61 +225,6 @@ export function ChatPage(): JSX.Element {
 
 	return (
 		<div className={`chat-page ${current === undefined ? "is-new-task" : ""}`}>
-			{current === undefined ? null : (
-				<header className="main-bar">
-					<div className="main-bar-inner">
-						<div className="main-bar-left">
-							<span className="conversation-title">{displaySessionTitle(current.meta.title)}</span>
-							{current.readOnly === true ? <span className="pill warn">只读</span> : null}
-							{current.metrics.contextUsed > 0 ? (
-								<span
-									className="pill usage-pill"
-									data-tooltip={`上下文 ${current.metrics.contextUsed.toLocaleString()} tokens · 缓存命中 ${(current.metrics.cacheHitRate * 100).toFixed(0)}% · 输入 ${current.metrics.inputTokens.toLocaleString()} / 输出 ${current.metrics.outputTokens.toLocaleString()}`}
-								>
-									{current.metrics.contextUsed.toLocaleString()} tok · {(current.metrics.cacheHitRate * 100).toFixed(0)}
-									% 缓存
-								</span>
-							) : null}
-						</div>
-						<div className="main-bar-right">
-							<button
-								className={`icon-button ${searchOpen ? "is-active" : ""}`}
-								aria-label="搜索对话"
-								data-tooltip="搜索对话"
-								onClick={() => {
-									setSearchOpen((open) => !open);
-									setPanelOpen(false);
-								}}
-							>
-								<SearchIcon size={16} />
-							</button>
-							<button
-								className={`icon-button ${panelOpen ? "is-active" : ""}`}
-								aria-label="会话面板"
-								data-tooltip="会话面板"
-								onClick={() => {
-									setPanelOpen((open) => !open);
-									setSearchOpen(false);
-								}}
-							>
-								<PanelRightIcon size={16} />
-							</button>
-							{searchOpen ? (
-								<div className="conversation-search-popover">
-									<ConversationSearch
-										events={events}
-										query={searchQuery}
-										onQueryChange={setSearchQuery}
-										onJump={jumpToTurn}
-										onClose={() => setSearchOpen(false)}
-									/>
-								</div>
-							) : null}
-						</div>
-					</div>
-				</header>
-			)}
-
 			{current === undefined ? (
 				<div className="new-task-stage">
 					<EmptyBrand
@@ -260,62 +236,121 @@ export function ChatPage(): JSX.Element {
 					{dock}
 				</div>
 			) : (
-				<>
-					<div className="conversation-shell">
-						<span className={`turn-lifeline ${live?.running === true ? "is-running" : ""}`} aria-hidden="true" />
-						<div
-							className="conversation"
-							ref={scrollRef}
-							onScroll={(event) => {
-								const element = event.currentTarget;
-								const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-								stickToBottom.current = atBottom;
-								setShowScrollBottom(!atBottom);
-							}}
-						>
-							<SelectionQuote onQuote={handleQuote}>
-								<div className="transcript">
-									{state.loadError !== undefined ? (
-										<div className="load-error">
-											<AlertIcon size={16} />
-											<span>{state.loadError}</span>
+				<div className="chat-stage">
+					<div className="chat-column">
+						<header className="main-bar">
+							<div className="main-bar-inner">
+								<div className="main-bar-left">
+									<span className="conversation-title">{displaySessionTitle(current.meta.title)}</span>
+									{current.readOnly === true ? <span className="pill warn">只读</span> : null}
+									{current.metrics.contextUsed > 0 ? (
+										<span
+											className="pill usage-pill"
+											data-tooltip={`上下文 ${current.metrics.contextUsed.toLocaleString()} tokens · 缓存命中 ${(current.metrics.cacheHitRate * 100).toFixed(0)}% · 输入 ${current.metrics.inputTokens.toLocaleString()} / 输出 ${current.metrics.outputTokens.toLocaleString()}`}
+										>
+											{current.metrics.contextUsed.toLocaleString()} tok ·{" "}
+											{(current.metrics.cacheHitRate * 100).toFixed(0)}% 缓存
+										</span>
+									) : null}
+								</div>
+								<div className="main-bar-right">
+									<button
+										className={`icon-button ${searchOpen ? "is-active" : ""}`}
+										aria-label="搜索对话"
+										data-tooltip="搜索对话"
+										onClick={() => {
+											setSearchOpen((open) => !open);
+											setPanelOpen(false);
+										}}
+									>
+										<SearchIcon size={16} />
+									</button>
+									<button
+										className={`icon-button ${panelOpen ? "is-active" : ""}`}
+										aria-label="会话面板"
+										data-tooltip="会话面板"
+										onClick={() => {
+											setPanelOpen((open) => !open);
+											setSearchOpen(false);
+										}}
+									>
+										<PanelRightIcon size={16} />
+									</button>
+									{searchOpen ? (
+										<div className="conversation-search-popover">
+											<ConversationSearch
+												events={events}
+												query={searchQuery}
+												onQueryChange={setSearchQuery}
+												onJump={jumpToTurn}
+												onClose={() => setSearchOpen(false)}
+											/>
 										</div>
 									) : null}
-									<Transcript
-										turns={turns}
-										sessionId={current.meta.id}
-										inlineNotices={inlineNotices}
-										planning={current.plan === true}
-										running={current.running === true}
-										{...(workSteps === undefined ? {} : { workSteps })}
-										feedbacks={feedbacks}
-										onFeedback={handleFeedback}
-										{...(project === undefined ? {} : { projectRoot: project.root })}
-										onApprovePlan={approvePlan}
-										onRevisePlan={() => {
-											if (activePlan === undefined) return;
-											document.querySelector<HTMLElement>(".composer .composer-input")?.focus();
-										}}
-									/>
 								</div>
-							</SelectionQuote>
-						</div>
-						{panelOpen ? (
-							<ConversationPanel current={current} events={events} onClose={() => setPanelOpen(false)} />
-						) : null}
-						{showScrollBottom ? (
-							<button
-								className="scroll-bottom-button"
-								aria-label="回到底部"
-								data-tooltip="回到底部"
-								onClick={scrollToBottom}
+							</div>
+						</header>
+						<div className="conversation-shell">
+							<span className={`turn-lifeline ${live?.running === true ? "is-running" : ""}`} aria-hidden="true" />
+							<div
+								className="conversation"
+								ref={scrollRef}
+								onScroll={(event) => {
+									const element = event.currentTarget;
+									const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+									stickToBottom.current = atBottom;
+									setShowScrollBottom(!atBottom);
+								}}
 							>
-								<ArrowDownIcon size={17} />
-							</button>
-						) : null}
+								<SelectionQuote onQuote={handleQuote}>
+									<div className="transcript">
+										{state.loadError !== undefined ? (
+											<div className="load-error">
+												<AlertIcon size={16} />
+												<span>{state.loadError}</span>
+											</div>
+										) : null}
+										<Transcript
+											turns={turns}
+											sessionId={current.meta.id}
+											inlineNotices={inlineNotices}
+											planning={current.plan === true}
+											running={current.running === true}
+											{...(workSteps === undefined ? {} : { workSteps })}
+											feedbacks={feedbacks}
+											onFeedback={handleFeedback}
+											{...(project === undefined ? {} : { projectRoot: project.root })}
+											onApprovePlan={approvePlan}
+											onRevisePlan={() => {
+												if (activePlan === undefined) return;
+												document.querySelector<HTMLElement>(".composer .composer-input")?.focus();
+											}}
+											onEditUserMessage={(text) => {
+												// 已有草稿时换行追加，避免覆盖使用者正在输入的内容。
+												const prefix = state.draft.text.trim().length > 0 ? `${state.draft.text}\n` : "";
+												dispatch({ type: "draft-text-append", text: `${prefix}${text}` });
+												document.querySelector<HTMLElement>(".composer .composer-input")?.focus();
+											}}
+										/>
+									</div>
+								</SelectionQuote>
+							</div>
+							{showScrollBottom ? (
+								<button
+									className="scroll-bottom-button"
+									aria-label="回到底部"
+									data-tooltip="回到底部"
+									onClick={scrollToBottom}
+								>
+									<ArrowDownIcon size={17} />
+								</button>
+							) : null}
+						</div>
+						{dock}
 					</div>
-					{dock}
-				</>
+					{panelOpen ? <PanelResizeHandle width={state.panelWidth} dispatch={dispatch} /> : null}
+					<ConversationPanel current={current} events={events} open={panelOpen} onClose={() => setPanelOpen(false)} />
+				</div>
 			)}
 
 			{trustBlocked && project !== undefined ? <TrustGate /> : null}
@@ -533,5 +568,64 @@ function ReviewModal(): JSX.Element {
 				)}
 			</div>
 		</div>
+	);
+}
+
+/** 右侧面板左缘拖拽手柄：拖动即时更新宽度，松手时持久化（与侧栏手柄行为一致）。 */
+function PanelResizeHandle({
+	width,
+	dispatch,
+}: {
+	readonly width: number;
+	readonly dispatch: Dispatch<Action>;
+}): JSX.Element {
+	const [dragging, setDragging] = useState(false);
+	const startX = useRef(0);
+	const startWidth = useRef(width);
+	const latestWidth = useRef(width);
+
+	const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		if (event.button !== 0) return;
+		event.preventDefault();
+		event.currentTarget.setPointerCapture(event.pointerId);
+		startX.current = event.clientX;
+		startWidth.current = width;
+		latestWidth.current = width;
+		setDragging(true);
+		document.documentElement.classList.add("is-resizing-panel");
+	};
+
+	const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		if (!dragging) return;
+		// 面板在右侧：向左拖（clientX 减小）应加宽，故用差值取反。
+		const next = Math.max(
+			MIN_PANEL_WIDTH,
+			Math.min(MAX_PANEL_WIDTH, startWidth.current - (event.clientX - startX.current)),
+		);
+		latestWidth.current = next;
+		dispatch({ type: "panel-width", width: next });
+	};
+
+	const finish = (event: ReactPointerEvent<HTMLDivElement>): void => {
+		if (!dragging) return;
+		event.currentTarget.releasePointerCapture(event.pointerId);
+		setDragging(false);
+		document.documentElement.classList.remove("is-resizing-panel");
+		void call(window.moros.panelSetWidth(latestWidth.current)).catch((error: unknown) => {
+			console.warn(`[moros] 无法保存面板宽度：${errorMessage(error)}`);
+		});
+	};
+
+	return (
+		<div
+			className={`panel-resize-handle ${dragging ? "is-dragging" : ""}`}
+			role="separator"
+			aria-orientation="vertical"
+			aria-label="调整面板宽度"
+			onPointerDown={onPointerDown}
+			onPointerMove={onPointerMove}
+			onPointerUp={finish}
+			onPointerCancel={finish}
+		/>
 	);
 }

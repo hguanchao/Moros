@@ -27,6 +27,7 @@ const bridge: DesktopBridge = {
 	windowState: () => invoke(IPC.windowState),
 	windowSetTheme: (dark) => invoke(IPC.windowSetTheme, dark),
 	sidebarSetWidth: (width) => invoke(IPC.sidebarSetWidth, width),
+	panelSetWidth: (width) => invoke(IPC.panelSetWidth, width),
 
 	sessionsList: (query) => invoke(IPC.sessionsList, query),
 	sessionsCreate: (input) => invoke(IPC.sessionsCreate, input),

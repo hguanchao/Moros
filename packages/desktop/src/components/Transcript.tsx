@@ -27,10 +27,12 @@ import {
 	ChevronDownIcon,
 	ChevronRightIcon,
 	ClockIcon,
+	CopyIcon,
 	FileIcon,
 	FolderOpenIcon,
 	InfoIcon,
 	ListTreeIcon,
+	PencilIcon,
 	SparklesIcon,
 	TerminalIcon,
 } from "./Icons.tsx";
@@ -208,7 +210,7 @@ export function buildTimelineBase(events: readonly EventRecord[]): readonly Turn
 			case "tool.call": {
 				const args = asRecord(event.payload.args);
 				const plan = stringField(args, "plan");
-				if (event.payload.tool === "present_plan" && plan !== undefined) {
+				if (event.payload.tool === "plan" && plan !== undefined) {
 					planCalls.add(event.payload.toolCallId);
 					ensureCurrent().blocks.push({ kind: "plan", text: plan });
 					break;
@@ -497,6 +499,8 @@ export interface TranscriptProps {
 	readonly projectRoot?: string;
 	readonly onApprovePlan: (plan: string) => void;
 	readonly onRevisePlan: () => void;
+	/** 用户消息编辑：把原文回填到输入框，使用者改完可重新发送。 */
+	readonly onEditUserMessage?: (text: string) => void;
 }
 
 /** 工作步骤设置的默认值，与 core 的 ConfigSchema.ui 默认值一致。 */
@@ -518,6 +522,7 @@ export function Transcript({
 	projectRoot,
 	onApprovePlan,
 	onRevisePlan,
+	onEditUserMessage,
 }: TranscriptProps): JSX.Element {
 	const noticeBlocks =
 		inlineNotices.length === 0 ? null : (
@@ -553,6 +558,10 @@ export function Transcript({
 								) : null}
 								{turn.prompt}
 							</div>
+							<UserMessageActions
+								text={turn.prompt}
+								{...(onEditUserMessage === undefined ? {} : { onEdit: onEditUserMessage })}
+							/>
 						</div>
 					) : null}
 					<div className="assistant-column">
@@ -1112,7 +1121,7 @@ function describeTool(block: ToolBlock): string {
 	const command = stringField(args, "command");
 	const pattern = stringField(args, "pattern");
 	const task = stringField(args, "task");
-	if (block.name === "present_plan") return "提交计划";
+	if (block.name === "plan") return "提交计划";
 	if (command !== undefined) return firstLine(command, 120);
 	if (path !== undefined) return path;
 	if (pattern !== undefined) return pattern;
@@ -1200,6 +1209,60 @@ function MessageImages({
 					</div>
 				);
 			})}
+		</div>
+	);
+}
+
+/** 用户消息气泡下方的操作：复制原文、回填输入框编辑；悬停气泡时显示。 */
+function UserMessageActions({
+	text,
+	onEdit,
+}: {
+	readonly text: string;
+	readonly onEdit?: (text: string) => void;
+}): JSX.Element | null {
+	const [copied, setCopied] = useState(false);
+	const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+	useEffect(
+		() => () => {
+			if (timer.current !== undefined) clearTimeout(timer.current);
+		},
+		[],
+	);
+
+	if (text.length === 0) return null;
+
+	const copy = (): void => {
+		void navigator.clipboard.writeText(text).then(() => {
+			setCopied(true);
+			if (timer.current !== undefined) clearTimeout(timer.current);
+			timer.current = setTimeout(() => setCopied(false), 2_000);
+		});
+	};
+
+	return (
+		<div className="user-message-actions">
+			<button
+				type="button"
+				className="icon-button"
+				aria-label="复制用户消息"
+				data-tooltip={copied ? "已复制" : "复制"}
+				onClick={copy}
+			>
+				{copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+			</button>
+			{onEdit === undefined ? null : (
+				<button
+					type="button"
+					className="icon-button"
+					aria-label="编辑用户消息"
+					data-tooltip="编辑"
+					onClick={() => onEdit(text)}
+				>
+					<PencilIcon size={13} />
+				</button>
+			)}
 		</div>
 	);
 }

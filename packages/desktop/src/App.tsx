@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type JSX, type PointerEvent
 
 import { currentNavigationEpoch, useDesktopActions } from "./hooks/actions.ts";
 import { call, errorMessage } from "./api/api.ts";
-import { MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "./shared/contract.ts";
+import { MAX_PANEL_WIDTH, MAX_SIDEBAR_WIDTH, MIN_PANEL_WIDTH, MIN_SIDEBAR_WIDTH } from "./shared/contract.ts";
 import { ChangesPage } from "./views/ChangesPage.tsx";
 import { ChatPage } from "./views/ChatPage.tsx";
 import { FilesPage } from "./views/FilesPage.tsx";
@@ -83,10 +83,14 @@ export function App(): JSX.Element {
 		return () => query.removeEventListener("change", apply);
 	}, [state.theme, dispatch]);
 
-	// 侧栏宽度：渲染层即时应用，拖拽结束时由宿主持久化；覆盖 CSS 默认与响应式断点。
+	// 侧栏与右侧面板宽度：渲染层即时应用，拖拽结束时由宿主持久化；覆盖 CSS 默认与响应式断点。
 	useEffect(() => {
 		document.documentElement.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
 	}, [state.sidebarWidth]);
+
+	useEffect(() => {
+		document.documentElement.style.setProperty("--panel-width", `${state.panelWidth}px`);
+	}, [state.panelWidth]);
 
 	// 窗口收窄时自动收窄侧栏，为内容区保底；窗口放大不自动放宽，避免覆盖用户设定。
 	useEffect(() => {

@@ -9,16 +9,18 @@ import { atomicWriteFile } from "../../atomic-file.ts";
 import { isDirectoryError, isMissingPath } from "../../fs-error.ts";
 
 const EDIT_SCHEMA = z.object({
-	path: z.string().min(1).describe("Project file path to edit."),
+	path: z.string().min(1).describe("Workspace file to edit."),
 	edits: z
 		.array(
 			z.object({
-				oldText: z.string().describe("Exact text that must occur once in the original file."),
+				oldText: z
+					.string()
+					.describe("Exact text to replace; must occur exactly once in the original file, including whitespace."),
 				newText: z.string().describe("Replacement text."),
 			}),
 		)
 		.min(1)
-		.describe("Non-overlapping text replacements, each matched against the original file."),
+		.describe("Non-overlapping replacements applied to the original file."),
 });
 
 /**
@@ -28,7 +30,10 @@ const EDIT_SCHEMA = z.object({
 export function createEditTool(): ToolDefinition {
 	return {
 		name: "edit",
-		description: "Edit a project file using exact, unique text replacements.",
+		description:
+			"Apply exact, unique text replacements to an existing workspace file. " +
+			"Read the file first; oldText must match the current content exactly, including whitespace. " +
+			"Use write only for new files or full rewrites.",
 		schema: EDIT_SCHEMA,
 		resource: "write",
 		paths: (args) => [asToolArguments(args).path as string],

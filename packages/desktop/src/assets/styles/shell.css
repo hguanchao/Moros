@@ -164,6 +164,9 @@
 	min-width: 0;
 	overflow: hidden;
 	white-space: nowrap;
+	/* 中文字形墨迹重心在行盒内偏高，与行尾小字共享基线时视觉上偏上；统一光学补偿。 */
+	position: relative;
+	top: var(--optical-offset);
 }
 
 /* 悬停跑马灯：溢出时轨道向左平移，两份「文本+间隔」首尾相接循环。 */
@@ -221,4 +224,7 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	/* 与 .session-title 同构：14px 中文单行标题，统一光学补偿。 */
+	position: relative;
+	top: var(--optical-offset);
 }

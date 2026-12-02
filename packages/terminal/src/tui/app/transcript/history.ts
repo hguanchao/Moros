@@ -88,7 +88,7 @@ export function buildTranscriptHistory(messages: readonly LlmMessage[], workspac
 						}
 					}
 					// 计划正文在工具参数里；成功结果没有对应的普通工具行，历史只还原计划卡
-					if (call.name === "present_plan") {
+					if (call.name === "plan") {
 						const text = planTextFromArgs(call.arguments);
 						if (text !== undefined) {
 							const plan: TranscriptPlan = { kind: "plan", text };
@@ -149,7 +149,7 @@ export function buildTranscriptHistory(messages: readonly LlmMessage[], workspac
 	};
 }
 
-/** present_plan 的参数只有一份完整计划；空计划不产生卡片。 */
+/** plan 的参数只有一份完整计划；空计划不产生卡片。 */
 function planTextFromArgs(args: Record<string, unknown>): string | undefined {
 	const text = args["plan"];
 	return typeof text === "string" && text.trim().length > 0 ? text : undefined;

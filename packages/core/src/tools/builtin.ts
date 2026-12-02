@@ -1,5 +1,5 @@
 import type { ToolDefinition } from "../harness/types.ts";
-import { createBashTool, type BashToolOptions } from "./builtins/bash.ts";
+import { createShellToolForPlatform, type BashToolOptions } from "./builtins/bash.ts";
 import { createEditTool } from "./builtins/edit.ts";
 import { createGlobTool } from "./builtins/glob.ts";
 import { createGrepTool } from "./builtins/grep.ts";
@@ -30,7 +30,7 @@ export function createBuiltinTools(options: BuiltinToolOptions = {}): readonly T
 		createEditTool(),
 		createWriteTool(),
 		createTodoTool(),
-		createBashTool(options),
+		createShellToolForPlatform(options),
 		createWebFetchTool(),
 	];
 	// task 工具只在执行通道就绪时装配：Core 运行态注入通道，未注入执行通道的调用点保持原工具面

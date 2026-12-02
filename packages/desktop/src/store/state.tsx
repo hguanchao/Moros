@@ -20,7 +20,7 @@ import type {
 	WorkspaceTarget,
 	WorkspaceTrustView,
 } from "../shared/contract.ts";
-import { DEFAULT_SIDEBAR_WIDTH } from "../shared/contract.ts";
+import { DEFAULT_PANEL_WIDTH, DEFAULT_SIDEBAR_WIDTH } from "../shared/contract.ts";
 import {
 	createTaskDraft,
 	MAX_DRAFT_IMAGES,
@@ -78,6 +78,8 @@ export interface AppState {
 	readonly sidebarOpen: boolean;
 	/** 侧栏宽度（px），从宿主持久化状态读取，拖拽时更新。 */
 	readonly sidebarWidth: number;
+	/** 右侧面板宽度（px），从宿主持久化状态读取，拖拽时更新。 */
+	readonly panelWidth: number;
 	readonly sessions: readonly SessionMeta[];
 	/** 侧栏本地置顶的会话 ID；按最近置顶时间排序。 */
 	readonly pinnedSessionIds: readonly string[];
@@ -173,6 +175,7 @@ export type Action =
 	| { readonly type: "settings-section-consumed" }
 	| { readonly type: "sidebar"; readonly open: boolean }
 	| { readonly type: "sidebar-width"; readonly width: number }
+	| { readonly type: "panel-width"; readonly width: number }
 	| { readonly type: "settings"; readonly settings: SettingsSnapshot }
 	| { readonly type: "models"; readonly models: ModelCatalog }
 	| { readonly type: "resolved-theme"; readonly theme: ResolvedTheme }
@@ -216,6 +219,7 @@ export const initialState: AppState = {
 	page: "chat",
 	sidebarOpen: true,
 	sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+	panelWidth: DEFAULT_PANEL_WIDTH,
 	sessions: [],
 	pinnedSessionIds: [],
 	sessionsVersion: 0,
@@ -254,6 +258,7 @@ export function reducer(state: AppState, action: Action): AppState {
 				app: action.app,
 				pinnedSessionIds: action.app.pinnedSessionIds,
 				sidebarWidth: action.app.sidebarWidth,
+				panelWidth: action.app.panelWidth,
 				project,
 				settings,
 				draft,
@@ -504,6 +509,8 @@ export function reducer(state: AppState, action: Action): AppState {
 			return { ...state, sidebarOpen: action.open };
 		case "sidebar-width":
 			return { ...state, sidebarWidth: action.width };
+		case "panel-width":
+			return { ...state, panelWidth: action.width };
 		case "settings":
 			return {
 				...state,
@@ -659,6 +666,8 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 			return { ...state, pinnedSessionIds: message.ids };
 		case "sidebar-width":
 			return { ...state, sidebarWidth: message.width };
+		case "panel-width":
+			return { ...state, panelWidth: message.width };
 		case "session-cleared": {
 			const next = {
 				...state,

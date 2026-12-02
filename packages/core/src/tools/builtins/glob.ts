@@ -9,8 +9,8 @@ import { asToolArguments } from "../tool-utils.ts";
 import { isMissingPath } from "../../fs-error.ts";
 
 const GLOB_SCHEMA = z.object({
-	pattern: z.string().min(1).describe("Glob pattern relative to the search path."),
-	path: z.string().default(".").describe("Directory to search from."),
+	pattern: z.string().min(1).describe("Glob pattern, for example `src/**/*.ts`."),
+	path: z.string().default(".").describe("Directory or file to search from; defaults to the workspace root."),
 });
 const IGNORED_DIRECTORIES = new Set([".git", ".moros", "node_modules", "dist"]);
 const MAX_MATCHES = 10_000;
@@ -23,7 +23,9 @@ export function createGlobTool(): ToolDefinition {
 	return {
 		name: "glob",
 		description:
-			"List files matching a glob pattern, searched recursively from the given path. The path may be a directory or a single file.",
+			"List files matching a glob pattern under a workspace path. " +
+			"Use it for discovery by file name or path; use grep for content search. " +
+			"Searches recursively, skips .git, .moros, node_modules, and dist, and does not follow symlinks.",
 		schema: GLOB_SCHEMA,
 		resource: "read",
 		paths: (args) => [asToolArguments(args).path as string],

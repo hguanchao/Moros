@@ -210,6 +210,7 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		window.setBackgroundColor(dark ? "#202020" : "#ebebeb");
 	});
 	handle(IPC.sidebarSetWidth, getWindow, z.tuple([z.number().int()]), ([width]) => host.setSidebarWidth(width));
+	handle(IPC.panelSetWidth, getWindow, z.tuple([z.number().int()]), ([width]) => host.setPanelWidth(width));
 
 	handle(IPC.sessionsList, getWindow, z.tuple([SessionListQuerySchema]), ([query]) =>
 		host.listSessions(query as SessionListQuery),

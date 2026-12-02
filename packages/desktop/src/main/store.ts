@@ -4,7 +4,15 @@ import { basename, join } from "node:path";
 import { z } from "zod";
 
 import { atomicWriteFile } from "@moros/core/atomic-file.ts";
-import { DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, type RecentProject } from "../shared/contract.ts";
+import {
+	DEFAULT_PANEL_WIDTH,
+	DEFAULT_SIDEBAR_WIDTH,
+	MAX_PANEL_WIDTH,
+	MAX_SIDEBAR_WIDTH,
+	MIN_PANEL_WIDTH,
+	MIN_SIDEBAR_WIDTH,
+	type RecentProject,
+} from "../shared/contract.ts";
 
 const RecentProjectSchema = z.object({
 	root: z.string().min(1),
@@ -31,6 +39,7 @@ const SessionIdSchema = z
 	.max(200);
 
 const SidebarWidthSchema = z.number().int().min(MIN_SIDEBAR_WIDTH).max(MAX_SIDEBAR_WIDTH);
+const PanelWidthSchema = z.number().int().min(MIN_PANEL_WIDTH).max(MAX_PANEL_WIDTH);
 
 const DesktopStateSchema = z.object({
 	recentProjects: z.array(RecentProjectSchema).default([]),
@@ -39,6 +48,7 @@ const DesktopStateSchema = z.object({
 	// 字段级容错：单个损坏的 pin 列表不应连带丢掉最近项目与窗口状态。
 	pinnedSessionIds: z.array(SessionIdSchema).max(MAX_PINNED_SESSIONS).catch([]).default([]),
 	sidebarWidth: SidebarWidthSchema.catch(DEFAULT_SIDEBAR_WIDTH).default(DEFAULT_SIDEBAR_WIDTH),
+	panelWidth: PanelWidthSchema.catch(DEFAULT_PANEL_WIDTH).default(DEFAULT_PANEL_WIDTH),
 });
 
 type DesktopState = z.infer<typeof DesktopStateSchema>;
@@ -56,6 +66,7 @@ export class DesktopStore {
 		maximized: false,
 		pinnedSessionIds: [],
 		sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
+		panelWidth: DEFAULT_PANEL_WIDTH,
 	};
 
 	private constructor(path: string) {
@@ -132,12 +143,27 @@ export class DesktopStore {
 		return this.#state.sidebarWidth;
 	}
 
+	/** 右侧面板宽度；旧状态文件返回默认值。 */
+	panelWidth(): number {
+		return this.#state.panelWidth;
+	}
+
 	/** 持久化侧栏宽度，越界值钳制到允许的范围内；无变化时跳过落盘。 */
 	async setSidebarWidth(width: number): Promise<number> {
 		if (!Number.isFinite(width)) return this.#state.sidebarWidth;
 		const clamped = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, Math.round(width)));
 		if (clamped === this.#state.sidebarWidth) return clamped;
 		this.#state = { ...this.#state, sidebarWidth: clamped };
+		await this.#save();
+		return clamped;
+	}
+
+	/** 持久化右侧面板宽度，越界值钳制到允许的范围内；无变化时跳过落盘。 */
+	async setPanelWidth(width: number): Promise<number> {
+		if (!Number.isFinite(width)) return this.#state.panelWidth;
+		const clamped = Math.max(MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, Math.round(width)));
+		if (clamped === this.#state.panelWidth) return clamped;
+		this.#state = { ...this.#state, panelWidth: clamped };
 		await this.#save();
 		return clamped;
 	}

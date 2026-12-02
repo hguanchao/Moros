@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { MAX_SIDEBAR_WIDTH, MIN_CONTENT_WIDTH, MIN_SIDEBAR_WIDTH } from "../src/shared/contract.ts";
-import { clampSidebarToViewport } from "../src/utils/layout.ts";
+import {
+	MAX_PANEL_WIDTH,
+	MAX_SIDEBAR_WIDTH,
+	MIN_CONTENT_WIDTH,
+	MIN_PANEL_WIDTH,
+	MIN_SIDEBAR_WIDTH,
+} from "../src/shared/contract.ts";
+import { clampPanelToViewport, clampSidebarToViewport } from "../src/utils/layout.ts";
 
 describe("clampSidebarToViewport", () => {
 	it("侧栏未超上限时不调整", () => {
@@ -30,5 +36,34 @@ describe("clampSidebarToViewport", () => {
 	it("窗口放大不自动放宽侧栏", () => {
 		// 当前 300 远小于 1440 下的上限，保持不动
 		expect(clampSidebarToViewport(300, 1440, true)).toBeUndefined();
+	});
+});
+
+describe("clampPanelToViewport", () => {
+	it("面板未超上限时不调整", () => {
+		// 视口 1440 - 侧栏 280 - 保底 480 = 680，当前 320 无需调整
+		expect(clampPanelToViewport(320, 1440, true, 280, true)).toBeUndefined();
+	});
+
+	it("窗口收窄导致内容不足保底时收窄面板", () => {
+		// 视口 1000 - 侧栏 280 - 保底 480 = 240，低于面板最小宽度 260，收到 260
+		expect(clampPanelToViewport(MAX_PANEL_WIDTH, 1000, true, 280, true)).toBe(MIN_PANEL_WIDTH);
+	});
+
+	it("侧栏收起时面板上限更大", () => {
+		// 视口 1000 - 侧栏 0 - 保底 480 = 520，当前 560 收到 520
+		expect(clampPanelToViewport(MAX_PANEL_WIDTH, 1000, true, 280, false)).toBe(520);
+	});
+
+	it("面板收起时不参与钳制", () => {
+		expect(clampPanelToViewport(MAX_PANEL_WIDTH, 860, false, 280, true)).toBeUndefined();
+	});
+
+	it("视口宽度无效时不调整", () => {
+		expect(clampPanelToViewport(MAX_PANEL_WIDTH, 0, true, 280, true)).toBeUndefined();
+	});
+
+	it("窗口放大不自动放宽面板", () => {
+		expect(clampPanelToViewport(320, 1920, true, 280, true)).toBeUndefined();
 	});
 });

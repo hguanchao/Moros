@@ -210,68 +210,8 @@ html.is-resizing-sidebar .sidebar > * {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	padding: 0 8px 10px;
+	padding: 6px 8px 10px;
 	border-bottom: 1px solid var(--line);
-}
-
-.menu-row {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	width: 100%;
-	min-height: 36px;
-	padding: 0 10px;
-	border: none;
-	border-radius: var(--r-lg);
-	background: transparent;
-	color: var(--text-secondary);
-	text-align: left;
-	font-size: var(--text-title);
-}
-
-.menu-row:hover:not(:disabled) {
-	background: var(--fill-hover);
-	color: var(--text-primary);
-}
-
-.menu-row > svg {
-	color: var(--text-dim);
-}
-
-/* 「新建任务」是侧栏唯一主操作：用填充底与其它导航行区分。 */
-.menu-row.menu-row-primary {
-	background: var(--accent);
-	color: var(--on-accent);
-	font-weight: var(--weight-medium);
-}
-
-.menu-row.menu-row-primary:hover:not(:disabled) {
-	background: var(--accent);
-	color: var(--on-accent);
-	opacity: 0.88;
-}
-
-.menu-row.menu-row-primary > svg {
-	color: currentcolor;
-}
-
-/* 「新建任务」是菜单按钮：收起时显示向下的箭头，展开时旋转 180°。 */
-.menu-row-primary .menu-chevron {
-	flex: none;
-	opacity: 0.75;
-	transition: transform var(--duration-normal) var(--ease-standard);
-}
-
-.menu-row-primary.is-menu-open .menu-chevron {
-	transform: rotate(180deg);
-}
-
-.menu-label {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .workspace-head {
@@ -822,6 +762,9 @@ html.is-resizing-sidebar .sidebar > * {
 	font-weight: 500;
 	/* 与对话正文同色，避免标题单独偏暗/偏亮 */
 	color: var(--text-primary);
+	/* 单行中文标题在顶栏内视觉偏上；统一光学补偿（em 随 16px 字号缩放）。 */
+	position: relative;
+	top: var(--optical-offset);
 }
 
 .conversation {
@@ -965,7 +908,7 @@ html.is-resizing-sidebar .sidebar > * {
 	max-width: 76%;
 	padding: 10px 15px;
 	border-radius: var(--r-2xl);
-	background: var(--surface-chrome);
+	background: #eaeaea;
 	color: var(--text-primary);
 	font-size: var(--text-body);
 	line-height: 1.6;

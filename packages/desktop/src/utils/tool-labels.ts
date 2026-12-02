@@ -17,7 +17,7 @@ const TOOL_VERBS: Readonly<Record<string, string>> = {
 	powershell: "运行命令",
 	task: "委派子任务",
 	web_fetch: "获取网页",
-	present_plan: "提交计划",
+	plan: "提交计划",
 	todo: "更新待办",
 };
 

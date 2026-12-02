@@ -93,7 +93,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
 export function SettingsApp(): JSX.Element {
 	const { state, dispatch } = useApp();
 	const { confirm } = useConfirm();
-	const [active, setActive] = useState(state.pendingSettingsSection ?? "appearance");
+	const [active, setActive] = useState(state.pendingSettingsSection ?? "general");
 	// 消费进入设置时指定的分组（如从侧栏菜单进入「扩展」）。
 	useEffect(() => {
 		if (state.pendingSettingsSection === undefined) return;

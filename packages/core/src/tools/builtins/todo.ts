@@ -8,11 +8,13 @@ const TODO_SCHEMA = z.object({
 		.array(
 			z.object({
 				content: z.string().min(1).describe("Task description shown to the user."),
-				status: z.enum(["pending", "in_progress", "completed", "failed"]).describe("Current task state."),
+				status: z
+					.enum(["pending", "in_progress", "completed", "failed"])
+					.describe("One of pending, in_progress, completed, or failed."),
 				explanation: z.string().optional().describe("Optional short note for this task."),
 			}),
 		)
-		.describe("The full task list; replacing it updates the user-visible task card."),
+		.describe("The full task list; each call replaces the previous list."),
 	explanation: z.string().optional().describe("Optional note shown with the task list."),
 });
 
@@ -27,7 +29,9 @@ export function createTodoTool(): ToolDefinition {
 	return {
 		name: "todo",
 		description:
-			"Maintain the task list for the current work. Send the complete list every time; empty or unchanged calls are allowed.",
+			"Maintain the user-visible task list for multi-step work. " +
+			"Send the complete list every time; keep one item in_progress while working. " +
+			"Use it for progress tracking, not for notes or results.",
 		schema: TODO_SCHEMA,
 		resource: "read",
 		execute: async (args) => updateTodos(asToolArguments(args)),

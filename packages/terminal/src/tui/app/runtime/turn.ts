@@ -95,7 +95,7 @@ function handlePlanStart(
 	active: ActiveTurn,
 	event: Extract<AgentEvent, { type: "tool_start" }>,
 ): boolean {
-	if (event.name !== "present_plan" || !host.planning()) return false;
+	if (event.name !== "plan" || !host.planning()) return false;
 	const text = event.args["plan"];
 	if (typeof text !== "string" || text.trim().length === 0) return false;
 
@@ -278,7 +278,7 @@ export function createEventTarget(host: TuiHost): (event: AgentEvent) => void {
 				break;
 			case "tool_end":
 				// 有效计划没有普通工具行可挂结果；无效调用仍按失败行处理
-				if (event.name === "present_plan" && findTopLevelToolByCallId(active.lines, event.callId) === undefined) {
+				if (event.name === "plan" && findTopLevelToolByCallId(active.lines, event.callId) === undefined) {
 					host.setStatus(STATUS.waitingForModel);
 					break;
 				}

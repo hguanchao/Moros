@@ -8,6 +8,21 @@
 	position: relative;
 }
 
+/* 对话主体与右侧面板并列：面板独立占位、挤压对话列；输入框随对话列一起收窄。 */
+.chat-stage {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+
+.chat-column {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+}
+
 /* ---------- 对话搜索与右侧面板 ---------- */
 
 .main-bar-right {
@@ -108,8 +123,65 @@
 /* ---------- 对话区右侧工作台面板 ---------- */
 
 .conversation-panel.conv-workbench {
+	display: flex;
+	flex-direction: column;
+	flex: none;
+	width: var(--panel-width);
 	overflow: hidden;
 	padding: 0;
+	box-shadow: inset 0.5px 0 var(--line);
+	/* 与侧栏收起/展开一致的宽度动画；内容定宽被裁剪并随容器淡出。 */
+	transition: width var(--duration-sidebar) var(--ease-sidebar);
+}
+
+.conversation-panel.conv-workbench > * {
+	width: var(--panel-width);
+	flex-shrink: 0;
+	transition: opacity var(--duration-sidebar) var(--ease-sidebar);
+}
+
+.conversation-panel.conv-workbench.is-collapsed {
+	width: 0;
+	box-shadow: none;
+}
+
+.conversation-panel.conv-workbench.is-collapsed > * {
+	opacity: 0;
+}
+
+/* 拖拽面板宽度时禁用过渡，避免手柄跟手延迟。 */
+html.is-resizing-panel .conversation-panel.conv-workbench,
+html.is-resizing-panel .conversation-panel.conv-workbench > * {
+	transition: none;
+}
+
+/* 面板左缘拖拽手柄：命中区 12px，负 margin 不占布局空间，视觉是细线。 */
+.panel-resize-handle {
+	flex: none;
+	position: relative;
+	width: 12px;
+	margin-left: 6px;
+	margin-right: -12px;
+	z-index: 5;
+	cursor: col-resize;
+	touch-action: none;
+	background: transparent;
+}
+
+.panel-resize-handle::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 5px;
+	width: 2px;
+	background: transparent;
+	transition: background var(--duration-fast) var(--ease-standard);
+}
+
+.panel-resize-handle:hover::after,
+.panel-resize-handle.is-dragging::after {
+	background: var(--accent-ring);
 }
 
 .conv-workbench-tabbar {
@@ -117,16 +189,18 @@
 	align-items: center;
 	gap: 6px;
 	flex: none;
-	height: 44px;
-	padding: 0 10px;
-	border-bottom: 1px solid var(--line);
+	/* 与对话区顶栏 .main-bar 同高，保证两侧内容垂直居中对齐。 */
+	height: 50px;
+	padding: 0 12px;
+	box-shadow: inset 0 -1px var(--line);
 }
 
 .conv-wb-tab {
 	display: flex;
 	align-items: center;
 	gap: 7px;
-	flex: 1;
+	flex: none;
+	max-width: 100%;
 	min-width: 0;
 	height: 32px;
 	padding: 0 8px;
@@ -142,6 +216,9 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	/* 中文标签墨迹重心偏高，与图标/关闭钮同排时视觉偏上；统一光学补偿。 */
+	position: relative;
+	top: var(--optical-offset);
 }
 
 .conv-wb-tab-close,
@@ -167,10 +244,13 @@
 }
 
 .conv-wb-body {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-	padding: 16px 12px;
+	padding: 24px 20px;
 	scrollbar-gutter: stable;
 }
 
@@ -184,11 +264,12 @@
 	align-items: center;
 	gap: 12px;
 	width: 100%;
-	padding: 13px 8px;
+	min-height: 52px;
+	padding: 0 12px;
 	border: none;
-	border-bottom: 1px solid var(--line);
+	box-shadow: inset 0 -0.5px var(--line);
 	background: transparent;
-	color: var(--text-primary);
+	color: var(--text-secondary);
 	font-size: var(--text-ui);
 	text-align: left;
 	cursor: pointer;
@@ -197,6 +278,12 @@
 .conv-wb-action-row > svg {
 	flex: none;
 	color: var(--text-dim);
+}
+
+.conv-wb-action-row > span {
+	/* 中文标签与图标同排时墨迹视觉偏上；统一光学补偿。 */
+	position: relative;
+	top: var(--optical-offset);
 }
 
 .conv-wb-action-row:hover:not(:disabled) {
@@ -330,8 +417,29 @@
 }
 
 .user-message {
+	position: relative;
 	display: flex;
 	justify-content: flex-end;
+}
+
+/* 用户消息悬停操作：浮在气泡右下外侧，落在下方内容的右侧空白处，不遮挡文字、不占位。 */
+.user-message-actions {
+	position: absolute;
+	right: 0;
+	top: 100%;
+	display: flex;
+	gap: 2px;
+	/* 透明上内边距充当悬停桥，指针从气泡移到按钮时不闪断。 */
+	padding-top: 4px;
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--duration-fast) var(--ease-out);
+}
+
+.user-message:hover .user-message-actions,
+.user-message-actions:focus-within {
+	opacity: 1;
+	pointer-events: auto;
 }
 
 .image-count {
@@ -505,6 +613,9 @@
 	font-size: var(--text-micro);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
+	/* 与 24px 图标按钮同排，11px 中文/数字墨迹偏高；统一光学补偿。 */
+	position: relative;
+	top: var(--optical-offset);
 }
 
 /* 会话变更摘要条：对话区顶部的净改动统计 + 双粒度撤销 */

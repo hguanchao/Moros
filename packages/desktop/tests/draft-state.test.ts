@@ -80,6 +80,7 @@ const APP: AppSnapshot = {
 	taskRoot: TASK_ROOT,
 	recentProjects: PROJECT.recentProjects,
 	sidebarWidth: 280,
+	panelWidth: 320,
 	pinnedSessionIds: [],
 	project: { ...PROJECT, session: SESSION },
 };
@@ -314,6 +315,20 @@ describe("renderer task draft state", () => {
 
 		const pushed = reducer(dragged, { type: "push", message: { type: "sidebar-width", width: 288 } });
 		expect(pushed.sidebarWidth).toBe(288);
+	});
+
+	it("init 带入持久化的面板宽度，拖拽动作与推送均更新宽度", () => {
+		const initialized = reducer(initialState, {
+			type: "init",
+			app: { ...APP, panelWidth: 400 },
+		});
+		expect(initialized.panelWidth).toBe(400);
+
+		const dragged = reducer(initialized, { type: "panel-width", width: 380 });
+		expect(dragged.panelWidth).toBe(380);
+
+		const pushed = reducer(dragged, { type: "push", message: { type: "panel-width", width: 360 } });
+		expect(pushed.panelWidth).toBe(360);
 	});
 
 	it("迟到的 init 和项目更新不覆盖已经进入的新草稿", () => {

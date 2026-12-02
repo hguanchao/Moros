@@ -5,7 +5,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { DesktopStore } from "../src/main/store.ts";
-import { DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH } from "../src/shared/contract.ts";
+import {
+	DEFAULT_PANEL_WIDTH,
+	DEFAULT_SIDEBAR_WIDTH,
+	MAX_PANEL_WIDTH,
+	MAX_SIDEBAR_WIDTH,
+	MIN_PANEL_WIDTH,
+	MIN_SIDEBAR_WIDTH,
+} from "../src/shared/contract.ts";
 
 const directories: string[] = [];
 
@@ -128,6 +135,36 @@ describe("DesktopStore", () => {
 		);
 		const store = await DesktopStore.open(directory);
 		expect(store.sidebarWidth()).toBe(DEFAULT_SIDEBAR_WIDTH);
+		expect(store.recentProjects().map((project) => project.root)).toEqual(["/projects/alpha"]);
+	});
+
+	it("面板宽度默认 320px，越界钳制且跨实例保持", async () => {
+		const directory = await tempDirectory();
+		const store = await DesktopStore.open(directory);
+		expect(store.panelWidth()).toBe(DEFAULT_PANEL_WIDTH);
+
+		expect(await store.setPanelWidth(400)).toBe(400);
+		expect(await store.setPanelWidth(400)).toBe(400);
+		expect(await store.setPanelWidth(50)).toBe(MIN_PANEL_WIDTH);
+		expect(await store.setPanelWidth(9999)).toBe(MAX_PANEL_WIDTH);
+		expect(await store.setPanelWidth(Number.NaN)).toBe(MAX_PANEL_WIDTH);
+
+		const reopened = await DesktopStore.open(directory);
+		expect(reopened.panelWidth()).toBe(MAX_PANEL_WIDTH);
+	});
+
+	it("损坏的面板宽度回退默认值，不影响其它状态", async () => {
+		const directory = await tempDirectory();
+		await writeFile(
+			join(directory, "desktop-state.json"),
+			JSON.stringify({
+				recentProjects: [{ root: "/projects/alpha", name: "alpha", lastOpenedAt: "2026-01-01T00:00:00.000Z" }],
+				panelWidth: "very wide",
+			}),
+			"utf8",
+		);
+		const store = await DesktopStore.open(directory);
+		expect(store.panelWidth()).toBe(DEFAULT_PANEL_WIDTH);
 		expect(store.recentProjects().map((project) => project.root)).toEqual(["/projects/alpha"]);
 	});
 });

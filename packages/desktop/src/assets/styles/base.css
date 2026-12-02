@@ -77,6 +77,8 @@
 
 	/* 侧栏收起/展开动画 */
 	--sidebar-width: 260px;
+	/* 右侧面板默认宽度；启动时由 JS 注入持久化值覆盖此兜底。 */
+	--panel-width: 320px;
 	--duration-sidebar: 220ms;
 	--ease-sidebar: cubic-bezier(0.4, 0, 0.2, 1);
 
@@ -191,8 +193,8 @@
 	/* 代码字体与界面字体分离，代码块保持等宽。 */
 	--font-code: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
 
-	/* 对话内容列的最大宽度：对话流与输入栏共用；宽视口下由 responsive.css 放大 */
-	--content-max: 760px;
+	/* 对话内容列最大宽度：随窗口平缓变化，下限 700px、上限 1200px；对话流与输入栏共用 */
+	--content-max: clamp(700px, calc((100vw - var(--sidebar-width)) * 0.28 + 510px), 1200px);
 
 	--ui-scale: 1;
 
@@ -218,6 +220,10 @@
 	--leading-heading: 1.35;
 	--leading-body: 1.6;
 	--leading-small: 1.5;
+
+	/* 中文字符墨迹重心在行盒内偏高，单行文字与其它字号共享基线时视觉上偏上。
+	   统一的光学下移补偿：用 em 随字号缩放（14px 约 1px），换字体时只需改这一处。 */
+	--optical-offset: 0.07em;
 
 	--weight-regular: 400;
 	--weight-medium: 500;

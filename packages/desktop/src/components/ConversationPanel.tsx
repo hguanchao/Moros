@@ -15,7 +15,6 @@ import {
 	FolderOpenIcon,
 	GlobeIcon,
 	PlusIcon,
-	RouteIcon,
 	TerminalIcon,
 	XIcon,
 } from "./Icons.tsx";
@@ -48,10 +47,12 @@ function fileTypeIcon(path: string): { icon: JSX.Element; colorClass: string } {
 export function ConversationPanel({
 	current,
 	events,
+	open,
 	onClose,
 }: {
 	readonly current: SessionView;
 	readonly events: readonly EventRecord[];
+	readonly open: boolean;
 	readonly onClose: () => void;
 }): JSX.Element {
 	const { state, dispatch } = useApp();
@@ -81,12 +82,13 @@ export function ConversationPanel({
 		void call(window.moros.openTerminal(root)).catch((error: unknown) => console.error(errorMessage(error)));
 	};
 	const viewChanges = (): void => dispatch({ type: "page", page: "changes" });
-	const viewTrace = (): void => dispatch({ type: "page", page: "trace" });
-	// 代码工作视图开启时才显示轨迹与本轮代码差异入口；缺省（设置未加载）按开启处理。
-	const codeWorkspace = state.settings?.config.ui.codeWorkspace ?? true;
 
 	return (
-		<aside className="conversation-panel conv-workbench">
+		<aside
+			className={`conversation-panel conv-workbench ${open ? "" : "is-collapsed"}`}
+			aria-hidden={!open}
+			inert={!open}
+		>
 			<div className="conv-workbench-tabbar">
 				<div className="conv-wb-tab">
 					<FileTextIcon size={14} />
@@ -102,22 +104,19 @@ export function ConversationPanel({
 
 			<div className="conv-wb-body">
 				<div className="conv-wb-actions">
+					{/* 当前会话无预览服务可打开；保留入口占位，禁用态避免误导。 */}
+					<button className="conv-wb-action-row" disabled data-tooltip="当前会话没有可打开的预览">
+						<GlobeIcon size={17} />
+						<span>打开浏览器</span>
+					</button>
 					<button className="conv-wb-action-row" onClick={openFolder} disabled={root === undefined}>
 						<FolderOpenIcon size={17} />
 						<span>查看文件夹</span>
 					</button>
-					{codeWorkspace ? (
-						<>
-							<button className="conv-wb-action-row" onClick={viewTrace}>
-								<RouteIcon size={17} />
-								<span>查看轨迹</span>
-							</button>
-							<button className="conv-wb-action-row" onClick={viewChanges}>
-								<DiffIcon size={17} />
-								<span>本轮代码差异</span>
-							</button>
-						</>
-					) : null}
+					<button className="conv-wb-action-row" onClick={viewChanges}>
+						<DiffIcon size={17} />
+						<span>查看变更</span>
+					</button>
 					<button className="conv-wb-action-row" onClick={openTerminal} disabled={root === undefined}>
 						<TerminalIcon size={17} />
 						<span>打开终端</span>

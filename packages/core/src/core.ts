@@ -45,7 +45,7 @@ import {
 	type SettingsPatch,
 	type SettingsSnapshot,
 } from "./config/settings.ts";
-import { createBuiltinTools, createPresentPlanTool, createSkillTool, detectEnvironment } from "./tools/index.ts";
+import { createBuiltinTools, createPlanTool, createSkillTool, detectEnvironment } from "./tools/index.ts";
 import { ToolPipeline } from "./harness/pipeline.ts";
 import { createPolicy } from "./harness/policy.ts";
 import type {
@@ -81,7 +81,7 @@ import { SnapshotStore, type SnapshotFile } from "./session/snapshot-store.ts";
 import type { CanonicalMessage, ModelRequest, ReasoningEffort } from "./llm/types.ts";
 import {
 	buildSystemMessage,
-	formatInstructionsSection,
+	formatConstraintSection,
 	formatSkillsSection,
 	REVIEW_INSTRUCTION,
 } from "./system-prompt.ts";
@@ -1014,7 +1014,7 @@ export class Core {
 	}
 
 	/**
-	 * 打开或关闭会话的计划模式：只读叠加层，write/shell 工具直接拒绝，并注入 present_plan 工具。
+	 * 打开或关闭会话的计划模式：只读叠加层，write/shell 工具直接拒绝，并注入 plan 工具。
 	 * 仅作用于当前进程内的该会话，不写入会话元数据。
 	 * @param session 目标会话。
 	 * @param enabled 是否进入计划模式。
@@ -1632,13 +1632,13 @@ export class Core {
 					...(config.shellPath ? { shellPath: config.shellPath } : {}),
 					taskRunner: (task, context) => this.#runSubagent(session, projectRoot, task, context, options),
 				});
-		const tools = [
+		const localTools = [
 			...baseTools,
-			...mcpTools,
 			// 有技能才装配 skill 工具：模型按清单里的名字加载正文，绕开工作区外的路径沙箱。
 			...(skills.length > 0 ? [createSkillTool(skills)] : []),
-			...(plan ? [createPresentPlanTool()] : []),
+			...(plan ? [createPlanTool()] : []),
 		];
+		const tools = [...localTools, ...mcpTools];
 		const pipeline = await this.createPipeline({
 			session,
 			projectRoot,
@@ -1666,8 +1666,9 @@ export class Core {
 		});
 		// ADR-15：探测不注入提示词，模型按需探索；提示词由 system-prompt.ts 追加式组装
 		const systemMessage = buildSystemMessage({
-			toolNames: tools.map((tool) => tool.name),
-			instructionsSection: formatInstructionsSection(instructions),
+			tools: localTools,
+			mcpTools,
+			constraintSection: formatConstraintSection(instructions),
 			skillsSection: formatSkillsSection(skills),
 			workingDirectory: options.internalWorkspace === true ? undefined : projectRoot,
 			plan,
