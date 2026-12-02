@@ -4,6 +4,7 @@ import type { FileChangeDiff } from "@moros/core/core.ts";
 import { call } from "../api/api.ts";
 import { displayPath } from "../utils/format.ts";
 import { AlertIcon, ChevronDownIcon, ChevronRightIcon, DiffIcon } from "./Icons.tsx";
+import { useT, t as tr } from "../i18n/index.tsx";
 
 /** 拼接项目根与相对路径为完整路径（渲染进程无 node:path，做简单规范化）。 */
 function fullPath(projectRoot: string | undefined, relative: string): string {
@@ -34,6 +35,7 @@ export function TurnChangesCard({
 	readonly files: readonly FileEntry[];
 	readonly projectRoot?: string;
 }): JSX.Element | null {
+	const t = useT();
 	const [stats, setStats] = useState<{ added: number; removed: number } | undefined>(undefined);
 	const [open, setOpen] = useState(false);
 	const [diffs, setDiffs] = useState<Readonly<Record<number, FileDiffState>>>({});
@@ -88,7 +90,7 @@ export function TurnChangesCard({
 		<div className={`turn-changes-card ${open ? "is-open" : ""}`}>
 			<button type="button" className="turn-changes-head" onClick={() => setOpen(!open)}>
 				<DiffIcon size={12} />
-				<span className="turn-changes-count">{files.length} 个文件已更改</span>
+				<span className="turn-changes-count">{t("{count} 个文件已更改", { count: files.length })}</span>
 				{stats === undefined ? null : (
 					<span className="diff-stats">
 						{/* 零值省略：`+2 −0` 只会制造噪声 */}
@@ -126,6 +128,7 @@ function FileChangeRow({
 	readonly state: FileDiffState | undefined;
 	readonly onToggle: () => void;
 }): JSX.Element {
+	const t = useT();
 	const [expanded, setExpanded] = useState(false);
 	const handleClick = (): void => {
 		if (!expanded && state === undefined) onToggle();
@@ -152,10 +155,10 @@ function FileChangeRow({
 			{expanded ? (
 				<div className="turn-change-diff">
 					{state === undefined || state.loading ? (
-						<div className="turn-change-diff-loading">正在加载改动…</div>
+						<div className="turn-change-diff-loading">{t("正在加载改动…")}</div>
 					) : state.diff === undefined ? (
 						<div className="inline-notice notice-warn">
-							<AlertIcon size={13} /> 无法加载该文件的改动
+							<AlertIcon size={13} /> {t("无法加载该文件的改动")}
 						</div>
 					) : (
 						<DiffBlock diff={state.diff} />
@@ -168,10 +171,11 @@ function FileChangeRow({
 
 /** 单个文件的 unified diff 展示（复用 ChangesPage 的 diff-* 样式类）。 */
 function DiffBlock({ diff }: { readonly diff: FileChangeDiff }): JSX.Element {
+	const t = useT();
 	if (diff.binary) {
 		return (
 			<div className="inline-notice notice-warn">
-				<AlertIcon size={13} /> 二进制文件，仅记录变更
+				<AlertIcon size={13} /> {t("二进制文件，仅记录变更")}
 			</div>
 		);
 	}
@@ -199,10 +203,10 @@ function DiffBlock({ diff }: { readonly diff: FileChangeDiff }): JSX.Element {
 function opLabel(op: FileEntry["op"]): string {
 	switch (op) {
 		case "create":
-			return "新建";
+			return tr("新建");
 		case "modify":
-			return "修改";
+			return tr("修改");
 		case "delete":
-			return "删除";
+			return tr("删除");
 	}
 }

@@ -5,6 +5,7 @@ import type { SessionView } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { displayPath } from "../utils/format.ts";
 import { useApp } from "../store/state.tsx";
+import { useT } from "../i18n/index.tsx";
 import {
 	ChevronDownIcon,
 	ChevronRightIcon,
@@ -56,6 +57,7 @@ export function ConversationPanel({
 	readonly onClose: () => void;
 }): JSX.Element {
 	const { state, dispatch } = useApp();
+	const t = useT();
 	const [artifactsOpen, setArtifactsOpen] = useState(true);
 	const root = state.project?.root;
 
@@ -92,12 +94,12 @@ export function ConversationPanel({
 			<div className="conv-workbench-tabbar">
 				<div className="conv-wb-tab">
 					<FileTextIcon size={14} />
-					<span>新标签页</span>
-					<button className="conv-wb-tab-close" aria-label="关闭标签" data-tooltip="关闭" onClick={onClose}>
+					<span>{t("新标签页")}</span>
+					<button className="conv-wb-tab-close" aria-label={t("关闭标签")} data-tooltip={t("关闭")} onClick={onClose}>
 						<XIcon size={13} />
 					</button>
 				</div>
-				<button className="conv-wb-add" aria-label="新建标签" data-tooltip="新建标签页" onClick={onClose}>
+				<button className="conv-wb-add" aria-label={t("新建标签")} data-tooltip={t("新建标签页")} onClick={onClose}>
 					<PlusIcon size={15} />
 				</button>
 			</div>
@@ -105,21 +107,21 @@ export function ConversationPanel({
 			<div className="conv-wb-body">
 				<div className="conv-wb-actions">
 					{/* 当前会话无预览服务可打开；保留入口占位，禁用态避免误导。 */}
-					<button className="conv-wb-action-row" disabled data-tooltip="当前会话没有可打开的预览">
+					<button className="conv-wb-action-row" disabled data-tooltip={t("当前会话没有可打开的预览")}>
 						<GlobeIcon size={17} />
-						<span>打开浏览器</span>
+						<span>{t("打开浏览器")}</span>
 					</button>
 					<button className="conv-wb-action-row" onClick={openFolder} disabled={root === undefined}>
 						<FolderOpenIcon size={17} />
-						<span>查看文件夹</span>
+						<span>{t("查看文件夹")}</span>
 					</button>
 					<button className="conv-wb-action-row" onClick={viewChanges}>
 						<DiffIcon size={17} />
-						<span>查看变更</span>
+						<span>{t("查看变更")}</span>
 					</button>
 					<button className="conv-wb-action-row" onClick={openTerminal} disabled={root === undefined}>
 						<TerminalIcon size={17} />
-						<span>打开终端</span>
+						<span>{t("打开终端")}</span>
 					</button>
 				</div>
 
@@ -130,12 +132,12 @@ export function ConversationPanel({
 						aria-expanded={artifactsOpen}
 					>
 						{artifactsOpen ? <ChevronDownIcon size={14} /> : <ChevronRightIcon size={14} />}
-						<span>产物 ({artifacts.length})</span>
+						<span>{t("产物 ({count})", { count: artifacts.length })}</span>
 					</button>
 					{artifactsOpen ? (
 						<div className="conv-wb-artifact-list">
 							{artifacts.length === 0 ? (
-								<div className="conv-wb-empty">暂无产物</div>
+								<div className="conv-wb-empty">{t("暂无产物")}</div>
 							) : (
 								artifacts.map((artifact) => {
 									const { icon, colorClass } = fileTypeIcon(artifact.path);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeybo
 import { createPortal } from "react-dom";
 
 import { CheckIcon, ChevronDownIcon, XIcon } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 /** 多选项：locked 项始终选中且不允许取消。 */
 export interface MultiSelectOption {
@@ -38,6 +39,7 @@ export function MultiSelect({
 	readonly placeholder: string;
 	readonly ariaLabel: string;
 }): JSX.Element {
+	const t = useT();
 	const [open, setOpen] = useState(false);
 	const [position, setPosition] = useState<MenuPosition | undefined>(undefined);
 	const rootRef = useRef<HTMLDivElement>(null);
@@ -127,7 +129,7 @@ export function MultiSelect({
 				aria-expanded={open}
 				aria-label={ariaLabel}
 				data-tooltip={
-					selectedOptions.length === 0 ? undefined : selectedOptions.map((option) => option.label).join("、")
+					selectedOptions.length === 0 ? undefined : selectedOptions.map((option) => option.label).join(t("、"))
 				}
 				onClick={toggleMenu}
 				onKeyDown={onTriggerKeyDown}
@@ -144,7 +146,7 @@ export function MultiSelect({
 										<button
 											type="button"
 											className="multi-select-tag-remove"
-											aria-label={`移除 ${option.label}`}
+											aria-label={t("移除 {label}", { label: option.label })}
 											onClick={(event) => {
 												event.stopPropagation();
 												removeOption(option);

@@ -64,22 +64,29 @@ export async function listGitBranches(root: string): Promise<GitBranches> {
 export async function checkoutGitBranch(root: string, branch: string): Promise<GitCheckoutResult> {
 	const info = await listGitBranches(root);
 	if (!info.branches.includes(branch)) {
-		throw new DesktopGitError("branch-not-found", "分支不存在或已被删除，请重新选择");
+		throw new DesktopGitError("branch-not-found", "The selected branch does not exist or was deleted.");
 	}
 	if (info.current === branch) return { branch };
 	let status: string;
 	try {
 		status = await git(root, ["status", "--porcelain"]);
 	} catch (error) {
-		throw new DesktopGitError("git-checkout-failed", "无法读取 Git 工作区状态，请稍后重试", { cause: error });
+		throw new DesktopGitError("git-checkout-failed", "Could not read the Git working tree status. Try again later.", {
+			cause: error,
+		});
 	}
 	if (status.trim().length > 0) {
-		throw new DesktopGitError("worktree-dirty", "项目有未提交的改动，暂不能切换分支。请先提交或暂存后再试。");
+		throw new DesktopGitError(
+			"worktree-dirty",
+			"The project has uncommitted changes and cannot switch branches. Commit or stash them first.",
+		);
 	}
 	try {
 		await git(root, ["checkout", "--quiet", branch]);
 	} catch (error) {
-		throw new DesktopGitError("git-checkout-failed", "切换分支失败，请检查 Git 状态后重试", { cause: error });
+		throw new DesktopGitError("git-checkout-failed", "Failed to switch branches. Check Git status and try again.", {
+			cause: error,
+		});
 	}
 	return { branch };
 }

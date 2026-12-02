@@ -5,6 +5,7 @@ import { useDesktopActions } from "../hooks/actions.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { formatBytes } from "../utils/format.ts";
 import { PageHeader } from "../components/PageHeader.tsx";
+import { useT, t as tr } from "../i18n/index.tsx";
 import { SkeletonLine } from "../components/Skeleton.tsx";
 import {
 	ChevronDownIcon,
@@ -30,6 +31,7 @@ type Preview =
 export function FilesPage(): JSX.Element {
 	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
+	const t = useT();
 	const project = state.project;
 	const [selected, setSelected] = useState<string | undefined>(undefined);
 	const [preview, setPreview] = useState<Preview>({ kind: "empty" });
@@ -103,7 +105,7 @@ export function FilesPage(): JSX.Element {
 		return (
 			<div className="page-empty">
 				<FolderIcon size={22} />
-				<p>先打开一个项目</p>
+				<p>{t("先打开一个项目")}</p>
 				<button
 					className="primary-button"
 					onClick={() => {
@@ -112,7 +114,7 @@ export function FilesPage(): JSX.Element {
 						});
 					}}
 				>
-					打开项目
+					{t("打开项目")}
 				</button>
 			</div>
 		);
@@ -121,13 +123,13 @@ export function FilesPage(): JSX.Element {
 	return (
 		<div className="files-page">
 			<PageHeader
-				title="文件"
+				title={t("文件")}
 				subtitle={project.root}
 				actions={
 					<button
 						className="icon-button"
-						data-tooltip="刷新"
-						aria-label="刷新"
+						data-tooltip={t("刷新")}
+						aria-label={t("刷新")}
 						onClick={() => setLocalVersion((value) => value + 1)}
 					>
 						<RefreshIcon size={16} />
@@ -140,12 +142,12 @@ export function FilesPage(): JSX.Element {
 						<SearchIcon size={14} />
 						<input
 							value={query}
-							placeholder="搜索文件名"
-							aria-label="搜索文件名"
+							placeholder={t("搜索文件名")}
+							aria-label={t("搜索文件名")}
 							onChange={(event) => setQuery(event.target.value)}
 						/>
 						{query.length > 0 ? (
-							<button className="icon-button" aria-label="清除搜索" onClick={() => setQuery("")}>
+							<button className="icon-button" aria-label={t("清除搜索")} onClick={() => setQuery("")}>
 								<XIcon size={13} />
 							</button>
 						) : null}
@@ -153,9 +155,9 @@ export function FilesPage(): JSX.Element {
 					{query.trim().length > 0 ? (
 						<div className="file-search-results">
 							{searching ? (
-								<div className="tree-empty">搜索中…</div>
+								<div className="tree-empty">{t("搜索中…")}</div>
 							) : matches.length === 0 ? (
-								<div className="tree-empty">没有匹配的文件</div>
+								<div className="tree-empty">{t("没有匹配的文件")}</div>
 							) : (
 								matches.map((path) => (
 									<button
@@ -186,7 +188,7 @@ export function FilesPage(): JSX.Element {
 					{selected === undefined ? (
 						<div className="page-empty">
 							<FileIcon size={22} />
-							<p>从左侧选择文件查看内容</p>
+							<p>{t("从左侧选择文件查看内容")}</p>
 						</div>
 					) : (
 						<>
@@ -196,21 +198,25 @@ export function FilesPage(): JSX.Element {
 									{preview.kind === "text" ? (
 										<small>
 											{formatBytes(preview.data.bytes)}
-											{preview.data.truncated ? " · 已截断" : ""}
+											{preview.data.truncated ? ` · ${t("已截断")}` : ""}
 										</small>
 									) : null}
 									{preview.kind === "image" ? (
 										<small>
 											{formatBytes(preview.bytes)}
-											{preview.truncated ? " · 已截断" : ""}
+											{preview.truncated ? ` · ${t("已截断")}` : ""}
 										</small>
 									) : null}
-									{preview.kind === "binary" ? <small>{formatBytes(preview.bytes)} · 二进制</small> : null}
+									{preview.kind === "binary" ? (
+										<small>
+											{formatBytes(preview.bytes)} · {t("二进制")}
+										</small>
+									) : null}
 								</div>
 								<button
 									className="icon-button"
-									data-tooltip="关闭预览"
-									aria-label="关闭预览"
+									data-tooltip={t("关闭预览")}
+									aria-label={t("关闭预览")}
 									onClick={() => setSelected(undefined)}
 								>
 									<XIcon size={15} />
@@ -219,7 +225,7 @@ export function FilesPage(): JSX.Element {
 							<div className="file-preview-content">
 								{preview.kind === "text" ? <TextPreview data={preview.data} /> : null}
 								{preview.kind === "image" ? <img src={preview.dataUrl} alt={selected} /> : null}
-								{preview.kind === "binary" ? <div className="page-empty">二进制文件无法预览</div> : null}
+								{preview.kind === "binary" ? <div className="page-empty">{t("二进制文件无法预览")}</div> : null}
 								{preview.kind === "error" ? <div className="inline-notice notice-error">{preview.message}</div> : null}
 							</div>
 						</>
@@ -322,7 +328,7 @@ function DirectoryNode({
 							</button>
 						),
 					)}
-					{entries.length === 0 ? <div className="tree-empty">空目录</div> : null}
+					{entries.length === 0 ? <div className="tree-empty">{tr("空目录")}</div> : null}
 				</div>
 			) : null}
 		</div>
@@ -335,7 +341,7 @@ function TextPreview({ data }: { readonly data: ReadTextFileResult }): JSX.Eleme
 	const visible = lines.slice(0, max);
 	return (
 		<>
-			{lines.length > max ? <div className="inline-notice notice-warn">仅显示前 {max} 行</div> : null}
+			{lines.length > max ? <div className="inline-notice notice-warn">{tr("仅显示前 {max} 行", { max })}</div> : null}
 			<pre className="code-view">
 				{visible.map((line, index) => (
 					<div className="code-line" key={index}>

@@ -28,6 +28,7 @@ import {
 } from "./Icons.tsx";
 import { useConfirm } from "./ConfirmDialog.tsx";
 import { useApp } from "../store/state.tsx";
+import { useT } from "../i18n/index.tsx";
 import { groupByTarget, type BatchEntry } from "../utils/batch.ts";
 import { relativeTime } from "../utils/format.ts";
 import { displaySessionTitle } from "../utils/labels.ts";
@@ -46,6 +47,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 	const { state, dispatch } = useApp();
 	const { confirm } = useConfirm();
 	const actions = useDesktopActions();
+	const t = useT();
 	const [expanded, setExpanded] = useState<Readonly<Record<string, boolean>>>({});
 	const [openMenu, setOpenMenu] = useState<MenuKey | undefined>(undefined);
 	/** 菜单锚点：触发按钮的视口矩形，菜单经 portal 渲染到 body 后据此定位，避开侧栏折叠容器的 overflow 裁剪。 */
@@ -55,6 +57,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 	const [renaming, setRenaming] = useState<{ meta: SessionMeta; target: WorkspaceTarget; title: string } | undefined>(
 		undefined,
 	);
+	const [sidebarError, setSidebarError] = useState<string | undefined>(undefined);
 	// 批量模式：selection 保存当前勾选的会话归属，key 为会话 id；进入时预选触发菜单的那一行。
 	const [batchMode, setBatchMode] = useState(false);
 	const [selection, setSelection] = useState<ReadonlyMap<string, WorkspaceTarget>>(new Map());
@@ -115,17 +118,27 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 	}, [openMenu]);
 
 	const report = (error: unknown): void => {
-		console.error(`[moros] ${errorMessage(error)}`);
+		const message = errorMessage(error);
+		console.error(`[moros] ${message}`);
+		setSidebarError(message);
 	};
-	const mutate = async (action: () => Promise<unknown>, _success?: string): Promise<boolean> => {
+	const mutate = async (action: () => Promise<unknown>): Promise<boolean> => {
 		try {
 			await action();
 			dispatch({ type: "sessions-changed" });
+			setSidebarError(undefined);
 			return true;
 		} catch (error) {
 			report(error);
+			// 部分成功也要刷新列表，失败项才会以真实状态留下。
+			dispatch({ type: "sessions-changed" });
 			return false;
 		}
+	};
+	const deleteSessions = async (ids: readonly string[], target: WorkspaceTarget): Promise<void> => {
+		const result = await call(window.moros.sessionsDeleteInTarget(ids, target));
+		const first = result.failed[0];
+		if (first !== undefined) throw new Error(first.error);
 	};
 
 	const exitBatchMode = (): void => {
@@ -151,23 +164,23 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 			for (const group of groups.values()) {
 				await Promise.all(group.ids.map((id) => call(window.moros.sessionsArchiveInTarget(id, true, group.target))));
 			}
-		}, `已归档 ${entries.length} 项`);
+		});
 		if (ok) exitBatchMode();
 	};
 	const runBatchDelete = async (entries: readonly BatchEntry[]): Promise<void> => {
 		const confirmed = await confirm({
-			title: "批量删除会话",
-			message: `删除选中的 ${entries.length} 个会话？该操作不可恢复。`,
-			confirmLabel: "删除",
+			title: t("批量删除会话"),
+			message: t("删除选中的 {count} 个会话？该操作不可恢复。", { count: entries.length }),
+			confirmLabel: t("删除"),
 			danger: true,
 		});
 		if (!confirmed) return;
 		const groups = groupByTarget(entries);
 		const ok = await mutate(async () => {
 			for (const group of groups.values()) {
-				await call(window.moros.sessionsDeleteInTarget(group.ids, group.target));
+				await deleteSessions(group.ids, group.target);
 			}
-		}, `已删除 ${entries.length} 项`);
+		});
 		if (ok) exitBatchMode();
 	};
 
@@ -209,7 +222,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 		const runState = state.runStates[meta.id];
 		const isRunning = runState === "running";
 		const isPaused = runState === "paused";
-		const slotStatus = isRunning ? "运行中" : isPaused ? "等待审批" : isPinned ? "已置顶" : undefined;
+		const slotStatus = isRunning ? t("运行中") : isPaused ? t("等待审批") : isPinned ? t("已置顶") : undefined;
 		return (
 			<div
 				className={`sidebar-row ${selected ? "is-selected" : ""} ${batchMode && isChecked ? "is-checked" : ""}`}
@@ -249,10 +262,10 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 				</span>
 				<button
 					className="row-menu-trigger"
-					aria-label={`${meta.title} 操作`}
+					aria-label={t("{title} 操作", { title: meta.title })}
 					aria-haspopup="menu"
 					aria-expanded={openMenu === menuKey}
-					data-tooltip="操作"
+					data-tooltip={t("操作")}
 					onPointerDown={(event) => event.stopPropagation()}
 					onClick={(event) => toggleMenu(menuKey, event.currentTarget)}
 				>
@@ -262,7 +275,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 					<RowMenu anchor={menuAnchor}>
 						<MenuItem
 							icon={<PencilIcon size={14} />}
-							label="重命名"
+							label={t("重命名")}
 							onClick={() => {
 								setOpenMenu(undefined);
 								setRenaming({ meta, target: rowTarget.target, title: meta.title });
@@ -270,7 +283,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 						/>
 						<MenuItem
 							icon={isPinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />}
-							label={isPinned ? "取消置顶" : "置顶"}
+							label={isPinned ? t("取消置顶") : t("置顶")}
 							onClick={() => {
 								setOpenMenu(undefined);
 								void mutate(() => call(window.moros.sessionPin(meta.id, !isPinned)));
@@ -278,35 +291,34 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 						/>
 						<MenuItem
 							icon={<ArchiveIcon size={14} />}
-							label={meta.archived ? "取消归档" : "归档"}
+							label={meta.archived ? t("取消归档") : t("归档")}
 							onClick={() => {
 								setOpenMenu(undefined);
-								void mutate(
-									() => call(window.moros.sessionsArchiveInTarget(meta.id, !meta.archived, rowTarget.target)),
-									meta.archived ? "已取消归档" : "已归档",
+								void mutate(() =>
+									call(window.moros.sessionsArchiveInTarget(meta.id, !meta.archived, rowTarget.target)),
 								);
 							}}
 						/>
 						<MenuItem
 							icon={<TrashIcon size={14} />}
-							label="删除"
+							label={t("删除")}
 							danger
 							onClick={async () => {
 								setOpenMenu(undefined);
 								const confirmed = await confirm({
-									title: "删除会话",
-									message: `删除会话「${meta.title}」？该操作不可恢复。`,
-									confirmLabel: "删除",
+									title: t("删除会话"),
+									message: t("删除会话「{title}」？该操作不可恢复。", { title: meta.title }),
+									confirmLabel: t("删除"),
 									danger: true,
 								});
 								if (!confirmed) return;
-								void mutate(() => call(window.moros.sessionsDeleteInTarget([meta.id], rowTarget.target)), "会话已删除");
+								void mutate(() => deleteSessions([meta.id], rowTarget.target));
 							}}
 						/>
 						<div className="row-menu-separator" role="separator" />
 						<MenuItem
 							icon={<ListChecksIcon size={14} />}
-							label="批量操作"
+							label={t("批量操作")}
 							onClick={() => {
 								setOpenMenu(undefined);
 								setBatchMode(true);
@@ -330,44 +342,59 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 				<span className="brand-tag">Harness</span>
 			</div>
 
+			{sidebarError !== undefined ? (
+				<div className="sidebar-error inline-notice notice-error" role="alert">
+					<AlertIcon size={13} />
+					<span>{sidebarError}</span>
+					<button
+						type="button"
+						className="icon-button"
+						aria-label={t("关闭错误提示")}
+						onClick={() => setSidebarError(undefined)}
+					>
+						<XIcon size={12} />
+					</button>
+				</div>
+			) : null}
+
 			<div className="side-menu">
 				<button className="row-menu-item" onClick={() => actions.newTask()}>
 					<MessagePlusIcon size={14} />
-					<span>新建任务</span>
+					<span>{t("新建任务")}</span>
 				</button>
 				<button
 					className="row-menu-item"
 					onClick={() => dispatch({ type: "page", page: "settings", settingsSection: "extensions" })}
 				>
 					<PuzzleIcon size={14} />
-					<span>插件·技能·连接器</span>
+					<span>{t("插件·技能·连接器")}</span>
 				</button>
 			</div>
 
 			<div className="sidebar-body">
 				<div className="workspace-head">
-					<span>任务</span>
+					<span>{t("任务")}</span>
 					<button
 						className="group-add"
-						aria-label="在任务中新建任务"
-						data-tooltip="新建任务"
+						aria-label={t("在任务中新建任务")}
+						data-tooltip={t("新建任务")}
 						onClick={() => actions.newTaskInProject(null)}
 					>
 						<MessagePlusIcon size={14} />
 					</button>
 				</div>
 				<div className="task-list">
-					{tasks.length === 0 ? <div className="side-empty">暂无任务</div> : null}
+					{tasks.length === 0 ? <div className="side-empty">{t("暂无任务")}</div> : null}
 					{tasks.map((meta) => sessionRow(meta, { target: { kind: "tasks" }, project: null }, "session"))}
 				</div>
 
 				<div className="workspace-head">
-					<span>项目</span>
+					<span>{t("项目")}</span>
 					<div className="workspace-head-actions">
 						<button
 							className="group-add"
-							aria-label={allProjectsExpanded ? "收起所有项目任务" : "展开所有项目任务"}
-							data-tooltip={allProjectsExpanded ? "收起所有项目任务" : "展开所有项目任务"}
+							aria-label={allProjectsExpanded ? t("收起所有项目任务") : t("展开所有项目任务")}
+							data-tooltip={allProjectsExpanded ? t("收起所有项目任务") : t("展开所有项目任务")}
 							disabled={projects.length === 0}
 							onClick={toggleAllProjects}
 						>
@@ -375,15 +402,15 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 						</button>
 						<button
 							className="group-add"
-							aria-label="添加项目"
-							data-tooltip="添加项目"
+							aria-label={t("添加项目")}
+							data-tooltip={t("添加项目")}
 							onClick={() => void actions.openProjectDialog().catch(report)}
 						>
 							<FolderPlusIcon size={14} />
 						</button>
 					</div>
 				</div>
-				{projects.length === 0 ? <div className="side-empty">暂无项目</div> : null}
+				{projects.length === 0 ? <div className="side-empty">{t("暂无项目")}</div> : null}
 				{projects.map((project) => {
 					const target: WorkspaceTarget = { kind: "project", root: project.root };
 					const projectRef: ProjectRef = { root: project.root, name: project.name };
@@ -404,18 +431,18 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 								</button>
 								<button
 									className="project-add"
-									aria-label={`在 ${project.name} 中新建任务`}
-									data-tooltip="在项目中新建任务"
+									aria-label={t("在 {name} 中新建任务", { name: project.name })}
+									data-tooltip={t("在项目中新建任务")}
 									onClick={() => actions.newTaskInProject(projectRef)}
 								>
 									<MessagePlusIcon size={14} />
 								</button>
 								<button
 									className="row-menu-trigger"
-									aria-label={`${project.name} 操作`}
+									aria-label={t("{name} 操作", { name: project.name })}
 									aria-haspopup="menu"
 									aria-expanded={openMenu === menuKey}
-									data-tooltip="操作"
+									data-tooltip={t("操作")}
 									onPointerDown={(event) => event.stopPropagation()}
 									onClick={(event) => toggleMenu(menuKey, event.currentTarget)}
 								>
@@ -425,7 +452,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 									<RowMenu anchor={menuAnchor}>
 										<MenuItem
 											icon={<FolderOpenIcon size={14} />}
-											label="打开文件夹"
+											label={t("打开文件夹")}
 											onClick={() => {
 												setOpenMenu(undefined);
 												void mutate(() => call(window.moros.openProjectFolder(project.root)));
@@ -433,7 +460,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 										/>
 										<MenuItem
 											icon={copiedRoot === project.root ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
-											label={copiedRoot === project.root ? "已复制" : "复制路径"}
+											label={copiedRoot === project.root ? t("已复制") : t("复制路径")}
 											onClick={() => {
 												void call(window.moros.copyProjectPath(project.root)).then(() => {
 													setCopiedRoot(project.root);
@@ -447,14 +474,14 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 										/>
 										<MenuItem
 											icon={<XIcon size={14} />}
-											label="从侧栏移除"
+											label={t("从侧栏移除")}
 											danger
 											onClick={() => {
 												setOpenMenu(undefined);
 												void mutate(async () => {
 													const recent = await call(window.moros.forgetProject(project.root));
 													dispatch({ type: "recent-projects", projects: recent });
-												}, "已从侧栏移除");
+												});
 											}}
 										/>
 									</RowMenu>
@@ -463,7 +490,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							<div className={`project-tasks ${isExpanded ? "is-expanded" : ""}`}>
 								{/* 内容常驻挂载（折叠时 visibility 隐藏），grid-rows 过渡才有高度动画 */}
 								<div className="project-tasks-inner">
-									{items.length === 0 ? <div className="side-empty">暂无会话</div> : null}
+									{items.length === 0 ? <div className="side-empty">{t("暂无会话")}</div> : null}
 									{items.map((meta) => sessionRow(meta, { target, project: projectRef }, `project:${project.root}`))}
 								</div>
 							</div>
@@ -475,17 +502,17 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 				{batchMode ? (
 					<div className="batch-bar">
 						<label className="batch-select-all">
-							<input type="checkbox" aria-label="全选" checked={allSelected} onChange={toggleAllSelected} />
-							<span>全选</span>
+							<input type="checkbox" aria-label={t("全选")} checked={allSelected} onChange={toggleAllSelected} />
+							<span>{t("全选")}</span>
 						</label>
-						<span className="batch-count">已选 {selectedEntries.length} 项</span>
+						<span className="batch-count">{t("已选 {count} 项", { count: selectedEntries.length })}</span>
 						<div className="batch-actions">
-							<button className="batch-action" data-tooltip="取消批量操作" onClick={exitBatchMode}>
+							<button className="batch-action" data-tooltip={t("取消批量操作")} onClick={exitBatchMode}>
 								<XIcon size={14} />
 							</button>
 							<button
 								className="batch-action"
-								data-tooltip="归档所选"
+								data-tooltip={t("归档所选")}
 								disabled={selectedEntries.length === 0}
 								onClick={() => void runBatchArchive(selectedEntries)}
 							>
@@ -493,7 +520,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							</button>
 							<button
 								className="batch-action is-danger"
-								data-tooltip="删除所选"
+								data-tooltip={t("删除所选")}
 								disabled={selectedEntries.length === 0}
 								onClick={() => void runBatchDelete(selectedEntries)}
 							>
@@ -504,12 +531,12 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 				) : (
 					<button
 						className="settings-button"
-						aria-label="设置"
+						aria-label={t("设置")}
 						disabled={!state.ready}
 						onClick={() => dispatch({ type: "page", page: "settings" })}
 					>
 						<SettingsIcon size={16} />
-						<span>设置</span>
+						<span>{t("设置")}</span>
 					</button>
 				)}
 			</div>
@@ -521,7 +548,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 					onSave={(title) => {
 						const { meta, target } = renaming;
 						setRenaming(undefined);
-						void mutate(() => call(window.moros.sessionsRenameInTarget(meta.id, title, target)), "已重命名");
+						void mutate(() => call(window.moros.sessionsRenameInTarget(meta.id, title, target)));
 					}}
 				/>
 			) : null}
@@ -675,6 +702,7 @@ function InlineRename({
 }): JSX.Element {
 	const [value, setValue] = useState(title);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const t = useT();
 	useEffect(() => {
 		inputRef.current?.focus();
 		inputRef.current?.select();
@@ -686,10 +714,15 @@ function InlineRename({
 	};
 	return createPortal(
 		<div className="modal-backdrop" onClick={onCancel}>
-			<div className="rename-dialog" role="dialog" aria-label="重命名任务" onClick={(event) => event.stopPropagation()}>
+			<div
+				className="rename-dialog"
+				role="dialog"
+				aria-label={t("重命名任务")}
+				onClick={(event) => event.stopPropagation()}
+			>
 				<div className="modal-head">
-					<h2>重命名任务</h2>
-					<button className="icon-button" aria-label="关闭" onClick={onCancel}>
+					<h2>{t("重命名任务")}</h2>
+					<button className="icon-button" aria-label={t("关闭")} onClick={onCancel}>
 						<XIcon size={16} />
 					</button>
 				</div>
@@ -705,10 +738,10 @@ function InlineRename({
 				/>
 				<div className="modal-actions">
 					<button className="ghost-button" onClick={onCancel}>
-						取消
+						{t("取消")}
 					</button>
 					<button className="primary-button" onClick={commit}>
-						保存
+						{t("保存")}
 					</button>
 				</div>
 			</div>

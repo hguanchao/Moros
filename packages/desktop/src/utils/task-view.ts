@@ -7,6 +7,8 @@
  */
 
 /** TODO 条目状态；与 core 的 todo 工具 schema 保持一致（4 态）。 */
+import { t } from "../i18n/index.tsx";
+
 export type TodoStatus = "pending" | "in_progress" | "completed" | "failed";
 
 export interface TodoItem {
@@ -117,13 +119,13 @@ export function formatCompletion(items: readonly TodoItem[]): string {
 	return `${done}/${items.length}`;
 }
 
-/** 状态段中文文案：`进行中 1 · 已完成 2 · 失败 1 · 待办 3`（计数为 0 的段省略）。 */
+/** 状态段文案：`进行中 1 · 已完成 2 · 失败 1 · 待办 3`（计数为 0 的段省略）。 */
 export function formatTodoCounts(counts: TodoCounts): string {
 	const parts: string[] = [];
-	if (counts.running > 0) parts.push(`进行中 ${counts.running}`);
-	if (counts.done > 0) parts.push(`已完成 ${counts.done}`);
-	if (counts.failed > 0) parts.push(`失败 ${counts.failed}`);
-	if (counts.pending > 0) parts.push(`待办 ${counts.pending}`);
+	if (counts.running > 0) parts.push(t("进行中 {count}", { count: counts.running }));
+	if (counts.done > 0) parts.push(t("已完成 {count}", { count: counts.done }));
+	if (counts.failed > 0) parts.push(t("失败 {count}", { count: counts.failed }));
+	if (counts.pending > 0) parts.push(t("待办 {count}", { count: counts.pending }));
 	return parts.join(" · ");
 }
 
@@ -145,12 +147,12 @@ export function subagentGroupCounts(group: SubagentGroup): { running: number; do
 	return { running, done, failed };
 }
 
-/** 子代理计数段中文文案：`运行中 1 · 已完成 2 · 失败 1`。 */
+/** 子代理计数段文案：`运行中 1 · 已完成 2 · 失败 1`。 */
 export function formatSubagentCounts(counts: { running: number; done: number; failed: number }): string {
 	const parts: string[] = [];
-	if (counts.running > 0) parts.push(`运行中 ${counts.running}`);
-	if (counts.done > 0) parts.push(`已完成 ${counts.done}`);
-	if (counts.failed > 0) parts.push(`失败 ${counts.failed}`);
+	if (counts.running > 0) parts.push(t("运行中 {count}", { count: counts.running }));
+	if (counts.done > 0) parts.push(t("已完成 {count}", { count: counts.done }));
+	if (counts.failed > 0) parts.push(t("失败 {count}", { count: counts.failed }));
 	return parts.join(" · ");
 }
 

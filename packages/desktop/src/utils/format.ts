@@ -1,14 +1,16 @@
+import { currentLocale, t } from "../i18n/index.tsx";
+
 /** 会话列表与轨迹里使用的相对时间；超过一周只显示日期。 */
 export function relativeTime(iso: string | undefined): string {
 	if (iso === undefined) return "";
 	const time = Date.parse(iso);
 	if (!Number.isFinite(time)) return "";
 	const delta = Date.now() - time;
-	if (delta < 60_000) return "刚刚";
-	if (delta < 3_600_000) return `${Math.floor(delta / 60_000)} 分钟前`;
-	if (delta < 86_400_000) return `${Math.floor(delta / 3_600_000)} 小时前`;
-	if (delta < 7 * 86_400_000) return `${Math.floor(delta / 86_400_000)} 天前`;
-	return new Date(time).toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
+	if (delta < 60_000) return t("刚刚");
+	if (delta < 3_600_000) return t("{count} 分钟前", { count: Math.floor(delta / 60_000) });
+	if (delta < 86_400_000) return t("{count} 小时前", { count: Math.floor(delta / 3_600_000) });
+	if (delta < 7 * 86_400_000) return t("{count} 天前", { count: Math.floor(delta / 86_400_000) });
+	return new Date(time).toLocaleDateString(currentLocale(), { month: "short", day: "numeric" });
 }
 
 export function formatDuration(ms: number | undefined): string {

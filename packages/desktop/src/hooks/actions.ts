@@ -11,6 +11,7 @@ import type {
 import { call, errorMessage } from "../api/api.ts";
 import { useApp, type Page } from "../store/state.tsx";
 import { workspaceTargetsMatch } from "../utils/workspace.ts";
+import { t } from "../i18n/index.tsx";
 
 let navigationEpoch = 0;
 let sessionRefreshEpoch = 0;
@@ -177,7 +178,7 @@ export function useDesktopActions(): DesktopActions {
 			const context = await call(window.moros.sessionsCreate(input));
 			if (epoch !== navigationEpoch) return undefined;
 			if (!workspaceTargetsMatch(context.project.target, input.target, app?.platform ?? "win32")) {
-				throw new Error("任务的工作目录不一致，请重新发送");
+				throw new Error(t("任务的工作目录不一致，请重新发送"));
 			}
 			dispatch({ type: "session-created", context, generation: draftGeneration });
 			return context;

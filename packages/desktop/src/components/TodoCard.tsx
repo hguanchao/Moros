@@ -10,6 +10,7 @@ import {
 	ClockIcon,
 	ListChecksIcon,
 } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 function statusIcon(status: string): JSX.Element {
 	switch (status) {
@@ -43,6 +44,7 @@ export function TodoItemList({ view }: { readonly view: TodoView }): JSX.Element
  * 有 in_progress 项时默认展开，用户手动折叠后不被重渲染打回。
  */
 export function TodoCard({ view }: { readonly view: TodoView }): JSX.Element {
+	const t = useT();
 	const counts = todoCounts(view.items);
 	const hasActive = counts.running > 0;
 	const defaultOpen = view.collapsed !== true && hasActive;
@@ -63,7 +65,7 @@ export function TodoCard({ view }: { readonly view: TodoView }): JSX.Element {
 				}}
 			>
 				<ListChecksIcon size={13} />
-				<span className="todo-card-title">待办</span>
+				<span className="todo-card-title">{t("待办")}</span>
 				<span className="todo-card-progress">{formatCompletion(view.items)}</span>
 				<span className="todo-card-counts">{formatTodoCounts(counts)}</span>
 				{open ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}

@@ -60,20 +60,21 @@ import {
 import { DESKTOP_COMMANDS } from "../utils/command-list.ts";
 import { runDesktopCommand, splitCommand, type CommandHandlers } from "../utils/command-runner.ts";
 import { InlineCompletion, type CompletionOption, type CompletionTrigger } from "./InlineCompletion.tsx";
+import { useT, t as tr } from "../i18n/index.tsx";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-/** MCP 连接状态的中文标签；连接器没有 detail 时作为说明文字。 */
+/** MCP 连接状态的标签；连接器没有 detail 时作为说明文字。 */
 function mcpStatusLabel(status: "connecting" | "connected" | "unreachable" | "disabled"): string {
 	switch (status) {
 		case "connected":
-			return "已连接";
+			return tr("已连接");
 		case "connecting":
-			return "连接中";
+			return tr("连接中");
 		case "unreachable":
-			return "未连接";
+			return tr("未连接");
 		case "disabled":
-			return "已禁用";
+			return tr("已禁用");
 	}
 }
 
@@ -89,6 +90,7 @@ interface CompletionState {
 /** 输入框与首发/运行控制；信任页由 ChatPage 负责，新任务首次有效发送才创建会话。 */
 export function Composer(): JSX.Element {
 	const { state, dispatch } = useApp();
+	const t = useT();
 	const actions = useDesktopActions();
 	const current = state.current;
 	const project = state.project;
@@ -99,6 +101,7 @@ export function Composer(): JSX.Element {
 	const [showUrlInput, setShowUrlInput] = useState(false);
 	const [imageUrl, setImageUrl] = useState("");
 	const [yoloConfirmOpen, setYoloConfirmOpen] = useState(false);
+	const [submitError, setSubmitError] = useState<string | undefined>(undefined);
 	const editorRef = useRef<ComposerEditorHandle | null>(null);
 	const isSubmitting = useRef(false);
 	// 编辑器 draft：正文 + chip（编辑器是 chip 真相，回写 draft.quotes/mentions/commands）。
@@ -205,10 +208,12 @@ export function Composer(): JSX.Element {
 	}, [completion, setCompletionSafe]);
 
 	const report = (error: unknown): void => {
+		const message = errorMessage(error);
 		if (current !== undefined) {
-			dispatch({ type: "inline-notice", sessionId: current.meta.id, tone: "error", text: errorMessage(error) });
+			dispatch({ type: "inline-notice", sessionId: current.meta.id, tone: "error", text: message });
 		} else {
-			console.error(`[moros] ${errorMessage(error)}`);
+			console.error(`[moros] ${message}`);
+			setSubmitError(message);
 		}
 	};
 
@@ -245,7 +250,17 @@ export function Composer(): JSX.Element {
 	/** 命令处理器：只保留桌面端没有专门 UI 入口的两条命令。 */
 	const commandHandlers: CommandHandlers = {
 		compact: () => {
-			void call(window.moros.sessionsCompact()).catch(report);
+			void call(window.moros.sessionsCompact())
+				.then((result) => {
+					if (!result.degraded || current === undefined) return;
+					dispatch({
+						type: "inline-notice",
+						sessionId: current.meta.id,
+						tone: "warn",
+						text: t("上下文摘要失败，旧消息已被直接丢弃；请检查压缩模型后重试。"),
+					});
+				})
+				.catch(report);
 		},
 		review: (args) => {
 			void call(window.moros.sessionsReview(args)).catch(report);
@@ -292,7 +307,9 @@ export function Composer(): JSX.Element {
 		const revision = state.draftRevision;
 		const imageIds = images.map((image) => image.id);
 		isSubmitting.current = true;
+		setSubmitError(undefined);
 		dispatch({ type: "sending", isSending: true });
+		let activeSession = current;
 		try {
 			// / 命令 chip 在发送时才执行：value 可能带说明（"/review 审查 API"），拆成名与参数。
 			for (const command of commands) {
@@ -331,6 +348,7 @@ export function Composer(): JSX.Element {
 				);
 				if (context === undefined || epoch !== currentNavigationEpoch()) return;
 				session = context.session;
+				activeSession = context.session;
 			}
 			// chip 由编辑器真相同步到 draft，直接全用；text 已是纯正文（不含 chip 显示文字）。
 			const files = await collectInlineFilesFromMentions(mentions);
@@ -344,7 +362,13 @@ export function Composer(): JSX.Element {
 			);
 			dispatch({ type: "draft-sent", generation, revision, imageIds });
 		} catch (error) {
-			report(error);
+			const message = t("发送失败：{message}", { message: errorMessage(error) });
+			if (activeSession !== undefined) {
+				dispatch({ type: "inline-notice", sessionId: activeSession.meta.id, tone: "error", text: message });
+			} else {
+				console.error(`[moros] ${message}`);
+				setSubmitError(message);
+			}
 		} finally {
 			isSubmitting.current = false;
 			dispatch({ type: "sending", isSending: false });
@@ -376,8 +400,8 @@ export function Composer(): JSX.Element {
 				const commandOptions: CompletionOption[] = filterCommands(DESKTOP_COMMANDS, detected.query).map((command) => ({
 					value: command.name,
 					label: `/${command.name}`,
-					description: command.description,
-					group: "命令",
+					description: t(command.description),
+					group: t("命令"),
 					kind: "command",
 				}));
 				let skillOptions: CompletionOption[] = [];
@@ -389,7 +413,7 @@ export function Composer(): JSX.Element {
 						// 展示带 $ 前缀（与 $mention 一致）；value 保持原名供 chip 序列化。
 						label: `$${skill.name}`,
 						description: skill.description || skill.scope,
-						group: "技能",
+						group: t("技能"),
 						kind: "skill",
 					}));
 				} catch {
@@ -407,7 +431,7 @@ export function Composer(): JSX.Element {
 						value: connector.name,
 						label: connector.name,
 						description: connector.description,
-						group: "MCP 连接器",
+						group: t("MCP 连接器"),
 						kind: "mcp",
 					}));
 				} catch {
@@ -573,7 +597,7 @@ export function Composer(): JSX.Element {
 			.flatMap((provider) => provider.models.map((entry) => ({ provider: provider.name, model: entry.id })))
 			.find((entry) => JSON.stringify([entry.provider, entry.model]) === value);
 		if (selected === undefined) {
-			report(new Error("所选模型已不可用，请重新选择"));
+			report(new Error(t("所选模型已不可用，请重新选择")));
 			return;
 		}
 		// 新模型可能不支持当前推理强度（如 Max 遇到只到 High 的模型），钳到最近档位保持与菜单一致
@@ -644,7 +668,10 @@ export function Composer(): JSX.Element {
 			{current !== undefined && current.queued > 0 ? (
 				<div className="queue-bar">
 					<span>
-						已排队 {current.queued} 条{queued[0] === undefined ? "" : ` · ${truncate(queued[0].text, 80)}`}
+						{t("已排队 {count} 条{preview}", {
+							count: current.queued,
+							preview: queued[0] === undefined ? "" : ` · ${truncate(queued[0].text, 80)}`,
+						})}
 					</span>
 					<button
 						className="ghost-button small"
@@ -652,7 +679,7 @@ export function Composer(): JSX.Element {
 							void call(window.moros.chatClearQueue()).catch(report);
 						}}
 					>
-						清空
+						{t("清空")}
 					</button>
 				</div>
 			) : null}
@@ -683,11 +710,11 @@ export function Composer(): JSX.Element {
 							}}
 						/>
 						<button className="ghost-button small" onClick={() => void addImageUrl()}>
-							添加
+							{t("添加")}
 						</button>
 						<button
 							className="icon-button"
-							aria-label="取消"
+							aria-label={t("取消")}
 							onClick={() => {
 								setShowUrlInput(false);
 								setImageUrl("");
@@ -704,13 +731,26 @@ export function Composer(): JSX.Element {
 								<img src={image.dataUrl} alt="" />
 								<button
 									className="attachment-remove"
-									aria-label="移除图片"
+									aria-label={t("移除图片")}
 									onClick={() => dispatch({ type: "draft-image-removed", id: image.id })}
 								>
 									<XIcon size={12} />
 								</button>
 							</div>
 						))}
+					</div>
+				) : null}
+				{submitError !== undefined ? (
+					<div className="inline-notice notice-error" role="alert">
+						<span>{submitError}</span>
+						<button
+							type="button"
+							className="icon-button"
+							aria-label={t("关闭错误提示")}
+							onClick={() => setSubmitError(undefined)}
+						>
+							<XIcon size={12} />
+						</button>
 					</div>
 				) : null}
 				<ComposerEditor
@@ -720,10 +760,10 @@ export function Composer(): JSX.Element {
 					disabled={disabled}
 					placeholder={
 						trustBlocked
-							? "请先确认工作区信任"
+							? t("请先确认工作区信任")
 							: readOnly
-								? "该会话正在另一个窗口中使用，当前为只读"
-								: "描述你的任务，/调用指令，@文件，$技能"
+								? t("该会话正在另一个窗口中使用，当前为只读")
+								: t("描述你的任务，/调用指令，@文件，$技能")
 					}
 					onPasteCapture={handlePaste}
 					onKeyDown={(event) => {
@@ -759,8 +799,8 @@ export function Composer(): JSX.Element {
 						<div className="attach-wrap">
 							<button
 								className="add-button"
-								data-tooltip="添加附件"
-								aria-label="添加附件"
+								data-tooltip={t("添加附件")}
+								aria-label={t("添加附件")}
 								disabled={disabled}
 								onClick={() => setAttachMenu(!attachMenu)}
 							>
@@ -776,7 +816,7 @@ export function Composer(): JSX.Element {
 											}}
 										>
 											<ImageIcon size={15} />
-											图片文件
+											{t("图片文件")}
 										</button>
 										<button
 											onClick={() => {
@@ -785,7 +825,7 @@ export function Composer(): JSX.Element {
 											}}
 										>
 											<LinkIcon size={15} />
-											图片链接
+											{t("图片链接")}
 										</button>
 									</div>
 								</>
@@ -811,8 +851,8 @@ export function Composer(): JSX.Element {
 						/>
 						<button
 							className={`send-button ${stoppable ? "is-stop" : canSend ? "is-ready" : ""}`}
-							data-tooltip={stoppable ? "停止当前回合" : "发送"}
-							aria-label={stoppable ? "停止当前回合" : "发送"}
+							data-tooltip={stoppable ? t("停止当前回合") : t("发送")}
+							aria-label={stoppable ? t("停止当前回合") : t("发送")}
 							disabled={!stoppable && (disabled || isSending || !canSend)}
 							onClick={() => {
 								if (stoppable) {
@@ -830,7 +870,7 @@ export function Composer(): JSX.Element {
 					</div>
 				</div>
 			</div>
-			{dragging ? <div className="drop-hint">松开以添加图片</div> : null}
+			{dragging ? <div className="drop-hint">{t("松开以添加图片")}</div> : null}
 			{yoloConfirmOpen ? (
 				<YoloConfirmModal
 					onCancel={() => setYoloConfirmOpen(false)}
@@ -855,57 +895,58 @@ function YoloConfirmModal({
 	readonly onCancel: () => void;
 	readonly onConfirm: () => void;
 }): JSX.Element {
+	const t = useT();
 	const [acknowledged, setAcknowledged] = useState(false);
 	return createPortal(
 		<div className="modal-backdrop" onClick={onCancel}>
 			<div
 				className="rename-dialog yolo-dialog"
 				role="dialog"
-				aria-label="确认允许完全访问"
+				aria-label={t("确认允许完全访问")}
 				onClick={(event) => event.stopPropagation()}
 			>
 				<div className="modal-head">
-					<h2>启用完全访问模式？</h2>
-					<button className="icon-button" aria-label="关闭" onClick={onCancel}>
+					<h2>{t("启用完全访问模式？")}</h2>
+					<button className="icon-button" aria-label={t("关闭")} onClick={onCancel}>
 						<XIcon size={16} />
 					</button>
 				</div>
 				<p className="yolo-intro">
-					此模式下 Agent 执行操作不再逐条征求确认，仅危险命令仍由策略拦截。请确认你了解以下影响：
+					{t("此模式下 Agent 执行操作不再逐条征求确认，仅危险命令仍由策略拦截。请确认你了解以下影响：")}
 				</p>
 				<ul className="yolo-risk-list">
 					<li>
 						<FolderIcon size={15} />
 						<div>
-							<strong>文件读写</strong>
-							<span>可在工作区内外读取、修改或删除文件</span>
+							<strong>{t("文件读写")}</strong>
+							<span>{t("可在工作区内外读取、修改或删除文件")}</span>
 						</div>
 					</li>
 					<li>
 						<TerminalIcon size={15} />
 						<div>
-							<strong>Shell 命令</strong>
-							<span>可直接执行终端命令、安装依赖、改动系统设置</span>
+							<strong>{t("Shell 命令")}</strong>
+							<span>{t("可直接执行终端命令、安装依赖、改动系统设置")}</span>
 						</div>
 					</li>
 					<li>
 						<GlobeIcon size={15} />
 						<div>
-							<strong>联网与工具</strong>
-							<span>可访问网络、调用已启用的 MCP 工具并向外发送数据</span>
+							<strong>{t("联网与工具")}</strong>
+							<span>{t("可访问网络、调用已启用的 MCP 工具并向外发送数据")}</span>
 						</div>
 					</li>
 				</ul>
 				<label className="discover-check yolo-confirm-check">
 					<input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
-					<span>我已知晓风险，愿意自行承担数据安全责任</span>
+					<span>{t("我已知晓风险，愿意自行承担数据安全责任")}</span>
 				</label>
 				<div className="modal-actions">
 					<button className="ghost-button" onClick={onCancel}>
-						取消
+						{t("取消")}
 					</button>
 					<button className="danger-button" disabled={!acknowledged} onClick={onConfirm}>
-						仍要启用
+						{t("仍要启用")}
 					</button>
 				</div>
 			</div>
@@ -914,15 +955,7 @@ function YoloConfirmModal({
 	);
 }
 
-const EFFORT_OPTIONS: readonly { readonly value: SessionView["effort"]; readonly label: string }[] = [
-	{ value: "off", label: effortText("off") },
-	{ value: "minimal", label: effortText("minimal") },
-	{ value: "low", label: effortText("low") },
-	{ value: "medium", label: effortText("medium") },
-	{ value: "high", label: effortText("high") },
-	{ value: "xhigh", label: effortText("xhigh") },
-	{ value: "max", label: effortText("max") },
-];
+const EFFORT_VALUES: readonly SessionView["effort"][] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /**
  * 模型与推理强度合并菜单：第一级选供应商，第二级选模型与推理强度。
@@ -944,6 +977,7 @@ function ModelEffortPicker({
 	readonly onEffortChange: (value: SessionView["effort"]) => void;
 }): JSX.Element {
 	const { state } = useApp();
+	const t = useT();
 	const [providerName, setProviderName] = useState<string | undefined>();
 	const providers = state.models.providers;
 	const provider = providerName === undefined ? undefined : providers.find((item) => item.name === providerName);
@@ -953,13 +987,13 @@ function ModelEffortPicker({
 			? undefined
 			: providers.find((item) => item.name === model.provider)?.models.find((entry) => entry.id === model.model);
 	// 触发器显示模型名称（无名称回退 ID）；下拉列表里才显示 ID，ID 是供应商间的唯一标识。
-	const modelLabel = model === undefined ? "选择模型" : (selectedEntry?.name ?? model.model);
+	const modelLabel = model === undefined ? t("选择模型") : (selectedEntry?.name ?? model.model);
 	const title =
 		providers.length === 0
-			? "暂无可用供应商，请先在设置中添加"
+			? t("暂无可用供应商，请先在设置中添加")
 			: isDraft
-				? "模型与推理强度（未选择时使用工作区默认）"
-				: "切换当前会话的模型与推理强度，不影响其他会话；新会话使用默认设置";
+				? t("模型与推理强度（未选择时使用工作区默认）")
+				: t("切换当前会话的模型与推理强度，不影响其他会话；新会话使用默认设置");
 
 	useEffect(() => {
 		if (providerName === undefined) return;
@@ -969,7 +1003,7 @@ function ModelEffortPicker({
 	const providerOptions: DropdownOption[] = providers.map((item) => ({
 		value: item.name,
 		label: item.name,
-		group: "供应商",
+		group: t("供应商"),
 		selected: item.name === model?.provider,
 	}));
 
@@ -977,13 +1011,13 @@ function ModelEffortPicker({
 		provider === undefined
 			? []
 			: provider.models.length === 0
-				? [{ value: "__no_models__", label: "该供应商暂无模型", group: "模型", disabled: true }]
+				? [{ value: "__no_models__", label: t("该供应商暂无模型"), group: t("模型"), disabled: true }]
 				: provider.models.map((entry) => {
 						const value = JSON.stringify([provider.name, entry.id]);
 						return {
 							value,
 							label: entry.id,
-							group: "模型",
+							group: t("模型"),
 							selected: value === selectedValue,
 						};
 					});
@@ -997,14 +1031,14 @@ function ModelEffortPicker({
 			: selectedEntry.reasoning === false
 				? ["off"]
 				: selectedEntry.reasoningEfforts === undefined
-					? EFFORT_OPTIONS.map((option) => option.value)
+					? EFFORT_VALUES
 					: selectedEntry.reasoningEfforts.length === 0
 						? ["off"]
 						: selectedEntry.reasoningEfforts;
 	const effortOptions: DropdownOption[] = effortValues.map((value) => ({
 		value,
 		label: effortLabel(value),
-		group: "推理强度",
+		group: t("推理强度"),
 		selected: value === effort,
 	}));
 
@@ -1020,12 +1054,12 @@ function ModelEffortPicker({
 				providers.length === 0 ? (
 					<div className="dropdown-empty">
 						<PlugIcon size={18} />
-						<span className="dropdown-empty-title">暂无可用供应商</span>
-						<span>请先在设置中添加供应商与模型</span>
+						<span className="dropdown-empty-title">{t("暂无可用供应商")}</span>
+						<span>{t("请先在设置中添加供应商与模型")}</span>
 					</div>
 				) : undefined
 			}
-			keepOpenOnSelect={(value) => !EFFORT_OPTIONS.some((option) => option.value === value)}
+			keepOpenOnSelect={(value) => !EFFORT_VALUES.some((effortValue) => effortValue === value)}
 			onOpenChange={(open) => {
 				if (!open) setProviderName(undefined);
 			}}
@@ -1034,7 +1068,7 @@ function ModelEffortPicker({
 					<button
 						type="button"
 						className="dropdown-menu-back"
-						data-tooltip="返回供应商列表"
+						data-tooltip={t("返回供应商列表")}
 						onClick={() => setProviderName(undefined)}
 					>
 						<ChevronLeftIcon size={13} />
@@ -1044,7 +1078,7 @@ function ModelEffortPicker({
 			}
 			trigger={
 				model === undefined ? (
-					<span>选择模型 · 推理</span>
+					<span>{t("选择模型 · 推理")}</span>
 				) : (
 					<>
 						<span className="model-picker-model">{modelLabel}</span>
@@ -1060,7 +1094,7 @@ function ModelEffortPicker({
 					setProviderName(value);
 					return;
 				}
-				if (EFFORT_OPTIONS.some((option) => option.value === value)) {
+				if (EFFORT_VALUES.some((effortValue) => effortValue === value)) {
 					onEffortChange(value as SessionView["effort"]);
 					return;
 				}
@@ -1085,38 +1119,39 @@ function ApprovalPicker({
 	readonly onChange: (value: SessionView["approval"]) => void;
 	readonly onSelectPlan: () => void;
 }): JSX.Element {
+	const t = useT();
 	return (
 		<Dropdown
 			className={`permission ${plan ? "is-plan" : `is-${approval}`}`}
 			variant="inline"
-			tooltip="权限模式（仅本会话，不回写配置）"
+			tooltip={t("权限模式（仅本会话，不回写配置）")}
 			disabled={disabled}
 			value={plan ? "plan" : approval}
 			options={[
 				{
 					value: "ask",
-					label: "每次询问",
-					description: "每次操作前都询问你",
+					label: t("每次询问"),
+					description: t("每次操作前都询问你"),
 					icon: <PointerIcon size={14} />,
 				},
 				{
 					value: "auto",
-					label: "自动批准",
-					description: "低中风险自动放行高风险先审查",
+					label: t("自动批准"),
+					description: t("低中风险自动放行高风险先审查"),
 					icon: <ShieldCheckIcon size={14} />,
 				},
 				{
 					value: "yolo",
-					label: "完全访问",
-					description: "不再询问但危险命令仍会被拦截",
+					label: t("完全访问"),
+					description: t("不再询问但危险命令仍会被拦截"),
 					icon: <ShieldAlertIcon size={14} />,
 				},
 			]}
 			actions={[
 				{
-					label: "计划模式",
+					label: t("计划模式"),
 					value: "plan",
-					description: "只探索并提交计划不修改文件",
+					description: t("只探索并提交计划不修改文件"),
 					icon: <LightbulbIcon size={14} />,
 					selected: plan,
 					disabled: planDisabled,
@@ -1126,7 +1161,7 @@ function ApprovalPicker({
 			trigger={
 				<>
 					{plan ? <LightbulbIcon size={16} /> : approvalIcon(approval)}
-					<span>{plan ? "计划模式" : approvalLabel(approval)}</span>
+					<span>{plan ? t("计划模式") : approvalLabel(approval)}</span>
 				</>
 			}
 			onChange={(value) => onChange(value as SessionView["approval"])}
@@ -1135,9 +1170,9 @@ function ApprovalPicker({
 }
 
 function approvalLabel(mode: SessionView["approval"]): string {
-	if (mode === "ask") return "每次询问";
-	if (mode === "auto") return "自动批准";
-	return "完全访问";
+	if (mode === "ask") return tr("每次询问");
+	if (mode === "auto") return tr("自动批准");
+	return tr("完全访问");
 }
 
 function approvalIcon(mode: SessionView["approval"]): JSX.Element {

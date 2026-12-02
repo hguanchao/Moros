@@ -43,6 +43,7 @@ import { TodoCard } from "./TodoCard.tsx";
 import { SubagentGroupView } from "./SubagentGroupView.tsx";
 import { TurnChangesCard } from "./TurnChangesCard.tsx";
 import type { InlineNotice, SubagentProgressView } from "../store/state.tsx";
+import { t as tr } from "../i18n/index.tsx";
 
 export interface ToolBlock {
 	kind: "tool";
@@ -131,6 +132,17 @@ export interface TurnView {
 /** 推理内容是否含实质文本：排除供应商在结束时回传的纯空白占位（如单个空格）。 */
 function hasReasoningText(value: string | undefined): boolean {
 	return value !== undefined && value.trim().length > 0;
+}
+
+/** 三段式打字动画：等待首 token 与流式输出共用。 */
+function TypingDots(): JSX.Element {
+	return (
+		<span className="typing-dots" aria-hidden="true">
+			<span />
+			<span />
+			<span />
+		</span>
+	);
 }
 
 /**
@@ -319,7 +331,10 @@ export function buildTimelineBase(events: readonly EventRecord[]): readonly Turn
 				ensureCurrent().blocks.push({
 					kind: "notice",
 					tone: "info",
-					text: `上下文已压缩（事件 ${event.payload.fromSeq}–${event.payload.toSeq}）`,
+					text: tr("上下文已压缩（事件 {from}–{to}）", {
+						from: event.payload.fromSeq,
+						to: event.payload.toSeq,
+					}),
 				});
 				break;
 			}
@@ -327,7 +342,10 @@ export function buildTimelineBase(events: readonly EventRecord[]): readonly Turn
 				ensureCurrent().blocks.push({
 					kind: "notice",
 					tone: "info",
-					text: `已回滚 ${event.payload.scope === "step" ? "最近一步" : "整任务"}：${event.payload.files.map(displayPath).join(", ") || "无文件"}`,
+					text: tr("已回滚 {scope}：{files}", {
+						scope: event.payload.scope === "step" ? tr("最近一步") : tr("整任务"),
+						files: event.payload.files.map(displayPath).join(", ") || tr("无文件"),
+					}),
 				});
 				break;
 			}
@@ -336,7 +354,7 @@ export function buildTimelineBase(events: readonly EventRecord[]): readonly Turn
 				ensureCurrent().blocks.push({
 					kind: "notice",
 					tone: "info",
-					text: event.type === "breakpoint.paused" ? "任务已暂停" : "任务已继续",
+					text: event.type === "breakpoint.paused" ? tr("任务已暂停") : tr("任务已继续"),
 				});
 				break;
 			}
@@ -344,22 +362,28 @@ export function buildTimelineBase(events: readonly EventRecord[]): readonly Turn
 				ensureCurrent().blocks.push({
 					kind: "notice",
 					tone: "error",
-					text: event.payload.message ?? event.payload.command ?? event.payload.kind ?? "请求被策略拦截",
+					text: event.payload.message ?? event.payload.command ?? event.payload.kind ?? tr("请求被策略拦截"),
 				});
 				break;
 			}
 			case "error": {
+				const label =
+					event.payload.kind === "llm"
+						? tr("模型请求失败")
+						: event.payload.kind === "compaction"
+							? tr("上下文压缩失败")
+							: tr("运行失败");
 				ensureCurrent().blocks.push({
 					kind: "notice",
 					tone: "error",
-					text: event.payload.message,
+					text: tr("{label}：{message}", { label, message: event.payload.message }),
 				});
 				break;
 			}
 			case "model.changed": {
 				const divider: DividerBlock = {
 					kind: "divider",
-					text: `模型已从 ${event.payload.from} 更改为 ${event.payload.to}`,
+					text: tr("模型已从 {from} 更改为 {to}", { from: event.payload.from, to: event.payload.to }),
 				};
 				if (event.payload.appliesNextTurn) {
 					// 运行中切换：延后到下一轮，连续切换只保留最后一条。
@@ -554,7 +578,7 @@ export function Transcript({
 								{turn.imageAttachments !== undefined && turn.imageAttachments.length > 0 ? (
 									<MessageImages sessionId={sessionId} images={turn.imageAttachments} />
 								) : turn.images > 0 ? (
-									<span className="image-count">{turn.images} 张图片</span>
+									<span className="image-count">{tr("{count} 张图片", { count: turn.images })}</span>
 								) : null}
 								{turn.prompt}
 							</div>
@@ -742,10 +766,12 @@ function BlockList({
 						<details className="thinking" key={`think-${key++}`}>
 							<summary>
 								<SparklesIcon size={13} />
-								<span>推理过程</span>
+								<span>{tr("推理过程")}</span>
 								<ChevronDownIcon size={13} />
 							</summary>
-							<div className="thinking-text">{block.reasoning}</div>
+							<div className="thinking-text">
+								<Markdown text={block.reasoning ?? ""} />
+							</div>
 						</details>,
 					);
 				}
@@ -791,14 +817,17 @@ function BlockList({
 								}}
 							>
 								<summary>
-									<SparklesIcon size={13} className="thinking-live-icon" />
-									<span className="thinking-live-label">推理过程</span>
+									<SparklesIcon size={13} />
+									<span>{tr("推理过程")}</span>
 									<ChevronDownIcon size={13} />
 								</summary>
-								<div className="thinking-text">{block.reasoning}</div>
+								<div className="thinking-text">
+									<Markdown text={block.reasoning ?? ""} />
+								</div>
 							</details>
 						) : null}
-						{block.text.length > 0 ? <Markdown text={block.text} className="is-streaming" /> : null}
+						{block.text.length > 0 ? <Markdown text={block.text} /> : null}
+						<TypingDots />
 					</div>,
 				);
 				break;
@@ -868,8 +897,8 @@ function BlockList({
 	if (runningHint && !hasLive && !toolRunning) {
 		rendered.push(
 			<div className="turn-hint" key="running-hint">
-				<span className="spinner small" />
-				<span>正在推理…</span>
+				<span>{tr("正在推理")}</span>
+				<TypingDots />
 			</div>,
 		);
 	}
@@ -904,12 +933,12 @@ function BlockList({
 	);
 }
 
-/** 中文时长：1m 59s -> "1分59秒"，不足 1 分钟显示秒。 */
+/** 时长：1m 59s -> 当前语言的「1 分 59 秒」，不足 1 分钟显示秒。 */
 function formatWorkDuration(ms: number | undefined): string {
-	if (ms === undefined || ms < 1_000) return "刚刚";
+	if (ms === undefined || ms < 1_000) return tr("刚刚");
 	const seconds = Math.round(ms / 1_000);
-	if (seconds < 60) return `${seconds}秒`;
-	return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+	if (seconds < 60) return tr("{seconds}秒", { seconds });
+	return tr("{minutes}分{seconds}秒", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
 }
 
 /**
@@ -931,8 +960,8 @@ function TurnTrail({
 	const names = tools.map((tool) => tool.name);
 	const toolsSummary = describeToolGroup(names, false);
 	const label = toolsSummary
-		? `已工作 ${formatWorkDuration(durationMs)} · ${toolsSummary}`
-		: `已工作 ${formatWorkDuration(durationMs)}`;
+		? tr("已工作 {duration} · {tools}", { duration: formatWorkDuration(durationMs), tools: toolsSummary })
+		: tr("已工作 {duration}", { duration: formatWorkDuration(durationMs) });
 	return (
 		<div className={`turn-trail ${expanded ? "is-open" : ""}`}>
 			<button className="turn-trail-head" onClick={() => setOpen(!open)}>
@@ -971,11 +1000,11 @@ function ToolGroup({
 		>
 			<button className={`tool-group-head ${hasError ? "has-error" : ""}`} onClick={() => setOpen(!open)}>
 				<span className="tool-state">
-					<CheckIcon size={13} className="state-done" />
+					{hasError ? <AlertIcon size={13} className="state-done" /> : <CheckIcon size={13} className="state-done" />}
 					{hasRunning ? <span className="spinner small state-running" /> : null}
 				</span>
 				<span>{label}</span>
-				{hasError ? <span className="tool-error-count">有失败</span> : null}
+				{hasError ? <span className="tool-error-count">{tr("有失败")}</span> : null}
 				{open ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
 			</button>
 			{open ? (
@@ -1019,7 +1048,7 @@ function ToolRow({
 		<div className={`tool-row status-${status}`}>
 			<button className="tool-row-main" onClick={() => setOpen(!open)}>
 				<span className="tool-icon">{iconForTool(block.name)}</span>
-				<span className="tool-name">{block.subagent === undefined ? toolVerb(block.name) : "子任务"}</span>
+				<span className="tool-name">{block.subagent === undefined ? toolVerb(block.name) : tr("子任务")}</span>
 				{policy.showSummary ? <span className="tool-detail">{detail}</span> : null}
 				{policy.showRawEvent ? <span className="tool-raw-id">{block.callId}</span> : null}
 				{status === "running" ? <span className="spinner small" /> : null}
@@ -1034,7 +1063,10 @@ function ToolRow({
 					<span>{block.subagent.task}</span>
 					{block.subagent.steps !== undefined ? (
 						<small>
-							{block.subagent.steps} 步 · {block.subagent.totalTokens ?? 0} tokens
+							{tr("{steps} 步 · {tokens} tokens", {
+								steps: block.subagent.steps,
+								tokens: block.subagent.totalTokens ?? 0,
+							})}
 						</small>
 					) : null}
 				</div>
@@ -1043,11 +1075,11 @@ function ToolRow({
 			<div className={`tool-detail-wrap ${open ? "is-open" : ""}`}>
 				<div className="tool-detail-panel">
 					<div className="tool-detail-panel-inner">
-						<div className="detail-label">参数</div>
+						<div className="detail-label">{tr("参数")}</div>
 						<pre>{formatArgs(block.args)}</pre>
 						{result !== undefined ? (
 							<>
-								<div className="detail-label">{block.isError === true ? "错误" : "结果"}</div>
+								<div className="detail-label">{block.isError === true ? tr("错误") : tr("结果")}</div>
 								<pre ref={resultRef} className={block.isError === true ? "is-error" : ""}>
 									{truncateText(result, 6_000)}
 								</pre>
@@ -1077,23 +1109,23 @@ function PlanCard({
 	const lines = plan.split("\n");
 	const headingIndex = lines.findIndex((line) => line.trim().length > 0);
 	const hasHeading = headingIndex >= 0 && /^#\s+/.test(lines[headingIndex] ?? "");
-	const heading = hasHeading ? (lines[headingIndex] ?? "").replace(/^#\s+/, "").trim() : "实施计划";
+	const heading = hasHeading ? (lines[headingIndex] ?? "").replace(/^#\s+/, "").trim() : tr("实施计划");
 	const body = hasHeading ? lines.slice(headingIndex + 1).join("\n") : plan;
 	return (
 		<div className="plan-card">
 			<div className="plan-head">
 				<SparklesIcon size={15} />
 				<span className="plan-title">{heading}</span>
-				{planning ? <span className="pill">计划模式</span> : null}
+				{planning ? <span className="pill">{tr("计划模式")}</span> : null}
 			</div>
 			<Markdown text={body.trim()} />
 			{planning ? (
 				<div className="plan-actions">
 					<button className="primary-button" disabled={running} onClick={() => onApprove(plan)}>
-						批准并实施
+						{tr("批准并实施")}
 					</button>
 					<button className="ghost-button" onClick={onRevise}>
-						继续修改
+						{tr("继续修改")}
 					</button>
 				</div>
 			) : null}
@@ -1102,7 +1134,7 @@ function PlanCard({
 }
 
 function BranchMeta(): JSX.Element {
-	return <span className="branch-meta">子代理</span>;
+	return <span className="branch-meta">{tr("子代理")}</span>;
 }
 
 function iconForTool(name: string): JSX.Element {
@@ -1121,7 +1153,7 @@ function describeTool(block: ToolBlock): string {
 	const command = stringField(args, "command");
 	const pattern = stringField(args, "pattern");
 	const task = stringField(args, "task");
-	if (block.name === "plan") return "提交计划";
+	if (block.name === "plan") return tr("提交计划");
 	if (command !== undefined) return firstLine(command, 120);
 	if (path !== undefined) return path;
 	if (pattern !== undefined) return pattern;
@@ -1131,9 +1163,9 @@ function describeTool(block: ToolBlock): string {
 }
 
 function opLabel(op: "create" | "modify" | "delete"): string {
-	if (op === "create") return "新建";
-	if (op === "delete") return "删除";
-	return "修改";
+	if (op === "create") return tr("新建");
+	if (op === "delete") return tr("删除");
+	return tr("修改");
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -1202,9 +1234,9 @@ function MessageImages({
 				return (
 					<div className="message-image" key={image.attachmentId}>
 						{dataUrl === undefined || dataUrl === null ? (
-							<span className="image-count">{dataUrl === null ? "图片不可用" : "图片加载中…"}</span>
+							<span className="image-count">{dataUrl === null ? tr("图片不可用") : tr("图片加载中…")}</span>
 						) : (
-							<img src={dataUrl} alt="用户附加的图片" />
+							<img src={dataUrl} alt={tr("用户附加的图片")} />
 						)}
 					</div>
 				);
@@ -1246,8 +1278,8 @@ function UserMessageActions({
 			<button
 				type="button"
 				className="icon-button"
-				aria-label="复制用户消息"
-				data-tooltip={copied ? "已复制" : "复制"}
+				aria-label={tr("复制用户消息")}
+				data-tooltip={copied ? tr("已复制") : tr("复制")}
 				onClick={copy}
 			>
 				{copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
@@ -1256,8 +1288,8 @@ function UserMessageActions({
 				<button
 					type="button"
 					className="icon-button"
-					aria-label="编辑用户消息"
-					data-tooltip="编辑"
+					aria-label={tr("编辑用户消息")}
+					data-tooltip={tr("编辑")}
 					onClick={() => onEdit(text)}
 				>
 					<PencilIcon size={13} />

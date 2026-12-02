@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type JSX } from "react";
 import { currentTaskText, formatCompletion, todoCounts, type TodoView } from "../utils/task-view.ts";
 import { ChevronDownIcon, ChevronRightIcon, ListChecksIcon } from "./Icons.tsx";
 import { TodoItemList } from "./TodoCard.tsx";
+import { useT } from "../i18n/index.tsx";
 
 /**
  * 当前未收尾任务列表的常驻面板（输入框上方）。
@@ -16,6 +17,7 @@ export function TodoPanel({
 	/** 会话是否正在运行（决定是否显示动态提示）。 */
 	readonly running: boolean;
 }): JSX.Element | null {
+	const t = useT();
 	const counts = view === undefined ? undefined : todoCounts(view.items);
 	const hasActive = counts === undefined ? false : counts.running > 0;
 	const defaultOpen = view?.collapsed !== true && hasActive;
@@ -39,11 +41,11 @@ export function TodoPanel({
 				}}
 			>
 				<ListChecksIcon size={13} />
-				<span>待办 {formatCompletion(view.items)}</span>
+				<span>{t("待办 {progress}", { progress: formatCompletion(view.items) })}</span>
 				{active === undefined ? null : (
 					<>
 						<span className="todo-panel-sep">·</span>
-						<span className="todo-panel-active">正在实现 {active}</span>
+						<span className="todo-panel-active">{t("正在实现 {task}", { task: active })}</span>
 					</>
 				)}
 				{running && hasActive ? <span className="spinner small" /> : null}

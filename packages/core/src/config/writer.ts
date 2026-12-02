@@ -203,6 +203,7 @@ const SECTION_KEYS = {
 	},
 	ui: {
 		theme: ["theme"],
+		language: ["language"],
 		notify: ["notify"],
 		fontSize: ["fontSize", "font_size"],
 		workStepDetail: ["workStepDetail", "work_step_detail"],
@@ -404,6 +405,7 @@ const SECTION_CANONICAL: Readonly<Record<SectionName, Readonly<Record<string, st
 	compaction: { compactAt: "compact_at", keepRecent: "keep_recent", summaryTimeoutSec: "summary_timeout_sec" },
 	ui: {
 		theme: "theme",
+		language: "language",
 		notify: "notify",
 		fontSize: "font_size",
 		workStepDetail: "work_step_detail",

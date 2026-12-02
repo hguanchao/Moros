@@ -155,3 +155,24 @@ describe("模型输入类型与能力", () => {
 		expect(model.reasoningEffort).toBe("high");
 	});
 });
+
+describe("界面语言配置", () => {
+	it("缺省为 auto，并接受三种档位", () => {
+		expect(parseConfig({}).config.ui.language).toBe("auto");
+		expect(parseConfig({ ui: { language: "en" } }).config.ui.language).toBe("en");
+		expect(parseConfig({ ui: { language: "zh-CN" } }).config.ui.language).toBe("zh-CN");
+	});
+
+	it("写入后读回生效，不按未知键剥离", async () => {
+		const home = await mkdtemp(join(tmpdir(), "moros-language-"));
+		try {
+			await writeSettings(home, { ui: { language: "en" } });
+			const snapshot = await readSettings(home);
+
+			expect(snapshot.config.ui.language).toBe("en");
+			expect(snapshot.skipped).toEqual([]);
+		} finally {
+			await rm(home, { recursive: true, force: true });
+		}
+	});
+});

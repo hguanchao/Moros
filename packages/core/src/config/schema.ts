@@ -90,6 +90,8 @@ const ConfigSchema = z.object({
 	ui: z
 		.object({
 			theme: z.enum(["auto", "light", "dark"]).default("auto"),
+			/** 界面语言：auto 跟随系统；zh-CN 简体中文；en English。 */
+			language: z.enum(["auto", "zh-CN", "en"]).default("auto"),
 			notify: z.enum(["auto", "bell", "desktop", "off"]).default("auto"),
 			/** 界面文字基准字号（px）；图标与布局尺寸不受影响。 */
 			fontSize: z.number().int().min(12).max(20).default(14),
@@ -113,6 +115,7 @@ const ConfigSchema = z.object({
 		})
 		.default({
 			theme: "auto",
+			language: "auto",
 			notify: "auto",
 			fontSize: 14,
 			workStepDetail: "standard",
@@ -269,6 +272,7 @@ export function parseConfig(
 			"ui",
 			[
 				"theme",
+				"language",
 				"notify",
 				"fontSize",
 				"workStepDetail",

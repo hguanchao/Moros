@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import { SearchIcon, XIcon } from "./Icons.tsx";
+import { useT, t as tr } from "../i18n/index.tsx";
 
 /** 一条搜索结果；turnKey 对应 Transcript 中 .turn 的 id（turn-<user.input seq>）。 */
 export interface ConversationSearchHit {
@@ -18,26 +19,26 @@ export interface ConversationSearchHit {
 function searchable(event: EventRecord): { text: string; kind: string } | undefined {
 	switch (event.type) {
 		case "user.input":
-			return { text: event.payload.text, kind: "用户" };
+			return { text: event.payload.text, kind: tr("用户") };
 		case "llm.response":
 			return {
 				text: `${event.payload.text}\n${event.payload.reasoning ?? ""}`.trim(),
-				kind: "助手",
+				kind: tr("助手"),
 			};
 		case "tool.call":
-			return { text: `${event.payload.tool} ${safeString(event.payload.args)}`, kind: "工具" };
+			return { text: `${event.payload.tool} ${safeString(event.payload.args)}`, kind: tr("工具") };
 		case "tool.result":
-			return { text: `${event.payload.tool} ${event.payload.result}`, kind: "工具结果" };
+			return { text: `${event.payload.tool} ${event.payload.result}`, kind: tr("工具结果") };
 		case "error":
-			return { text: `${event.payload.kind} ${event.payload.message}`, kind: "错误" };
+			return { text: `${event.payload.kind} ${event.payload.message}`, kind: tr("错误") };
 		case "file.changed":
-			return { text: `${event.payload.op} ${event.payload.path}`, kind: "文件" };
+			return { text: `${event.payload.op} ${event.payload.path}`, kind: tr("文件") };
 		case "model.changed":
-			return { text: `模型 ${event.payload.from} → ${event.payload.to}`, kind: "模型" };
+			return { text: tr("模型 {from} → {to}", { from: event.payload.from, to: event.payload.to }), kind: tr("模型") };
 		case "limit.blocked":
 			return {
-				text: event.payload.message ?? event.payload.command ?? event.payload.kind ?? "请求被拦截",
-				kind: "拦截",
+				text: event.payload.message ?? event.payload.command ?? event.payload.kind ?? tr("请求被拦截"),
+				kind: tr("拦截"),
 			};
 		default:
 			return undefined;
@@ -116,9 +117,10 @@ export function ConversationSearch({
 	readonly onJump: (turnKey: string) => void;
 	readonly onClose: () => void;
 }): JSX.Element {
+	const t = useT();
 	const inputRef = useRef<HTMLInputElement>(null);
 	useEffect(() => inputRef.current?.focus(), []);
-	const hits = useMemo(() => searchEvents(events, query), [events, query]);
+	const hits = useMemo(() => searchEvents(events, query), [events, query, t]);
 
 	return (
 		<div className="conversation-search">
@@ -127,21 +129,21 @@ export function ConversationSearch({
 				<input
 					ref={inputRef}
 					value={query}
-					placeholder="搜索本会话对话内容"
+					placeholder={t("搜索本会话对话内容")}
 					onChange={(event) => onQueryChange(event.target.value)}
 					onKeyDown={(event) => {
 						if (event.key === "Escape") onClose();
 						if (event.key === "Enter" && hits.length > 0) onJump(hits[0]!.turnKey);
 					}}
 				/>
-				<button className="icon-button" aria-label="关闭搜索" data-tooltip="关闭搜索" onClick={onClose}>
+				<button className="icon-button" aria-label={t("关闭搜索")} data-tooltip={t("关闭搜索")} onClick={onClose}>
 					<XIcon size={13} />
 				</button>
 			</div>
 			{query.trim().length === 0 ? (
-				<div className="conv-search-hint">输入关键词搜索本会话的对话内容</div>
+				<div className="conv-search-hint">{t("输入关键词搜索本会话的对话内容")}</div>
 			) : hits.length === 0 ? (
-				<div className="conv-search-hint">无匹配</div>
+				<div className="conv-search-hint">{t("无匹配")}</div>
 			) : (
 				<div className="conv-search-results">
 					{hits.map((hit) => (

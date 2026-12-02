@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { XIcon } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 /** 确认弹窗请求：标题 + 正文 + 确认按钮文案；danger 时确认按钮为危险样式。 */
 export interface ConfirmRequest {
@@ -23,6 +24,7 @@ const ConfirmContext = createContext<ConfirmContextValue | undefined>(undefined)
  * `confirm()` 返回 Promise<boolean>——确认 true，取消/关闭/Esc false；未决期间再次调用时前者按取消结算。
  */
 export function ConfirmProvider({ children }: { readonly children: ReactNode }): JSX.Element {
+	const t = useT();
 	const [request, setRequest] = useState<ConfirmRequest | undefined>(undefined);
 	const resolver = useRef<((confirmed: boolean) => void) | undefined>(undefined);
 
@@ -63,21 +65,21 @@ export function ConfirmProvider({ children }: { readonly children: ReactNode }):
 					>
 						<div className="modal-head">
 							<h2>{request.title}</h2>
-							<button className="icon-button" aria-label="关闭" onClick={() => settle(false)}>
+							<button className="icon-button" aria-label={t("关闭")} onClick={() => settle(false)}>
 								<XIcon size={16} />
 							</button>
 						</div>
 						<p className="confirm-message">{request.message}</p>
 						<div className="modal-actions">
 							<button className="ghost-button" onClick={() => settle(false)}>
-								取消
+								{t("取消")}
 							</button>
 							<button
 								className={request.danger === true ? "danger-button" : "primary-button"}
 								autoFocus
 								onClick={() => settle(true)}
 							>
-								{request.confirmLabel ?? "确定"}
+								{request.confirmLabel ?? t("确定")}
 							</button>
 						</div>
 					</div>

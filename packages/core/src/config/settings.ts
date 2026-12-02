@@ -84,6 +84,7 @@ export const SettingsPatchSchema = z
 		ui: z
 			.object({
 				theme: z.enum(["auto", "light", "dark"]).optional(),
+				language: z.enum(["auto", "zh-CN", "en"]).optional(),
 				notify: z.enum(["auto", "bell", "desktop", "off"]).optional(),
 				fontSize: z.number().int().min(12).max(20).optional(),
 				workStepDetail: z.enum(["minimal", "standard", "detailed", "full"]).optional(),

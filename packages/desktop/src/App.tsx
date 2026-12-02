@@ -12,6 +12,7 @@ import { Sidebar } from "./components/Sidebar.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { TooltipHost } from "./components/Tooltip.tsx";
 import { useApp, type Action } from "./store/state.tsx";
+import { useT, t as tr } from "./i18n/index.tsx";
 import { clampSidebarToViewport } from "./utils/layout.ts";
 
 const isMac = navigator.platform.toLowerCase().includes("mac");
@@ -42,7 +43,8 @@ export function App(): JSX.Element {
 					await actions.hydrate(app.project.session, epoch);
 				}
 			} catch (error) {
-				if (!cancelled) dispatch({ type: "error", message: errorMessage(error) });
+				if (!cancelled)
+					dispatch({ type: "error", message: tr("无法加载工作区：{message}", { message: errorMessage(error) }) });
 			}
 		})();
 		return () => {
@@ -142,6 +144,7 @@ export function App(): JSX.Element {
 				if (!state.ready) return;
 				void actions.openProjectDialog().catch((error: unknown) => {
 					console.error(`[moros] 打开项目失败：${errorMessage(error)}`);
+					dispatch({ type: "error", message: tr("打开项目失败：{message}", { message: errorMessage(error) }) });
 				});
 				return;
 			}
@@ -194,6 +197,7 @@ function SidebarResizeHandle({
 	readonly width: number;
 	readonly dispatch: Dispatch<Action>;
 }): JSX.Element {
+	const t = useT();
 	const [dragging, setDragging] = useState(false);
 	const startX = useRef(0);
 	const startWidth = useRef(width);
@@ -235,7 +239,7 @@ function SidebarResizeHandle({
 			className={`sidebar-resize-handle ${dragging ? "is-dragging" : ""}`}
 			role="separator"
 			aria-orientation="vertical"
-			aria-label="调整侧栏宽度"
+			aria-label={t("调整侧栏宽度")}
 			onPointerDown={onPointerDown}
 			onPointerMove={onPointerMove}
 			onPointerUp={finish}

@@ -78,6 +78,7 @@ import {
 	type WorkspaceTarget,
 	type WorkspaceTrustView,
 } from "../shared/contract.ts";
+import { describeUserError } from "../shared/errors.ts";
 import { checkoutGitBranch, listGitBranches } from "./_git.ts";
 import {
 	DesktopWorkspaceError,
@@ -164,6 +165,8 @@ export class DesktopHost {
 
 	#core: Core | undefined;
 	#projectRoot: string | undefined;
+	/** 最近一次读取到的界面语言偏好；供原生对话框等主进程文案使用。 */
+	#languageChoice: "auto" | "zh-CN" | "en" = "auto";
 	#current: Session | undefined;
 	#sessions = new Map<string, Session>();
 	#subscriptions = new Map<string, { readonly session: Session; readonly unsubscribe: () => void }>();
@@ -269,7 +272,7 @@ export class DesktopHost {
 	async openProjectDialog(): Promise<ProjectSnapshot | null> {
 		const window = this.#getWindow();
 		const result = await showOpenDialog(window, {
-			title: "打开项目",
+			title: (await this.#english()) ? "Open project" : "打开项目",
 			properties: ["openDirectory"],
 		});
 		if (result.canceled || result.filePaths.length === 0) return null;
@@ -290,7 +293,7 @@ export class DesktopHost {
 	 */
 	async selectProjectDialog(): Promise<ProjectSelection | null> {
 		const result = await showOpenDialog(this.#getWindow(), {
-			title: "选择项目",
+			title: (await this.#english()) ? "Choose project" : "选择项目",
 			properties: ["openDirectory"],
 		});
 		const input = result.filePaths[0];
@@ -310,7 +313,7 @@ export class DesktopHost {
 	async createProjectDialog(name: string): Promise<ProjectSelection | null> {
 		validateProjectName(name);
 		const result = await showOpenDialog(this.#getWindow(), {
-			title: "选择新项目的父目录",
+			title: (await this.#english()) ? "Choose parent folder for the new project" : "选择新项目的父目录",
 			properties: ["openDirectory"],
 		});
 		const parent = result.filePaths[0];
@@ -777,7 +780,7 @@ export class DesktopHost {
 		const session = await this.#sessionFor(id);
 		const window = this.#getWindow();
 		const result = await showSaveDialog(window, {
-			title: "导出会话",
+			title: (await this.#english()) ? "Export session" : "导出会话",
 			defaultPath: join(session.meta.projectRoot, `moros-${session.meta.id}.md`),
 			filters: [
 				{ name: "Markdown", extensions: ["md"] },
@@ -873,7 +876,13 @@ export class DesktopHost {
 		return result;
 	}
 
-	async compactSession(): Promise<{ compacted: boolean; covered: number; tokensBefore: number; tokensAfter: number }> {
+	async compactSession(): Promise<{
+		compacted: boolean;
+		covered: number;
+		tokensBefore: number;
+		tokensAfter: number;
+		degraded: boolean;
+	}> {
 		const core = this.#requiredCore();
 		const session = this.#requireCurrent();
 		if (this.#hasPendingWork(session.meta.id)) throw new Error("A turn is already running");
@@ -884,6 +893,7 @@ export class DesktopHost {
 			covered: result.covered,
 			tokensBefore: result.tokensBefore,
 			tokensAfter: result.tokensAfter,
+			degraded: result.degraded,
 		};
 	}
 
@@ -903,7 +913,13 @@ export class DesktopHost {
 			this.#push({ type: "review", sessionId, runId, state: "done", report: result.report });
 			return result;
 		} catch (error) {
-			this.#push({ type: "review", sessionId, runId, state: "error", error: messageOf(error) });
+			this.#push({
+				type: "review",
+				sessionId,
+				runId,
+				state: "error",
+				error: describeUserError(error, this.#errorLocale()),
+			});
 			throw error;
 		} finally {
 			this.#reviewing = false;
@@ -1033,7 +1049,9 @@ export class DesktopHost {
 	}
 
 	async settings(): Promise<SettingsSnapshot> {
-		return this.#requiredCore().getSettings();
+		const snapshot = await this.#requiredCore().getSettings();
+		this.#languageChoice = snapshot.config.ui.language;
+		return snapshot;
 	}
 
 	async userInstructions(): Promise<Awaited<ReturnType<Core["getUserInstructions"]>>> {
@@ -1046,6 +1064,7 @@ export class DesktopHost {
 
 	async updateSettings(patch: SettingsPatch): Promise<SettingsSnapshot> {
 		const snapshot = await this.#requiredCore().updateSettings(patch);
+		this.#languageChoice = snapshot.config.ui.language;
 		await this.#refreshCatalog();
 		await this.#pushViewIfCurrent(this.#current?.meta.id);
 		return snapshot;
@@ -1193,7 +1212,9 @@ export class DesktopHost {
 	async importSkill(): Promise<SkillSummary | null> {
 		this.#assertNoPendingWork();
 		const result = await showOpenDialog(this.#getWindow(), {
-			title: "选择技能目录（需含 SKILL.md）",
+			title: (await this.#english())
+				? "Choose skill directory (must contain SKILL.md)"
+				: "选择技能目录（需含 SKILL.md）",
 			properties: ["openDirectory"],
 		});
 		if (result.canceled || result.filePaths[0] === undefined) return null;
@@ -1286,7 +1307,7 @@ export class DesktopHost {
 	async prepareImageFromDialog(): Promise<PreparedImage | null> {
 		const window = this.#getWindow();
 		const result = await showOpenDialog(window, {
-			title: "附加图片",
+			title: (await this.#english()) ? "Attach image" : "附加图片",
 			properties: ["openFile"],
 			filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
 		});
@@ -1336,17 +1357,21 @@ export class DesktopHost {
 	/** 生成会话变更报告：用本地模板总结，不发起额外的模型请求。 */
 	async sessionReport(sessionId: string): Promise<{ text: string; path: string }> {
 		await this.#sessionFor(sessionId);
+		const english = await this.#english();
 		return this.#requiredCore().generateReportResult(sessionId, async ({ messages, fileChanges, commands }) => {
-			const lines: string[] = ["# 会话变更报告", "", "## 对话摘要", ""];
+			const lines: string[] = english
+				? ["# Session change report", "", "## Conversation summary", ""]
+				: ["# 会话变更报告", "", "## 对话摘要", ""];
 			for (const message of messages.slice(-12)) {
-				const text = typeof message.content === "string" ? message.content : "[多段内容]";
+				const text =
+					typeof message.content === "string" ? message.content : english ? "[multiple parts]" : "[多段内容]";
 				lines.push(`- **${message.role}**：${text.replaceAll("\n", " ").slice(0, 200)}`);
 			}
-			lines.push("", "## 文件变更", "");
-			if (fileChanges.length === 0) lines.push("- 无");
+			lines.push("", english ? "## File changes" : "## 文件变更", "");
+			if (fileChanges.length === 0) lines.push(english ? "- None" : "- 无");
 			else for (const change of fileChanges) lines.push(`- ${change.op} ${change.path}`);
-			lines.push("", "## 执行命令", "");
-			if (commands.length === 0) lines.push("- 无");
+			lines.push("", english ? "## Commands run" : "## 执行命令", "");
+			if (commands.length === 0) lines.push(english ? "- None" : "- 无");
 			else for (const command of commands) lines.push(`- \`${command.tool}\`: ${command.command.slice(0, 200)}`);
 			return lines.join("\n");
 		});
@@ -1900,7 +1925,7 @@ export class DesktopHost {
 					sessionId,
 					runId,
 					state: "error",
-					error: messageOf(error),
+					error: describeUserError(error, this.#errorLocale()),
 				});
 			}
 		} finally {
@@ -2274,8 +2299,12 @@ export class DesktopHost {
 		const core = this.#core;
 		if (core === undefined) return;
 		let mode: "auto" | "bell" | "desktop" | "off" = "auto";
+		let english = false;
 		try {
-			mode = (await core.getSettings()).config.ui.notify;
+			const settings = await core.getSettings();
+			mode = settings.config.ui.notify;
+			english =
+				settings.config.ui.language === "en" || (settings.config.ui.language === "auto" && !systemPrefersChinese());
 		} catch {
 			return;
 		}
@@ -2289,9 +2318,16 @@ export class DesktopHost {
 		}
 		if (!Notification.isSupported()) return;
 		const meta = this.#metas.find((entry) => entry.id === sessionId);
+		const title = meta?.title ?? sessionId;
 		const notification = new Notification({
 			title: "Moros Harness",
-			body: failed ? `会话 ${meta?.title ?? sessionId} 执行失败` : `会话 ${meta?.title ?? sessionId} 已完成`,
+			body: english
+				? failed
+					? `Session "${title}" failed`
+					: `Session "${title}" finished`
+				: failed
+					? `会话 ${title} 执行失败`
+					: `会话 ${title} 已完成`,
 		});
 		notification.on("click", () => {
 			const target = this.#getWindow();
@@ -2323,14 +2359,31 @@ export class DesktopHost {
 		return this.#core;
 	}
 
+	/** 原生对话框/通知等主进程文案是否使用英文；auto 跟随系统语言。 */
+	async #english(): Promise<boolean> {
+		return this.#errorLocale() === "en";
+	}
+
+	/** 主进程推送错误文案时使用的语言；与界面语言保持一致。 */
+	#errorLocale(): "zh-CN" | "en" {
+		if (this.#languageChoice === "en") return "en";
+		if (this.#languageChoice === "zh-CN") return "zh-CN";
+		return systemPrefersChinese() ? "zh-CN" : "en";
+	}
+
 	#settingsCore(): Core {
 		if (this.#core !== undefined) return this.#core;
 		this.#core = new Core({
 			requestApproval: (request, sessionId, signal) => this.#requestApproval(request, sessionId, signal),
 			onWarning: (message) => {
 				this.#warnings = [...this.#warnings.slice(-(MAX_WARNINGS - 1)), message];
+				// 会话标题是后台装饰性任务，失败只留诊断，不打断对话；下回合会自动重试。
+				if (message.startsWith("Session title generation")) return;
+				// 空 AGENTS.md 是正常状态，不进入对话。
+				if (message.startsWith("Skipped empty instruction file")) return;
 				const sessionId = this.#current?.meta.id;
-				if (sessionId !== undefined) this.#inlineNotice(sessionId, "warn", message);
+				if (sessionId !== undefined)
+					this.#inlineNotice(sessionId, "warn", describeUserError(message, this.#errorLocale()));
 			},
 			hostKind: "desktop",
 			...(this.#homeDir === undefined ? {} : { homeDir: this.#homeDir }),
@@ -2347,6 +2400,11 @@ export class DesktopHost {
 		if (this.#current === undefined) throw new Error("No session is active");
 		return this.#current;
 	}
+}
+
+/** 主进程没有渲染层的 navigator；用 ICU 默认 locale 判断系统语言。 */
+function systemPrefersChinese(): boolean {
+	return Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith("zh");
 }
 
 function toQueuedMessage(entry: QueuedEntry): QueuedMessage {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { CheckIcon, CopyIcon, QuoteIcon } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 /** 选区在其所属消息正文内的字符偏移与来源消息 seq。 */
 export interface QuoteSpan {
@@ -47,6 +48,7 @@ export function SelectionQuote({
 	readonly onQuote: (text: string, span?: QuoteSpan) => void;
 	readonly children: ReactNode;
 }): JSX.Element {
+	const t = useT();
 	const containerRef = useRef<HTMLDivElement>(null);
 	const [anchor, setAnchor] = useState<QuoteAnchor | undefined>(undefined);
 	const [copied, setCopied] = useState(false);
@@ -147,23 +149,23 @@ export function SelectionQuote({
 					<button
 						type="button"
 						className="selection-toolbar-button"
-						aria-label="引用选中内容"
+						aria-label={t("引用选中内容")}
 						onMouseDown={(event) => event.preventDefault()}
 						onClick={handleQuote}
 					>
 						<QuoteIcon size={12} />
-						引用
+						{t("引用")}
 					</button>
 					<span className="selection-toolbar-sep" />
 					<button
 						type="button"
 						className="selection-toolbar-button"
-						aria-label="复制选中内容"
+						aria-label={t("复制选中内容")}
 						onMouseDown={(event) => event.preventDefault()}
 						onClick={handleCopy}
 					>
 						{copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-						复制
+						{t("复制")}
 					</button>
 				</div>
 			)}

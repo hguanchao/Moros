@@ -23,6 +23,7 @@ import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import { useT } from "../../i18n/index.tsx";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { $isTextNode } from "lexical";
 
@@ -181,17 +182,11 @@ function EditorBridge({
 
 /** 富文本输入区：文字与 chip 同排，光标由 Lexical 原生保证正确。 */
 export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorProps>(function ComposerEditor(
-	{
-		draft,
-		onChange,
-		disabled,
-		placeholder = "描述你的任务，/调用指令，@文件，$技能",
-		onKeyDown,
-		onPasteCapture,
-		onSelectionChange,
-	},
+	{ draft, onChange, disabled, placeholder, onKeyDown, onPasteCapture, onSelectionChange },
 	ref,
 ) {
+	const t = useT();
+	const placeholderText = placeholder ?? t("描述你的任务，/调用指令，@文件，$技能");
 	const handleRef = useRef<ComposerEditorHandle | null>(null);
 	useImperativeHandle(
 		ref,
@@ -221,8 +216,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 		>
 			<LexicalComposer initialConfig={initialConfig}>
 				<RichTextPlugin
-					contentEditable={<ContentEditable className="composer-input" aria-label="消息输入" />}
-					placeholder={<div className="composer-placeholder">{placeholder}</div>}
+					contentEditable={<ContentEditable className="composer-input" aria-label={t("消息输入")} />}
+					placeholder={<div className="composer-placeholder">{placeholderText}</div>}
 					ErrorBoundary={LexicalErrorBoundary}
 				/>
 				<HistoryPlugin />

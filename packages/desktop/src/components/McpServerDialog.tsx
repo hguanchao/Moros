@@ -4,6 +4,7 @@ import type { McpServerDetail, McpServerDraftInput } from "../shared/contract.ts
 import { errorMessage } from "../api/api.ts";
 import { formatKeyValueLines, parseArgumentLines, parseKeyValueLines } from "../utils/mcp-form.ts";
 import { XIcon } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 type Transport = "stdio" | "http" | "sse";
 
@@ -23,6 +24,7 @@ export function McpServerDialog({
 	onClose(): void;
 	onSave(name: string, draft: McpServerDraftInput): Promise<void>;
 }): JSX.Element | null {
+	const t = useT();
 	const editing = detail !== undefined;
 	const [name, setName] = useState("");
 	const [transport, setTransport] = useState<Transport>("stdio");
@@ -53,29 +55,29 @@ export function McpServerDialog({
 		if (saving) return;
 		const trimmedName = name.trim();
 		if (trimmedName.length === 0) {
-			setError("请填写名称");
+			setError(t("请填写名称"));
 			return;
 		}
 		let draft: McpServerDraftInput;
 		if (transport === "stdio") {
 			if (command.trim().length === 0) {
-				setError("stdio 需要填写启动命令");
+				setError(t("stdio 需要填写启动命令"));
 				return;
 			}
 			const parsed = parseKeyValueLines(env);
 			if (!parsed.ok) {
-				setError(`环境变量：${parsed.error}`);
+				setError(t("环境变量：{message}", { message: parsed.error }));
 				return;
 			}
 			draft = { type: "stdio", command: command.trim(), args: parseArgumentLines(args), env: parsed.value };
 		} else {
 			if (url.trim().length === 0) {
-				setError("http / sse 需要填写地址");
+				setError(t("http / sse 需要填写地址"));
 				return;
 			}
 			const parsed = parseKeyValueLines(headers);
 			if (!parsed.ok) {
-				setError(`请求头：${parsed.error}`);
+				setError(t("请求头：{message}", { message: parsed.error }));
 				return;
 			}
 			draft = { type: transport, url: url.trim(), headers: parsed.value };
@@ -97,32 +99,32 @@ export function McpServerDialog({
 			<div
 				className="modal discover-modal"
 				role="dialog"
-				aria-label={editing ? "编辑 MCP 服务器" : "添加 MCP 服务器"}
+				aria-label={editing ? t("编辑 MCP 服务器") : t("添加 MCP 服务器")}
 				onClick={(event) => event.stopPropagation()}
 			>
 				<div className="modal-head">
-					<h2>{editing ? "编辑 MCP 服务器" : "添加 MCP 服务器"}</h2>
-					<button className="icon-button" aria-label="关闭" onClick={onClose}>
+					<h2>{editing ? t("编辑 MCP 服务器") : t("添加 MCP 服务器")}</h2>
+					<button className="icon-button" aria-label={t("关闭")} onClick={onClose}>
 						<XIcon size={16} />
 					</button>
 				</div>
 				<div className="mcp-dialog-body">
 					<label className="mcp-field">
-						<span className="detail-label">名称</span>
+						<span className="detail-label">{t("名称")}</span>
 						<input
 							className="form-input"
 							value={name}
 							disabled={editing}
 							onChange={(event) => setName(event.target.value)}
 							placeholder="docs"
-							aria-label="服务器名称"
+							aria-label={t("服务器名称")}
 						/>
-						{editing ? <span className="form-hint">编辑时名称不可改</span> : null}
+						{editing ? <span className="form-hint">{t("编辑时名称不可改")}</span> : null}
 					</label>
 
 					<div className="mcp-field">
-						<span className="detail-label">传输方式</span>
-						<div className="mcp-transport-switch" role="group" aria-label="传输方式">
+						<span className="detail-label">{t("传输方式")}</span>
+						<div className="mcp-transport-switch" role="group" aria-label={t("传输方式")}>
 							{(["stdio", "http", "sse"] as const).map((item) => (
 								<button
 									key={item}
@@ -140,56 +142,56 @@ export function McpServerDialog({
 					{transport === "stdio" ? (
 						<>
 							<label className="mcp-field">
-								<span className="detail-label">启动命令</span>
+								<span className="detail-label">{t("启动命令")}</span>
 								<input
 									className="form-input"
 									value={command}
 									onChange={(event) => setCommand(event.target.value)}
 									placeholder="npx"
-									aria-label="启动命令"
+									aria-label={t("启动命令")}
 								/>
 							</label>
 							<label className="mcp-field">
-								<span className="detail-label">参数（每行一个）</span>
+								<span className="detail-label">{t("参数（每行一个）")}</span>
 								<textarea
 									className="form-area"
 									value={args}
 									onChange={(event) => setArgs(event.target.value)}
 									rows={3}
-									aria-label="启动参数"
+									aria-label={t("启动参数")}
 								/>
 							</label>
 							<label className="mcp-field">
-								<span className="detail-label">环境变量（KEY=VALUE，每行一个）</span>
+								<span className="detail-label">{t("环境变量（KEY=VALUE，每行一个）")}</span>
 								<textarea
 									className="form-area"
 									value={env}
 									onChange={(event) => setEnv(event.target.value)}
 									rows={3}
-									aria-label="环境变量"
+									aria-label={t("环境变量")}
 								/>
 							</label>
 						</>
 					) : (
 						<>
 							<label className="mcp-field">
-								<span className="detail-label">地址</span>
+								<span className="detail-label">{t("地址")}</span>
 								<input
 									className="form-input"
 									value={url}
 									onChange={(event) => setUrl(event.target.value)}
 									placeholder="https://example.com/mcp"
-									aria-label="服务器地址"
+									aria-label={t("服务器地址")}
 								/>
 							</label>
 							<label className="mcp-field">
-								<span className="detail-label">请求头（KEY=VALUE，每行一个）</span>
+								<span className="detail-label">{t("请求头（KEY=VALUE，每行一个）")}</span>
 								<textarea
 									className="form-area"
 									value={headers}
 									onChange={(event) => setHeaders(event.target.value)}
 									rows={3}
-									aria-label="请求头"
+									aria-label={t("请求头")}
 								/>
 							</label>
 						</>
@@ -199,10 +201,10 @@ export function McpServerDialog({
 				</div>
 				<div className="modal-actions">
 					<button className="ghost-button" onClick={onClose}>
-						取消
+						{t("取消")}
 					</button>
 					<button className="primary-button" disabled={saving} onClick={() => void submit()}>
-						{saving ? "保存中…" : editing ? "保存" : "添加"}
+						{saving ? t("保存中…") : editing ? t("保存") : t("添加")}
 					</button>
 				</div>
 			</div>

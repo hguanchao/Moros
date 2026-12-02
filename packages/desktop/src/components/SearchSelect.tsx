@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type JSX } from "react";
 import { createPortal } from "react-dom";
 
 import { CheckIcon, ChevronDownIcon } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 /** 可搜索单选项；label 为主文本，description 为补充说明。 */
 export interface SearchSelectOption {
@@ -35,6 +36,7 @@ export function SearchSelect({
 	readonly placeholder: string;
 	readonly ariaLabel: string;
 }): JSX.Element {
+	const t = useT();
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const [inputValue, setInputValue] = useState("");
@@ -184,7 +186,7 @@ export function SearchSelect({
 				<button
 					type="button"
 					className="search-select-chevron"
-					aria-label={open ? "收起模型列表" : "展开模型列表"}
+					aria-label={open ? t("收起模型列表") : t("展开模型列表")}
 					onClick={() => {
 						if (open) closeMenu();
 						else inputRef.current?.focus();
@@ -211,7 +213,7 @@ export function SearchSelect({
 						>
 							<div className="search-select-options">
 								{filtered.length === 0 ? (
-									<div className="search-select-empty">没有匹配的模型</div>
+									<div className="search-select-empty">{t("没有匹配的模型")}</div>
 								) : (
 									filtered.map((option, index) => {
 										const isSelected = option.value === value;

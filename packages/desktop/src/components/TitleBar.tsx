@@ -4,6 +4,7 @@ import { call, errorMessage } from "../api/api.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
 import { ArrowLeftIcon, ArrowRightIcon, MaximizeIcon, MinusIcon, PanelIcon, RestoreIcon, XIcon } from "./Icons.tsx";
 import { useApp } from "../store/state.tsx";
+import { useT } from "../i18n/index.tsx";
 
 export interface TitleBarProps {
 	readonly sidebarOpen: boolean;
@@ -14,6 +15,7 @@ export interface TitleBarProps {
 export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.Element {
 	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
+	const t = useT();
 	const isMac = state.app?.platform === "darwin";
 	// 设置页是独立视图，不参与历史导航，隐藏整组导航按钮。
 	const inSettings = state.page === "settings";
@@ -42,8 +44,8 @@ export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.E
 			<div className="titlebar-left">
 				<button
 					className={`titlebar-toggle ${sidebarOpen ? "is-active" : ""}`}
-					aria-label={sidebarOpen ? "收起侧栏" : "展开侧栏"}
-					data-tooltip={sidebarOpen ? "收起侧栏" : "展开侧栏"}
+					aria-label={sidebarOpen ? t("收起侧栏") : t("展开侧栏")}
+					data-tooltip={sidebarOpen ? t("收起侧栏") : t("展开侧栏")}
 					onClick={onToggleSidebar}
 				>
 					<PanelIcon size={16} />
@@ -52,7 +54,7 @@ export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.E
 					<div className="titlebar-nav">
 						<button
 							className="titlebar-action"
-							aria-label="后退"
+							aria-label={t("后退")}
 							disabled={!canGoBack}
 							onClick={() => void actions.goBack().catch(report)}
 						>
@@ -60,7 +62,7 @@ export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.E
 						</button>
 						<button
 							className="titlebar-action"
-							aria-label="前进"
+							aria-label={t("前进")}
 							disabled={!canGoForward}
 							onClick={() => void actions.goForward().catch(report)}
 						>
@@ -71,17 +73,21 @@ export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.E
 			</div>
 			{isMac ? null : (
 				<div className="caption-group">
-					<button className="caption" aria-label="最小化" onClick={() => void window.moros.windowMinimize()}>
+					<button className="caption" aria-label={t("最小化")} onClick={() => void window.moros.windowMinimize()}>
 						<MinusIcon size={14} />
 					</button>
 					<button
 						className="caption"
-						aria-label={state.windowMaximized ? "向下还原" : "最大化"}
+						aria-label={state.windowMaximized ? t("向下还原") : t("最大化")}
 						onClick={() => void window.moros.windowToggleMaximize()}
 					>
 						{state.windowMaximized ? <RestoreIcon size={14} /> : <MaximizeIcon size={14} />}
 					</button>
-					<button className="caption caption-close" aria-label="关闭" onClick={() => void window.moros.windowClose()}>
+					<button
+						className="caption caption-close"
+						aria-label={t("关闭")}
+						onClick={() => void window.moros.windowClose()}
+					>
 						<XIcon size={14} />
 					</button>
 				</div>

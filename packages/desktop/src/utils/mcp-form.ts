@@ -1,7 +1,9 @@
 /**
  * 设置页 MCP 表单的纯解析：把多行文本转成 server 草稿字段。
- * 零 UI/IO 依赖，便于单测；错误用中文描述，可直接显示在表单里。
+ * 零 UI/IO 依赖，便于单测；错误可直接显示在表单里。
  */
+
+import { t } from "../i18n/index.tsx";
 
 /** 解析逐行参数（每行一个参数，忽略空行与 # 注释行）。 */
 export function parseArgumentLines(text: string): readonly string[] {
@@ -25,11 +27,11 @@ export function parseKeyValueLines(
 		const line = rawLine.trim();
 		if (line.length === 0 || line.startsWith("#")) continue;
 		const separator = line.indexOf("=");
-		if (separator <= 0) return { ok: false, error: `无效行（应为 KEY=VALUE）：${line}` };
+		if (separator <= 0) return { ok: false, error: t("无效行（应为 KEY=VALUE）：{line}", { line }) };
 		const key = line.slice(0, separator).trim();
 		const value = line.slice(separator + 1).trim();
-		if (key.length === 0) return { ok: false, error: `键不能为空：${line}` };
-		if (Object.prototype.hasOwnProperty.call(result, key)) return { ok: false, error: `重复的键：${key}` };
+		if (key.length === 0) return { ok: false, error: t("键不能为空：{line}", { line }) };
+		if (Object.prototype.hasOwnProperty.call(result, key)) return { ok: false, error: t("重复的键：{key}", { key }) };
 		result[key] = value;
 	}
 	return { ok: true, value: result };

@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type JSX } from "react";
 
 import type { FeedbackRating } from "../utils/message-actions.ts";
 import { CheckIcon, ClockIcon, CopyIcon, ThumbsDownIcon, ThumbsUpIcon } from "./Icons.tsx";
+import { useT, currentLocale } from "../i18n/index.tsx";
 
 /** 消息时间：显示时分秒（HH:mm:ss），与 ZCode 一致。 */
 function formatClock(iso: string | undefined): string {
 	if (iso === undefined) return "";
 	const date = new Date(iso);
 	if (Number.isNaN(date.getTime())) return "";
-	return date.toLocaleTimeString("zh-CN", { hour12: false });
+	return date.toLocaleTimeString(currentLocale(), { hour12: false });
 }
 
 /**
@@ -33,6 +34,7 @@ export function MessageActions({
 	readonly onFeedback: (rating: "up" | "down" | "none") => void;
 	readonly disabled?: boolean;
 }): JSX.Element {
+	const t = useT();
 	const [copied, setCopied] = useState(false);
 	const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -65,8 +67,8 @@ export function MessageActions({
 					<button
 						type="button"
 						className={`icon-button ${rating === "up" ? "is-active-up" : ""}`}
-						aria-label="点赞"
-						data-tooltip={rating === "up" ? "取消点赞" : "点赞"}
+						aria-label={t("点赞")}
+						data-tooltip={rating === "up" ? t("取消点赞") : t("点赞")}
 						disabled={disabled}
 						onClick={() => handleFeedback("up")}
 					>
@@ -75,8 +77,8 @@ export function MessageActions({
 					<button
 						type="button"
 						className={`icon-button ${rating === "down" ? "is-active-down" : ""}`}
-						aria-label="点踩"
-						data-tooltip={rating === "down" ? "取消点踩" : "点踩"}
+						aria-label={t("点踩")}
+						data-tooltip={rating === "down" ? t("取消点踩") : t("点踩")}
 						disabled={disabled}
 						onClick={() => handleFeedback("down")}
 					>
@@ -87,15 +89,15 @@ export function MessageActions({
 			<button
 				type="button"
 				className="icon-button"
-				aria-label="复制消息"
-				data-tooltip={copied ? "已复制" : "复制"}
+				aria-label={t("复制消息")}
+				data-tooltip={copied ? t("已复制") : t("复制")}
 				disabled={disabled}
 				onClick={handleCopy}
 			>
 				{copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
 			</button>
 			{timestamp === undefined ? null : (
-				<span className="message-time" data-tooltip={new Date(timestamp).toLocaleString("zh-CN")}>
+				<span className="message-time" data-tooltip={new Date(timestamp).toLocaleString(currentLocale())}>
 					<ClockIcon size={11} />
 					{formatClock(timestamp)}
 				</span>

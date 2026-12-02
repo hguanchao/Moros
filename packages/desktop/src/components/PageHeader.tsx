@@ -2,6 +2,7 @@ import type { JSX, ReactNode } from "react";
 
 import { useDesktopActions } from "../hooks/actions.ts";
 import { ChevronLeftIcon } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 export interface PageHeaderProps {
 	readonly title: string;
@@ -12,12 +13,13 @@ export interface PageHeaderProps {
 /** 非对话页统一页头：左侧返回对话，中间标题，右侧操作。 */
 export function PageHeader({ title, subtitle, actions }: PageHeaderProps): JSX.Element {
 	const desktop = useDesktopActions();
+	const t = useT();
 	return (
 		<header className="page-head">
 			<button
 				className="icon-button page-back"
-				aria-label="返回对话"
-				data-tooltip="返回对话"
+				aria-label={t("返回对话")}
+				data-tooltip={t("返回对话")}
 				onClick={() => desktop.setPage("chat")}
 			>
 				<ChevronLeftIcon size={17} />

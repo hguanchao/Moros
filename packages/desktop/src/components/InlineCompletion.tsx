@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import type { TriggerToken } from "../utils/inline-completion.ts";
 import { FileIcon, InfoIcon, SlidersIcon, SparklesIcon } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 export interface CompletionOption {
 	readonly value: string;
@@ -38,6 +39,7 @@ export function InlineCompletion({
 	readonly onSelect: (index: number) => void;
 	readonly onHover: (index: number) => void;
 }): JSX.Element {
+	const t = useT();
 	const activeRef = useRef<HTMLDivElement | null>(null);
 	// 方向键切换候选时把高亮项滚进可视区，否则长列表里用户看不到选择变化。
 	useEffect(() => {
@@ -58,11 +60,11 @@ export function InlineCompletion({
 		: { left, top: rect.bottom + 4, width, maxHeight };
 
 	return createPortal(
-		<div className="inline-completion" style={position} role="listbox" aria-label={`${trigger} 补全`}>
+		<div className="inline-completion" style={position} role="listbox" aria-label={t("{trigger} 补全", { trigger })}>
 			{/* 列表单独滚动，底部提示作为兄弟节点固定在底部，不随列表滚动。 */}
 			<div className="completion-list">
 				{options.length === 0 ? (
-					<div className="completion-empty">无匹配结果</div>
+					<div className="completion-empty">{t("无匹配结果")}</div>
 				) : (
 					options.map((option, index) => {
 						// 命令菜单按 group 分段：每组第一项前插入分组标题。
@@ -111,7 +113,7 @@ export function InlineCompletion({
 			{isCommandMenu ? (
 				<div className="completion-hint">
 					<InfoIcon size={12} />
-					<span>输入内容以搜索命令、技能或 MCP 连接器</span>
+					<span>{t("输入内容以搜索命令、技能或 MCP 连接器")}</span>
 				</div>
 			) : null}
 		</div>,

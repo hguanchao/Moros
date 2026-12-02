@@ -2,9 +2,11 @@ import { useState, type JSX } from "react";
 
 import { formatSubagentCounts, subagentGroupCounts, type SubagentGroup } from "../utils/task-view.ts";
 import { BranchIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CircleXIcon } from "./Icons.tsx";
+import { useT, t as tr } from "../i18n/index.tsx";
 
 /** 子代理分组：组头计数 + 可展开成员清单 + 失败原因展开。 */
 export function SubagentGroupView({ group }: { readonly group: SubagentGroup }): JSX.Element {
+	const t = useT();
 	const [open, setOpen] = useState(false);
 	const counts = subagentGroupCounts(group);
 	const hasRunning = counts.running > 0;
@@ -18,7 +20,7 @@ export function SubagentGroupView({ group }: { readonly group: SubagentGroup }):
 		<div className={`subagent-group ${hasRunning ? "is-running" : ""}`}>
 			<button type="button" className="subagent-group-head" onClick={() => setOpen(!open)}>
 				<BranchIcon size={13} />
-				<span className="subagent-group-label">子任务</span>
+				<span className="subagent-group-label">{t("子任务")}</span>
 				<span className="subagent-group-counts">{formatSubagentCounts(counts)}</span>
 				{maxDuration === undefined ? null : <span className="subagent-group-duration">{formatMs(maxDuration)}</span>}
 				{tokenTotal > 0 ? <span className="subagent-group-tokens">⇣ {tokenTotal}</span> : null}
@@ -36,8 +38,9 @@ export function SubagentGroupView({ group }: { readonly group: SubagentGroup }):
 }
 
 function SubagentMemberRow({ member }: { readonly member: SubagentGroup["members"][number] }): JSX.Element {
+	const t = useT();
 	const [showFailure, setShowFailure] = useState(false);
-	const statusLabel = member.status === "running" ? "运行中" : member.status === "done" ? "已完成" : "失败";
+	const statusLabel = member.status === "running" ? t("运行中") : member.status === "done" ? t("已完成") : t("失败");
 	const statusIcon =
 		member.status === "done" ? (
 			<CheckIcon size={12} />
@@ -47,7 +50,7 @@ function SubagentMemberRow({ member }: { readonly member: SubagentGroup["members
 			<span className="spinner small" />
 		);
 	const metric = [
-		member.steps === undefined ? undefined : `${member.steps} 步`,
+		member.steps === undefined ? undefined : t("{count} 步", { count: member.steps }),
 		member.totalTokens === undefined ? undefined : `${member.totalTokens} tokens`,
 		member.durationMs === undefined ? undefined : formatMs(member.durationMs),
 	]
@@ -67,8 +70,8 @@ function SubagentMemberRow({ member }: { readonly member: SubagentGroup["members
 					<button
 						type="button"
 						className="icon-button subagent-failure-toggle"
-						data-tooltip="查看失败原因"
-						aria-label="查看失败原因"
+						data-tooltip={t("查看失败原因")}
+						aria-label={t("查看失败原因")}
 						onClick={() => setShowFailure(!showFailure)}
 					>
 						<CircleXIcon size={12} />
@@ -83,6 +86,6 @@ function SubagentMemberRow({ member }: { readonly member: SubagentGroup["members
 function formatMs(ms: number): string {
 	if (ms < 1_000) return `${Math.round(ms)} ms`;
 	const seconds = Math.round(ms / 1_000);
-	if (seconds < 60) return `${seconds} 秒`;
-	return `${Math.floor(seconds / 60)}分${seconds % 60}秒`;
+	if (seconds < 60) return tr("{seconds} 秒", { seconds });
+	return tr("{minutes}分{seconds}秒", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 
 import { CheckIcon, ChevronDownIcon } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 /** 下拉选项，可带分组标题、图标与禁用态。 */
 export interface DropdownOption {
@@ -43,7 +44,7 @@ export function Dropdown({
 	options,
 	onChange,
 	variant = "box",
-	placeholder = "请选择",
+	placeholder,
 	trigger,
 	className,
 	tooltip,
@@ -76,12 +77,14 @@ export function Dropdown({
 	/** 没有可选项时菜单内的空态内容；不渲染为可聚焦或可勾选的选项。 */
 	readonly emptyState?: ReactNode;
 }): JSX.Element {
+	const t = useT();
+	const placeholderText = placeholder ?? t("请选择");
 	const [open, setOpen] = useState(false);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const menuRef = useRef<HTMLDivElement>(null);
 	const selected = options.find((option) => option.value === value && option.disabled !== true);
-	const label = selected?.label ?? placeholder;
+	const label = selected?.label ?? placeholderText;
 
 	const close = (returnFocus = false): void => {
 		setOpen(false);

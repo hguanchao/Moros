@@ -33,6 +33,7 @@ import {
 } from "../components/Icons.tsx";
 import { useConfirm } from "../components/ConfirmDialog.tsx";
 import { useApp } from "../store/state.tsx";
+import { useT, t as tr, type Translate } from "../i18n/index.tsx";
 
 const API_OPTIONS: ReadonlyArray<readonly [ProviderView["api"], string]> = [
 	["anthropic-messages", "Anthropic Messages (/v1/messages)"],
@@ -67,27 +68,37 @@ interface ModelCapabilityOption extends MultiSelectOption {
 	readonly value: ModelCapability;
 }
 
-const MODEL_INPUT_OPTIONS: readonly ModelInputOption[] = [
-	{ value: "text", label: "文本", locked: true },
-	{ value: "image", label: "图片" },
-	{ value: "video", label: "视频" },
+const MODEL_INPUT_VALUES: readonly ModelInputType[] = ["text", "image", "video", "pdf"];
+
+const modelInputOptions = (t: Translate): readonly ModelInputOption[] => [
+	{ value: "text", label: t("文本"), locked: true },
+	{ value: "image", label: t("图片") },
+	{ value: "video", label: t("视频") },
 	{ value: "pdf", label: "PDF" },
 ];
 
-const MODEL_CAPABILITY_OPTIONS: readonly ModelCapabilityOption[] = [
-	{ value: "structured-output", label: "结构化输出" },
-	{ value: "web-search", label: "原生联网搜索" },
-	{ value: "mid-conversation-system", label: "对话中系统消息" },
+const MODEL_CAPABILITY_VALUES: readonly ModelCapability[] = [
+	"structured-output",
+	"web-search",
+	"mid-conversation-system",
+];
+
+const modelCapabilityOptions = (t: Translate): readonly ModelCapabilityOption[] => [
+	{ value: "structured-output", label: t("结构化输出") },
+	{ value: "web-search", label: t("原生联网搜索") },
+	{ value: "mid-conversation-system", label: t("对话中系统消息") },
 ];
 
 type ReasoningLevel = Exclude<ReasoningEffort, "off">;
 
-const REASONING_OPTIONS: readonly { readonly value: ReasoningLevel; readonly label: string }[] = [
-	{ value: "minimal", label: "最低" },
-	{ value: "low", label: "低" },
-	{ value: "medium", label: "中" },
-	{ value: "high", label: "高" },
-	{ value: "max", label: "最高" },
+const REASONING_VALUES: readonly ReasoningLevel[] = ["minimal", "low", "medium", "high", "max"];
+
+const reasoningOptions = (t: Translate): readonly { readonly value: ReasoningLevel; readonly label: string }[] => [
+	{ value: "minimal", label: t("最低") },
+	{ value: "low", label: t("低") },
+	{ value: "medium", label: t("中") },
+	{ value: "high", label: t("高") },
+	{ value: "max", label: t("最高") },
 ];
 
 interface ModelForm {
@@ -137,19 +148,19 @@ function mergeDiscoveredModel(model: DiscoveredModel, fallback: ModelMetadata | 
 }
 
 function ensureInputTypes(values: readonly string[]): ModelInputType[] {
-	const selected = MODEL_INPUT_OPTIONS.filter((option) => values.includes(option.value)).map((option) => option.value);
+	const selected = MODEL_INPUT_VALUES.filter((value) => values.includes(value));
 	return selected.includes("text") ? selected : ["text", ...selected];
 }
 
 function ensureCapabilities(values: readonly string[]): ModelCapability[] {
-	return MODEL_CAPABILITY_OPTIONS.filter((option) => values.includes(option.value)).map((option) => option.value);
+	return MODEL_CAPABILITY_VALUES.filter((value) => values.includes(value));
 }
 
 /** 额外输入类型的图标与提示文本；文本为固有能力不在此列。 */
 function inputTypeIcon(type: ModelInputType): { icon: JSX.Element; label: string } | undefined {
-	if (type === "image") return { icon: <ImageIcon size={14} />, label: "支持图片" };
-	if (type === "video") return { icon: <VideoIcon size={14} />, label: "支持视频" };
-	if (type === "pdf") return { icon: <FileTextIcon size={14} />, label: "支持 PDF" };
+	if (type === "image") return { icon: <ImageIcon size={14} />, label: tr("支持图片") };
+	if (type === "video") return { icon: <VideoIcon size={14} />, label: tr("支持视频") };
+	if (type === "pdf") return { icon: <FileTextIcon size={14} />, label: tr("支持 PDF") };
 	return undefined;
 }
 
@@ -301,6 +312,7 @@ export function ProvidersTab({
 	readonly onNotice: (level: "info" | "warn" | "error", message: string) => void;
 }): JSX.Element {
 	const { confirm } = useConfirm();
+	const t = useT();
 	const firstProvider = settings.providers[0];
 	const [selected, setSelected] = useState<string | undefined>(() => firstProvider?.name);
 	const [isNew, setIsNew] = useState(false);
@@ -350,9 +362,7 @@ export function ProvidersTab({
 				...previous,
 				model: {
 					...previous.model,
-					reasoningEfforts: REASONING_OPTIONS.filter((option) => selectedEfforts.has(option.value)).map(
-						(option) => option.value,
-					),
+					reasoningEfforts: REASONING_VALUES.filter((value) => selectedEfforts.has(value)),
 				},
 			};
 		});
@@ -401,10 +411,10 @@ export function ProvidersTab({
 	};
 
 	const startNew = (): void => {
-		let name = `新供应商-${nextDraftNumber.current}`;
+		let name = t("新供应商-{number}", { number: nextDraftNumber.current });
 		while (settings.providers.some((provider) => provider.name === name)) {
 			nextDraftNumber.current += 1;
-			name = `新供应商-${nextDraftNumber.current}`;
+			name = t("新供应商-{number}", { number: nextDraftNumber.current });
 		}
 		nextDraftNumber.current += 1;
 		resetDiscovery();
@@ -504,9 +514,9 @@ export function ProvidersTab({
 		if (isNew || current === undefined || selected === undefined) return;
 		setMoreOpen(false);
 		const confirmed = await confirm({
-			title: "删除供应商",
-			message: `删除供应商「${selected}」？该供应商的模型与密钥配置将被移除。`,
-			confirmLabel: "删除",
+			title: t("删除供应商"),
+			message: t("删除供应商「{name}」？该供应商的模型与密钥配置将被移除。", { name: selected }),
+			confirmLabel: t("删除"),
 			danger: true,
 		});
 		if (!confirmed) return;
@@ -519,7 +529,7 @@ export function ProvidersTab({
 			} else {
 				selectProvider(provider);
 			}
-			onNotice("info", `已删除 ${selected}`);
+			onNotice("info", t("已删除 {name}", { name: selected }));
 		} catch (error) {
 			onNotice("error", errorMessage(error));
 		}
@@ -543,7 +553,7 @@ export function ProvidersTab({
 			setSelected(next);
 			setDraft((previous) => ({ ...previous, originalName: next, name: next }));
 			setRevealed({});
-			onNotice("info", `已重命名为 ${next}`);
+			onNotice("info", t("已重命名为 {name}", { name: next }));
 		} catch (error) {
 			onNotice("error", errorMessage(error));
 		}
@@ -552,22 +562,22 @@ export function ProvidersTab({
 	const commitModel = (model: ModelForm): void => {
 		const id = model.id.trim();
 		if (id.length === 0) {
-			onNotice("warn", "请填写模型 ID");
+			onNotice("warn", t("请填写模型 ID"));
 			return;
 		}
 		const index = modelEditor?.index;
 		if (draft.models.some((item, position) => position !== index && item.id.trim() === id)) {
-			onNotice("warn", `模型 ID ${id} 已存在`);
+			onNotice("warn", t("模型 ID {id} 已存在", { id }));
 			return;
 		}
 		const maxTokens = Number(model.maxTokens);
 		if (!Number.isInteger(maxTokens) || maxTokens <= 0) {
-			onNotice("warn", "maxTokens 必须为正整数");
+			onNotice("warn", t("maxTokens 必须为正整数"));
 			return;
 		}
 		const contextWindow = model.contextWindow.trim();
 		if (contextWindow.length > 0 && (!Number.isInteger(Number(contextWindow)) || Number(contextWindow) <= 0)) {
-			onNotice("warn", "contextWindow 必须为正整数");
+			onNotice("warn", t("contextWindow 必须为正整数"));
 			return;
 		}
 		const normalized: ModelForm = {
@@ -592,9 +602,12 @@ export function ProvidersTab({
 		const target = draft.models[index];
 		if (target === undefined) return;
 		const okay = await confirm({
-			title: "删除模型",
-			message: `从供应商「${draft.name.trim() || "新供应商"}」移除模型「${target.id}」？已保存的会话仍可保留历史记录。`,
-			confirmLabel: "删除",
+			title: t("删除模型"),
+			message: t("从供应商「{provider}」移除模型「{model}」？已保存的会话仍可保留历史记录。", {
+				provider: draft.name.trim() || t("新供应商"),
+				model: target.id,
+			}),
+			confirmLabel: t("删除"),
 			danger: true,
 		});
 		if (!okay) return;
@@ -619,13 +632,13 @@ export function ProvidersTab({
 	const testModel = async (model: ModelForm): Promise<void> => {
 		const baseUrl = draft.baseUrl.trim();
 		if (!isHttpUrl(baseUrl)) {
-			onNotice("warn", "请先填写有效的 Base URL");
+			onNotice("warn", t("请先填写有效的 Base URL"));
 			return;
 		}
 		const apiKey = draft.apiKey.trim();
 		const hasSavedKey = !isNew && selected !== undefined && current?.apiKey.source !== "empty";
 		if (apiKey.length === 0 && !hasSavedKey) {
-			onNotice("warn", "请先填写 API Key");
+			onNotice("warn", t("请先填写 API Key"));
 			return;
 		}
 		const modelId = model.id.trim();
@@ -647,11 +660,17 @@ export function ProvidersTab({
 				modelId,
 				ok: result.ok,
 				detail: result.ok
-					? `连接成功 · ${duration}${result.text === undefined ? "" : ` · ${result.text}`}`
-					: `连接失败 · ${duration} · ${result.error ?? "未知错误"}`,
+					? t("连接成功 · {duration}{text}", {
+							duration,
+							text: result.text === undefined ? "" : ` · ${result.text}`,
+						})
+					: t("连接失败 · {duration} · {error}", {
+							duration,
+							error: result.error ?? t("未知错误"),
+						}),
 			});
 		} catch (error) {
-			setModelTestResult({ modelId, ok: false, detail: `连接失败 · ${errorMessage(error)}` });
+			setModelTestResult({ modelId, ok: false, detail: t("连接失败 · {error}", { error: errorMessage(error) }) });
 		} finally {
 			setTestingModelId(undefined);
 		}
@@ -661,13 +680,13 @@ export function ProvidersTab({
 	const discoverModels = async (): Promise<void> => {
 		const baseUrl = draft.baseUrl.trim();
 		if (!isHttpUrl(baseUrl)) {
-			onNotice("warn", "请先填写有效的 Base URL");
+			onNotice("warn", t("请先填写有效的 Base URL"));
 			return;
 		}
 		const apiKey = draft.apiKey.trim();
 		const hasSavedKey = !isNew && current !== undefined && current.apiKey.source !== "empty";
 		if (apiKey.length === 0 && !hasSavedKey) {
-			onNotice("warn", "请先填写 API Key");
+			onNotice("warn", t("请先填写 API Key"));
 			return;
 		}
 		const epoch = ++discoveryEpoch.current;
@@ -807,14 +826,14 @@ export function ProvidersTab({
 			setDraft((previous) => ({ ...previous, models: nextModels }));
 			resetDiscovery();
 			await autoSave({ models: nextModels });
-			onNotice("info", `已同步模型列表，共 ${nextModels.length} 个模型`);
+			onNotice("info", t("已同步模型列表，共 {count} 个模型", { count: nextModels.length }));
 		} finally {
 			setIsSavingDiscovered(false);
 		}
 	};
 
 	const modelHeading =
-		modelEditor === undefined ? "模型列表" : modelEditor.index === undefined ? "添加模型" : "编辑模型";
+		modelEditor === undefined ? t("模型列表") : modelEditor.index === undefined ? t("添加模型") : t("编辑模型");
 	const showAddModelMenu = modelEditor === undefined;
 	const selectedCount = fetchedModels.filter((model) => selectedModelIds.has(model.id)).length;
 	const allModelsSelected = fetchedModels.length > 0 && selectedCount === fetchedModels.length;
@@ -823,23 +842,23 @@ export function ProvidersTab({
 		<div className="prov-page">
 			<div className="prov-page-head">
 				<div>
-					<h1 className="prov-page-title">供应商</h1>
-					<p className="prov-page-desc">管理自定义模型供应商，配置后可在聊天时选择使用。</p>
+					<h1 className="prov-page-title">{t("供应商")}</h1>
+					<p className="prov-page-desc">{t("管理自定义模型供应商，配置后可在聊天时选择使用。")}</p>
 				</div>
 				<div className="prov-page-actions">
-					<button className="icon-button" data-tooltip="刷新" onClick={() => void onRefresh()}>
+					<button className="icon-button" data-tooltip={t("刷新")} onClick={() => void onRefresh()}>
 						<RefreshIcon size={16} />
 					</button>
 					<button className="primary-button" onClick={startNew}>
 						<PlusIcon size={15} />
-						添加供应商
+						{t("添加供应商")}
 					</button>
 				</div>
 			</div>
 
 			<div className="prov-workspace">
 				<aside className="prov-sidebar">
-					<div className="prov-sidebar-label">自定义供应商</div>
+					<div className="prov-sidebar-label">{t("自定义供应商")}</div>
 					<div className="prov-sidebar-list">
 						{settings.providers.map((provider) => (
 							<button
@@ -852,9 +871,9 @@ export function ProvidersTab({
 								<span
 									className={`prov-item-status ${provider.apiKey.source === "empty" ? "is-warn" : "is-ok"}`}
 									role="img"
-									aria-label={provider.apiKey.source === "empty" ? "未设置 API Key" : "已设置 API Key"}
+									aria-label={provider.apiKey.source === "empty" ? t("未设置 API Key") : t("已设置 API Key")}
 									data-tooltip={
-										provider.apiKey.source === "empty" ? "未设置 API Key（本地模型可能不需要）" : "已设置 API Key"
+										provider.apiKey.source === "empty" ? t("未设置 API Key（本地模型可能不需要）") : t("已设置 API Key")
 									}
 								/>
 							</button>
@@ -862,8 +881,13 @@ export function ProvidersTab({
 						{isNew ? (
 							<div className="provider-card prov-item is-active">
 								<ServerIcon size={15} />
-								<span className="prov-item-name">{draft.name.trim() || "新供应商"}</span>
-								<span className="prov-item-status is-warn" role="img" aria-label="尚未保存" data-tooltip="尚未保存" />
+								<span className="prov-item-name">{draft.name.trim() || t("新供应商")}</span>
+								<span
+									className="prov-item-status is-warn"
+									role="img"
+									aria-label={t("尚未保存")}
+									data-tooltip={t("尚未保存")}
+								/>
 							</div>
 						) : null}
 					</div>
@@ -880,7 +904,7 @@ export function ProvidersTab({
 									<input
 										className="prov-name-input is-inline"
 										value={draft.name}
-										placeholder="新供应商"
+										placeholder={t("新供应商")}
 										onChange={(event) => set({ name: event.target.value })}
 										onBlur={() => void autoSave()}
 									/>
@@ -900,7 +924,7 @@ export function ProvidersTab({
 										}}
 									/>
 								) : (
-									<h2 className="prov-detail-name" data-tooltip="双击重命名" onDoubleClick={startEditName}>
+									<h2 className="prov-detail-name" data-tooltip={t("双击重命名")} onDoubleClick={startEditName}>
 										{selected}
 									</h2>
 								)}
@@ -909,7 +933,7 @@ export function ProvidersTab({
 								<div className="prov-more" ref={moreRef}>
 									<button
 										className="icon-button"
-										data-tooltip="更多"
+										data-tooltip={t("更多")}
 										onClick={() => setMoreOpen((previous) => !previous)}
 									>
 										<MoreIcon size={16} />
@@ -918,11 +942,11 @@ export function ProvidersTab({
 										<div className="prov-more-menu" role="menu">
 											<button type="button" role="menuitem" onClick={startEditName}>
 												<PencilIcon size={14} />
-												重命名
+												{t("重命名")}
 											</button>
 											<button type="button" role="menuitem" className="danger" onClick={() => void remove()}>
 												<TrashIcon size={14} />
-												删除
+												{t("删除")}
 											</button>
 										</div>
 									) : null}
@@ -932,7 +956,7 @@ export function ProvidersTab({
 
 						<div className="prov-fields">
 							<label className="prov-field">
-								<FieldLabel hint="供应商 API 的基础地址，通常以 /v1 结尾">Base URL</FieldLabel>
+								<FieldLabel hint={t("供应商 API 的基础地址，通常以 /v1 结尾")}>Base URL</FieldLabel>
 								<input
 									className="prov-input"
 									value={draft.baseUrl}
@@ -942,7 +966,7 @@ export function ProvidersTab({
 								/>
 							</label>
 							<label className="prov-field">
-								<FieldLabel hint="选择供应商兼容的请求协议，需要与 Base URL 匹配">API 格式</FieldLabel>
+								<FieldLabel hint={t("选择供应商兼容的请求协议，需要与 Base URL 匹配")}>API 格式</FieldLabel>
 								<Dropdown
 									value={draft.api}
 									options={API_OPTIONS.map(([value, label]) => ({ value, label }))}
@@ -957,8 +981,8 @@ export function ProvidersTab({
 								<FieldLabel
 									hint={
 										isNew
-											? "访问供应商接口所需的密钥，支持 ${ENV} 与 !command 表达式"
-											: "留空保持当前密钥，输入新值会覆盖已保存的密钥"
+											? t("访问供应商接口所需的密钥，支持 ${ENV} 与 !command 表达式")
+											: t("留空保持当前密钥，输入新值会覆盖已保存的密钥")
 									}
 								>
 									API Key
@@ -968,14 +992,14 @@ export function ProvidersTab({
 										className={`prov-input ${keyPlaceholderDots ? "has-key-placeholder" : ""}`}
 										type={showKey ? "text" : "password"}
 										value={draft.apiKey}
-										placeholder={isNew ? "输入 API Key" : keyPlaceholderDots ? "••••••••••••" : ""}
+										placeholder={isNew ? t("输入 API Key") : keyPlaceholderDots ? "••••••••••••" : ""}
 										onChange={(event) => set({ apiKey: event.target.value })}
 										onBlur={() => void autoSave()}
 									/>
 									<button
 										type="button"
 										className="prov-key-eye"
-										data-tooltip={showKey ? "隐藏" : "显示原始表达式"}
+										data-tooltip={showKey ? t("隐藏") : t("显示原始表达式")}
 										onClick={() => void toggleReveal()}
 									>
 										{showKey ? <EyeOffIcon size={15} /> : <EyeIcon size={15} />}
@@ -993,21 +1017,21 @@ export function ProvidersTab({
 										value=""
 										options={[]}
 										onChange={() => undefined}
-										tooltip="模型来源"
+										tooltip={t("模型来源")}
 										trigger={
 											<>
 												<PlusIcon size={13} />
-												<span>添加模型</span>
+												<span>{t("添加模型")}</span>
 											</>
 										}
 										actions={[
 											{
-												label: "添加模型",
+												label: t("添加模型"),
 												icon: <PlusIcon size={14} />,
 												onSelect: startAddModel,
 											},
 											{
-												label: "获取模型",
+												label: t("获取模型"),
 												icon: <RefreshIcon size={14} />,
 												onSelect: () => void discoverModels(),
 											},
@@ -1019,93 +1043,93 @@ export function ProvidersTab({
 								<div className="prov-model-panel">
 									<div className="prov-model-fields">
 										<div className="prov-field">
-											<span id="model-id-label">模型 ID</span>
+											<span id="model-id-label">{t("模型 ID")}</span>
 											<input
 												className="prov-input"
 												aria-labelledby="model-id-label"
 												autoFocus
 												value={modelEditor.model.id}
-												placeholder="例如 claude-sonnet-4"
+												placeholder={t("例如 claude-sonnet-4")}
 												onChange={(event) => updateModelEditor({ id: event.target.value })}
 												onBlur={(event) => void applyMetadataForModel(event.target.value)}
 											/>
 										</div>
 										<label className="prov-field">
-											<span>模型名称</span>
+											<span>{t("模型名称")}</span>
 											<input
 												className="prov-input"
 												value={modelEditor.model.name}
-												placeholder="例如 Claude Sonnet 4"
+												placeholder={t("例如 Claude Sonnet 4")}
 												onChange={(event) => updateModelEditor({ name: event.target.value })}
 											/>
 										</label>
 										<div className="prov-field">
-											<span id="model-context-window-label">上下文</span>
+											<span id="model-context-window-label">{t("上下文")}</span>
 											<input
 												className="prov-input"
 												aria-labelledby="model-context-window-label"
 												value={modelEditor.model.contextWindow}
-												placeholder="例如 200000"
+												placeholder={t("例如 200000")}
 												onChange={(event) => updateModelEditor({ contextWindow: event.target.value })}
 											/>
 											<ModelPresetOptions
 												name="model-context-window"
-												ariaLabel="上下文预设"
+												ariaLabel={t("上下文预设")}
 												value={modelEditor.model.contextWindow}
 												presets={CONTEXT_WINDOW_PRESETS}
 												onChange={(value) => updateModelEditor({ contextWindow: value })}
 											/>
 										</div>
 										<div className="prov-field">
-											<span id="model-max-tokens-label">最大输出Token</span>
+											<span id="model-max-tokens-label">{t("最大输出 Token")}</span>
 											<input
 												className="prov-input"
 												aria-labelledby="model-max-tokens-label"
 												value={modelEditor.model.maxTokens}
-												placeholder="例如 8192"
+												placeholder={t("例如 8192")}
 												onChange={(event) => updateModelEditor({ maxTokens: event.target.value })}
 											/>
 											<ModelPresetOptions
 												name="model-max-tokens"
-												ariaLabel="最大输出Token预设"
+												ariaLabel={t("最大输出 Token 预设")}
 												value={modelEditor.model.maxTokens}
 												presets={MAX_TOKEN_PRESETS}
 												onChange={(value) => updateModelEditor({ maxTokens: value })}
 											/>
 										</div>
 										<div className="prov-field">
-											<span>输入类型</span>
+											<span>{t("输入类型")}</span>
 											<MultiSelect
-												ariaLabel="输入类型"
+												ariaLabel={t("输入类型")}
 												value={modelEditor.model.input}
-												options={MODEL_INPUT_OPTIONS}
-												placeholder="选择输入类型"
+												options={modelInputOptions(t)}
+												placeholder={t("选择输入类型")}
 												onChange={(values) => updateModelEditor({ input: ensureInputTypes(values) })}
 											/>
 										</div>
 										<div className="prov-field">
-											<span>模型能力</span>
+											<span>{t("模型能力")}</span>
 											<MultiSelect
-												ariaLabel="模型能力"
+												ariaLabel={t("模型能力")}
 												value={modelEditor.model.capabilities}
-												options={MODEL_CAPABILITY_OPTIONS}
-												placeholder="选择模型能力"
+												options={modelCapabilityOptions(t)}
+												placeholder={t("选择模型能力")}
 												onChange={(values) => updateModelEditor({ capabilities: ensureCapabilities(values) })}
 											/>
 										</div>
 										<div className="prov-field prov-field-wide prov-reasoning">
-											<span>推理强度</span>
-											<div className="prov-checkbox-group" role="group" aria-label="推理强度">
+											<span>{t("推理强度")}</span>
+											<div className="prov-checkbox-group" role="group" aria-label={t("推理强度")}>
 												<button
 													type="button"
 													className={`prov-checkbox-button ${modelEditor.model.reasoningEfforts.length === 0 ? "is-checked" : ""}`}
 													aria-pressed={modelEditor.model.reasoningEfforts.length === 0}
-													data-tooltip="关闭并清空已选推理档位"
+													data-tooltip={t("关闭并清空已选推理档位")}
 													onClick={() => updateModelEditor({ reasoningEfforts: [] })}
 												>
-													关闭
+													{t("关闭")}
 												</button>
-												{REASONING_OPTIONS.map((option) => {
+												{reasoningOptions(t).map((option) => {
 													const selected = modelEditor.model.reasoningEfforts.includes(option.value);
 													return (
 														<button
@@ -1124,18 +1148,18 @@ export function ProvidersTab({
 									</div>
 									<div className="prov-model-panel-actions">
 										<button className="ghost-button" onClick={closeModelEditor}>
-											取消
+											{t("取消")}
 										</button>
 										<button className="primary-button" onClick={() => commitModel(modelEditor.model)}>
 											<CheckIcon size={14} />
-											保存模型
+											{t("保存模型")}
 										</button>
 									</div>
 								</div>
 							) : draft.models.length === 0 ? (
 								<div className="prov-empty">
 									<InfoIcon size={16} />
-									<span>当前没有配置模型，添加模型后可在聊天中使用。</span>
+									<span>{t("当前没有配置模型，添加模型后可在聊天中使用。")}</span>
 								</div>
 							) : (
 								<div className="prov-model-list">
@@ -1150,7 +1174,7 @@ export function ProvidersTab({
 													<div className="prov-model-title">
 														<strong>{model.id}</strong>
 														{model.name.trim().length > 0 ? <span>{model.name}</span> : null}
-														<span className="prov-model-context" data-tooltip="上下文窗口">
+														<span className="prov-model-context" data-tooltip={t("上下文窗口")}>
 															{formatCompactCount(model.contextWindow)}
 														</span>
 														{extraInputs.map((type) => {
@@ -1168,7 +1192,7 @@ export function ProvidersTab({
 														className={`icon-button prov-model-test-button ${
 															test === undefined ? "" : test.ok ? "is-ok" : "is-error"
 														}`}
-														data-tooltip={test === undefined ? "测试模型" : test.detail}
+														data-tooltip={test === undefined ? t("测试模型") : test.detail}
 														disabled={testing}
 														onClick={() => void testModel(model)}
 													>
@@ -1184,14 +1208,14 @@ export function ProvidersTab({
 													</button>
 													<button
 														className="icon-button"
-														data-tooltip="编辑模型"
+														data-tooltip={t("编辑模型")}
 														onClick={() => editModel(index, model)}
 													>
 														<PencilIcon size={14} />
 													</button>
 													<button
 														className="icon-button danger"
-														data-tooltip="删除模型"
+														data-tooltip={t("删除模型")}
 														onClick={() => void deleteModel(index)}
 													>
 														<TrashIcon size={14} />
@@ -1210,11 +1234,11 @@ export function ProvidersTab({
 							<span className="prov-detail-icon">
 								<ServerIcon size={18} />
 							</span>
-							<h2>还没有自定义供应商</h2>
-							<p>添加供应商并填写 Base URL、API Key 和模型后，就可以在聊天中选择使用。</p>
+							<h2>{t("还没有自定义供应商")}</h2>
+							<p>{t("添加供应商并填写 Base URL、API Key 和模型后，就可以在聊天中选择使用。")}</p>
 							<button className="primary-button" onClick={startNew}>
 								<PlusIcon size={15} />
-								添加供应商
+								{t("添加供应商")}
 							</button>
 						</div>
 					</section>
@@ -1230,10 +1254,10 @@ export function ProvidersTab({
 						>
 							<div className="modal discover-modal" onClick={(event) => event.stopPropagation()}>
 								<div className="modal-head">
-									<h2>获取模型</h2>
+									<h2>{t("获取模型")}</h2>
 									<button
 										className="icon-button"
-										aria-label="关闭"
+										aria-label={t("关闭")}
 										disabled={isSavingDiscovered}
 										onClick={resetDiscovery}
 									>
@@ -1243,35 +1267,37 @@ export function ProvidersTab({
 								{discoverState === "loading" ? (
 									<div className="discover-status">
 										<span className="spinner" />
-										<span>正在获取模型…</span>
+										<span>{t("正在获取模型…")}</span>
 									</div>
 								) : discoverState === "error" ? (
 									<div className="discover-status">
 										<div className="inline-notice notice-error">{discoverError}</div>
 										<button className="ghost-button" onClick={() => void discoverModels()}>
-											重试
+											{t("重试")}
 										</button>
 									</div>
 								) : fetchedModels.length === 0 ? (
-									<div className="discover-status">没有发现新的模型</div>
+									<div className="discover-status">{t("没有发现新的模型")}</div>
 								) : (
 									<>
-										<div className="discover-hint">共 {fetchedModels.length} 个模型，勾选要保留的</div>
+										<div className="discover-hint">
+											{t("共 {count} 个模型，勾选要保留的", { count: fetchedModels.length })}
+										</div>
 										<div className="discover-table">
 											<div className="discover-row discover-row-head">
 												<span className="discover-check">
 													<input
 														type="checkbox"
-														aria-label="全选"
+														aria-label={t("全选")}
 														checked={allModelsSelected}
 														onChange={toggleAllModels}
 													/>
 												</span>
-												<span>模型 ID</span>
-												<span>模型名称</span>
-												<span className="discover-num">上下文大小</span>
-												<span className="discover-num">最大输出 Token</span>
-												<span>推理强度</span>
+												<span>{t("模型 ID")}</span>
+												<span>{t("模型名称")}</span>
+												<span className="discover-num">{t("上下文大小")}</span>
+												<span className="discover-num">{t("最大输出 Token")}</span>
+												<span>{t("推理强度")}</span>
 											</div>
 											<div className="discover-list">
 												{fetchedModels.map((model) => (
@@ -1297,7 +1323,7 @@ export function ProvidersTab({
 															{model.maxTokens === undefined ? "—" : model.maxTokens.toLocaleString()}
 														</span>
 														<span className={model.reasoning ? "discover-yes" : "discover-no"}>
-															{model.reasoning ? "支持" : "不支持"}
+															{model.reasoning ? t("支持") : t("不支持")}
 														</span>
 													</label>
 												))}
@@ -1306,9 +1332,9 @@ export function ProvidersTab({
 									</>
 								)}
 								<div className="modal-actions">
-									<span className="discover-selected-count">已选 {selectedCount} 条</span>
+									<span className="discover-selected-count">{t("已选 {count} 条", { count: selectedCount })}</span>
 									<button className="ghost-button" disabled={isSavingDiscovered} onClick={resetDiscovery}>
-										取消
+										{t("取消")}
 									</button>
 									<button
 										className="primary-button"
@@ -1318,10 +1344,10 @@ export function ProvidersTab({
 										{isSavingDiscovered ? (
 											<>
 												<span className="spinner small" />
-												保存中…
+												{t("保存中…")}
 											</>
 										) : (
-											<>保存</>
+											<>{t("保存")}</>
 										)}
 									</button>
 								</div>
@@ -1348,6 +1374,7 @@ export function WorkspaceTab({
 	readonly onDeny: () => Promise<void>;
 }): JSX.Element {
 	const { state, dispatch } = useApp();
+	const t = useT();
 	const project = state.project;
 	const [shellPath, setShellPath] = useState(settings?.config.shellPath ?? "");
 	const [httpProxy, setHttpProxy] = useState(settings?.config.httpProxy ?? "");
@@ -1363,29 +1390,29 @@ export function WorkspaceTab({
 	const trust = project.trust;
 	return (
 		<div className="settings-section">
-			<h3>工作区信任</h3>
+			<h3>{t("工作区信任")}</h3>
 			{trust.decision === true ? (
 				<div className="inline-notice notice-ok">
-					<CheckIcon size={14} /> 已信任：项目配置、项目技能与 AGENTS.md 生效
+					<CheckIcon size={14} /> {t("已信任：项目配置、项目技能与 AGENTS.md 生效")}
 				</div>
 			) : trust.decision === false ? (
 				<div className="inline-notice notice-warn">
-					<AlertIcon size={14} /> 已拒绝：项目配置与项目技能不生效
+					<AlertIcon size={14} /> {t("已拒绝：项目配置与项目技能不生效")}
 				</div>
 			) : (
 				<div className="inline-notice notice-warn">
-					<AlertIcon size={14} /> 尚未决定；聊天发送会被阻止
+					<AlertIcon size={14} /> {t("尚未决定；聊天发送会被阻止")}
 				</div>
 			)}
 			<div className="button-row">
 				<button className="primary-button" onClick={() => void onTrust(true)}>
-					信任并记住
+					{t("信任并记住")}
 				</button>
 				<button className="ghost-button" onClick={() => void onTrust(false)}>
-					仅本次信任
+					{t("仅本次信任")}
 				</button>
 				<button className="danger-button" onClick={() => void onDeny()}>
-					不信任
+					{t("不信任")}
 				</button>
 			</div>
 			{trust.files.length > 0 ? (
@@ -1396,18 +1423,18 @@ export function WorkspaceTab({
 				</ul>
 			) : null}
 
-			<h3>运行环境</h3>
+			<h3>{t("运行环境")}</h3>
 			<div className="field-grid">
 				<label className="field wide">
-					<span>Shell 路径</span>
+					<span>{t("Shell 路径")}</span>
 					<input
 						value={shellPath}
-						placeholder="留空使用系统默认"
+						placeholder={t("留空使用系统默认")}
 						onChange={(event) => setShellPath(event.target.value)}
 					/>
 				</label>
 				<label className="field wide">
-					<span>HTTP 代理</span>
+					<span>{t("HTTP 代理")}</span>
 					<input
 						value={httpProxy}
 						placeholder="http://127.0.0.1:7890"
@@ -1415,7 +1442,7 @@ export function WorkspaceTab({
 					/>
 				</label>
 				<label className="field">
-					<span>最大步数</span>
+					<span>{t("最大步数")}</span>
 					<input value={maxTurns} onChange={(event) => setMaxTurns(event.target.value)} />
 				</label>
 			</div>
@@ -1429,11 +1456,11 @@ export function WorkspaceTab({
 								httpProxy: httpProxy.trim().length === 0 ? null : httpProxy.trim(),
 								limits: { maxTurns: Number(maxTurns) },
 							},
-							"运行环境已保存",
+							t("运行环境已保存"),
 						);
 					}}
 				>
-					保存运行环境
+					{t("保存运行环境")}
 				</button>
 				<button
 					className="ghost-button"
@@ -1443,17 +1470,19 @@ export function WorkspaceTab({
 							.catch((error: unknown) => console.error(`[moros] ${errorMessage(error)}`));
 					}}
 				>
-					查看诊断
+					{t("查看诊断")}
 				</button>
 			</div>
 
 			{summary !== undefined ? (
 				<div className="config-summary">
-					<div>配置：{settings?.configPath}</div>
-					<div>供应商：{settings?.providersPath}</div>
+					<div>{t("配置：{path}", { path: settings?.configPath ?? "" })}</div>
+					<div>{t("供应商：{path}", { path: settings?.providersPath ?? "" })}</div>
 					{summary.skipped.length > 0 ? (
 						<div className="inline-notice notice-warn">
-							跳过条目：{summary.skipped.map((item) => `${item.path}（${item.reason}）`).join("；")}
+							{t("跳过条目：{items}", {
+								items: summary.skipped.map((item) => `${item.path}（${item.reason}）`).join("；"),
+							})}
 						</div>
 					) : null}
 				</div>

@@ -10,10 +10,12 @@ import { AlertIcon, ArrowLeftIcon, DiffIcon, RefreshIcon, RestoreIcon, RotateCcw
 import { useConfirm } from "../components/ConfirmDialog.tsx";
 import { useApp } from "../store/state.tsx";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
+import { useT, t as tr } from "../i18n/index.tsx";
 
 export function ChangesPage(): JSX.Element {
 	const { state, dispatch } = useApp();
 	const { confirm } = useConfirm();
+	const t = useT();
 	const current = state.current;
 	const [changes, setChanges] = useState<readonly FileChangeSummary[]>([]);
 	const [selected, setSelected] = useState<number | undefined>(undefined);
@@ -90,7 +92,7 @@ export function ChangesPage(): JSX.Element {
 		return (
 			<div className="page-empty">
 				<DiffIcon size={22} />
-				<p>先打开一个会话</p>
+				<p>{t("先打开一个会话")}</p>
 			</div>
 		);
 	}
@@ -98,14 +100,14 @@ export function ChangesPage(): JSX.Element {
 	return (
 		<div className="changes-page">
 			<PageHeader
-				title="变更"
-				subtitle="文件工具产生的快照；shell 改动由审批与审计兜底。"
+				title={t("变更")}
+				subtitle={t("文件工具产生的快照；shell 改动由审批与审计兜底。")}
 				actions={
 					<>
 						<button
 							className="icon-button"
-							data-tooltip="刷新"
-							aria-label="刷新"
+							data-tooltip={t("刷新")}
+							aria-label={t("刷新")}
 							onClick={() => setVersion((value) => value + 1)}
 						>
 							<RefreshIcon size={16} />
@@ -113,13 +115,13 @@ export function ChangesPage(): JSX.Element {
 						{checkpoint !== null ? (
 							<button
 								className="icon-button"
-								data-tooltip="恢复检查点"
-								aria-label="恢复检查点"
+								data-tooltip={t("恢复检查点")}
+								aria-label={t("恢复检查点")}
 								onClick={async () => {
 									const confirmed = await confirm({
-										title: "恢复检查点",
-										message: "恢复到最近检查点？当前工作区中该检查点涉及的文件会被写回。",
-										confirmLabel: "恢复",
+										title: t("恢复检查点"),
+										message: t("恢复到最近检查点？当前工作区中该检查点涉及的文件会被写回。"),
+										confirmLabel: t("恢复"),
 										danger: true,
 									});
 									if (!confirmed) return;
@@ -145,13 +147,13 @@ export function ChangesPage(): JSX.Element {
 						) : null}
 						<button
 							className="icon-button danger"
-							data-tooltip="回滚整个任务"
-							aria-label="回滚整个任务"
+							data-tooltip={t("回滚整个任务")}
+							aria-label={t("回滚整个任务")}
 							onClick={async () => {
 								const confirmed = await confirm({
-									title: "回滚整个任务",
-									message: "回滚该会话内的全部文件改动？所有文件将恢复到任务开始前的状态，该操作不可恢复。",
-									confirmLabel: "全部回滚",
+									title: t("回滚整个任务"),
+									message: t("回滚该会话内的全部文件改动？所有文件将恢复到任务开始前的状态，该操作不可恢复。"),
+									confirmLabel: t("全部回滚"),
 									danger: true,
 								});
 								if (!confirmed) return;
@@ -172,13 +174,13 @@ export function ChangesPage(): JSX.Element {
 						</button>
 						<button
 							className="icon-button danger"
-							data-tooltip="回滚最近一步"
-							aria-label="回滚最近一步"
+							data-tooltip={t("回滚最近一步")}
+							aria-label={t("回滚最近一步")}
 							onClick={async () => {
 								const confirmed = await confirm({
-									title: "回滚改动",
-									message: "回滚最近一次文件改动？该操作不可恢复。",
-									confirmLabel: "回滚",
+									title: t("回滚改动"),
+									message: t("回滚最近一次文件改动？该操作不可恢复。"),
+									confirmLabel: t("回滚"),
 									danger: true,
 								});
 								if (!confirmed) return;
@@ -210,12 +212,12 @@ export function ChangesPage(): JSX.Element {
 				<div className="change-list">
 					{stats !== undefined && stats.files > 0 ? (
 						<div className="change-summary">
-							<span className="change-summary-files">{stats.files} 个文件</span>
+							<span className="change-summary-files">{t("{count} 个文件", { count: stats.files })}</span>
 							<span className="added">+{stats.added}</span>
 							<span className="removed">−{stats.removed}</span>
 						</div>
 					) : null}
-					{changes.length === 0 ? <div className="side-empty">当前会话还没有文件变更</div> : null}
+					{changes.length === 0 ? <div className="side-empty">{t("当前会话还没有文件变更")}</div> : null}
 					{[...changes].reverse().map((change) => (
 						<button
 							key={change.seq}
@@ -233,7 +235,7 @@ export function ChangesPage(): JSX.Element {
 					{diff === undefined ? (
 						<div className="page-empty">
 							<DiffIcon size={20} />
-							<p>选择一条变更查看 Diff</p>
+							<p>{t("选择一条变更查看 Diff")}</p>
 						</div>
 					) : (
 						<>
@@ -245,10 +247,10 @@ export function ChangesPage(): JSX.Element {
 											className={viewMode === "unified" ? "is-active" : ""}
 											onClick={() => setViewMode("unified")}
 										>
-											统一
+											{t("统一")}
 										</button>
 										<button className={viewMode === "split" ? "is-active" : ""} onClick={() => setViewMode("split")}>
-											并排
+											{t("并排")}
 										</button>
 									</div>
 									<span className="diff-stats">
@@ -259,10 +261,12 @@ export function ChangesPage(): JSX.Element {
 							</div>
 							{diff.binary ? (
 								<div className="inline-notice notice-warn">
-									<AlertIcon size={14} /> 二进制文件，仅记录变更
+									<AlertIcon size={14} /> {t("二进制文件，仅记录变更")}
 								</div>
 							) : null}
-							{diff.degraded ? <div className="inline-notice notice-warn">文件过大，已降级为整段替换展示</div> : null}
+							{diff.degraded ? (
+								<div className="inline-notice notice-warn">{t("文件过大，已降级为整段替换展示")}</div>
+							) : null}
 							<div className="diff-content">
 								{diff.hunks.map((hunk, hunkIndex) => (
 									<div className="diff-hunk" key={hunkIndex}>
@@ -368,7 +372,7 @@ function splitRows(lines: readonly DiffLine[]): readonly SplitRow[] {
 }
 
 function opLabel(op: FileChangeSummary["op"]): string {
-	if (op === "create") return "新建";
-	if (op === "delete") return "删除";
-	return "修改";
+	if (op === "create") return tr("新建");
+	if (op === "delete") return tr("删除");
+	return tr("修改");
 }

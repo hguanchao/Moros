@@ -8,6 +8,7 @@ import { ListTreeIcon, RefreshIcon } from "../components/Icons.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { useApp } from "../store/state.tsx";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
+import { useT, t as tr, currentLocale } from "../i18n/index.tsx";
 
 interface Selection {
 	readonly turn: TraceTurn;
@@ -16,6 +17,7 @@ interface Selection {
 
 export function TracePage(): JSX.Element {
 	const { state } = useApp();
+	const t = useT();
 	const current = state.current;
 	const [turns, setTurns] = useState<readonly TraceTurn[]>([]);
 	const [selection, setSelection] = useState<Selection | undefined>(undefined);
@@ -63,7 +65,7 @@ export function TracePage(): JSX.Element {
 		return (
 			<div className="page-empty">
 				<ListTreeIcon size={22} />
-				<p>先打开一个会话</p>
+				<p>{t("先打开一个会话")}</p>
 			</div>
 		);
 	}
@@ -71,25 +73,28 @@ export function TracePage(): JSX.Element {
 	return (
 		<div className="trace-page">
 			<PageHeader
-				title="执行轨迹"
-				subtitle="按回合展开模型请求、工具调用、审批与文件变更；事件流是唯一事实源。"
+				title={t("执行轨迹")}
+				subtitle={t("按回合展开模型请求、工具调用、审批与文件变更；事件流是唯一事实源。")}
 				actions={
 					<>
 						<div className="view-toggle">
 							<button className={viewMode === "graph" ? "is-active" : ""} onClick={() => setViewMode("graph")}>
-								图谱
+								{t("图谱")}
 							</button>
 							<button className={viewMode === "list" ? "is-active" : ""} onClick={() => setViewMode("list")}>
-								列表
+								{t("列表")}
 							</button>
 						</div>
 						<span className="trace-stats">
-							{turns.length} 回合 · {turns.reduce((sum, turn) => sum + turn.steps.length, 0)} 步
+							{t("{turns} 回合 · {steps} 步", {
+								turns: turns.length,
+								steps: turns.reduce((sum, turn) => sum + turn.steps.length, 0),
+							})}
 						</span>
 						<button
 							className="icon-button"
-							data-tooltip="刷新"
-							aria-label="刷新"
+							data-tooltip={t("刷新")}
+							aria-label={t("刷新")}
 							onClick={() => setVersion((value) => value + 1)}
 						>
 							<RefreshIcon size={16} />
@@ -100,12 +105,12 @@ export function TracePage(): JSX.Element {
 			{error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null}
 			<div className="trace-body">
 				<div className="trace-list">
-					{turns.length === 0 ? <div className="side-empty">当前会话还没有可展示的轨迹</div> : null}
+					{turns.length === 0 ? <div className="side-empty">{t("当前会话还没有可展示的轨迹")}</div> : null}
 					{turns.map((turn) => (
 						<div className="trace-turn" key={turn.id}>
 							<div className="trace-turn-head">
 								<span className="turn-index">Turn {turn.index}</span>
-								<span className="turn-prompt">{firstLine(turn.prompt || "(无输入)", 90)}</span>
+								<span className="turn-prompt">{firstLine(turn.prompt || t("(无输入)"), 90)}</span>
 								<small>{relativeTime(turn.startedAt)}</small>
 							</div>
 							{viewMode === "graph" ? (
@@ -129,7 +134,7 @@ export function TracePage(): JSX.Element {
 					{selection === undefined ? (
 						<div className="page-empty">
 							<ListTreeIcon size={20} />
-							<p>选择一步查看详情</p>
+							<p>{t("选择一步查看详情")}</p>
 						</div>
 					) : (
 						<>
@@ -143,7 +148,7 @@ export function TracePage(): JSX.Element {
 								{selection.step.tool !== undefined ? <span>{selection.step.tool}</span> : null}
 								{selection.step.risk !== undefined ? <span>{riskText(selection.step.risk)}</span> : null}
 								{selection.step.ts !== undefined ? (
-									<span>{new Date(selection.step.ts).toLocaleString("zh-CN")}</span>
+									<span>{new Date(selection.step.ts).toLocaleString(currentLocale())}</span>
 								) : null}
 								{selection.step.durationMs !== undefined ? (
 									<span>{formatDuration(selection.step.durationMs)}</span>
@@ -151,13 +156,13 @@ export function TracePage(): JSX.Element {
 							</div>
 							{selection.step.args !== undefined ? (
 								<div className="detail-block">
-									<div className="detail-label">输入</div>
+									<div className="detail-label">{t("输入")}</div>
 									<pre>{selection.step.args}</pre>
 								</div>
 							) : null}
 							{selection.step.result !== undefined ? (
 								<div className="detail-block">
-									<div className="detail-label">输出</div>
+									<div className="detail-label">{t("输出")}</div>
 									<pre className={selection.step.status === "error" ? "is-error" : ""}>{selection.step.result}</pre>
 								</div>
 							) : null}
@@ -203,7 +208,7 @@ function TraceGraph({
 	readonly selection: Selection | undefined;
 	readonly onSelect: (step: TraceStep) => void;
 }): JSX.Element {
-	if (turn.steps.length === 0) return <div className="trace-graph-empty">本回合没有步骤</div>;
+	if (turn.steps.length === 0) return <div className="trace-graph-empty">{tr("本回合没有步骤")}</div>;
 	return (
 		<div className="trace-graph">
 			{turn.steps.map((step, index) => {

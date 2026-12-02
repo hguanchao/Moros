@@ -46,6 +46,7 @@ import {
 } from "../components/Icons.tsx";
 import { ProvidersTab } from "./SettingsPage.tsx";
 import { useApp } from "../store/state.tsx";
+import { useT, t as tr, type Translate } from "../i18n/index.tsx";
 
 function instructionContentChanged(left: string, right: string): boolean {
 	return normalizeInstructionNewlines(left) !== normalizeInstructionNewlines(right);
@@ -67,25 +68,25 @@ interface NavGroup {
 	readonly items: readonly NavItem[];
 }
 
-const NAV_GROUPS: readonly NavGroup[] = [
+const NAV_GROUPS = (t: Translate): readonly NavGroup[] => [
 	{
-		title: "常规设置",
+		title: t("常规设置"),
 		items: [
-			["general", "常规", SlidersHorizontalIcon],
-			["appearance", "外观", PaletteIcon],
-			["providers", "供应商", ServerIcon],
+			["general", t("常规"), SlidersHorizontalIcon],
+			["appearance", t("外观"), PaletteIcon],
+			["providers", t("供应商"), ServerIcon],
 		],
 	},
 	{
-		title: "Agent 能力",
+		title: t("Agent 能力"),
 		items: [
-			["personalize", "个性化", UserCogIcon],
-			["extensions", "扩展", PuzzleIcon],
+			["personalize", t("个性化"), UserCogIcon],
+			["extensions", t("扩展"), PuzzleIcon],
 		],
 	},
 	{
-		title: "数据与统计",
-		items: [["archive", "归档管理", ArchiveIcon2]],
+		title: t("数据与统计"),
+		items: [["archive", t("归档管理"), ArchiveIcon2]],
 	},
 ];
 
@@ -93,6 +94,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
 export function SettingsApp(): JSX.Element {
 	const { state, dispatch } = useApp();
 	const { confirm } = useConfirm();
+	const t = useT();
 	const [active, setActive] = useState(state.pendingSettingsSection ?? "general");
 	// 消费进入设置时指定的分组（如从侧栏菜单进入「扩展」）。
 	useEffect(() => {
@@ -108,6 +110,9 @@ export function SettingsApp(): JSX.Element {
 	const [mcp, setMcp] = useState<readonly McpStatus[]>([]);
 	const [mcpHealth, setMcpHealth] = useState<readonly string[]>([]);
 	const [loadError, setLoadError] = useState<string | undefined>(undefined);
+	const [pageNotice, setPageNotice] = useState<
+		{ readonly level: "info" | "warn" | "error"; readonly message: string } | undefined
+	>(undefined);
 	const [userInstructions, setUserInstructions] = useState<UserInstructionsSnapshot | undefined>(undefined);
 	const [instructionDraft, setInstructionDraft] = useState("");
 	const [instructionsLoading, setInstructionsLoading] = useState(true);
@@ -174,40 +179,43 @@ export function SettingsApp(): JSX.Element {
 	const userInstructionsRef = useRef(userInstructions);
 	const instructionBaseRef = useRef<string | undefined>(undefined);
 	const instructionBaseRevisionRef = useRef<string | null | undefined>(undefined);
-	const loadUserInstructions = useCallback(async (discardDraft = false): Promise<void> => {
-		setInstructionsLoading(true);
-		setInstructionsError(undefined);
-		setInstructionsReadError(false);
-		setInstructionsNotice(undefined);
-		try {
-			const snapshot = await call(window.moros.userInstructionsGet());
-			const draftWasChanged =
-				instructionBaseRef.current !== undefined &&
-				instructionContentChanged(instructionDraftRef.current, instructionBaseRef.current);
-			if (snapshot.oversized) {
-				userInstructionsRef.current = snapshot;
-				setUserInstructions(snapshot);
-				return;
+	const loadUserInstructions = useCallback(
+		async (discardDraft = false): Promise<void> => {
+			setInstructionsLoading(true);
+			setInstructionsError(undefined);
+			setInstructionsReadError(false);
+			setInstructionsNotice(undefined);
+			try {
+				const snapshot = await call(window.moros.userInstructionsGet());
+				const draftWasChanged =
+					instructionBaseRef.current !== undefined &&
+					instructionContentChanged(instructionDraftRef.current, instructionBaseRef.current);
+				if (snapshot.oversized) {
+					userInstructionsRef.current = snapshot;
+					setUserInstructions(snapshot);
+					return;
+				}
+				if (discardDraft || instructionBaseRef.current === undefined || !draftWasChanged) {
+					userInstructionsRef.current = snapshot;
+					instructionBaseRef.current = snapshot.content;
+					instructionBaseRevisionRef.current = snapshot.revision;
+					instructionDraftRef.current = snapshot.content;
+					setUserInstructions(snapshot);
+					setInstructionDraft(snapshot.content);
+					setInstructionsConflict(false);
+				} else {
+					setInstructionsError(t("草稿有未保存更改。请复制草稿，或明确丢弃并重新载入最新版本。"));
+					setInstructionsConflict(true);
+				}
+			} catch (error) {
+				setInstructionsError(errorMessage(error));
+				setInstructionsReadError(true);
+			} finally {
+				setInstructionsLoading(false);
 			}
-			if (discardDraft || instructionBaseRef.current === undefined || !draftWasChanged) {
-				userInstructionsRef.current = snapshot;
-				instructionBaseRef.current = snapshot.content;
-				instructionBaseRevisionRef.current = snapshot.revision;
-				instructionDraftRef.current = snapshot.content;
-				setUserInstructions(snapshot);
-				setInstructionDraft(snapshot.content);
-				setInstructionsConflict(false);
-			} else {
-				setInstructionsError("草稿有未保存更改。请复制草稿，或明确丢弃并重新载入最新版本。");
-				setInstructionsConflict(true);
-			}
-		} catch (error) {
-			setInstructionsError(errorMessage(error));
-			setInstructionsReadError(true);
-		} finally {
-			setInstructionsLoading(false);
-		}
-	}, []);
+		},
+		[t],
+	);
 
 	useEffect(() => {
 		void loadUserInstructions();
@@ -279,7 +287,7 @@ export function SettingsApp(): JSX.Element {
 		const baseContent = instructionBaseRef.current ?? "";
 		const contentToSave = preserveInstructionNewlines(draft, baseContent);
 		if (new TextEncoder().encode(contentToSave).byteLength > snapshot.maxBytes) {
-			setInstructionsError(`个性化指令不能超过 ${snapshot.maxBytes.toLocaleString()} 字节`);
+			setInstructionsError(t("个性化指令不能超过 {bytes} 字节", { bytes: snapshot.maxBytes.toLocaleString() }));
 			setInstructionsConflict(false);
 			return;
 		}
@@ -296,7 +304,7 @@ export function SettingsApp(): JSX.Element {
 			setUserInstructions(savedSnapshot);
 			if (!savedSnapshot.oversized) setInstructionDraft(savedSnapshot.content);
 			setInstructionsConflict(false);
-			setInstructionsNotice("个性化指令已保存，将应用于之后开始的回合。");
+			setInstructionsNotice(t("个性化指令已保存，将应用于之后开始的回合。"));
 		} catch (error) {
 			setInstructionsError(errorMessage(error));
 			setInstructionsConflict(error instanceof DesktopApiError && error.code === "user-instructions-conflict");
@@ -314,13 +322,14 @@ export function SettingsApp(): JSX.Element {
 			await refreshDerived();
 			return next;
 		} catch (error) {
-			console.error(`[moros] ${errorMessage(error)}`);
+			notice("error", t("保存设置失败：{message}", { message: errorMessage(error) }));
 			return undefined;
 		}
 	};
 
-	// 设置页不再弹提示：错误写入控制台，其余信息类提示静默丢弃。
+	// 设置页操作反馈统一落在内容区顶部；错误同时保留 console 诊断。
 	const notice = (level: "info" | "warn" | "error", message: string): void => {
+		setPageNotice({ level, message });
 		if (level === "error") console.error(`[moros] ${message}`);
 		else if (level === "warn") console.warn(`[moros] ${message}`);
 	};
@@ -341,9 +350,15 @@ export function SettingsApp(): JSX.Element {
 	const deleteArchivedSession = async (id: string, title: string, projectRoot: string): Promise<void> => {
 		if (
 			!(await confirm({
-				title: "永久删除已归档会话",
-				message: `永久删除「${title}」？\n项目：${projectRoot}\n这会永久删除 Moros 会话记录，无法恢复。项目文件不会被删除。`,
-				confirmLabel: "永久删除",
+				title: t("永久删除已归档会话"),
+				message: t(
+					"永久删除「{title}」？\n项目：{project}\n这会永久删除 Moros 会话记录，无法恢复。项目文件不会被删除。",
+					{
+						title,
+						project: projectRoot,
+					},
+				),
+				confirmLabel: t("永久删除"),
 				danger: true,
 			}))
 		) {
@@ -364,15 +379,18 @@ export function SettingsApp(): JSX.Element {
 	const copyInstructionsDraft = async (draft: string): Promise<void> => {
 		try {
 			await navigator.clipboard.writeText(draft);
-			setInstructionsNotice("草稿已复制到剪贴板。");
+			setInstructionsNotice(t("草稿已复制到剪贴板。"));
 		} catch (error) {
-			setInstructionsError(`无法复制草稿：${errorMessage(error)}`);
+			setInstructionsError(t("无法复制草稿：{message}", { message: errorMessage(error) }));
 		}
 	};
 
 	const activeLabel = useMemo(
-		() => NAV_GROUPS.flatMap((group) => group.items).find(([key]) => key === active)?.[1] ?? "外观",
-		[active],
+		() =>
+			NAV_GROUPS(t)
+				.flatMap((group) => group.items)
+				.find(([key]) => key === active)?.[1] ?? t("外观"),
+		[active, t],
 	);
 
 	const renderContent = (): ReactNode => {
@@ -380,7 +398,7 @@ export function SettingsApp(): JSX.Element {
 			return <div className="inline-notice notice-error">{loadError}</div>;
 		}
 		if (settings === undefined && active !== "personalize" && active !== "archive") {
-			return <div className="settings-loading">正在载入设置…</div>;
+			return <div className="settings-loading">{t("正在载入设置…")}</div>;
 		}
 
 		switch (active) {
@@ -482,7 +500,7 @@ export function SettingsApp(): JSX.Element {
 							try {
 								const detail = await call(window.moros.mcpServerDetail(name));
 								if (detail === null || detail === undefined) {
-									notice("error", `找不到 MCP server：${name}`);
+									notice("error", t("找不到 MCP server：{name}", { name }));
 									return;
 								}
 								setMcpDialog({ detail });
@@ -493,9 +511,9 @@ export function SettingsApp(): JSX.Element {
 						onDelete={async (name) => {
 							if (
 								!(await confirm({
-									title: "删除 MCP 服务器",
-									message: `删除会从 config.toml 移除 ${name} 并断开连接，不能撤销。`,
-									confirmLabel: "删除",
+									title: t("删除 MCP 服务器"),
+									message: t("删除会从 config.toml 移除 {name} 并断开连接，不能撤销。", { name }),
+									confirmLabel: t("删除"),
 									danger: true,
 								}))
 							) {
@@ -520,9 +538,9 @@ export function SettingsApp(): JSX.Element {
 						onSkillDelete={async (path) => {
 							if (
 								!(await confirm({
-									title: "删除技能",
-									message: "删除会移除该技能的目录与 SKILL.md，不能撤销。",
-									confirmLabel: "删除",
+									title: t("删除技能"),
+									message: t("删除会移除该技能的目录与 SKILL.md，不能撤销。"),
+									confirmLabel: t("删除"),
 									danger: true,
 								}))
 							) {
@@ -557,13 +575,13 @@ export function SettingsApp(): JSX.Element {
 		<>
 			<div className="settings-app">
 				<div className="settings-app-body">
-					<nav className={`settings-nav ${state.sidebarOpen ? "" : "is-collapsed"}`} aria-label="设置导航">
+					<nav className={`settings-nav ${state.sidebarOpen ? "" : "is-collapsed"}`} aria-label={t("设置导航")}>
 						<button className="settings-back" onClick={() => dispatch({ type: "page", page: "chat" })}>
 							<ArrowLeftIcon size={15} />
-							<span>返回工作区</span>
+							<span>{t("返回工作区")}</span>
 						</button>
 						<div className="settings-nav-scroll">
-							{NAV_GROUPS.map((group) => (
+							{NAV_GROUPS(t).map((group) => (
 								<div className="settings-nav-group" key={group.title}>
 									<div className="settings-nav-group-title">{group.title}</div>
 									{group.items.map(([key, label, Icon]) => (
@@ -582,6 +600,22 @@ export function SettingsApp(): JSX.Element {
 					</nav>
 					<main className="settings-content" ref={settingsContentRef}>
 						<div className={`settings-content-inner ${active === "providers" ? "is-wide" : ""}`}>
+							{pageNotice !== undefined ? (
+								<div
+									className={`settings-notice inline-notice notice-${pageNotice.level === "error" ? "error" : pageNotice.level === "warn" ? "warn" : "ok"}`}
+									role={pageNotice.level === "error" ? "alert" : "status"}
+								>
+									<span>{pageNotice.message}</span>
+									<button
+										type="button"
+										className="icon-button"
+										aria-label={t("关闭提示")}
+										onClick={() => setPageNotice(undefined)}
+									>
+										×
+									</button>
+								</div>
+							) : null}
 							{active !== "providers" ? <h1 className="settings-page-title">{activeLabel}</h1> : null}
 							{renderContent()}
 						</div>
@@ -630,6 +664,7 @@ function NumberStepper({
 	readonly suffix?: string;
 	readonly onChange: (value: number) => void;
 }): JSX.Element {
+	const t = useT();
 	// 显示值：百分比模式下把 0–1 比例放大 100 倍，其余模式直接显示。
 	const toDisplay = (v: number): number => round(v * (percent ? 100 : 1));
 	const round = (n: number): number => Number(n.toFixed(decimals));
@@ -659,7 +694,13 @@ function NumberStepper({
 
 	return (
 		<span className="settings-stepper">
-			<button type="button" aria-label="减小" data-tooltip="减小" disabled={value <= min} onClick={() => step(-1)}>
+			<button
+				type="button"
+				aria-label={t("减小")}
+				data-tooltip={t("减小")}
+				disabled={value <= min}
+				onClick={() => step(-1)}
+			>
 				<MinusIcon size={13} />
 			</button>
 			<input
@@ -678,7 +719,13 @@ function NumberStepper({
 			) : suffix === undefined ? null : (
 				<span className="settings-stepper-suffix">{suffix}</span>
 			)}
-			<button type="button" aria-label="增大" data-tooltip="增大" disabled={value >= max} onClick={() => step(1)}>
+			<button
+				type="button"
+				aria-label={t("增大")}
+				data-tooltip={t("增大")}
+				disabled={value >= max}
+				onClick={() => step(1)}
+			>
 				<PlusIcon size={13} />
 			</button>
 		</span>
@@ -695,31 +742,32 @@ function AppearanceSettings({
 	readonly onUpdate: (patch: SettingsPatch, message?: string) => Promise<SettingsSnapshot | undefined>;
 	readonly resolvedTheme: "light" | "dark";
 }): JSX.Element {
+	const t = useT();
 	const ui = settings.config.ui;
 	return (
 		<>
-			<SettingsSection title="外观与字体" description="调整界面配色、文字大小与渲染缩放。">
+			<SettingsSection title={t("外观与字体")} description={t("调整界面配色、文字大小与渲染缩放。")}>
 				<SettingsCard>
 					<SettingsRow
-						label="颜色主题"
-						description="选择浅色、深色，或随系统外观自动切换。"
+						label={t("颜色主题")}
+						description={t("选择浅色、深色，或随系统外观自动切换。")}
 						control={
 							<Dropdown
 								value={ui.theme}
 								options={[
-									{ value: "auto", label: "系统", icon: <MonitorIcon size={14} /> },
-									{ value: "light", label: "浅色", icon: <SunIcon size={14} /> },
-									{ value: "dark", label: "深色", icon: <MoonIcon size={14} /> },
+									{ value: "auto", label: t("系统"), icon: <MonitorIcon size={14} /> },
+									{ value: "light", label: t("浅色"), icon: <SunIcon size={14} /> },
+									{ value: "dark", label: t("深色"), icon: <MoonIcon size={14} /> },
 								]}
 								onChange={(theme) => {
-									void onUpdate({ ui: { theme: theme as "auto" | "light" | "dark" } }, "主题已更新");
+									void onUpdate({ ui: { theme: theme as "auto" | "light" | "dark" } }, t("主题已更新"));
 								}}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="界面字号"
-						description="以像素为单位，仅缩放文字；图标与布局尺寸不变。"
+						label={t("界面字号")}
+						description={t("以像素为单位，仅缩放文字；图标与布局尺寸不变。")}
 						control={
 							<NumberStepper
 								value={ui.fontSize}
@@ -733,40 +781,43 @@ function AppearanceSettings({
 				</SettingsCard>
 			</SettingsSection>
 
-			<SettingsSection title="工作步骤与视图" description="控制对话流中工具调用细节、步骤折叠行为与代码工作视图。">
+			<SettingsSection
+				title={t("工作步骤与视图")}
+				description={t("控制对话流中工具调用细节、步骤折叠行为与代码工作视图。")}
+			>
 				<SettingsCard>
 					<SettingsRow
-						label="工作步骤展示"
-						description="选择希望看到多少工具调用细节。"
+						label={t("工作步骤展示")}
+						description={t("选择希望看到多少工具调用细节。")}
 						control={
 							<Dropdown
 								value={ui.workStepDetail}
 								options={[
-									{ value: "minimal", label: "简洁" },
-									{ value: "standard", label: "标准" },
-									{ value: "detailed", label: "详细" },
-									{ value: "full", label: "全部" },
+									{ value: "minimal", label: t("简洁") },
+									{ value: "standard", label: t("标准") },
+									{ value: "detailed", label: t("详细") },
+									{ value: "full", label: t("全部细节") },
 								]}
 								onChange={(value) => {
 									void onUpdate(
 										{ ui: { workStepDetail: value as "minimal" | "standard" | "detailed" | "full" } },
-										"工作步骤展示已更新",
+										t("工作步骤展示已更新"),
 									);
 								}}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="工作步骤收起时机"
-						description="选择何时自动收起工作步骤。"
+						label={t("工作步骤收起时机")}
+						description={t("选择何时自动收起工作步骤。")}
 						control={
 							<Dropdown
 								value={ui.collapseTiming}
 								options={[
-									{ value: "never", label: "不自动收起" },
-									{ value: "immediately", label: "立即" },
-									{ value: "afterToolCall", label: "每次工具调用后" },
-									{ value: "afterAnswer", label: "回答结束后" },
+									{ value: "never", label: t("不自动收起") },
+									{ value: "immediately", label: t("立即") },
+									{ value: "afterToolCall", label: t("每次工具调用后") },
+									{ value: "afterAnswer", label: t("回答结束后") },
 								]}
 								onChange={(value) => {
 									void onUpdate(
@@ -775,41 +826,41 @@ function AppearanceSettings({
 												collapseTiming: value as "never" | "immediately" | "afterToolCall" | "afterAnswer",
 											},
 										},
-										"收起时机已更新",
+										t("收起时机已更新"),
 									);
 								}}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="收起后显示的回复"
-						description="工作步骤收起后，保留哪些助手回复（关键回复即将支持）。"
+						label={t("收起后显示的回复")}
+						description={t("工作步骤收起后，保留哪些助手回复（关键回复即将支持）。")}
 						control={
 							<Dropdown
 								value={ui.collapsedReplies}
 								options={[
-									{ value: "all", label: "全部回复" },
-									{ value: "last", label: "仅最后一条" },
-									{ value: "key", label: "仅关键回复" },
-									{ value: "none", label: "无" },
+									{ value: "all", label: t("全部回复") },
+									{ value: "last", label: t("仅最后一条") },
+									{ value: "key", label: t("仅关键回复") },
+									{ value: "none", label: t("无") },
 								]}
 								onChange={(value) => {
 									void onUpdate(
 										{ ui: { collapsedReplies: value as "all" | "last" | "key" | "none" } },
-										"收起后回复已更新",
+										t("收起后回复已更新"),
 									);
 								}}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="显示代码工作视图"
-						description="开启后，在工作台显示轨迹与本轮代码差异入口，可切换 Agent 预设。"
+						label={t("显示代码工作视图")}
+						description={t("开启后，在工作台显示轨迹与本轮代码差异入口，可切换 Agent 预设。")}
 						control={
 							<Toggle
 								checked={ui.codeWorkspace}
 								onChange={(checked) => {
-									void onUpdate({ ui: { codeWorkspace: checked } }, "代码工作视图已更新");
+									void onUpdate({ ui: { codeWorkspace: checked } }, t("代码工作视图已更新"));
 								}}
 							/>
 						}
@@ -817,11 +868,11 @@ function AppearanceSettings({
 				</SettingsCard>
 			</SettingsSection>
 
-			<SettingsSection title="编辑器" description="代码区的配色与排版，独立于界面字号设置。">
+			<SettingsSection title={t("编辑器")} description={t("代码区的配色与排版，独立于界面字号设置。")}>
 				<SettingsCard>
 					<SettingsRow
-						label="浅色代码主题"
-						description="浅色外观下代码与语法高亮采用的配色。"
+						label={t("浅色代码主题")}
+						description={t("浅色外观下代码与语法高亮采用的配色。")}
 						control={
 							<Dropdown
 								value={ui.codeThemeLight}
@@ -829,52 +880,55 @@ function AppearanceSettings({
 								onChange={(value) => {
 									void onUpdate(
 										{ ui: { codeThemeLight: value as "github-light" | "one-light" } },
-										"浅色代码主题已更新",
+										t("浅色代码主题已更新"),
 									);
 								}}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="深色代码主题"
-						description="深色外观下代码与语法高亮采用的配色。"
+						label={t("深色代码主题")}
+						description={t("深色外观下代码与语法高亮采用的配色。")}
 						control={
 							<Dropdown
 								value={ui.codeThemeDark}
 								options={CODE_THEME_DARK_OPTIONS}
 								onChange={(value) => {
-									void onUpdate({ ui: { codeThemeDark: value as "github-dark" | "one-dark" } }, "深色代码主题已更新");
+									void onUpdate(
+										{ ui: { codeThemeDark: value as "github-dark" | "one-dark" } },
+										t("深色代码主题已更新"),
+									);
 								}}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="显示行号"
-						description="在代码内容、文件预览与差异视图中显示行号。"
+						label={t("显示行号")}
+						description={t("在代码内容、文件预览与差异视图中显示行号。")}
 						control={
 							<Toggle
 								checked={ui.codeLineNumbers}
 								onChange={(checked) => {
-									void onUpdate({ ui: { codeLineNumbers: checked } }, "行号设置已更新");
+									void onUpdate({ ui: { codeLineNumbers: checked } }, t("行号设置已更新"));
 								}}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="自动换行"
-						description="超出可视宽度的代码行自动折行；差异视图始终不换行以保留对齐。"
+						label={t("自动换行")}
+						description={t("超出可视宽度的代码行自动折行；差异视图始终不换行以保留对齐。")}
 						control={
 							<Toggle
 								checked={ui.codeWrap}
 								onChange={(checked) => {
-									void onUpdate({ ui: { codeWrap: checked } }, "自动换行已更新");
+									void onUpdate({ ui: { codeWrap: checked } }, t("自动换行已更新"));
 								}}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="代码字号"
-						description="代码块、文件预览与差异视图的默认字号。"
+						label={t("代码字号")}
+						description={t("代码块、文件预览与差异视图的默认字号。")}
 						control={
 							<NumberStepper
 								value={ui.codeFontSize}
@@ -888,10 +942,10 @@ function AppearanceSettings({
 				</SettingsCard>
 			</SettingsSection>
 
-			<SettingsSection title="主题预览" description="并排预览浅色与深色代码主题，当前生效的主题会标注出来。">
+			<SettingsSection title={t("主题预览")} description={t("并排预览浅色与深色代码主题，当前生效的主题会标注出来。")}>
 				<div className="code-preview-grid">
-					<CodePreview title="浅色预览" themeId={ui.codeThemeLight} current={resolvedTheme === "light"} />
-					<CodePreview title="深色预览" themeId={ui.codeThemeDark} current={resolvedTheme === "dark"} />
+					<CodePreview title={t("浅色预览")} themeId={ui.codeThemeLight} current={resolvedTheme === "light"} />
+					<CodePreview title={t("深色预览")} themeId={ui.codeThemeDark} current={resolvedTheme === "dark"} />
 				</div>
 			</SettingsSection>
 		</>
@@ -908,17 +962,21 @@ const CODE_THEME_DARK_OPTIONS = [
 	{ value: "one-dark", label: "One Dark" },
 ] as const;
 
-const APPROVAL_OPTIONS: ReadonlyArray<{ readonly value: "ask" | "auto" | "yolo"; readonly label: string }> = [
-	{ value: "ask", label: "每次询问" },
-	{ value: "auto", label: "自动（高危审查）" },
-	{ value: "yolo", label: "完全访问" },
+const APPROVAL_OPTIONS = (
+	t: Translate,
+): ReadonlyArray<{ readonly value: "ask" | "auto" | "yolo"; readonly label: string }> => [
+	{ value: "ask", label: t("每次询问") },
+	{ value: "auto", label: t("自动（高危审查）") },
+	{ value: "yolo", label: t("完全访问") },
 ];
 
-const CLIENT_IDENTITY_OPTIONS: ReadonlyArray<{
+const CLIENT_IDENTITY_OPTIONS = (
+	t: Translate,
+): ReadonlyArray<{
 	readonly value: "default" | "codex" | "claude-code" | "cline" | "opencode" | "zcode";
 	readonly label: string;
-}> = [
-	{ value: "default", label: "保持默认" },
+}> => [
+	{ value: "default", label: t("保持默认") },
 	{ value: "codex", label: "Codex" },
 	{ value: "claude-code", label: "Claude Code" },
 	{ value: "cline", label: "Cline" },
@@ -926,20 +984,24 @@ const CLIENT_IDENTITY_OPTIONS: ReadonlyArray<{
 	{ value: "zcode", label: "ZCode" },
 ];
 
-const NOTIFY_OPTIONS: ReadonlyArray<{ readonly value: "auto" | "bell" | "desktop" | "off"; readonly label: string }> = [
-	{ value: "auto", label: "自动" },
-	{ value: "bell", label: "提示音" },
-	{ value: "desktop", label: "桌面通知" },
-	{ value: "off", label: "关闭" },
+const NOTIFY_OPTIONS = (
+	t: Translate,
+): ReadonlyArray<{ readonly value: "auto" | "bell" | "desktop" | "off"; readonly label: string }> => [
+	{ value: "auto", label: t("自动") },
+	{ value: "bell", label: t("提示音") },
+	{ value: "desktop", label: t("桌面通知") },
+	{ value: "off", label: t("关闭提醒") },
 ];
 
-const PROXY_MODE_OPTIONS: ReadonlyArray<{
+const PROXY_MODE_OPTIONS = (
+	t: Translate,
+): ReadonlyArray<{
 	readonly value: "direct" | "system" | "manual";
 	readonly label: string;
-}> = [
-	{ value: "direct", label: "直接连接" },
-	{ value: "system", label: "跟随系统" },
-	{ value: "manual", label: "手动配置" },
+}> => [
+	{ value: "direct", label: t("直接连接") },
+	{ value: "system", label: t("跟随系统") },
+	{ value: "manual", label: t("手动配置") },
 ];
 
 /** 校验函数：返回 undefined 表示合法，否则返回面向用户的错误原因。 */
@@ -949,9 +1011,9 @@ function validateHttpProxy(value: string): string | undefined {
 	if (!value.trim()) return undefined;
 	try {
 		const url = new URL(value);
-		if (url.protocol !== "http:" && url.protocol !== "https:") return "仅支持 http / https";
+		if (url.protocol !== "http:" && url.protocol !== "https:") return tr("仅支持 http / https");
 	} catch {
-		return "URL 格式不正确";
+		return tr("URL 格式不正确");
 	}
 	return undefined;
 }
@@ -960,8 +1022,8 @@ function validateShellPath(value: string): string | undefined {
 	const trimmed = value.trim();
 	if (trimmed.length === 0) return undefined;
 	// 应为可执行文件路径：绝对路径或含路径分隔符；不允许包含空字节。
-	if (trimmed.includes("\0")) return "路径不合法";
-	if (!trimmed.includes("/") && !trimmed.includes("\\")) return "需为可执行文件的完整路径";
+	if (trimmed.includes("\0")) return tr("路径不合法");
+	if (!trimmed.includes("/") && !trimmed.includes("\\")) return tr("需为可执行文件的完整路径");
 	return undefined;
 }
 
@@ -1016,42 +1078,65 @@ function GeneralSettings({
 	readonly onUpdate: (patch: SettingsPatch, message?: string) => Promise<SettingsSnapshot | undefined>;
 }): JSX.Element {
 	const config = settings.config;
+	const t = useT();
 	const [diagnostics, setDiagnostics] = useState<string | undefined>(undefined);
 	const [diagnosing, setDiagnosing] = useState(false);
 
 	return (
 		<>
-			<SettingsSection title="默认行为" description="新建会话时采用的审批与通知默认值；修改后自动保存。">
+			<SettingsSection title={t("语言")} description={t("选择界面显示语言；系统默认跟随操作系统。")}>
 				<SettingsCard>
 					<SettingsRow
-						label="审批档位"
-						description="工具调用前是否询问：每次询问、自动执行（高危交由审查模型）、完全访问。"
+						label={t("界面语言")}
+						description={t("选择界面显示语言；系统默认跟随操作系统。")}
+						control={
+							<Dropdown
+								value={config.ui.language}
+								options={[
+									{ value: "auto", label: t("系统默认") },
+									{ value: "zh-CN", label: "简体中文" },
+									{ value: "en", label: "English" },
+								]}
+								onChange={(value) => {
+									void onUpdate({ ui: { language: value as "auto" | "zh-CN" | "en" } }, t("语言已更新"));
+								}}
+							/>
+						}
+					/>
+				</SettingsCard>
+			</SettingsSection>
+
+			<SettingsSection title={t("默认行为")} description={t("新建会话时采用的审批与通知默认值；修改后自动保存。")}>
+				<SettingsCard>
+					<SettingsRow
+						label={t("审批档位")}
+						description={t("工具调用前是否询问：每次询问、自动执行（高危交由审查模型）、完全访问。")}
 						control={
 							<Dropdown
 								value={config.approval}
-								options={APPROVAL_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+								options={APPROVAL_OPTIONS(t).map((option) => ({ value: option.value, label: option.label }))}
 								onChange={(value) => void onUpdate({ approval: value as SettingsPatch["approval"] })}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="客户端标识"
-						description="调用模型时呈现的 UA；保持默认则不修改供应商 headers，仅用 Moros 默认 UA。"
+						label={t("客户端标识")}
+						description={t("调用模型时呈现的 UA；保持默认则不修改供应商 headers，仅用 Moros 默认 UA。")}
 						control={
 							<Dropdown
 								value={config.clientIdentity}
-								options={CLIENT_IDENTITY_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+								options={CLIENT_IDENTITY_OPTIONS(t).map((option) => ({ value: option.value, label: option.label }))}
 								onChange={(value) => void onUpdate({ clientIdentity: value as SettingsPatch["clientIdentity"] })}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="通知方式"
-						description="任务结束时的提醒方式；自动按系统能力选择。"
+						label={t("通知方式")}
+						description={t("任务结束时的提醒方式；自动按系统能力选择。")}
 						control={
 							<Dropdown
 								value={config.ui.notify}
-								options={NOTIFY_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+								options={NOTIFY_OPTIONS(t).map((option) => ({ value: option.value, label: option.label }))}
 								onChange={(value) =>
 									void onUpdate({
 										ui: { notify: value as "auto" | "bell" | "desktop" | "off" },
@@ -1063,34 +1148,37 @@ function GeneralSettings({
 				</SettingsCard>
 			</SettingsSection>
 
-			<SettingsSection title="运行环境" description="Shell 与网络代理；修改代理后需重启应用生效，修改后自动保存。">
+			<SettingsSection
+				title={t("运行环境")}
+				description={t("Shell 与网络代理；修改代理后需重启应用生效，修改后自动保存。")}
+			>
 				<SettingsCard>
 					<SettingsRow
-						label="终端 Shell"
-						description="留空使用系统默认 Shell。"
+						label={t("终端 Shell")}
+						description={t("留空使用系统默认 Shell。")}
 						control={
 							<AutoSaveInput
 								value={config.shellPath ?? ""}
 								validate={validateShellPath}
 								onCommit={(value) => void onUpdate({ shellPath: value.trim().length === 0 ? null : value.trim() })}
-								placeholder="留空使用系统默认"
+								placeholder={t("留空使用系统默认")}
 							/>
 						}
 					/>
 					<SettingsRow
-						label="网络代理"
-						description="直接连接不使用代理；跟随系统读取 HTTPS_PROXY 环境变量；手动配置使用下方地址。"
+						label={t("网络代理")}
+						description={t("直接连接不使用代理；跟随系统读取 HTTPS_PROXY 环境变量；手动配置使用下方地址。")}
 						control={
 							<Dropdown
 								value={config.proxyMode}
-								options={PROXY_MODE_OPTIONS}
+								options={PROXY_MODE_OPTIONS(t)}
 								onChange={(value) => {
 									// 切离手动模式时清掉旧地址，避免残留配置在未来的手动切换中被误用。
 									void onUpdate(
 										value === "manual"
 											? { proxyMode: "manual" }
 											: { proxyMode: value as "system" | "direct", httpProxy: null },
-										"网络代理已更新",
+										t("网络代理已更新"),
 									);
 								}}
 							/>
@@ -1098,8 +1186,8 @@ function GeneralSettings({
 					/>
 					{config.proxyMode === "manual" ? (
 						<SettingsRow
-							label="代理地址"
-							description="例如 http://127.0.0.1:7890；留空则按直连处理。"
+							label={t("代理地址")}
+							description={t("例如 http://127.0.0.1:7890；留空则按直连处理。")}
 							control={
 								<AutoSaveInput
 									value={config.httpProxy ?? ""}
@@ -1114,13 +1202,15 @@ function GeneralSettings({
 			</SettingsSection>
 
 			<SettingsSection
-				title="运行限制"
-				description="单回合步数上限、工具输出落盘阈值与流式空闲超时（秒）；0 表示使用默认或不限制。修改后自动保存。"
+				title={t("运行限制")}
+				description={t(
+					"单回合步数上限、工具输出落盘阈值与流式空闲超时（秒）；0 表示使用默认或不限制。修改后自动保存。",
+				)}
 			>
 				<SettingsCard>
 					<SettingsRow
-						label="最大步数"
-						description="单回合最多执行的步数；0 为不限制。"
+						label={t("最大步数")}
+						description={t("单回合最多执行的步数；0 为不限制。")}
 						control={
 							<NumberStepper
 								value={config.limits.maxTurns}
@@ -1131,8 +1221,8 @@ function GeneralSettings({
 						}
 					/>
 					<SettingsRow
-						label="输出落盘阈值"
-						description="工具输出超过该 Token 数时写入文件而非内联；0 为不落盘。"
+						label={t("输出落盘阈值")}
+						description={t("工具输出超过该 Token 数时写入文件而非内联；0 为不落盘。")}
 						control={
 							<NumberStepper
 								value={config.limits.spillThreshold}
@@ -1144,8 +1234,8 @@ function GeneralSettings({
 						}
 					/>
 					<SettingsRow
-						label="流式空闲超时（秒）"
-						description="流式响应无增量的等待上限；0 为使用默认。"
+						label={t("流式空闲超时（秒）")}
+						description={t("流式响应无增量的等待上限；0 为使用默认。")}
 						control={
 							<NumberStepper
 								value={config.limits.streamIdleTimeoutSec}
@@ -1158,11 +1248,14 @@ function GeneralSettings({
 				</SettingsCard>
 			</SettingsSection>
 
-			<SettingsSection title="重试" description="模型请求失败时的重试次数与最大退避间隔；修改后自动保存。">
+			<SettingsSection
+				title={t("重试策略")}
+				description={t("模型请求失败时的重试次数与最大退避间隔；修改后自动保存。")}
+			>
 				<SettingsCard>
 					<SettingsRow
-						label="最大重试次数"
-						description="单次请求失败后的重试上限。"
+						label={t("最大重试次数")}
+						description={t("单次请求失败后的重试上限。")}
 						control={
 							<NumberStepper
 								value={config.retry.maxRetries}
@@ -1173,8 +1266,8 @@ function GeneralSettings({
 						}
 					/>
 					<SettingsRow
-						label="最大退避（毫秒）"
-						description="重试间隔的上限。"
+						label={t("最大退避（毫秒）")}
+						description={t("重试间隔的上限。")}
 						control={
 							<NumberStepper
 								value={config.retry.maxDelayMs}
@@ -1189,13 +1282,13 @@ function GeneralSettings({
 			</SettingsSection>
 
 			<SettingsSection
-				title="上下文压缩"
-				description="上下文占用达到阈值时自动压缩；保留最近比例用于避免丢失近期信息。修改后自动保存。"
+				title={t("上下文压缩")}
+				description={t("上下文占用达到阈值时自动压缩；保留最近比例用于避免丢失近期信息。修改后自动保存。")}
 			>
 				<SettingsCard>
 					<SettingsRow
-						label="压缩阈值"
-						description="上下文占用达到该百分比时自动压缩，如 80%。"
+						label={t("压缩阈值")}
+						description={t("上下文占用达到该百分比时自动压缩，如 80%。")}
 						control={
 							<NumberStepper
 								value={config.compaction.compactAt}
@@ -1208,8 +1301,8 @@ function GeneralSettings({
 						}
 					/>
 					<SettingsRow
-						label="保留最近比例"
-						description="压缩时保留的最近上下文百分比。"
+						label={t("保留最近比例")}
+						description={t("压缩时保留的最近上下文百分比。")}
 						control={
 							<NumberStepper
 								value={config.compaction.keepRecent}
@@ -1222,8 +1315,8 @@ function GeneralSettings({
 						}
 					/>
 					<SettingsRow
-						label="摘要超时（秒）"
-						description="压缩摘要的模型调用时限；0 为使用默认。"
+						label={t("摘要超时（秒）")}
+						description={t("压缩摘要的模型调用时限；0 为使用默认。")}
 						control={
 							<NumberStepper
 								value={config.compaction.summaryTimeoutSec}
@@ -1236,11 +1329,11 @@ function GeneralSettings({
 				</SettingsCard>
 			</SettingsSection>
 
-			<SettingsSection title="运行诊断" description="检查配置、供应商、MCP 与本机工具探测；不启动 MCP 进程。">
+			<SettingsSection title={t("运行诊断")} description={t("检查配置、供应商、MCP 与本机工具探测；不启动 MCP 进程。")}>
 				<SettingsCard>
 					<SettingsRow
-						label="环境诊断"
-						description="运行与终端 moros doctor 相同的检查，结果显示在下方。"
+						label={t("环境诊断")}
+						description={t("运行与终端 moros doctor 相同的检查，结果显示在下方。")}
 						control={
 							<button
 								className="secondary-button"
@@ -1250,15 +1343,21 @@ function GeneralSettings({
 									void call(window.moros.doctor())
 										.then((report) => {
 											const lines = [
-												`Node ${report.nodeVersion} · 配置${report.configLoaded ? "已加载" : "未加载"}`,
-												...report.providers.map(
-													(provider) =>
-														`供应商 ${provider.name}: ${provider.available ? "可用" : "不可用"} · ${provider.modelCount} 个模型`,
+												t("Node {version} · 配置{state}", {
+													version: report.nodeVersion,
+													state: report.configLoaded ? t("已加载") : t("未加载"),
+												}),
+												...report.providers.map((provider) =>
+													t("供应商 {name}: {state} · {count} 个模型", {
+														name: provider.name,
+														state: provider.available ? t("可用") : t("不可用"),
+														count: provider.modelCount,
+													}),
 												),
 												...report.mcpServers.map(
-													(server) => `MCP ${server.name}: ${server.type} · ${server.enabled ? "启用" : "禁用"}`,
+													(server) => `MCP ${server.name}: ${server.type} · ${server.enabled ? t("启用") : t("禁用")}`,
 												),
-												...report.errors.map((error) => `错误: ${error}`),
+												...report.errors.map((error) => t("错误: {message}", { message: error })),
 											];
 											setDiagnostics(lines.join("\n"));
 										})
@@ -1266,7 +1365,7 @@ function GeneralSettings({
 										.finally(() => setDiagnosing(false));
 								}}
 							>
-								{diagnosing ? "检查中…" : "开始检查"}
+								{diagnosing ? t("检查中…") : t("开始检查")}
 							</button>
 						}
 					/>
@@ -1316,15 +1415,16 @@ function ExtensionsPanel({
 	readonly onSkillImport: () => Promise<void>;
 	readonly onSkillRefresh: () => Promise<void>;
 }): JSX.Element {
+	const t = useT();
 	const [tab, setTab] = useState<ExtensionTab>("skills");
 	const tabs: readonly { readonly key: ExtensionTab; readonly label: string }[] = [
-		{ key: "plugins", label: "插件" },
+		{ key: "plugins", label: t("插件") },
 		{ key: "skills", label: "Skills" },
 		{ key: "mcp", label: "MCP" },
 	];
 	return (
 		<div className="extensions-panel">
-			<div className="extensions-tabs" role="tablist" aria-label="扩展类型">
+			<div className="extensions-tabs" role="tablist" aria-label={t("扩展类型")}>
 				{tabs.map((item) => (
 					<button
 						key={item.key}
@@ -1372,14 +1472,15 @@ function ExtensionsPanel({
 
 /** 插件占位：后端尚无插件机制，明确说明现状而不提供无响应的操作按钮。 */
 function PluginsEmpty(): JSX.Element {
+	const t = useT();
 	return (
-		<SettingsSection title="插件" description="发现与管理扩展包，为 Agent 添加新的工具与工作流。">
+		<SettingsSection title={t("插件")} description={t("发现与管理扩展包，为 Agent 添加新的工具与工作流。")}>
 			<div className="settings-coming-soon">
 				<div className="settings-coming-soon-icon">
 					<PuzzleIcon size={22} />
 				</div>
-				<h2>插件能力即将推出</h2>
-				<p>插件机制正在建设中。目前可通过 Skills 与 MCP 为 Agent 扩展能力，两者可在上方标签切换查看。</p>
+				<h2>{t("插件能力即将推出")}</h2>
+				<p>{t("插件机制正在建设中。目前可通过 Skills 与 MCP 为 Agent 扩展能力，两者可在上方标签切换查看。")}</p>
 			</div>
 		</SettingsSection>
 	);
@@ -1403,6 +1504,7 @@ function SkillsPanel({
 	readonly onImport: () => Promise<void>;
 	readonly onRefresh: () => Promise<void>;
 }): JSX.Element {
+	const t = useT();
 	const [query, setQuery] = useState("");
 	const [addMenuOpen, setAddMenuOpen] = useState(false);
 	const addMenuRef = useRef<HTMLDivElement>(null);
@@ -1438,16 +1540,16 @@ function SkillsPanel({
 			</span>
 			<span className="ext-row-main">
 				<strong>{skill.name}</strong>
-				<span className="ext-row-desc">{skill.description || "无描述"}</span>
+				<span className="ext-row-desc">{skill.description || t("无描述")}</span>
 			</span>
 			{skill.scope === "user" ? (
 				<span className="mcp-actions">
 					<button className="ghost-button small" disabled={mcpBlocked} onClick={() => void onDelete(skill.path)}>
-						删除
+						{t("删除")}
 					</button>
 				</span>
 			) : (
-				<span className="pill">只读</span>
+				<span className="pill">{t("只读")}</span>
 			)}
 		</div>
 	);
@@ -1460,17 +1562,17 @@ function SkillsPanel({
 						className="text-input"
 						value={query}
 						onChange={(event) => setQuery(event.target.value)}
-						placeholder="搜索技能"
-						aria-label="搜索技能"
+						placeholder={t("搜索技能")}
+						aria-label={t("搜索技能")}
 					/>
 				</div>
-				<button className="ghost-button ext-icon-button" aria-label="刷新技能" onClick={() => void onRefresh()}>
+				<button className="ghost-button ext-icon-button" aria-label={t("刷新技能")} onClick={() => void onRefresh()}>
 					<RefreshIcon size={16} />
 				</button>
 				<div className="ext-add-menu" ref={addMenuRef}>
 					<button
 						className="primary-button ext-icon-button"
-						aria-label="添加技能"
+						aria-label={t("添加技能")}
 						aria-expanded={addMenuOpen}
 						disabled={mcpBlocked}
 						onClick={() => setAddMenuOpen((open) => !open)}
@@ -1487,7 +1589,7 @@ function SkillsPanel({
 								}}
 							>
 								<FileTextIcon size={14} />
-								创建技能
+								{t("创建技能")}
 							</button>
 							<button
 								type="button"
@@ -1497,25 +1599,23 @@ function SkillsPanel({
 								}}
 							>
 								<FolderIcon size={14} />
-								上传技能
+								{t("上传技能")}
 							</button>
 						</div>
 					) : null}
 				</div>
 			</div>
-			{mcpBlocked ? <div className="mcp-busy-hint">当前有回合正在运行，期间不能添加或删除技能。</div> : null}
+			{mcpBlocked ? <div className="mcp-busy-hint">{t("当前有回合正在运行，期间不能添加或删除技能。")}</div> : null}
 			{skills.length === 0 ? (
-				<div className="settings-empty-hint">
-					没有可用技能。点右上角 + 新建，或上传一个含 <code>SKILL.md</code> 的目录。
-				</div>
+				<div className="settings-empty-hint">{t("没有可用技能。点右上角 + 新建，或上传一个含 SKILL.md 的目录。")}</div>
 			) : matched.length === 0 ? (
-				<div className="settings-empty-hint">没有匹配的技能。</div>
+				<div className="settings-empty-hint">{t("没有匹配的技能。")}</div>
 			) : (
 				<div className="skill-list">
 					{userSkills.map(renderRow)}
 					{readonlySkills.length > 0 ? (
 						<>
-							<div className="ext-group-title">项目与共享技能（只读）</div>
+							<div className="ext-group-title">{t("项目与共享技能（只读）")}</div>
 							{readonlySkills.map(renderRow)}
 						</>
 					) : null}
@@ -1523,26 +1623,28 @@ function SkillsPanel({
 			)}
 			{summary !== undefined && summary.skipped.length > 0 ? (
 				<div className="inline-notice notice-warn">
-					跳过条目：{summary.skipped.map((item) => `${item.path}（${item.reason}）`).join("；")}
+					{t("跳过条目：{items}", {
+						items: summary.skipped.map((item) => `${item.path}（${item.reason}）`).join("；"),
+					})}
 				</div>
 			) : null}
 		</>
 	);
 }
 
-/** MCP 连接状态的中文文案：用语义词替代原始枚举值，便于一眼读懂。 */
+/** MCP 连接状态文案：用语义词替代原始枚举值，便于一眼读懂。 */
 function mcpStatusLabel(status: string): string {
 	switch (status) {
 		case "connected":
-			return "已连接";
+			return tr("已连接");
 		case "connecting":
-			return "连接中";
+			return tr("连接中");
 		case "unreachable":
-			return "连接失败";
+			return tr("连接失败");
 		case "disabled":
-			return "已禁用";
+			return tr("已禁用");
 		default:
-			return "未连接";
+			return tr("未连接");
 	}
 }
 
@@ -1569,32 +1671,36 @@ function McpPanel({
 	readonly onReload: () => Promise<void>;
 }): JSX.Element {
 	const connected = mcp.filter((server) => server.status === "connected").length;
+	const t = useT();
 	return (
-		<SettingsSection title="MCP" description="外部工具服务器为 Agent 提供额外工具；添加或编辑后连接到下一回合生效。">
+		<SettingsSection
+			title="MCP"
+			description={t("外部工具服务器为 Agent 提供额外工具；添加或编辑后连接到下一回合生效。")}
+		>
 			<div className="section-head">
 				<span className="mcp-summary">
-					{mcp.length === 0 ? "未配置 server" : `${connected} / ${mcp.length} 已连接`}
+					{mcp.length === 0 ? t("未配置 server") : t("{connected} / {total} 已连接", { connected, total: mcp.length })}
 				</span>
 				<span className="ext-actions">
 					<button className="ghost-button small" onClick={() => void onHealth()}>
 						<RefreshIcon size={13} />
-						健康检查
+						{t("健康检查")}
 					</button>
 					<button className="ghost-button small" disabled={mcpBlocked} onClick={() => void onReload()}>
 						<RefreshIcon size={13} />
-						重新加载
+						{t("重新加载")}
 					</button>
 					<button className="primary-button small" disabled={mcpBlocked} onClick={onAdd}>
 						<PlusIcon size={14} />
-						添加连接器
+						{t("添加连接器")}
 					</button>
 				</span>
 			</div>
 			{mcpBlocked ? (
-				<div className="mcp-busy-hint">当前有回合正在运行，期间不能新增、编辑或删除 MCP 服务器。</div>
+				<div className="mcp-busy-hint">{t("当前有回合正在运行，期间不能新增、编辑或删除 MCP 服务器。")}</div>
 			) : null}
 			{mcp.length === 0 ? (
-				<div className="settings-empty-hint">没有配置 MCP server。点「添加连接器」新建一个。</div>
+				<div className="settings-empty-hint">{t("没有配置 MCP server。点「添加连接器」新建一个。")}</div>
 			) : (
 				<div className="mcp-list">
 					{mcp.map((server) => {
@@ -1604,22 +1710,22 @@ function McpPanel({
 								<span className={`status-dot status-${isConnected ? "ok" : "error"}`} />
 								<span className="ext-row-main">
 									<strong>{server.name}</strong>
-									<span className="ext-row-desc">{server.detail || "无详情"}</span>
+									<span className="ext-row-desc">{server.detail || t("无详情")}</span>
 								</span>
 								<span className={`pill ${isConnected ? "" : "warn"}`}>{mcpStatusLabel(server.status)}</span>
 								<span className="mcp-actions">
 									<button className="ghost-button small" disabled={mcpBlocked} onClick={() => void onEdit(server.name)}>
-										编辑
+										{t("编辑")}
 									</button>
 									<button className="ghost-button small" onClick={() => void onReconnect(server.name)}>
-										重连
+										{t("重连")}
 									</button>
 									<button
 										className="ghost-button small"
 										disabled={mcpBlocked}
 										onClick={() => void onDelete(server.name)}
 									>
-										删除
+										{t("删除")}
 									</button>
 								</span>
 							</div>
@@ -1629,7 +1735,7 @@ function McpPanel({
 			)}
 			{mcpHealth.length > 0 ? (
 				<div className="mcp-health-output">
-					<div className="detail-label">健康检查输出</div>
+					<div className="detail-label">{t("健康检查输出")}</div>
 					{mcpHealth.map((line) => (
 						<div className="mcp-health" key={line}>
 							{line}
@@ -1674,31 +1780,34 @@ function PersonalizationPanel({
 	readonly onReload: () => void;
 	readonly onDiscardAndReload: () => void;
 }): JSX.Element {
+	const t = useT();
 	const maxBytes = snapshot?.maxBytes ?? 0;
 	const bytes = new TextEncoder().encode(draft).byteLength;
 	const changed = snapshot !== undefined && !snapshot.oversized && instructionContentChanged(draft, snapshot.content);
 	const canEdit = snapshot !== undefined && !snapshot.oversized && !readError;
 	return (
 		<SettingsSection
-			title="用户级指令"
-			description="这些规则会用于本机之后开始的所有回合。项目级 AGENTS.md 仍受工作区信任设置控制。"
+			title={t("用户级指令")}
+			description={t("这些规则会用于本机之后开始的所有回合。项目级 AGENTS.md 仍受工作区信任设置控制。")}
 		>
-			{loading && snapshot === undefined ? <div className="settings-loading">正在载入个性化指令…</div> : null}
+			{loading && snapshot === undefined ? <div className="settings-loading">{t("正在载入个性化指令…")}</div> : null}
 			{snapshot?.oversized ? (
 				<div className="inline-notice notice-warn personalize-state">
 					<span>
-						当前文件超过 {maxBytes.toLocaleString()} 字节上限，内容未载入且无法保存。请在外部编辑器缩减后重新载入。
+						{t("当前文件超过 {bytes} 字节上限，内容未载入且无法保存。请在外部编辑器缩减后重新载入。", {
+							bytes: maxBytes.toLocaleString(),
+						})}
 					</span>
 					<button className="ghost-button small" disabled={loading} onClick={onReload}>
-						重新载入
+						{t("重新载入")}
 					</button>
 				</div>
 			) : null}
 			{readError ? (
 				<div className="inline-notice notice-error personalize-state">
-					<span>未能读取当前指令文件。已有草稿已保留；可重试读取后再编辑或保存。</span>
+					<span>{t("未能读取当前指令文件。已有草稿已保留；可重试读取后再编辑或保存。")}</span>
 					<button className="ghost-button small" disabled={loading} onClick={onReload}>
-						{loading ? "正在重试…" : "重试读取"}
+						{loading ? t("正在重试…") : t("重试读取")}
 					</button>
 				</div>
 			) : null}
@@ -1711,14 +1820,14 @@ function PersonalizationPanel({
 				value={draft}
 				disabled={!canEdit || loading || saving}
 				spellCheck={false}
-				aria-label="用户级个性化指令"
+				aria-label={t("用户级个性化指令")}
 				onChange={(event) => onChange(event.target.value)}
 			/>
 			<div className="personalize-meta">
 				<span className={maxBytes > 0 && bytes > maxBytes ? "is-over-limit" : ""}>
-					{bytes.toLocaleString()} / {maxBytes.toLocaleString()} 字节
+					{t("{used} / {max} 字节", { used: bytes.toLocaleString(), max: maxBytes.toLocaleString() })}
 				</span>
-				<span>保存不会改变审批模式或工作区信任。</span>
+				<span>{t("保存不会改变审批模式或工作区信任。")}</span>
 			</div>
 			{error === undefined ? null : (
 				<div className="inline-notice notice-error personalize-state">
@@ -1727,10 +1836,10 @@ function PersonalizationPanel({
 						<div className="personalize-conflict-actions">
 							<button className="ghost-button small" onClick={onCopyDraft}>
 								<CopyIcon size={13} />
-								复制草稿
+								{t("复制草稿")}
 							</button>
 							<button className="ghost-button small" disabled={loading || !hasDraft} onClick={onDiscardAndReload}>
-								丢弃草稿并重新载入
+								{t("丢弃草稿并重新载入")}
 							</button>
 						</div>
 					) : null}
@@ -1739,7 +1848,7 @@ function PersonalizationPanel({
 			{notice === undefined ? null : <div className="inline-notice notice-ok">{notice}</div>}
 			<div className="personalize-actions">
 				<button className="ghost-button" disabled={!changed || saving || loading} onClick={onCancel}>
-					取消更改
+					{t("取消更改")}
 				</button>
 				<button
 					className="primary-button"
@@ -1747,7 +1856,7 @@ function PersonalizationPanel({
 					onClick={onSave}
 				>
 					<CheckIcon size={14} />
-					{saving ? "正在保存…" : "保存指令"}
+					{saving ? t("正在保存…") : t("保存指令")}
 				</button>
 			</div>
 		</SettingsSection>
@@ -1789,8 +1898,9 @@ function ArchiveManagementPanel({
 	readonly onRestore: (id: string) => void;
 	readonly onDelete: (id: string, title: string, projectRoot: string) => void;
 }): JSX.Element {
+	const t = useT();
 	const projectName = (root: string): string =>
-		workspaceRootsMatch(root, taskRoot, platform) ? "任务" : root.replaceAll("\\", "/").split("/").at(-1) || root;
+		workspaceRootsMatch(root, taskRoot, platform) ? t("任务") : root.replaceAll("\\", "/").split("/").at(-1) || root;
 	const projectNameCounts = new Map<string, number>();
 	const [openMenuId, setOpenMenuId] = useState<string | undefined>(undefined);
 	const menuRootRef = useRef<HTMLDivElement>(null);
@@ -1819,40 +1929,43 @@ function ArchiveManagementPanel({
 		return (projectNameCounts.get(name) ?? 0) > 1 ? `${name} · ${root}` : name;
 	};
 	return (
-		<SettingsSection title="已归档会话" description="跨项目查看 Moros 本机保存的归档会话。恢复会保留原会话与历史。">
+		<SettingsSection
+			title={t("已归档会话")}
+			description={t("跨项目查看 Moros 本机保存的归档会话。恢复会保留原会话与历史。")}
+		>
 			<div className="archive-toolbar">
 				<label className="search-box">
 					<SearchIcon size={14} />
-					<input value={query} placeholder="搜索标题" onChange={(event) => onQueryChange(event.target.value)} />
+					<input value={query} placeholder={t("搜索标题")} onChange={(event) => onQueryChange(event.target.value)} />
 				</label>
 				<Dropdown
 					className="archive-project-select"
 					value={projectRoot}
 					options={[
-						{ value: "", label: "所有项目" },
+						{ value: "", label: t("所有项目") },
 						...(page?.projects.map((root) => ({ value: root, label: projectLabel(root) })) ?? []),
 					]}
 					onChange={onProjectChange}
 				/>
 				<button className="ghost-button small" disabled={loading} onClick={onRefresh}>
 					<RefreshIcon size={13} />
-					刷新
+					{t("刷新")}
 				</button>
 			</div>
-			{initialLoading ? <div className="settings-loading">正在载入归档会话…</div> : null}
+			{initialLoading ? <div className="settings-loading">{t("正在载入归档会话…")}</div> : null}
 			{error === undefined ? null : (
 				<div className="inline-notice notice-error archive-error" role="alert">
 					<span>{error}</span>
 					{!loading ? (
 						<button className="ghost-button small" onClick={onRefresh}>
-							重试
+							{t("重试")}
 						</button>
 					) : null}
 				</div>
 			)}
 			{!loading && error === undefined && page?.items.length === 0 ? (
 				<div className="settings-empty-hint">
-					{page.projects.length === 0 ? "还没有归档会话。" : "没有符合当前搜索和项目筛选的归档会话。"}
+					{page.projects.length === 0 ? t("还没有归档会话。") : t("没有符合当前搜索和项目筛选的归档会话。")}
 				</div>
 			) : null}
 			{page !== undefined && page.items.length > 0 ? (
@@ -1871,13 +1984,13 @@ function ArchiveManagementPanel({
 								disabled={actionId !== undefined}
 								onClick={() => onRestore(meta.id)}
 							>
-								恢复
+								{t("恢复")}
 							</button>
 							<div className="archive-row-menu" ref={openMenuId === meta.id ? menuRootRef : undefined}>
 								<button
 									type="button"
 									className="ghost-button small archive-more-trigger"
-									aria-label="会话操作"
+									aria-label={t("会话操作")}
 									aria-haspopup="menu"
 									aria-expanded={openMenuId === meta.id}
 									disabled={actionId !== undefined}
@@ -1898,7 +2011,7 @@ function ArchiveManagementPanel({
 											}}
 										>
 											<TrashIcon size={14} />
-											永久删除
+											{t("永久删除")}
 										</button>
 									</div>
 								) : null}
@@ -1909,7 +2022,7 @@ function ArchiveManagementPanel({
 			) : null}
 			{cursor !== undefined && page !== undefined && page.items.length > 0 ? (
 				<button className="load-older" disabled={loading} onClick={onLoadMore}>
-					加载更多
+					{t("加载更多")}
 				</button>
 			) : null}
 		</SettingsSection>
@@ -1917,13 +2030,14 @@ function ArchiveManagementPanel({
 }
 
 function ComingSoon({ label }: { readonly label: string }): JSX.Element {
+	const t = useT();
 	return (
 		<div className="settings-coming-soon">
 			<div className="settings-coming-soon-icon">
 				<SettingsIcon size={22} />
 			</div>
 			<h2>{label}</h2>
-			<p>该分组的设置项即将推出。当前版本可先使用外观、模型、供应商与归档管理等分组。</p>
+			<p>{t("该分组的设置项即将推出。当前版本可先使用外观、模型、供应商与归档管理等分组。")}</p>
 		</div>
 	);
 }
@@ -2013,6 +2127,7 @@ function CodePreview({
 	readonly themeId: string;
 	readonly current: boolean;
 }): JSX.Element {
+	const t = useT();
 	return (
 		<div className={`code-preview ${current ? "is-current" : ""}`}>
 			<div className="code-preview-head">
@@ -2020,7 +2135,9 @@ function CodePreview({
 					<div className="code-preview-title">{title}</div>
 					<div className="code-preview-theme">{CODE_THEME_LABELS[themeId] ?? themeId}</div>
 				</div>
-				<span className={`code-preview-badge ${current ? "is-current" : ""}`}>{current ? "当前生效" : "备选"}</span>
+				<span className={`code-preview-badge ${current ? "is-current" : ""}`}>
+					{current ? t("当前生效") : t("备选")}
+				</span>
 			</div>
 			<pre className="code-preview-code" data-code-theme={themeId}>
 				<code>

@@ -194,7 +194,7 @@ async function seedArchivedSessions() {
 await seedArchivedSessions();
 await writeFile(
 	join(home, ".moros", "config.toml"),
-	`provider = "mock"\nmodel = "mock-model"\napproval = "ask"\n\n[limits]\nmaxTurns = 8\n`,
+	`provider = "mock"\nmodel = "mock-model"\napproval = "ask"\n\n[limits]\nmaxTurns = 8\n\n[ui]\nlanguage = "zh-CN"\n`,
 	"utf8",
 );
 await writeFile(

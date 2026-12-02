@@ -5,6 +5,7 @@ import { useDesktopActions } from "../hooks/actions.ts";
 import { useApp } from "../store/state.tsx";
 import { Dropdown, type DropdownAction, type DropdownOption } from "./Dropdown.tsx";
 import { BranchIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, XIcon } from "./Icons.tsx";
+import { useT } from "../i18n/index.tsx";
 
 const PROJECT_NAME_MAX_LENGTH = 100;
 
@@ -21,6 +22,7 @@ interface ProjectBranches {
 export function ProjectPicker(): JSX.Element {
 	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
+	const t = useT();
 	const [isSelecting, setIsSelecting] = useState(false);
 	const [isCreating, setIsCreating] = useState(false);
 	const [branches, setBranches] = useState<ProjectBranches | undefined>();
@@ -76,8 +78,8 @@ export function ProjectPicker(): JSX.Element {
 	};
 
 	const menuActions: DropdownAction[] = [
-		{ label: "创建项目", icon: <FolderPlusIcon size={14} />, onSelect: () => setIsCreating(true) },
-		{ label: "选择本地项目", icon: <FolderOpenIcon size={14} />, onSelect: () => void selectLocal() },
+		{ label: t("创建项目"), icon: <FolderPlusIcon size={14} />, onSelect: () => setIsCreating(true) },
+		{ label: t("选择本地项目"), icon: <FolderOpenIcon size={14} />, onSelect: () => void selectLocal() },
 	];
 
 	return (
@@ -88,7 +90,7 @@ export function ProjectPicker(): JSX.Element {
 				<Dropdown
 					className="project-picker"
 					variant="inline"
-					tooltip={project?.root ?? "选择或创建项目后，任务会归入该项目"}
+					tooltip={project?.root ?? t("选择或创建项目后，任务会归入该项目")}
 					disabled={isDisabled}
 					value={project?.root ?? ""}
 					options={options}
@@ -96,7 +98,7 @@ export function ProjectPicker(): JSX.Element {
 					trigger={
 						<>
 							<FolderIcon size={16} />
-							<span>{project?.name ?? "选择项目"}</span>
+							<span>{project?.name ?? t("选择项目")}</span>
 						</>
 					}
 					onChange={(root) => {
@@ -110,8 +112,8 @@ export function ProjectPicker(): JSX.Element {
 					<button
 						type="button"
 						className="project-clear"
-						data-tooltip="取消选择项目"
-						aria-label="取消选择项目"
+						data-tooltip={t("取消选择项目")}
+						aria-label={t("取消选择项目")}
 						disabled={isDisabled}
 						onClick={() => dispatch({ type: "draft-project", project: null })}
 					>
@@ -123,15 +125,15 @@ export function ProjectPicker(): JSX.Element {
 				<Dropdown
 					className="branch-picker"
 					variant="inline"
-					tooltip="首次发送前切换到该分支；工作区有未提交改动时不会切换"
+					tooltip={t("首次发送前切换到该分支；工作区有未提交改动时不会切换")}
 					disabled={isDisabled}
 					value={selectedBranch ?? ""}
 					options={branchOptions}
-					placeholder="选择分支"
+					placeholder={t("选择分支")}
 					trigger={
 						<>
 							<BranchIcon size={16} />
-							<span>{selectedBranch ?? "选择分支"}</span>
+							<span>{selectedBranch ?? t("选择分支")}</span>
 						</>
 					}
 					onChange={(branch) => dispatch({ type: "draft-branch", branch })}
@@ -144,6 +146,7 @@ export function ProjectPicker(): JSX.Element {
 
 function CreateProjectDialog({ onClose }: { readonly onClose: () => void }): JSX.Element {
 	const actions = useDesktopActions();
+	const t = useT();
 	const dialog = useRef<HTMLDialogElement | null>(null);
 	const titleId = useId();
 	const nameId = useId();
@@ -187,20 +190,22 @@ function CreateProjectDialog({ onClose }: { readonly onClose: () => void }): JSX
 				}}
 			>
 				<div className="modal-head">
-					<h2 id={titleId}>创建项目</h2>
-					<button type="button" className="icon-button" aria-label="关闭" onClick={onClose} disabled={isCreating}>
+					<h2 id={titleId}>{t("创建项目")}</h2>
+					<button type="button" className="icon-button" aria-label={t("关闭")} onClick={onClose} disabled={isCreating}>
 						<XIcon size={16} />
 					</button>
 				</div>
-				<p className="project-create-desc">选择父目录后，新建一个同名文件夹作为项目；不会初始化 Git 或添加模板。</p>
-				<label htmlFor={nameId}>项目名称</label>
+				<p className="project-create-desc">
+					{t("选择父目录后，新建一个同名文件夹作为项目；不会初始化 Git 或添加模板。")}
+				</p>
+				<label htmlFor={nameId}>{t("项目名称")}</label>
 				<input
 					id={nameId}
 					autoFocus
 					value={name}
 					maxLength={PROJECT_NAME_MAX_LENGTH}
 					disabled={isCreating}
-					placeholder="例如 Ferry"
+					placeholder={t("例如 Ferry")}
 					onChange={(event) => setName(event.target.value)}
 				/>
 				{error === undefined ? null : (
@@ -210,10 +215,10 @@ function CreateProjectDialog({ onClose }: { readonly onClose: () => void }): JSX
 				)}
 				<div className="project-create-actions">
 					<button type="button" className="ghost-button" disabled={isCreating} onClick={onClose}>
-						取消
+						{t("取消")}
 					</button>
 					<button type="submit" className="primary-button" disabled={isCreating || name.trim().length === 0}>
-						{isCreating ? "正在创建…" : "选择位置并创建"}
+						{isCreating ? t("正在创建…") : t("选择位置并创建")}
 					</button>
 				</div>
 			</form>

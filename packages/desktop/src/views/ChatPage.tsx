@@ -42,12 +42,14 @@ import {
 import { TodoPanel } from "../components/TodoPanel.tsx";
 import { SelectionQuote } from "../components/SelectionQuote.tsx";
 import { clampPanelToViewport } from "../utils/layout.ts";
+import { useT } from "../i18n/index.tsx";
 
 const IMPLEMENTATION_PREFIX = "Implement this plan:\n\n";
 const IMPLEMENTATION_SUFFIX = "\n\nRe-read the files you need before changing them.";
 
 export function ChatPage(): JSX.Element {
 	const { state, dispatch } = useApp();
+	const t = useT();
 	const current = state.current;
 	const project = state.project;
 	const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -95,7 +97,7 @@ export function ChatPage(): JSX.Element {
 					collapsedReplies: uiConfig.collapsedReplies,
 				};
 	// 已完成回合只随事件流重建；流式增量只克隆受影响的最后一条回合与工具块。
-	const baseTurns = useMemo(() => buildTimelineBase(events), [events]);
+	const baseTurns = useMemo(() => buildTimelineBase(events), [events, t]);
 	const turns = useMemo(
 		() => (live === undefined ? baseTurns : applyLiveState(baseTurns, live, subagents)),
 		[baseTurns, live, subagents],
@@ -107,7 +109,7 @@ export function ChatPage(): JSX.Element {
 	const handleQuote = useCallback(
 		(text: string, span?: { start: number; end: number; sourceSeq?: number }): void => {
 			// 登记引用 chip（编辑器会把 draft.quotes 重建为真正的 chip 节点，正文不含显示文字）。
-			const display = `引用：${text.replace(/\s+/g, " ").trim().slice(0, 10)}`;
+			const display = t("引用：{text}", { text: text.replace(/\s+/g, " ").trim().slice(0, 10) });
 			dispatch({
 				type: "draft-quote-added",
 				quote: {
@@ -119,7 +121,7 @@ export function ChatPage(): JSX.Element {
 			});
 			document.querySelector<HTMLElement>(".composer .composer-input")?.focus();
 		},
-		[dispatch],
+		[dispatch, t],
 	);
 	const handleFeedback = useCallback(
 		(seq: number, rating: "up" | "down" | "none"): void => {
@@ -227,6 +229,15 @@ export function ChatPage(): JSX.Element {
 		<div className={`chat-page ${current === undefined ? "is-new-task" : ""}`}>
 			{current === undefined ? (
 				<div className="new-task-stage">
+					{state.loadError !== undefined ? (
+						<div className="load-error" role="alert">
+							<AlertIcon size={16} />
+							<span>{state.loadError}</span>
+							<button className="ghost-button small" onClick={() => window.location.reload()}>
+								{t("重试")}
+							</button>
+						</div>
+					) : null}
 					<EmptyBrand
 						onExample={(text) => {
 							dispatch({ type: "draft-text", text });
@@ -242,22 +253,27 @@ export function ChatPage(): JSX.Element {
 							<div className="main-bar-inner">
 								<div className="main-bar-left">
 									<span className="conversation-title">{displaySessionTitle(current.meta.title)}</span>
-									{current.readOnly === true ? <span className="pill warn">只读</span> : null}
+									{current.readOnly === true ? <span className="pill warn">{t("只读")}</span> : null}
 									{current.metrics.contextUsed > 0 ? (
 										<span
 											className="pill usage-pill"
-											data-tooltip={`上下文 ${current.metrics.contextUsed.toLocaleString()} tokens · 缓存命中 ${(current.metrics.cacheHitRate * 100).toFixed(0)}% · 输入 ${current.metrics.inputTokens.toLocaleString()} / 输出 ${current.metrics.outputTokens.toLocaleString()}`}
+											data-tooltip={t("上下文 {used} tokens · 缓存命中 {rate}% · 输入 {input} / 输出 {output}", {
+												used: current.metrics.contextUsed.toLocaleString(),
+												rate: (current.metrics.cacheHitRate * 100).toFixed(0),
+												input: current.metrics.inputTokens.toLocaleString(),
+												output: current.metrics.outputTokens.toLocaleString(),
+											})}
 										>
 											{current.metrics.contextUsed.toLocaleString()} tok ·{" "}
-											{(current.metrics.cacheHitRate * 100).toFixed(0)}% 缓存
+											{t("{rate}% 缓存", { rate: (current.metrics.cacheHitRate * 100).toFixed(0) })}
 										</span>
 									) : null}
 								</div>
 								<div className="main-bar-right">
 									<button
 										className={`icon-button ${searchOpen ? "is-active" : ""}`}
-										aria-label="搜索对话"
-										data-tooltip="搜索对话"
+										aria-label={t("搜索对话")}
+										data-tooltip={t("搜索对话")}
 										onClick={() => {
 											setSearchOpen((open) => !open);
 											setPanelOpen(false);
@@ -267,8 +283,8 @@ export function ChatPage(): JSX.Element {
 									</button>
 									<button
 										className={`icon-button ${panelOpen ? "is-active" : ""}`}
-										aria-label="会话面板"
-										data-tooltip="会话面板"
+										aria-label={t("会话面板")}
+										data-tooltip={t("会话面板")}
 										onClick={() => {
 											setPanelOpen((open) => !open);
 											setSearchOpen(false);
@@ -338,8 +354,8 @@ export function ChatPage(): JSX.Element {
 							{showScrollBottom ? (
 								<button
 									className="scroll-bottom-button"
-									aria-label="回到底部"
-									data-tooltip="回到底部"
+									aria-label={t("回到底部")}
+									data-tooltip={t("回到底部")}
 									onClick={scrollToBottom}
 								>
 									<ArrowDownIcon size={17} />
@@ -356,7 +372,7 @@ export function ChatPage(): JSX.Element {
 			{trustBlocked && project !== undefined ? <TrustGate /> : null}
 			{state.isNavigating ? (
 				<div className="chat-loading" role="status">
-					正在打开会话…
+					{t("正在打开会话…")}
 				</div>
 			) : null}
 		</div>
@@ -397,6 +413,7 @@ function ApprovalPanel({
 	readonly currentSessionId: string | undefined;
 }): JSX.Element {
 	const { dispatch } = useApp();
+	const t = useT();
 	const [expanded, setExpanded] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const reason = approvalReasonText(card.reason);
@@ -420,35 +437,35 @@ function ApprovalPanel({
 		<div className={`approval-card risk-${card.risk}`}>
 			<div className="approval-head">
 				<AlertIcon size={16} />
-				<span className="approval-title">需要审批 · {card.tool}</span>
+				<span className="approval-title">{t("需要审批 · {tool}", { tool: card.tool })}</span>
 				<span className={`risk-badge risk-${card.risk}`}>{riskText(card.risk)}</span>
-				{card.sessionId !== currentSessionId ? <span className="pill">来自另一个会话</span> : null}
+				{card.sessionId !== currentSessionId ? <span className="pill">{t("来自另一个会话")}</span> : null}
 			</div>
 			<div className="approval-reason">{reason}</div>
 			<div className="approval-summary">{card.summary}</div>
 			<button className="approval-expand" onClick={() => setExpanded(!expanded)}>
-				{expanded ? "收起参数" : "查看参数"}
+				{expanded ? t("收起参数") : t("查看参数")}
 				<ChevronDownIcon size={13} />
 			</button>
 			{expanded ? <pre className="approval-preview">{card.preview}</pre> : null}
 			<div className="approval-actions">
 				<button className="primary-button" disabled={busy} onClick={() => void respond("allow")}>
 					<CheckIcon size={14} />
-					允许一次
+					{t("允许一次")}
 				</button>
 				{card.saveShort !== undefined ? (
 					<button
 						className="ghost-button"
 						disabled={busy}
-						data-tooltip={`本会话允许 ${card.saveShort}`}
+						data-tooltip={t("本会话允许 {label}", { label: card.saveShort })}
 						onClick={() => void respond("allow-session")}
 					>
-						本会话允许
+						{t("本会话允许")}
 					</button>
 				) : null}
 				<button className="danger-button" disabled={busy} onClick={() => void respond("deny")}>
 					<XIcon size={14} />
-					拒绝
+					{t("拒绝")}
 				</button>
 			</div>
 		</div>
@@ -457,6 +474,7 @@ function ApprovalPanel({
 
 function TrustGate(): JSX.Element {
 	const { state, dispatch } = useApp();
+	const t = useT();
 	const project = state.project;
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const primaryRef = useRef<HTMLButtonElement | null>(null);
@@ -509,14 +527,14 @@ function TrustGate(): JSX.Element {
 	};
 	return (
 		<div className="trust-overlay">
-			<div className="trust-card" role="dialog" aria-modal="true" aria-label="信任这个工作区" ref={cardRef}>
+			<div className="trust-card" role="dialog" aria-modal="true" aria-label={t("信任这个工作区")} ref={cardRef}>
 				<div className="modal-head trust-heading">
 					<span className="trust-icon">
 						<SparklesIcon size={22} />
 					</span>
-					<h2>信任这个工作区？</h2>
+					<h2>{t("信任这个工作区？")}</h2>
 				</div>
-				<p>项目配置、项目技能与 AGENTS.md 会在信任后生效；未信任时只加载全局配置。</p>
+				<p>{t("项目配置、项目技能与 AGENTS.md 会在信任后生效；未信任时只加载全局配置。")}</p>
 				<div className="trust-workspace">{project.root}</div>
 				{project.trust.files.length > 0 ? (
 					<ul className="trust-files">
@@ -529,13 +547,13 @@ function TrustGate(): JSX.Element {
 				) : null}
 				<div className="trust-actions">
 					<button className="primary-button" ref={primaryRef} onClick={() => void accept(true)}>
-						信任并记住
+						{t("信任并记住")}
 					</button>
 					<button className="ghost-button" onClick={() => void accept(false)}>
-						仅本次信任
+						{t("仅本次信任")}
 					</button>
 					<button className="danger-button" onClick={() => void deny()}>
-						不信任
+						{t("不信任")}
 					</button>
 				</div>
 			</div>
@@ -545,21 +563,22 @@ function TrustGate(): JSX.Element {
 
 function ReviewModal(): JSX.Element {
 	const { state, dispatch } = useApp();
+	const t = useT();
 	const review = state.review;
 	if (review === undefined) return <></>;
 	return (
 		<div className="modal-backdrop" onClick={() => dispatch({ type: "clear-review" })}>
 			<div className="modal review-modal" onClick={(event) => event.stopPropagation()}>
 				<div className="modal-head">
-					<h2>只读审查</h2>
-					<button className="icon-button" aria-label="关闭" onClick={() => dispatch({ type: "clear-review" })}>
+					<h2>{t("只读审查")}</h2>
+					<button className="icon-button" aria-label={t("关闭")} onClick={() => dispatch({ type: "clear-review" })}>
 						<XIcon size={16} />
 					</button>
 				</div>
 				{review.state === "running" ? (
 					<div className="review-running">
 						<span className="spinner" />
-						<span>审查子代理运行中…</span>
+						<span>{t("审查子代理运行中…")}</span>
 					</div>
 				) : review.state === "error" ? (
 					<div className="inline-notice notice-error">{review.error}</div>
@@ -579,6 +598,7 @@ function PanelResizeHandle({
 	readonly width: number;
 	readonly dispatch: Dispatch<Action>;
 }): JSX.Element {
+	const t = useT();
 	const [dragging, setDragging] = useState(false);
 	const startX = useRef(0);
 	const startWidth = useRef(width);
@@ -621,7 +641,7 @@ function PanelResizeHandle({
 			className={`panel-resize-handle ${dragging ? "is-dragging" : ""}`}
 			role="separator"
 			aria-orientation="vertical"
-			aria-label="调整面板宽度"
+			aria-label={t("调整面板宽度")}
 			onPointerDown={onPointerDown}
 			onPointerMove={onPointerMove}
 			onPointerUp={finish}
