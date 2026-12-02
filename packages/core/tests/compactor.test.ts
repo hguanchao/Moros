@@ -35,4 +35,28 @@ describe("ContextCompactor", () => {
 		expect(result.messages).toHaveLength(2);
 		expect(result.seqs).toEqual([1, 2]);
 	});
+
+	it("摘要失败时标记 degraded，调用方不能当成正常压缩", async () => {
+		const root = await mkdtemp(join(tmpdir(), "moros-compactor-"));
+		roots.push(root);
+		const events = new EventStore(join(root, "stream.jsonl"));
+		const compactor = new ContextCompactor(
+			{ compactAt: 0.5, keepRecent: 0.5, summaryTimeoutSec: 0 },
+			{
+				summarize: async () => {
+					throw new Error("summary failed");
+				},
+			},
+			events,
+		);
+		const messages: CanonicalMessage[] = [
+			{ role: "user", content: "a".repeat(100) },
+			{ role: "assistant", content: "b".repeat(100) },
+		];
+
+		const result = await compactor.compact(messages, 10, undefined, [1, 2], { force: true });
+
+		expect(result.compacted).toBe(true);
+		expect(result.degraded).toBe(true);
+	});
 });

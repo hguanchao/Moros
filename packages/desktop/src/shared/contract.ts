@@ -590,7 +590,7 @@ export interface DesktopBridge {
 	sessionsRollbackTask(): Promise<RpcResult<void>>;
 	sessionsRestore(id: string): Promise<RpcResult<{ restored: number; removed: number }>>;
 	sessionsCompact(): Promise<
-		RpcResult<{ compacted: boolean; covered: number; tokensBefore: number; tokensAfter: number }>
+		RpcResult<{ compacted: boolean; covered: number; tokensBefore: number; tokensAfter: number; degraded: boolean }>
 	>;
 	sessionsReview(prompt: string): Promise<RpcResult<ReviewResult>>;
 

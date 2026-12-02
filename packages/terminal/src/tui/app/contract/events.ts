@@ -92,6 +92,8 @@ export type AgentEvent =
 			readonly covered: number;
 			readonly tokensBefore: number;
 			readonly tokensAfter: number;
+			/** 摘要失败，旧消息被直接丢弃而不是被摘要。 */
+			readonly degraded?: boolean;
 	  }
 	/** 压缩没有成功：接下来的请求仍带着完整上下文 */
 	| { readonly type: "compaction_failed"; readonly message: string }

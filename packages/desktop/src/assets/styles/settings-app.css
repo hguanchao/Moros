@@ -12,6 +12,20 @@
 	color: var(--text-primary);
 }
 
+.settings-notice {
+	align-items: flex-start;
+}
+
+.settings-notice > span {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.settings-notice .icon-button {
+	flex: none;
+}
+
 /* 返回入口放在设置导航顶部。用更高优先级覆盖下方 .settings-nav > * 的定宽，
    否则按钮被拉到整栏宽再加左右 margin，右圆角会被 nav 的 overflow 裁掉。 */
 .settings-nav > .settings-back {

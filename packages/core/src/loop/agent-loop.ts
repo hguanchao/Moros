@@ -48,6 +48,8 @@ export interface LoopResult {
 	readonly messages: readonly CanonicalMessage[];
 	readonly turns: number;
 	readonly paused: boolean;
+	/** 模型请求最终失败时的原因；中止、暂停与正常结束不设置。 */
+	readonly error?: string;
 }
 
 /**
@@ -195,7 +197,7 @@ export class AgentLoop {
 				if (this.#abort.signal.aborted) break;
 				const message = error instanceof Error ? error.message : "Unknown LLM error";
 				await events.append({ type: "error", corr, payload: { kind: "llm", message, recoverable: true } });
-				return { messages: this.#messages, turns: this.#turns, paused: false };
+				return { messages: this.#messages, turns: this.#turns, paused: false, error: message };
 			}
 
 			this.#turns += 1;

@@ -319,6 +319,7 @@ async function deleteAndSwitchSession(state: AdapterState): Promise<void> {
 	state.metas = await state.core.listSessions(state.projectRoot);
 	const next = state.metas.at(-1);
 	let target: Session;
+	let note = `Deleted session ${id}`;
 	if (next) {
 		try {
 			target = state.sessions.get(next.id) ?? (await state.core.openSession(next.id));
@@ -326,8 +327,9 @@ async function deleteAndSwitchSession(state: AdapterState): Promise<void> {
 			if (!state.histories.has(target.meta.id)) {
 				state.histories.set(target.meta.id, await buildHistory(state.core, target, state.projectRoot));
 			}
-		} catch {
+		} catch (error) {
 			// 下一个会话恰好打不开（损坏）时降级新建：停在已删除会话上继续追加会产生僵尸流（ADR-15）
+			note = `Deleted session ${id}; could not open ${next.id} (${describeError(error)}); started a new session`;
 			target = await state.core.createSession(state.projectRoot, { mode: "creator" });
 			state.createdSessionIds.add(target.meta.id);
 			state.sessions.set(target.meta.id, target);
@@ -343,7 +345,7 @@ async function deleteAndSwitchSession(state: AdapterState): Promise<void> {
 	state.currentSessionId = target.meta.id;
 	restoreSelection(state, target.meta.id);
 	refreshMetrics(state);
-	state.host?.applySession({ ...switchPayload(state.histories.get(target.meta.id)), notes: [`Deleted session ${id}`] });
+	state.host?.applySession({ ...switchPayload(state.histories.get(target.meta.id)), notes: [note] });
 	state.host?.render();
 }
 
@@ -699,6 +701,7 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 				covered: result.covered,
 				tokensBefore: result.tokensBefore,
 				tokensAfter: result.tokensAfter,
+				...(result.degraded ? { degraded: true } : {}),
 			});
 			rememberCurrentHistory(state);
 		} catch (error) {
@@ -827,16 +830,22 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 				}
 				// 目标会话先加锁；被另一个窗口占用时不切走，当前会话保持原样。
 				await state.core.acquireSessionLease(target);
+				let history = state.histories.get(id);
+				if (history === undefined) {
+					try {
+						history = await buildHistory(state.core, target, state.projectRoot);
+					} catch (error) {
+						// 历史回放失败时不切走：当前会话、租约与界面保持一致。
+						await state.core.releaseSessionLease(id).catch(() => undefined);
+						throw error;
+					}
+					state.histories.set(id, history);
+				}
 				await state.core.releaseSessionLease(state.currentSessionId);
 				await discardSessionIfEmpty(state, state.currentSessionId);
 				state.currentSessionId = id;
 				restoreSelection(state, id);
 				refreshMetrics(state);
-				let history = state.histories.get(id);
-				if (history === undefined) {
-					history = await buildHistory(state.core, target, state.projectRoot);
-					state.histories.set(id, history);
-				}
 				return { ...switchPayload(history), notes: [] };
 			},
 		},

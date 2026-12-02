@@ -21,6 +21,8 @@ export interface CompactionResult {
 	fromSeq?: number;
 	toSeq?: number;
 	summaryChars?: number;
+	/** 摘要失败，旧消息被直接丢弃；compacted 仍为 true，但上下文不可恢复。 */
+	degraded?: boolean;
 }
 
 export interface SummaryGenerator {
@@ -77,6 +79,7 @@ export class ContextCompactor {
 		const compactedTokens = estimateTokens(oldMessages);
 		const recentMessages = messages.slice(firstRecent);
 		let summary: string | undefined;
+		let summaryFailed = false;
 		try {
 			const timeoutSec = this.#options.summaryTimeoutSec;
 			summary =
@@ -88,9 +91,11 @@ export class ContextCompactor {
 						)
 					: await this.#generator.summarize(oldMessages, signal);
 		} catch (error) {
+			summaryFailed = true;
 			const message = error instanceof Error ? error.message : "Unknown compaction error";
 			await this.#events.append({ type: "error", payload: { kind: "compaction", message, recoverable: true } });
 		}
+		const degraded = summaryFailed || summary === undefined || summary.trim().length === 0;
 
 		const compactedSeqs = eventSeqs.slice(0, firstRecent);
 		let result: CanonicalMessage[];
@@ -141,6 +146,7 @@ export class ContextCompactor {
 			fromSeq: compactedSeqs[0] ?? 0,
 			toSeq: compactedSeqs.at(-1) ?? 0,
 			summaryChars: folded.length,
+			...(degraded ? { degraded: true } : {}),
 		};
 	}
 }

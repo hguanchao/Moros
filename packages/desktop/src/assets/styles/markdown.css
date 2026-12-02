@@ -15,6 +15,14 @@
 	margin-bottom: 0;
 }
 
+/* 推理块沿用正文 Markdown 渲染，但保持 thinking-text 的次级字号与缩进范围 */
+.thinking-text .prose {
+	font-size: inherit;
+	line-height: inherit;
+	color: inherit;
+	white-space: normal;
+}
+
 .prose h1,
 .prose h2,
 .prose h3,
@@ -95,11 +103,48 @@
 	margin: 18px 0;
 }
 
-.prose.is-streaming::after {
-	content: "▍";
-	margin-left: 2px;
-	color: var(--text-faint);
-	animation: blink 1s steps(1) infinite;
+/* 等待首 token 与流式输出共用三段式打字动画 */
+.typing-dots {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+}
+
+.typing-dots > span {
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: var(--text-faint);
+	animation: typing-dot 1.2s ease-in-out infinite;
+}
+
+.typing-dots > span:nth-child(2) {
+	animation-delay: 0.15s;
+}
+
+.typing-dots > span:nth-child(3) {
+	animation-delay: 0.3s;
+}
+
+@keyframes typing-dot {
+	0%,
+	60%,
+	100% {
+		opacity: 0.3;
+		transform: translateY(0);
+	}
+
+	30% {
+		opacity: 1;
+		transform: translateY(-2px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.typing-dots > span {
+		animation: none;
+		opacity: 0.6;
+	}
 }
 
 .prose .hljs-keyword,

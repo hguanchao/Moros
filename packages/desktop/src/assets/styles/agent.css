@@ -638,44 +638,6 @@ pre.is-error {
 	z-index: 30;
 }
 
-/* 流式中的推理条目：图标呼吸 + 文字流光；落盘后的推理块保持静态 */
-.thinking[open] .thinking-live-icon {
-	animation: thinking-pulse 1.6s ease-in-out infinite;
-}
-
-.thinking-live-label {
-	background: linear-gradient(90deg, var(--text-faint) 35%, var(--text-primary) 50%, var(--text-faint) 65%);
-	background-size: 200% 100%;
-	-webkit-background-clip: text;
-	background-clip: text;
-	-webkit-text-fill-color: transparent;
-	color: transparent;
-	animation: thinking-shimmer 2.4s linear infinite;
-}
-
-@keyframes thinking-pulse {
-	0%,
-	100% {
-		opacity: 0.45;
-		transform: scale(0.92);
-	}
-
-	50% {
-		opacity: 1;
-		transform: scale(1.06);
-	}
-}
-
-@keyframes thinking-shimmer {
-	0% {
-		background-position: 200% 0;
-	}
-
-	100% {
-		background-position: -200% 0;
-	}
-}
-
 /* 回合中间步骤摘要：完成后把推理/工具压成一行，点击展开查看细节 */
 .turn-trail {
 	margin: 2px 0 12px;
@@ -721,13 +683,6 @@ pre.is-error {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.thinking[open] .thinking-live-icon,
-	.thinking-live-label {
-		animation: none;
-		-webkit-text-fill-color: currentcolor;
-		color: var(--text-faint);
-	}
-
 	.approval-slot,
 	.tool-state > *,
 	.tool-rows,

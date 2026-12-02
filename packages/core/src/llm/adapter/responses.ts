@@ -26,7 +26,7 @@ export const responsesAdapter: ProtocolAdapter = {
 		const body: Record<string, unknown> = {
 			model: request.model,
 			max_output_tokens: request.maxTokens,
-			input: request.messages.filter((message) => message.role !== "system").map(toInput),
+			input: request.messages.filter((message) => message.role !== "system").flatMap(toInputItems),
 			stream: true,
 		};
 		if (system) body.instructions = system;
@@ -125,16 +125,17 @@ export const responsesAdapter: ProtocolAdapter = {
 	},
 };
 
-function toInput(message: Exclude<CanonicalMessage, { role: "system" }>): Record<string, unknown> {
+function toInputItems(message: Exclude<CanonicalMessage, { role: "system" }>): Record<string, unknown>[] {
 	if (message.role === "tool")
-		return { type: "function_call_output", call_id: message.toolCallId, output: message.content };
+		return [{ type: "function_call_output", call_id: message.toolCallId, output: message.content }];
 	if (message.role === "assistant") {
-		const content: Record<string, unknown>[] = [];
-		// assistant 文本直接是 output_text part；不能再包一层 {type:"message"}——
-		// 那会把 message item 塞进 content 数组，严格校验的网关会返回 400。
-		if (message.content) content.push({ type: "output_text", text: message.content });
+		const items: Record<string, unknown>[] = [];
+		// 文本是 assistant message；function_call 必须是顶层 input item，不能再塞进 content。
+		if (message.content.length > 0) {
+			items.push({ role: "assistant", content: [{ type: "output_text", text: message.content }] });
+		}
 		for (const call of message.toolCalls ?? [])
-			content.push({
+			items.push({
 				type: "function_call",
 				// HTTP 回传历史必须带原始 item id，服务端据此配对 function_call_output。
 				...(call.itemId === undefined ? {} : { id: call.itemId }),
@@ -142,15 +143,17 @@ function toInput(message: Exclude<CanonicalMessage, { role: "system" }>): Record
 				name: call.name,
 				arguments: JSON.stringify(call.arguments),
 			});
-		return { role: "assistant", content };
+		return items;
 	}
-	return {
-		role: "user",
-		content:
-			typeof message.content === "string"
-				? [{ type: "input_text", text: message.content }]
-				: message.content.map(toPart),
-	};
+	return [
+		{
+			role: "user",
+			content:
+				typeof message.content === "string"
+					? [{ type: "input_text", text: message.content }]
+					: message.content.map(toPart),
+		},
+	];
 }
 
 function toPart(part: CanonicalPart): Record<string, unknown> {

@@ -89,7 +89,12 @@ export async function runCli(args: readonly string[], deps: CliDependencies = {}
 		deps.core ??
 		new Core({
 			requestApproval: (request, sessionId, signal) => approvals.request(request, signal, sessionId),
-			onWarning: (message) => warnings.emit(message),
+			onWarning: (message) => {
+				// 标题生成是后台装饰性任务；空指令文件是正常状态，都不进入对话流。
+				if (message.startsWith("Session title generation") || message.startsWith("Skipped empty instruction file"))
+					return;
+				warnings.emit(message);
+			},
 		});
 	try {
 		const launch = deps.runTui ?? runTui;

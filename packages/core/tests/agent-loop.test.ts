@@ -56,6 +56,29 @@ function asLlm(llm: FakeLlm): LlmClient {
 }
 
 describe("AgentLoop 中止与步数上限", () => {
+	it("模型请求最终失败时返回 error，不伪装成正常完成", async () => {
+		const events = await makeEvents();
+		const llm = {
+			complete: async (): Promise<ModelResponse> => {
+				throw new Error("provider exploded");
+			},
+		} as unknown as LlmClient;
+		const loop = new AgentLoop({
+			llm,
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "ok" }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 0,
+		});
+
+		const result = await loop.run("hello");
+
+		expect(result.error).toBe("provider exploded");
+		expect(result.paused).toBe(false);
+		expect((await events.read()).some((event) => event.type === "error")).toBe(true);
+	});
+
 	it("触顶后为未执行的 toolCalls 补取消结果，下一次运行不再被历史步数卡住", async () => {
 		const events = await makeEvents();
 		const toolCalls = [

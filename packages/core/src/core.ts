@@ -352,6 +352,8 @@ export class Core {
 	readonly #sessionPlans = new Map<string, boolean>();
 	/** 当前实例持有的会话租约；存 Promise 让同一实例的并发获取也串行。 */
 	readonly #sessionLeases = new Map<string, Promise<SessionLease>>();
+	/** 心跳写失败过的会话：停止写入，直到会话重新打开/重新获得租约。 */
+	readonly #sessionLeaseFailures = new Set<string>();
 	/** 每个租约对应的事件流句柄；同一 Core 内写操作必须复用该实例。 */
 	readonly #sessionLeaseSessions = new Map<string, Session>();
 	/** 同一 Core 内归档、恢复和删除按会话串行。 */
@@ -511,11 +513,21 @@ export class Core {
 			...(this.#options.processId === undefined ? {} : { pid: this.#options.processId }),
 			...(this.#options.hostKind === undefined ? {} : { host: this.#options.hostKind }),
 			...(options.force ? { force: true } : {}),
+			onHeartbeatError: (error) => {
+				const message = error instanceof Error ? error.message : String(error);
+				this.#sessionLeaseFailures.add(id);
+				this.#options.onWarning?.(
+					`Session lease heartbeat failed for ${id}: ${message}. Writes are blocked until the session is reopened.`,
+				);
+				// 心跳失败时本进程不能再安全追加事件：先中止当前回合，避免与其他窗口写出重复 seq。
+				this.abortSession(id, "lease-heartbeat");
+			},
 		});
 		this.#sessionLeases.set(id, pending);
 		this.#sessionLeaseSessions.set(id, session);
 		try {
 			await pending;
+			this.#sessionLeaseFailures.delete(id);
 		} catch (error) {
 			this.#sessionLeases.delete(id);
 			this.#sessionLeaseSessions.delete(id);
@@ -529,6 +541,7 @@ export class Core {
 		if (!pending) return;
 		this.#sessionLeases.delete(sessionId);
 		this.#sessionLeaseSessions.delete(sessionId);
+		this.#sessionLeaseFailures.delete(sessionId);
 		const lease = await pending.catch(() => undefined);
 		await lease?.release();
 	}
@@ -546,6 +559,8 @@ export class Core {
 	/** 在租约保护下执行写操作；已有租约时复用，否则临时获取并在结束后释放。 */
 	async #withSessionLease<T>(session: Session, operation: () => Promise<T>): Promise<T> {
 		const id = session.meta.id;
+		if (this.#sessionLeaseFailures.has(id))
+			throw new Error("Session lease heartbeat failed; reopen the session to continue");
 		if (this.#sessionLeases.has(id)) return operation();
 		await this.acquireSessionLease(session);
 		try {
@@ -1820,8 +1835,9 @@ export class Core {
 			});
 			const finalText = lastAssistantText(result.messages);
 			const stats = await this.#subagentStats(session, Date.now() - startedAt, result.paused);
-			// abort 的语义由外层回合统一描述；这里只区分「有产出」与「没跑完」
+			// abort 的语义由外层回合统一描述；模型失败要让主模型知道任务没有完成。
 			const aborted = signal?.aborted ?? false;
+			const failed = result.error !== undefined;
 			await parent
 				.append({
 					type: "subagent.finished",
@@ -1830,14 +1846,15 @@ export class Core {
 						steps: stats.steps,
 						totalTokens: stats.totalTokens,
 						durationMs: stats.durationMs,
-						ok: !aborted,
+						ok: !aborted && !failed,
 						paused: stats.paused,
 						preview: finalText.slice(0, 500),
 					},
 				})
 				.catch(warn);
-			const content =
-				aborted && finalText.length === 0
+			const content = failed
+				? `Subagent failed: ${result.error}`
+				: aborted && finalText.length === 0
 					? "Subagent was cancelled before producing a result."
 					: finalText.length > 0
 						? finalText
@@ -1845,7 +1862,7 @@ export class Core {
 			// 统计放开头：结果超 spillThreshold 落盘时模型只看到前 1KB 预览，放尾部会被截掉
 			return {
 				content: `[subagent] steps: ${stats.steps} · tokens: ${stats.totalTokens} · ${(Date.now() - startedAt) / 1000}s\n\n${content}`,
-				...(aborted && finalText.length === 0 ? { isError: true } : {}),
+				...(failed || (aborted && finalText.length === 0) ? { isError: true } : {}),
 			};
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "Subagent failed";
@@ -1927,6 +1944,7 @@ export class Core {
 		readonly fromSeq: number;
 		readonly toSeq: number;
 		readonly summaryChars: number;
+		readonly degraded: boolean;
 	}> {
 		return this.#withSessionLease(session, () => this.#compactSessionUnlocked(session, options));
 	}
@@ -1942,6 +1960,7 @@ export class Core {
 		readonly fromSeq: number;
 		readonly toSeq: number;
 		readonly summaryChars: number;
+		readonly degraded: boolean;
 	}> {
 		const { active, compactor } = await this.#resolveRuntime(session, options.signal);
 		const replayed = await replayMessages(await session.events.read(), async (image: UserInputImage) =>
@@ -1958,6 +1977,7 @@ export class Core {
 			fromSeq: result.fromSeq ?? 0,
 			toSeq: result.toSeq ?? 0,
 			summaryChars: result.summaryChars ?? 0,
+			degraded: result.degraded === true,
 		};
 	}
 
@@ -1994,10 +2014,13 @@ export class Core {
 			});
 			const lastAssistant = [...result.messages].reverse().find((message) => message.role === "assistant");
 			const report = typeof lastAssistant?.content === "string" ? lastAssistant.content : "";
+			if (result.error !== undefined) throw new Error(result.error);
+			const aborted = options.signal?.aborted === true;
+			if (!aborted && report.trim().length === 0) throw new Error("The review produced no report");
 			return {
 				report,
 				turns: result.turns,
-				stopReason: options.signal?.aborted ? "aborted" : result.paused ? "steps" : "done",
+				stopReason: aborted ? "aborted" : result.paused ? "steps" : "done",
 			};
 		} finally {
 			this.#sessionApprovedScopes.delete(session.meta.id);

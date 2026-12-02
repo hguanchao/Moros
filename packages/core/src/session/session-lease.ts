@@ -51,6 +51,8 @@ export interface SessionLeaseOptions {
 	readonly host?: string;
 	/** 强制接管：忽略现有锁并覆盖。 */
 	readonly force?: boolean;
+	/** 心跳写入失败；同一失败连续期间只回调一次。 */
+	readonly onHeartbeatError?: (error: unknown) => void;
 }
 
 /**
@@ -70,12 +72,15 @@ export class SessionLease {
 	#owner: SessionLeaseOwner;
 	#timer: NodeJS.Timeout | undefined;
 	#released = false;
+	readonly #onHeartbeatError: ((error: unknown) => void) | undefined;
+	#heartbeatErrorReported = false;
 
 	private constructor(path: string, owner: SessionLeaseOwner, options: SessionLeaseOptions) {
 		this.#path = path;
 		this.#owner = owner;
 		this.#staleMs = options.staleMs ?? DEFAULT_STALE_MS;
 		this.#heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
+		this.#onHeartbeatError = options.onHeartbeatError;
 	}
 
 	/** 当前持有者快照。 */
@@ -152,7 +157,16 @@ export class SessionLease {
 		this.#timer = setInterval(() => {
 			if (this.#released) return;
 			this.#owner = { ...this.#owner, heartbeatAt: new Date().toISOString() };
-			void writeFile(this.#path, `${JSON.stringify(this.#owner)}\n`, "utf8").catch(() => undefined);
+			void writeFile(this.#path, `${JSON.stringify(this.#owner)}\n`, "utf8").then(
+				() => {
+					this.#heartbeatErrorReported = false;
+				},
+				(error: unknown) => {
+					if (this.#heartbeatErrorReported) return;
+					this.#heartbeatErrorReported = true;
+					this.#onHeartbeatError?.(error);
+				},
+			);
 		}, this.#heartbeatMs);
 		this.#timer.unref();
 	}

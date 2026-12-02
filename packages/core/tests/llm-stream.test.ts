@@ -93,10 +93,8 @@ describe("Responses function_call item id 回传", () => {
 			]),
 		);
 		const input = body.input as Array<Record<string, unknown>>;
-		const assistant = input[0] as { role: string; content: Array<Record<string, unknown>> };
 
-		expect(assistant.role).toBe("assistant");
-		expect(assistant.content[0]).toEqual({
+		expect(input[0]).toEqual({
 			type: "function_call",
 			id: "fc_123",
 			call_id: "call_abc",
@@ -161,7 +159,7 @@ describe("Responses 历史 assistant 消息结构", () => {
 		});
 	});
 
-	it("文本 + 工具调用并存时，两类 part 平铺在同一 content 里", () => {
+	it("文本与工具调用拆成顶层 input item", () => {
 		const body = responsesAdapter.body(
 			withResponses([
 				{
@@ -171,9 +169,17 @@ describe("Responses 历史 assistant 消息结构", () => {
 				},
 			]),
 		);
-		const input = body.input as Array<{ content: Array<Record<string, unknown>> }>;
-		expect(input[0]!.content).toHaveLength(2);
-		expect(input[0]!.content[0]).toEqual({ type: "output_text", text: "答" });
-		expect(input[0]!.content[1]).toMatchObject({ type: "function_call", id: "fc_1", call_id: "call_1" });
+		const input = body.input as Array<Record<string, unknown>>;
+		expect(input[0]).toEqual({
+			role: "assistant",
+			content: [{ type: "output_text", text: "答" }],
+		});
+		expect(input[1]).toEqual({
+			type: "function_call",
+			id: "fc_1",
+			call_id: "call_1",
+			name: "bash",
+			arguments: "{}",
+		});
 	});
 });

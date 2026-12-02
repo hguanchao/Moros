@@ -320,7 +320,15 @@ export function createEventTarget(host: TuiHost): (event: AgentEvent) => void {
 				host.setStatus(STATUS.compacting);
 				break;
 			case "compaction_end":
-				host.appendLine(active, `Context compacted · ~${event.tokensBefore} → ~${event.tokensAfter} tokens`);
+				host.appendLine(
+					active,
+					event.degraded === true
+						? {
+								text: `Context compacted by dropping older messages · ~${event.tokensBefore} → ~${event.tokensAfter} tokens (summary failed)`,
+								kind: "warning",
+							}
+						: `Context compacted · ~${event.tokensBefore} → ~${event.tokensAfter} tokens`,
+				);
 				break;
 			case "compaction_failed":
 				host.appendLine(active, { text: `Error: ${event.message}`, kind: "error" });

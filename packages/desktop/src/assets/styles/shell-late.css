@@ -197,6 +197,21 @@ html.is-resizing-sidebar .sidebar > * {
 	line-height: 1.2;
 }
 
+.sidebar-error {
+	margin: 0 8px 8px;
+	align-items: flex-start;
+}
+
+.sidebar-error > span {
+	flex: 1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.sidebar-error .icon-button {
+	flex: none;
+}
+
 .sidebar-body {
 	flex: 1;
 	min-height: 0;

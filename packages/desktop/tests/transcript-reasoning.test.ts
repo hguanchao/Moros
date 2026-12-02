@@ -130,7 +130,7 @@ describe("buildTimeline 错误块始终可见", () => {
 			{ ...response(undefined, "完成"), seq: 3, ts: "2026-11-21T16:10:02.000Z" },
 		];
 		const blocks = buildTimeline(events, emptyLive, {}).flatMap((turn) => turn.blocks);
-		expect(blocks).toContainEqual({ kind: "notice", tone: "error", text: "请求失败" });
+		expect(blocks).toContainEqual({ kind: "notice", tone: "error", text: "模型请求失败：请求失败" });
 	});
 
 	it("limit.blocked 事件生成 error 色调的 notice 块", () => {
