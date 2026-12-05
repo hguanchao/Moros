@@ -573,7 +573,7 @@ describe("renderer task draft state", () => {
 			...activeState(),
 			sessions: [SESSION.meta, TASK_META],
 			events: { [TASK_META.id]: [] },
-			eventCursors: { [TASK_META.id]: { revisionSeq: 0, lastSeq: 3 } },
+			eventCursors: { [TASK_META.id]: { revisionSeq: 0, lastSeq: 3, hasOlder: false } },
 			live: { [TASK_META.id]: SESSION.live },
 			queue: { [TASK_META.id]: [] },
 			subagents: { [TASK_META.id]: {} },
@@ -793,7 +793,19 @@ describe("有效对话分页与实时替换", () => {
 		expect(push(replaced, oldReply)).toBe(replaced);
 		const next = reducer(push(replaced, newInput), newPage);
 		expect(next.events[sessionId]).toEqual([before, revised, newInput]);
-		expect(next.eventCursors[sessionId]).toEqual({ revisionSeq: revised.seq, lastSeq: newInput.seq });
+		expect(next.eventCursors[sessionId]).toEqual({ revisionSeq: revised.seq, lastSeq: newInput.seq, hasOlder: false });
+	});
+
+	it("events-older 把更早一页插到头部，并更新 hasOlder 标记", () => {
+		const cached = reducer(activeState(), olderPage);
+		const oldest = userInput(1, "oldest");
+		const next = reducer(cached, {
+			type: "events-older",
+			sessionId,
+			page: { events: [oldest, before], revisionSeq: 0, lastSeq: later.seq },
+		});
+		expect(next.events[sessionId]).toEqual([oldest, before, target, oldReply, later]);
+		expect(next.eventCursors[sessionId]).toEqual({ revisionSeq: 0, lastSeq: later.seq, hasOlder: false });
 	});
 
 	it("重新载入未订阅时发生的替换，丢弃旧缓存并保留快照之后的实时消息", () => {

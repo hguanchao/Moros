@@ -15,6 +15,7 @@ const KEY_ALIASES: Readonly<Record<string, string>> = {
 	summary_timeout_sec: "summaryTimeoutSec",
 	compact_model: "compactModel",
 	review_model: "reviewModel",
+	llm_title: "llmTitle",
 	font_size: "fontSize",
 	work_step_detail: "workStepDetail",
 	collapse_timing: "collapseTiming",

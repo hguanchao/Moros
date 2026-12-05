@@ -19,7 +19,7 @@ export function useExitingItems<T>(items: readonly T[], keyOf: (item: T) => stri
 		if (removed.length === 0) return;
 		setExiting((current) => [...current, ...removed]);
 		const removedKeys = new Set(removed.map(keyOf));
-		const timer = setTimeout(() => {
+		setTimeout(() => {
 			setExiting((current) => current.filter((item) => !removedKeys.has(keyOf(item))));
 		}, 200);
 	}, [items, keyOf]);

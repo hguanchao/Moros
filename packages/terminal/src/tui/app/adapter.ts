@@ -15,7 +15,7 @@ import {
 	type SessionMetrics,
 	type SkillSummary,
 } from "@moros/core";
-import { PAGE, UNTITLED_SESSION } from "./copy/index.ts";
+import { UNTITLED_SESSION } from "./copy/index.ts";
 import { describeError } from "./contract/describe-error.ts";
 import { createEventStreamState, mapCoreEvent, toLlmStopReason } from "./event-translation.ts";
 import { formatBytes } from "./contract/format.ts";

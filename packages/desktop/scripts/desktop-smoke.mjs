@@ -66,7 +66,9 @@ const server = createServer((request, response) => {
 		}
 		const messages = Array.isArray(payload.messages) ? payload.messages : [];
 		const hasToolResult = messages.some((message) => message.role === "tool");
-		const tools = JSON.stringify(payload.tools ?? []);
+		const toolNames = (Array.isArray(payload.tools) ? payload.tools : []).map(
+			(tool) => tool?.function?.name ?? tool?.name,
+		);
 		const lastUser = [...messages].reverse().find((message) => message.role === "user");
 		const lastUserText =
 			typeof lastUser?.content === "string" ? lastUser.content : JSON.stringify(lastUser?.content ?? "");
@@ -84,7 +86,7 @@ const server = createServer((request, response) => {
 					? "implemented"
 					: planTool
 						? "plan-done"
-						: tools.includes("present_plan") && lastUserText.includes("请提交计划")
+						: toolNames.includes("plan") && lastUserText.includes("请提交计划")
 							? "plan"
 							: hasToolResult
 								? "final"
@@ -127,7 +129,7 @@ const server = createServer((request, response) => {
 										id: "call_smoke_plan",
 										type: "function",
 										function: {
-											name: "present_plan",
+											name: "plan",
 											arguments: JSON.stringify({
 												plan: "# 计划\n\n1. 阅读当前说明文件\n2. 创建 notes/plan.txt\n3. 汇报结果",
 											}),

@@ -15,7 +15,7 @@ import {
 	type LexicalNode,
 } from "lexical";
 
-import type { ChipData, ChipNode } from "./ChipNode.tsx";
+import type { ChipData } from "./ChipNode.tsx";
 import { $createChipNode, $isChipNode } from "./ChipNode.tsx";
 
 export interface EditorDraft {

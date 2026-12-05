@@ -46,7 +46,6 @@ function fileTypeIcon(path: string): { icon: JSX.Element; colorClass: string } {
  * 保留 props 形状，供 ChatPage 直接挂载。
  */
 export function ConversationPanel({
-	current,
 	events,
 	open,
 	onClose,

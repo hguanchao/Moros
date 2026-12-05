@@ -111,9 +111,14 @@
 	font-size: var(--text-small);
 }
 
-.tool-group-head:hover,
+/* 与工具行同一套交互底色：悬停最浅、展开（选中）更深；深色主题回退到 --fill-hover。 */
+.tool-group-head:hover {
+	background: var(--tool-row-hover, var(--fill-hover));
+	color: var(--text-primary);
+}
+
 .tool-group.is-open .tool-group-head {
-	background: var(--fill-hover);
+	background: var(--tool-row-open, var(--fill-hover));
 	color: var(--text-primary);
 }
 
@@ -560,95 +565,6 @@ pre.is-error {
 	gap: 8px;
 	margin-top: 10px;
 	flex-wrap: wrap;
-}
-
-/* ---------- 输入区 ---------- */
-
-.composer-wrap {
-	position: relative;
-}
-
-.composer:focus-within {
-	border-color: var(--text-faint);
-}
-
-.attachments {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-}
-
-.attachment {
-	position: relative;
-	width: 56px;
-	height: 56px;
-	overflow: hidden;
-	border: 1px solid var(--line);
-	background: var(--fill-soft);
-}
-
-.attachment img {
-	width: 100%;
-	height: 100%;
-	object-fit: cover;
-}
-
-.attachment-remove {
-	position: absolute;
-	top: 3px;
-	right: 3px;
-	width: 18px;
-	height: 18px;
-	display: grid;
-	place-items: center;
-	border: none;
-	border-radius: 50%;
-	background: rgba(0, 0, 0, 0.62);
-	color: #fff;
-}
-
-.composer-left,
-.composer-right {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-}
-
-.send-button {
-	width: 30px;
-	height: 30px;
-	display: grid;
-	place-items: center;
-	border: none;
-	border-radius: 9px;
-	flex: none;
-}
-
-.send-button:hover:not(:disabled) {
-	opacity: 0.86;
-}
-
-.running-text {
-	color: var(--ok);
-}
-
-.warn-text {
-	color: var(--warn);
-}
-
-.drop-hint {
-	position: absolute;
-	inset: -4px;
-	display: grid;
-	place-items: center;
-	border: 1px dashed var(--text-faint);
-	border-radius: 18px;
-	background: var(--surface-chrome);
-	color: var(--text-help);
-	font-size: var(--text-ui);
-	pointer-events: none;
-	animation: overlay-in var(--duration-fast) var(--ease-out);
 }
 
 /* ---------- 下拉菜单 ---------- */

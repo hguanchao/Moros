@@ -19,6 +19,7 @@ import { workspaceRootsMatch } from "../utils/workspace.ts";
 import { useConfirm } from "../components/ConfirmDialog.tsx";
 import { Dropdown } from "../components/Dropdown.tsx";
 import { McpServerDialog } from "../components/McpServerDialog.tsx";
+import { SidebarResizeHandle } from "../components/SidebarResizeHandle.tsx";
 import { SkillDialog } from "../components/SkillDialog.tsx";
 import {
 	ArchiveIcon2,
@@ -598,6 +599,7 @@ export function SettingsApp(): JSX.Element {
 							))}
 						</div>
 					</nav>
+					{state.sidebarOpen ? <SidebarResizeHandle width={state.sidebarWidth} dispatch={dispatch} /> : null}
 					<main className="settings-content" ref={settingsContentRef}>
 						<div className={`settings-content-inner ${active === "providers" ? "is-wide" : ""}`}>
 							{pageNotice !== undefined ? (
@@ -812,18 +814,17 @@ function AppearanceSettings({
 						description={t("选择何时自动收起工作步骤。")}
 						control={
 							<Dropdown
-								value={ui.collapseTiming}
+								value={ui.collapseTiming === "afterToolCall" ? "immediately" : ui.collapseTiming}
 								options={[
 									{ value: "never", label: t("不自动收起") },
-									{ value: "immediately", label: t("立即") },
-									{ value: "afterToolCall", label: t("每次工具调用后") },
+									{ value: "immediately", label: t("工具完成后") },
 									{ value: "afterAnswer", label: t("回答结束后") },
 								]}
 								onChange={(value) => {
 									void onUpdate(
 										{
 											ui: {
-												collapseTiming: value as "never" | "immediately" | "afterToolCall" | "afterAnswer",
+												collapseTiming: value as "never" | "immediately" | "afterAnswer",
 											},
 										},
 										t("收起时机已更新"),
@@ -834,21 +835,17 @@ function AppearanceSettings({
 					/>
 					<SettingsRow
 						label={t("收起后显示的回复")}
-						description={t("工作步骤收起后，保留哪些助手回复（关键回复即将支持）。")}
+						description={t("工作步骤收起后，保留哪些助手回复。")}
 						control={
 							<Dropdown
-								value={ui.collapsedReplies}
+								value={ui.collapsedReplies === "key" ? "last" : ui.collapsedReplies}
 								options={[
 									{ value: "all", label: t("全部回复") },
 									{ value: "last", label: t("仅最后一条") },
-									{ value: "key", label: t("仅关键回复") },
 									{ value: "none", label: t("无") },
 								]}
 								onChange={(value) => {
-									void onUpdate(
-										{ ui: { collapsedReplies: value as "all" | "last" | "key" | "none" } },
-										t("收起后回复已更新"),
-									);
+									void onUpdate({ ui: { collapsedReplies: value as "all" | "last" | "none" } }, t("收起后回复已更新"));
 								}}
 							/>
 						}
@@ -967,7 +964,7 @@ const APPROVAL_OPTIONS = (
 ): ReadonlyArray<{ readonly value: "ask" | "auto" | "yolo"; readonly label: string }> => [
 	{ value: "ask", label: t("每次询问") },
 	{ value: "auto", label: t("自动（高危审查）") },
-	{ value: "yolo", label: t("完全访问") },
+	{ value: "yolo", label: t("不逐条询问") },
 ];
 
 const CLIENT_IDENTITY_OPTIONS = (
@@ -1106,11 +1103,26 @@ function GeneralSettings({
 				</SettingsCard>
 			</SettingsSection>
 
-			<SettingsSection title={t("默认行为")} description={t("新建会话时采用的审批与通知默认值；修改后自动保存。")}>
+			<SettingsSection
+				title={t("默认行为")}
+				description={t("新建会话时采用的审批、标题与通知默认值；修改后自动保存。")}
+			>
 				<SettingsCard>
 					<SettingsRow
+						label={t("模型生成会话标题")}
+						description={t("关闭时标题直接取首条用户输入的首行；开启后由后台模型调用生成，失败会回退到首行。")}
+						control={
+							<Toggle
+								checked={config.ui.llmTitle === true}
+								onChange={(checked) => void onUpdate({ ui: { llmTitle: checked } }, t("标题策略已更新"))}
+							/>
+						}
+					/>
+					<SettingsRow
 						label={t("审批档位")}
-						description={t("工具调用前是否询问：每次询问、自动执行（高危交由审查模型）、完全访问。")}
+						description={t(
+							"工具调用前是否询问：每次询问、自动执行（高危交由审查模型）、不逐条询问（仍保留危险命令拦截与路径沙箱）。",
+						)}
 						control={
 							<Dropdown
 								value={config.approval}
@@ -1187,7 +1199,7 @@ function GeneralSettings({
 					{config.proxyMode === "manual" ? (
 						<SettingsRow
 							label={t("代理地址")}
-							description={t("例如 http://127.0.0.1:7890；留空则按直连处理。")}
+							description={t("例如 http://127.0.0.1:7890；留空会静默改为直连，请填写地址或切换模式。")}
 							control={
 								<AutoSaveInput
 									value={config.httpProxy ?? ""}
@@ -1203,9 +1215,7 @@ function GeneralSettings({
 
 			<SettingsSection
 				title={t("运行限制")}
-				description={t(
-					"单回合步数上限、工具输出落盘阈值与流式空闲超时（秒）；0 表示使用默认或不限制。修改后自动保存。",
-				)}
+				description={t("单回合步数上限、工具输出落盘阈值与流式空闲超时（秒）；0 的含义见各项说明。修改后自动保存。")}
 			>
 				<SettingsCard>
 					<SettingsRow
@@ -2077,11 +2087,32 @@ function SettingsRow({
 	readonly description: string;
 	readonly control: ReactNode;
 }): JSX.Element {
+	const descRef = useRef<HTMLDivElement>(null);
+	const [overflowing, setOverflowing] = useState(false);
+
+	// 说明文字单行省略，只有真正被截断时才挂气泡，避免悬停出现与正文重复的提示。
+	useEffect(() => {
+		const element = descRef.current;
+		if (element === null) return;
+		const measure = (): void => setOverflowing(element.scrollWidth > element.clientWidth + 1);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+		return () => observer.disconnect();
+	}, [description]);
+
 	return (
 		<div className="settings-row">
 			<div className="settings-row-text">
 				<div className="settings-row-label">{label}</div>
-				<div className="settings-row-desc">{description}</div>
+				<div
+					ref={descRef}
+					className="settings-row-desc"
+					data-tooltip={overflowing ? description : undefined}
+					data-tooltip-tone={overflowing ? "help" : undefined}
+				>
+					{description}
+				</div>
 			</div>
 			<div className="settings-row-control">{control}</div>
 		</div>

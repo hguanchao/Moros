@@ -215,13 +215,16 @@ describe("buildTimeline 模型切换分隔线", () => {
 		expect(turns[1]?.blocks[0]).toMatchObject({ kind: "divider" });
 	});
 
-	it("运行中切换但尚无下一轮时不显示分隔线", () => {
+	it("运行中切换但尚无下一轮时，分隔线回落到最后一轮末尾", () => {
 		const events: EventRecord[] = [
 			userInput(1, "2026-11-21T16:10:00.000Z"),
 			modelChanged(2, "2026-11-21T16:10:01.000Z", "A", "B", true),
 		];
-		const blocks = buildTimeline(events, emptyLive, {}).flatMap((turn) => turn.blocks);
-		expect(blocks.some((block) => block.kind === "divider")).toBe(false);
+		const turns = buildTimeline(events, emptyLive, {});
+		const dividers = turns.flatMap((turn) => turn.blocks).filter((block) => block.kind === "divider");
+		expect(dividers).toHaveLength(1);
+		expect(dividers[0]).toMatchObject({ kind: "divider", text: "模型已从 A 更改为 B" });
+		expect(turns[0]?.blocks.at(-1)).toMatchObject({ kind: "divider" });
 	});
 });
 

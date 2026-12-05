@@ -1,0 +1,34 @@
+/* ---------- 跨组件交互态 ----------
+   只放「多个组件共用」的状态规则：操作栏对齐、行/卡片/菜单项的悬停过渡。
+   组件私有样式一律留在各自文件，避免这里变成什么都往里塞的补丁层。
+   本文件晚于各组件文件加载，改动会覆盖组件内的同名声明。 */
+
+/* 操作栏统一垂直居中：按钮高度不一（图标按钮 28px、.small 26px、标准 32px）时，
+   缺 align-items 会造成底部错位；集中在此兜底，避免逐个遗漏。
+   注意：conv-wb-actions / dropdown-actions 是纵向排列（flex-direction: column），
+   不在此列，保持原有 stretch/左对齐行为。 */
+.plan-actions,
+.approval-actions,
+.batch-actions,
+.personalize-conflict-actions,
+.mcp-actions,
+.prov-model-panel-actions {
+	align-items: center;
+}
+
+/* 列表行 / 菜单项 / 卡片的悬停与选中态：统一补柔和过渡，避免背景色瞬间跳变。
+   只过渡颜色类属性，不碰布局尺寸，避免影响折叠、形变等其它动效。 */
+.tree-row,
+.change-row,
+.dropdown-option,
+.provider-card,
+.skill-row,
+.settings-nav-item,
+.trace-step,
+.graph-node,
+.message-image {
+	transition:
+		background-color var(--duration-fast) var(--ease-standard),
+		color var(--duration-fast) var(--ease-standard),
+		border-color var(--duration-fast) var(--ease-standard);
+}

@@ -109,7 +109,10 @@ export interface AppState {
 	readonly sessionsVersion: number;
 	readonly current: SessionView | undefined;
 	readonly events: Readonly<Record<string, readonly EventRecord[]>>;
-	readonly eventCursors: Readonly<Record<string, Pick<ConversationEventsPage, "revisionSeq" | "lastSeq">>>;
+	/** hasOlder：当前快照之前还有未加载的事件（按最近 200 条一批探测）。 */
+	readonly eventCursors: Readonly<
+		Record<string, Pick<ConversationEventsPage, "revisionSeq" | "lastSeq"> & { readonly hasOlder: boolean }>
+	>;
 	readonly live: Readonly<Record<string, LiveState>>;
 	readonly queue: Readonly<Record<string, readonly QueuedMessage[]>>;
 	readonly subagents: Readonly<Record<string, Readonly<Record<string, SubagentProgressView>>>>;
@@ -199,6 +202,7 @@ export type Action =
 	| { readonly type: "recent-projects"; readonly projects: readonly RecentProject[] }
 	| { readonly type: "session"; readonly view: SessionView }
 	| { readonly type: "events"; readonly sessionId: string; readonly page: ConversationEventsPage }
+	| { readonly type: "events-older"; readonly sessionId: string; readonly page: ConversationEventsPage }
 	| {
 			readonly type: "live-snapshot";
 			readonly sessionId: string;
@@ -579,7 +583,32 @@ export function reducer(state: AppState, action: Action): AppState {
 				events: { ...state.events, [sessionId]: mergeEvents(retained, page.events) },
 				eventCursors: {
 					...state.eventCursors,
-					[sessionId]: { revisionSeq: page.revisionSeq, lastSeq: Math.max(cursor?.lastSeq ?? 0, page.lastSeq) },
+					[sessionId]: {
+						revisionSeq: page.revisionSeq,
+						lastSeq: Math.max(cursor?.lastSeq ?? 0, page.lastSeq),
+						hasOlder: page.events.length >= 200,
+					},
+				},
+			};
+		}
+		case "events-older": {
+			const { sessionId, page } = action;
+			const cursor = state.eventCursors[sessionId];
+			// 替换版本变化说明快照已被重写，旧缓存不能继续叠加旧页。
+			if (cursor !== undefined && page.revisionSeq !== cursor.revisionSeq) return state;
+			const existing = state.events[sessionId] ?? [];
+			const incoming = page.events.filter((event) => (existing[0]?.seq ?? Infinity) > event.seq);
+			if (incoming.length === 0) return state;
+			return {
+				...state,
+				events: { ...state.events, [sessionId]: mergeEvents(incoming, existing) },
+				eventCursors: {
+					...state.eventCursors,
+					[sessionId]: {
+						revisionSeq: page.revisionSeq,
+						lastSeq: Math.max(cursor?.lastSeq ?? 0, page.lastSeq),
+						hasOlder: page.events.length >= 200,
+					},
 				},
 			};
 		}
@@ -680,6 +709,7 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 					[sessionId]: {
 						revisionSeq: replacesInputSeq === undefined ? (cursor?.revisionSeq ?? 0) : event.seq,
 						lastSeq: Math.max(cursor?.lastSeq ?? 0, event.seq),
+						hasOlder: replacesInputSeq === undefined ? (cursor?.hasOlder ?? false) : false,
 					},
 				},
 				...(replacesInputSeq === undefined

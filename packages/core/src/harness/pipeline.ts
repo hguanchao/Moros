@@ -591,55 +591,10 @@ async function requestApprovalWithTimeout(
 	});
 }
 
-/** 执行包装器：真正命令在它们之后，denylist 要剥掉包装再判。 */
-const COMMAND_WRAPPERS = new Set([
-	"sudo",
-	"doas",
-	"env",
-	"nohup",
-	"command",
-	"exec",
-	"time",
-	"nice",
-	"ionice",
-	"setsid",
-	"stdbuf",
-	"xargs",
-	"timeout",
-]);
-/** 包装器中会吃掉下一个 token 的开关；按包装器区分，避免 `env -i rm` 把命令当成开关值跳过。 */
-const WRAPPER_VALUE_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
-	sudo: new Set([
-		"-u",
-		"--user",
-		"-g",
-		"--group",
-		"-p",
-		"--prompt",
-		"-h",
-		"--host",
-		"-r",
-		"--role",
-		"-t",
-		"--type",
-		"-c",
-		"--close-from",
-		"-d",
-		"--chdir",
-	]),
-	doas: new Set(["-u", "-c"]),
-	nice: new Set(["-n", "--adjustment"]),
-	ionice: new Set(["-c", "--class", "-n", "--classdata"]),
-	timeout: new Set(["-s", "--signal", "-k", "--kill-after"]),
-	stdbuf: new Set(["-i", "-o", "-e", "--input", "--output", "--error"]),
-	xargs: new Set(["-I", "-n", "-P", "-s", "-L", "-d", "-a"]),
-};
-/** 解释器：`bash -lc "..."` 真正执行的是参数里的内联脚本。 */
-const INTERPRETERS = new Set(["bash", "sh", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"]);
-const INLINE_SCRIPT_FLAG = /^-[a-z]*c$|^--?(?:command|eval)$|^\/[ck]$/i;
-const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-/** 内联脚本最多展开的层数；正常命令不会套这么多层，异常输入不必深挖。 */
-const MAX_DENYLIST_PAYLOAD_DEPTH = 2;
+/** denylist 模式先切成 token；匹配时按 token 序列比较，避免把路径分隔符当空格。 */
+const DENYLIST_TOKENS = DENYLIST.map((pattern) => tokenizeCommandSegment(pattern).map((token) => token.toLowerCase()));
+/** 打印类命令后面提到的危险写法只是文本，不是要执行的命令。 */
+const PRINT_COMMANDS = new Set(["echo", "printf"]);
 
 function isDeniedCommand(command: string): boolean {
 	// 先按 shell 语义切段并去壳：引号内的分隔符不切段，引号本身也不参与匹配，
@@ -648,79 +603,36 @@ function isDeniedCommand(command: string): boolean {
 		.replace(/\\\\[\s\S]/g, " ")
 		.replace(/\\\r?\n/g, " ")
 		.replace(/#[^\r\n]*/g, " ");
-	return splitCommandSegments(normalized).some((segment) => matchesDenylist(tokenizeCommandSegment(segment), 0));
-}
-
-/**
- * 按剥掉执行包装后的命令判断 denylist。
- *
- * `sudo`/`env`/`xargs` 一类前缀不改变真正执行的命令，只按原文匹配会让
- * `FOO=1 rm -rf /`、`sudo rm -rf /` 直接绕过；解释器的内联脚本同样要展开检查。
- * @param tokens 段内 token（已去引号）。
- * @param depth 内联脚本展开深度；嵌套过深不再展开，避免异常输入递归。
- */
-function matchesDenylist(tokens: readonly string[], depth: number): boolean {
-	const stripped = stripCommandWrappers(tokens);
-	const segment = stripped.join(" ").toLowerCase();
-	if (segment.length > 0 && DENYLIST.some((pattern) => matchesDenylistPattern(segment, pattern))) return true;
-	if (depth >= MAX_DENYLIST_PAYLOAD_DEPTH) return false;
-	const payload = inlineScript(stripped);
-	if (payload === undefined) return false;
-	return splitCommandSegments(payload).some((part) => matchesDenylist(tokenizeCommandSegment(part), depth + 1));
-}
-
-function matchesDenylistPattern(segment: string, pattern: string): boolean {
-	const normalizedPattern = pattern.toLowerCase();
-	return (
-		segment === normalizedPattern ||
-		segment.startsWith(`${normalizedPattern} `) ||
-		micromatch.isMatch(segment, normalizedPattern)
+	return splitCommandSegments(normalized).some((segment) =>
+		// 引号内的整段参数可能含空格（`bash -c "rm -rf /"`），摊平后再做子序列匹配。
+		matchesDenylist(
+			tokenizeCommandSegment(segment)
+				.flatMap((token) => token.split(/\s+/))
+				.filter(Boolean),
+		),
 	);
 }
 
-/** 剥掉开头的环境变量赋值与执行包装器，返回真正被执行的命令 token。 */
-function stripCommandWrappers(tokens: readonly string[]): readonly string[] {
-	let index = 0;
-	while (index < tokens.length) {
-		const token = tokens[index]!;
-		if (ENV_ASSIGNMENT.test(token)) {
-			index += 1;
-			continue;
+/**
+ * 在 token 序列里找 denylist 模式的连续子序列。
+ *
+ * 包装前缀（sudo/env/timeout/xargs）、环境变量赋值、解释器的 `-c` 都只是把真正的命令
+ * 往后推，摊成 token 后命令本身仍然是连续的；不需要为每种包装器维护开关表。
+ */
+function matchesDenylist(tokens: readonly string[]): boolean {
+	const lower = tokens.map((token) => token.toLowerCase());
+	return DENYLIST_TOKENS.some((pattern) => {
+		for (let start = 0; start + pattern.length <= lower.length; start += 1) {
+			// `echo rm -rf /` 只是打印文本，不是命令；其余位置照常判定。
+			if (start > 0 && PRINT_COMMANDS.has(lower[start - 1]!)) continue;
+			if (pattern.every((part, index) => tokenMatches(lower[start + index]!, part))) return true;
 		}
-		const head = commandName(token);
-		if (!COMMAND_WRAPPERS.has(head)) break;
-		const valueFlags = WRAPPER_VALUE_FLAGS[head];
-		index += 1;
-		while (index < tokens.length) {
-			const argument = tokens[index]!;
-			if (!argument.startsWith("-")) break;
-			index += 1;
-			// 带值的开关（sudo -u root）连同值一起跳过；--flag=value 已自带值。
-			// 短开关区分大小写（xargs -P 有值、-p 无值），长开关小写比较。
-			const flag = argument.split("=")[0]!;
-			if (!argument.includes("=") && (valueFlags?.has(flag) === true || valueFlags?.has(flag.toLowerCase()) === true)) {
-				index += 1;
-			}
-		}
-		// timeout 的第一个位置参数是时长，不是命令。
-		if (head === "timeout" && index < tokens.length && !tokens[index]!.startsWith("-")) index += 1;
-	}
-	return tokens.slice(index);
+		return false;
+	});
 }
 
-/** 解释器内联脚本（`bash -c "..."`）的脚本文本；不是解释器调用时返回 undefined。 */
-function inlineScript(tokens: readonly string[]): string | undefined {
-	const first = tokens[0];
-	if (first === undefined || !INTERPRETERS.has(commandName(first))) return undefined;
-	const index = tokens.findIndex((token, position) => position > 0 && INLINE_SCRIPT_FLAG.test(token));
-	if (index < 0 || index + 1 >= tokens.length) return undefined;
-	return tokens.slice(index + 1).join(" ");
-}
-
-/** 命令名：去掉目录与可执行后缀，统一小写。 */
-function commandName(token: string): string {
-	const base = token.split(/[\\/]/).pop() ?? token;
-	return base.replace(/\.(?:exe|cmd|bat|ps1)$/i, "").toLowerCase();
+function tokenMatches(token: string, pattern: string): boolean {
+	return token === pattern || micromatch.isMatch(token, pattern);
 }
 
 function redactCommand(command: string): string {

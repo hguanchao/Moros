@@ -29,7 +29,7 @@ type Preview =
 	| { readonly kind: "error"; readonly message: string };
 
 export function FilesPage(): JSX.Element {
-	const { state, dispatch } = useApp();
+	const { state } = useApp();
 	const actions = useDesktopActions();
 	const t = useT();
 	const project = state.project;

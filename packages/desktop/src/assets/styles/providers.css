@@ -359,7 +359,9 @@
 .prov-input {
 	width: 100%;
 	height: 36px;
-	padding: 0 11px;
+	/* 底部多留 2px：fonts.css 把基线整体下移 0.07em 让中文居中，拉丁字母在单行框里因此偏下，
+	   这里抵消 1px 让文字回到视觉居中（见 fonts.css 的 ascent/descent 覆盖）。 */
+	padding: 0 11px 2px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
@@ -728,6 +730,8 @@
 
 .prov-field .dropdown-box .dropdown-trigger {
 	height: 36px;
+	/* 与 .prov-input 一致：抵消字体基线偏移，单行文字回到视觉居中。 */
+	padding-bottom: 2px;
 }
 
 .prov-key-wrap {
@@ -1334,7 +1338,11 @@
 	min-width: 0;
 }
 
+/* 模型 ID / 名称固定列宽：超长省略，截断时由 TruncatedText 挂气泡显示全文；
+   列宽封顶后剩余空间留在行尾，与右侧操作列之间始终有留白。 */
 .prov-model-title strong {
+	flex: 0 1 180px;
+	max-width: 180px;
 	font-size: var(--text-ui);
 	font-weight: var(--weight-medium);
 	color: var(--text-primary);
@@ -1343,7 +1351,9 @@
 	white-space: nowrap;
 }
 
-.prov-model-title > span {
+.prov-model-title > .prov-model-name {
+	flex: 0 1 150px;
+	max-width: 150px;
 	font-size: var(--text-caption);
 	color: var(--text-faint);
 	overflow: hidden;
@@ -1395,23 +1405,6 @@
 .prov-model-actions .icon-button {
 	width: 32px;
 	height: 32px;
-}
-
-.prov-detail-actions {
-	display: flex;
-	justify-content: flex-end;
-	gap: 8px;
-	margin-top: 22px;
-	padding-top: 18px;
-	border-top: 1px solid var(--line);
-}
-
-.prov-detail-actions .ghost-button.danger {
-	color: var(--danger);
-}
-
-.prov-detail-actions .ghost-button.danger:hover {
-	background: var(--danger-soft);
 }
 
 /* 获取模型弹窗：宽度与容器样式统一在 modal.css，这里仅保留内容区样式。 */

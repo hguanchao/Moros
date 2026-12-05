@@ -56,7 +56,7 @@ export function firstUserTextFromLines(lines: readonly string[]): string | undef
  * 2. 否则取首条用户输入的首行（60 码位）；
  * 3. 都没有时回退 `Untitled session`。
  *
- * 手动改名已经实现（`session.renamed` 事件，优先级最高）；LLM 生成标题仍留待后续。
+ * 手动改名已实现（`session.renamed` 事件，优先级最高）；LLM 生成标题由 `ui.llmTitle` 显式开启。
  * UI 只读 `meta.title`，不直接解析事件。
  */
 export function resolveSessionTitle(createdTitle: string, firstUserText: string | undefined): string {

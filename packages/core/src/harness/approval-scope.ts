@@ -35,7 +35,8 @@ export function approvalScope(tool: string, args: unknown): ApprovalScope {
 	const command = record["command"];
 	const prefix = typeof command === "string" ? commandPrefix(command) : "";
 	const label = truncate(prefix, 48);
-	return label.length === 0 ? { key: tool, label: tool } : { key: `${tool}:${label.toLowerCase()}`, label };
+	// key 必须用完整前缀：长命令被截断后只差尾部的两条命令不能共享放行权限。
+	return label.length === 0 ? { key: tool, label: tool } : { key: `${tool}:${prefix.toLowerCase()}`, label };
 }
 
 /**

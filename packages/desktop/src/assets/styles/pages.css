@@ -26,8 +26,54 @@
 	color: var(--text-help);
 }
 
+/* 页面头：左标题 + 右操作，底边用内阴影代替 border，避免 1px 抖动 */
 .page-head {
+	display: flex;
+	align-items: center;
 	justify-content: space-between;
+	gap: 4px;
+	flex: none;
+	height: 50px;
+	min-height: 50px;
+	padding: 0 20px;
+	box-shadow: inset 0 -1px var(--line);
+}
+
+.page-back {
+	width: 26px;
+	height: 26px;
+	margin-left: -6px;
+	color: var(--text-dim);
+}
+
+.page-back:hover {
+	background: var(--fill-soft);
+	color: var(--text-primary);
+}
+
+.page-head-title {
+	flex: 1;
+	min-width: 0;
+}
+
+.page-head h2 {
+	margin: 0;
+	color: var(--text-muted);
+}
+
+.page-subtitle {
+	margin: 1px 0 0;
+	font-size: var(--text-caption);
+	color: var(--text-faint);
+	max-width: 680px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.changes-page .page-subtitle,
+.trace-page .page-subtitle {
+	color: var(--text-help);
 }
 
 .page-actions {
@@ -35,6 +81,14 @@
 	align-items: center;
 	gap: 8px;
 	flex: none;
+}
+
+.page-actions .ghost-button,
+.page-actions .danger-button {
+	height: 28px;
+	padding: 0 9px;
+	font-size: var(--text-small);
+	border-radius: var(--r-sm);
 }
 
 /* ---------- 文件 ---------- */
@@ -46,7 +100,6 @@
 .files-page,
 .changes-page,
 .trace-page,
-.sessions-page,
 .settings-page,
 .settings-app {
 	animation: page-in var(--duration-page) var(--ease-emphasized);
@@ -762,22 +815,6 @@
 
 /* ---------- 会话 ---------- */
 
-.sessions-toolbar {
-	display: flex;
-	align-items: center;
-	gap: 14px;
-	padding: 12px 22px;
-	border-bottom: 1px solid var(--line);
-}
-
-.session-notice {
-	padding: 7px 22px;
-	background: var(--fill-soft);
-	border-bottom: 1px solid var(--line);
-	color: var(--text-secondary);
-	font-size: var(--text-caption);
-}
-
 .search-box {
 	height: 32px;
 	width: 280px;
@@ -805,251 +842,4 @@
 	background: transparent;
 	color: var(--text-primary);
 	font-size: var(--text-ui);
-}
-
-.toggle-label {
-	display: flex;
-	align-items: center;
-	gap: 7px;
-	color: var(--text-secondary);
-	font-size: var(--text-small);
-	cursor: pointer;
-	user-select: none;
-}
-
-/* 会话工具栏勾选框：方形自定义样式，与应用内其它控件语言一致。 */
-.toggle-label input[type="checkbox"] {
-	appearance: none;
-	width: 15px;
-	height: 15px;
-	margin: 0;
-	flex: none;
-	border: 1px solid var(--line-strong);
-	border-radius: 4px;
-	background: var(--control-bg);
-	cursor: pointer;
-	position: relative;
-	transition:
-		background var(--duration-fast) var(--ease-standard),
-		border-color var(--duration-fast) var(--ease-standard);
-}
-
-.toggle-label input[type="checkbox"]:hover {
-	border-color: var(--text-faint);
-}
-
-.toggle-label input[type="checkbox"]:checked {
-	background: var(--accent);
-	border-color: var(--accent);
-}
-
-.toggle-label input[type="checkbox"]:checked::after {
-	content: "";
-	position: absolute;
-	left: 4px;
-	top: 1px;
-	width: 4px;
-	height: 8px;
-	border: solid var(--accent-contrast);
-	border-width: 0 2px 2px 0;
-	transform: rotate(45deg);
-}
-
-.toggle-label input[type="checkbox"]:focus-visible {
-	outline: 2px solid var(--accent-ring);
-	outline-offset: 2px;
-}
-
-.sessions-table {
-	flex: 1;
-	min-height: 0;
-	overflow: auto;
-	padding: 8px 22px 20px;
-}
-
-.session-table-head,
-.session-table-row {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) 110px 150px 250px;
-	align-items: center;
-	gap: 12px;
-}
-
-.session-table-head {
-	position: sticky;
-	top: 0;
-	z-index: 1;
-	height: 34px;
-	background: var(--surface-main);
-	color: var(--text-faint);
-	font-size: var(--text-micro);
-	text-transform: uppercase;
-	letter-spacing: 0.05em;
-	padding: 0 10px;
-}
-
-.session-table-row {
-	min-height: 50px;
-	padding: 6px 10px;
-	border-radius: var(--r-lg);
-}
-
-.session-table-row:hover {
-	background: var(--fill-hover);
-}
-
-.session-table-row.is-current {
-	background: var(--row-selected);
-}
-
-/* 会话表格骨架：列宽沿用 .session-table-row，首列两行模拟标题 + id */
-.session-skeleton-row {
-	display: grid;
-	pointer-events: none;
-}
-
-.session-skeleton-cell {
-	display: flex;
-	flex-direction: column;
-	gap: 5px;
-	min-width: 0;
-}
-
-.session-table-title {
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 1px;
-	border: none;
-	background: transparent;
-	padding: 0;
-	text-align: left;
-}
-
-.session-table-title span {
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-size: var(--text-ui);
-	color: var(--text-primary);
-}
-
-.session-table-title small {
-	font-size: var(--text-micro);
-	color: var(--text-faint);
-}
-
-.session-table-time {
-	color: var(--text-faint);
-	font-size: var(--text-caption);
-}
-
-.session-table-state {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-}
-
-.session-table-actions {
-	display: flex;
-	justify-content: flex-end;
-	gap: 1px;
-	opacity: 0.55;
-}
-
-.session-table-row:hover .session-table-actions {
-	opacity: 1;
-}
-
-.text-icon {
-	font-size: var(--text-caption);
-	font-weight: 600;
-}
-
-.replay-player {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-}
-
-.replay-controls {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-}
-
-.replay-progress-text {
-	margin-left: auto;
-	font-size: var(--text-caption);
-	color: var(--text-secondary);
-	font-variant-numeric: tabular-nums;
-}
-
-.replay-progress {
-	width: 100%;
-	accent-color: var(--accent);
-	cursor: pointer;
-}
-
-.replay-row.is-current {
-	background: var(--row-selected);
-}
-
-.replay-empty {
-	padding: 18px 10px;
-	text-align: center;
-	font-size: var(--text-caption);
-	color: var(--text-faint);
-}
-
-.replay-list {
-	display: flex;
-	flex-direction: column;
-	max-height: 56vh;
-	overflow: auto;
-	border: 1px solid var(--line);
-	border-radius: 9px;
-}
-
-.replay-row {
-	display: flex;
-	align-items: baseline;
-	gap: 9px;
-	padding: 6px 10px;
-	border-bottom: 1px solid var(--line);
-	font-size: var(--text-caption);
-}
-
-.replay-row:last-child {
-	border-bottom: none;
-}
-
-.replay-seq {
-	width: 42px;
-	flex: none;
-	color: var(--text-faint);
-	font-size: var(--text-micro);
-}
-
-.replay-type {
-	width: 122px;
-	flex: none;
-	color: var(--text-secondary);
-	font-size: var(--text-micro);
-}
-
-.replay-text {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	color: var(--text-primary);
-}
-
-.replay-row small {
-	color: var(--text-faint);
-	font-size: var(--text-micro);
 }

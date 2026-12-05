@@ -106,6 +106,8 @@ export class AgentLoop {
 	#openTodos: readonly OpenTodo[] = [];
 	/** 自上次 todo 更新以来的模型响应次数。 */
 	#stepsSinceTodo = 0;
+	/** 当前 todo 提醒（系统提示）：不进 #messages，避免伪装成用户消息；重复触发只覆盖旧提醒。 */
+	#todoReminder = "";
 
 	constructor(options: LoopOptions) {
 		this.#options = options;
@@ -165,6 +167,7 @@ export class AgentLoop {
 		this.#requestInFlight = false;
 		this.#requestStarting = false;
 		this.#stepsSinceTodo = 0;
+		this.#todoReminder = "";
 		this.#running = this.#run(text, images, replacesInputSeq).finally(() => {
 			this.#acceptingInputs = false;
 			this.#requestInFlight = false;
@@ -239,9 +242,11 @@ export class AgentLoop {
 			}
 			if (this.#inputInbox.length > 0) continue;
 			await this.#maybeInjectTodoReminder();
-			const inputMessages = this.#options.systemMessage
-				? [{ role: "system" as const, content: this.#options.systemMessage }, ...this.#messages]
-				: this.#messages;
+			const system = [this.#options.systemMessage, this.#todoReminder]
+				.filter((text) => text !== undefined && text.length > 0)
+				.join("\n\n");
+			const inputMessages =
+				system.length > 0 ? [{ role: "system" as const, content: system }, ...this.#messages] : this.#messages;
 			const corr = (this.#options.createId ?? randomUUID)();
 			const request = { ...this.#options.request, messages: inputMessages };
 			this.#requestInFlight = true;
@@ -321,11 +326,9 @@ export class AgentLoop {
 			"Keep this reminder out of your reply to the user.\n\n" +
 			`Current task list:\n${list}\n` +
 			"</system-reminder>";
-		// user 角色：各家协议都允许会话中途插入，兼容性最好。
-		// 提醒不落事件流，但仍要占一个 seq 位：压缩器按 index 把消息映射回事件区间，
-		// #messages 比 #messageSeqs 长会让 compaction.done 的 fromSeq/toSeq 错位。
-		this.#messages.push({ role: "user", content: reminder });
-		this.#messageSeqs.push(this.#options.events.lastSeq);
+		// 走系统提示通道，不伪装成用户消息，也不占事件 seq 位。
+		// 各协议适配器都会把 system 消息提到请求顶层，避免打断 user/tool 的成对结构。
+		this.#todoReminder = reminder;
 	}
 
 	async #appendInbox(): Promise<void> {
@@ -403,6 +406,7 @@ export class AgentLoop {
 		if (!outcome.isError && next.invocation.name === "todo") {
 			this.#openTodos = parseOpenTodos(next.invocation.arguments);
 			this.#stepsSinceTodo = 0;
+			this.#todoReminder = "";
 		}
 
 		const maxFailures = this.#options.maxConsecutiveFailures ?? 5;

@@ -49,44 +49,34 @@ export class HttpTransport {
 				request.proxyMode === "direct"
 					? undefined
 					: (request.httpProxy ?? (this.#fetch === fetch ? this.#env.HTTPS_PROXY : undefined));
-			if (proxyUrl) {
+			let fetchImpl: typeof fetch = this.#fetch;
+			let init: RequestInit = {
+				method: "POST",
+				headers: Object.fromEntries(headers.entries()),
+				body,
+				signal: combinedSignal,
+			};
+			if (proxyUrl !== undefined) {
 				if (this.#fetch !== fetch) throw new Error("Custom fetch implementations cannot be combined with httpProxy");
 				// 只有配了代理才需要 undici：静态导入会让每个用户都付它的加载成本（实测约 127 ms），
 				// 而原生 fetch 不支持自定义 dispatcher，又绕不开它。
 				const { ProxyAgent: createProxyAgent, fetch: undiciFetch } = await import("undici");
 				proxyAgent = new createProxyAgent(proxyUrl);
-				const proxyResponse = await undiciFetch(url, {
-					method: "POST",
-					headers: Object.fromEntries(headers.entries()),
-					body,
-					signal: combinedSignal,
-					dispatcher: proxyAgent,
-				});
-				if (!proxyResponse.ok) {
-					const raw = await proxyResponse.text();
-					throw new ProviderError(
-						errorMessage(raw),
-						proxyResponse.status,
-						new Headers(Object.fromEntries(proxyResponse.headers.entries())),
-					);
-				}
-				if (!proxyResponse.body) throw new ProviderError("Provider response has no body", undefined, undefined, true);
-				const proxyStream = proxyResponse.body as unknown as ReadableStream<Uint8Array>;
-				return await consume(proxyStream, combinedSignal);
+				fetchImpl = undiciFetch as unknown as typeof fetch;
+				init = { ...init, dispatcher: proxyAgent } as RequestInit;
 			}
 
-			const response = await this.#fetch(url, {
-				method: "POST",
-				headers,
-				body,
-				signal: combinedSignal,
-			});
+			const response = await fetchImpl(url, init);
 			if (!response.ok) {
 				const raw = await response.text();
-				throw new ProviderError(errorMessage(raw), response.status, response.headers);
+				throw new ProviderError(
+					errorMessage(raw),
+					response.status,
+					new Headers(Object.fromEntries(response.headers.entries())),
+				);
 			}
 			if (!response.body) throw new ProviderError("Provider response has no body", undefined, undefined, true);
-			return await consume(response.body, combinedSignal);
+			return await consume(response.body as unknown as ReadableStream<Uint8Array>, combinedSignal);
 		} catch (error) {
 			if (controller.signal.aborted && !signal?.aborted) {
 				throw new ProviderError("Provider request timed out", undefined, undefined, true);

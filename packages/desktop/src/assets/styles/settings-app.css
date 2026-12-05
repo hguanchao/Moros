@@ -86,6 +86,12 @@
 	opacity: 0;
 }
 
+/* 拖拽调整宽度时禁用过渡，避免手柄跟手延迟（与工作区侧栏一致）。 */
+html.is-resizing-sidebar .settings-nav,
+html.is-resizing-sidebar .settings-nav > * {
+	transition: none;
+}
+
 .settings-nav-scroll {
 	flex: 1;
 	min-height: 0;
@@ -217,6 +223,7 @@
 
 .settings-row-text {
 	min-width: 0;
+	flex: 1;
 }
 
 .settings-row-label {
@@ -224,10 +231,14 @@
 	color: var(--text-primary);
 }
 
+/* 说明文字单行展示，超长省略；完整文案由 SettingsRow 在溢出时挂气泡提示。 */
 .settings-row-desc {
 	margin-top: 2px;
 	font-size: var(--text-small);
 	color: var(--text-help);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .settings-row-control {
@@ -263,39 +274,6 @@
 .validated-input-error {
 	color: var(--danger);
 	font-size: var(--text-micro);
-}
-
-.settings-select {
-	height: 30px;
-	min-width: 130px;
-	padding: 0 10px;
-	border: 1px solid var(--line-strong);
-	border-radius: var(--r-sm);
-	background: var(--control-bg);
-	color: var(--text-primary);
-	font-size: var(--text-small);
-	outline: none;
-}
-
-.settings-select:focus {
-	border-color: var(--text-faint);
-}
-
-.settings-select.is-disabled {
-	display: inline-flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 10px;
-	opacity: 0.6;
-	cursor: default;
-}
-
-.settings-number {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	font-size: var(--text-small);
-	color: var(--text-muted);
 }
 
 /* 数值步进器：与下拉框同高（34px），按钮有足够点击区域 */
@@ -514,11 +492,6 @@
 
 .settings-content-inner .settings-section {
 	max-width: none;
-}
-
-.settings-content-inner .settings-body {
-	padding: 0;
-	overflow: visible;
 }
 
 /* ---------- 扩展面板：插件 / Skills / MCP ---------- */

@@ -189,366 +189,6 @@ export function buildTimeline(
 	return applyLiveState(buildTimelineBase(events), live, subagents);
 }
 
-/** 时间线增量构建器：只处理新追加的事件；会话/语言/替换导致的事件数组变化会全量重建。 */
-export class TimelineBuilder {
-	#translate: Translate;
-	#sessionId = "";
-	#eventCount = 0;
-	#firstSeq = 0;
-	#lastSeq = 0;
-	#turns: MutableTurn[] = [];
-	#current: MutableTurn | undefined;
-	#tools = new Map<string, ToolBlock>();
-	#planCalls = new Set<string>();
-	#todoCalls = new Set<string>();
-	/** 运行中切换模型时，分隔线延后到下一轮开头显示；连续切换只保留最后一条。 */
-	#pendingModelDivider: DividerBlock | undefined;
-	/** 自上次快照以来被修改的回合下标：只克隆这些回合，未变化的回合保持引用让 memo 跳过。 */
-	#dirty = new Set<number>();
-	#snapshot: readonly TurnView[] = [];
-
-	constructor(translate: Translate) {
-		this.#translate = translate;
-	}
-
-	/**
-	 * 返回事件流对应的时间线。
-	 * @param events 按 seq 升序的完整事件数组。
-	 * @param sessionId 会话标识；变化时全量重建。
-	 * @param translate 当前语言的翻译函数；变化时全量重建（通知类文案要跟着换语言）。
-	 */
-	update(
-		events: readonly EventRecord[],
-		sessionId: string,
-		translate: Translate = this.#translate,
-	): readonly TurnView[] {
-		if (sessionId !== this.#sessionId || translate !== this.#translate || !this.#canAppend(events)) {
-			this.#reset(sessionId, translate);
-			this.#process(events);
-			this.#snapshot = this.#turns.map(toTurnView);
-			this.#dirty.clear();
-			this.#remember(events);
-			return this.#snapshot;
-		}
-		if (events.length === this.#eventCount) return this.#snapshot;
-		this.#process(events.slice(this.#eventCount));
-		this.#snapshot = this.#materialize();
-		this.#remember(events);
-		return this.#snapshot;
-	}
-
-	#reset(sessionId: string, translate: Translate): void {
-		this.#sessionId = sessionId;
-		this.#translate = translate;
-		this.#eventCount = 0;
-		this.#firstSeq = 0;
-		this.#lastSeq = 0;
-		this.#turns = [];
-		this.#current = undefined;
-		this.#tools.clear();
-		this.#planCalls.clear();
-		this.#todoCalls.clear();
-		this.#pendingModelDivider = undefined;
-		this.#dirty.clear();
-		this.#snapshot = [];
-	}
-
-	#remember(events: readonly EventRecord[]): void {
-		this.#eventCount = events.length;
-		this.#firstSeq = events[0]?.seq ?? 0;
-		this.#lastSeq = events.at(-1)?.seq ?? 0;
-	}
-
-	/** 新数组是否只是旧数组尾部追加；长度相同则要求首末 seq 一致（事件流 seq 唯一且递增）。 */
-	#canAppend(events: readonly EventRecord[]): boolean {
-		if (events.length < this.#eventCount) return false;
-		if (this.#eventCount === 0) return true;
-		return events[0]?.seq === this.#firstSeq && events[this.#eventCount - 1]?.seq === this.#lastSeq;
-	}
-
-	/** 只把本次修改过的回合换成新对象；未变化的回合沿用上次快照，memo 回合直接跳过。 */
-	#materialize(): readonly TurnView[] {
-		const next = [...this.#snapshot];
-		// 先补齐新追加的回合，再替换旧回合：避免下标跳跃产生稀疏数组。
-		for (let index = next.length; index < this.#turns.length; index += 1) {
-			next.push(toTurnView(this.#turns[index]!));
-		}
-		for (const index of this.#dirty) {
-			const turn = this.#turns[index];
-			if (turn !== undefined && index < this.#snapshot.length) next[index] = toTurnView(turn);
-		}
-		this.#dirty.clear();
-		return next;
-	}
-
-	#process(events: readonly EventRecord[]): void {
-		const turns = this.#turns;
-		const t = this.#translate;
-		const ensureCurrent = (): MutableTurn => {
-			if (this.#current !== undefined) return this.#current;
-			this.#current = {
-				key: `turn-orphan-${turns.length + 1}`,
-				inputSeq: undefined,
-				prompt: "",
-				images: 0,
-				blocks: [],
-			};
-			turns.push(this.#current);
-			this.#dirty.add(turns.length - 1);
-			return this.#current;
-		};
-		/** 同一位置覆盖：连续的分隔块合并为一条，避免堆叠。 */
-		const pushDivider = (turn: MutableTurn, divider: DividerBlock): void => {
-			const last = turn.blocks.at(-1);
-			if (last?.kind === "divider") turn.blocks[turn.blocks.length - 1] = divider;
-			else turn.blocks.push(divider);
-		};
-		const replaceBlock = (oldBlock: ToolBlock, next: ToolBlock): void => {
-			for (const [index, turn] of turns.entries()) {
-				const blockIndex = turn.blocks.findIndex((block) => block === oldBlock);
-				if (blockIndex === -1) continue;
-				turn.blocks[blockIndex] = next;
-				this.#dirty.add(index);
-				return;
-			}
-		};
-
-		for (const event of events) {
-			// 记录回合首末时间戳；首事件即 user.input，后续事件持续刷新 endedTs
-			if (event.type !== "user.input" && this.#current !== undefined) {
-				this.#current.endedTs = event.ts;
-				this.#dirty.add(turns.length - 1);
-			}
-			switch (event.type) {
-				case "user.input": {
-					this.#current = {
-						key: `turn-${event.seq}`,
-						inputSeq: event.seq,
-						prompt: event.payload.text,
-						images: event.payload.images?.length ?? 0,
-						...(event.payload.images === undefined ? {} : { imageAttachments: event.payload.images }),
-						blocks: [],
-						startedTs: event.ts,
-						endedTs: event.ts,
-					};
-					// 运行中切换的模型在下一轮发送后才显示分隔线。
-					if (this.#pendingModelDivider !== undefined) {
-						this.#current.blocks.push(this.#pendingModelDivider);
-						this.#pendingModelDivider = undefined;
-					}
-					turns.push(this.#current);
-					this.#dirty.add(turns.length - 1);
-					this.#tools.clear();
-					break;
-				}
-				case "llm.response": {
-					const reasoning = hasReasoningText(event.payload.reasoning) ? event.payload.reasoning : undefined;
-					if (event.payload.text.length > 0 || reasoning !== undefined) {
-						ensureCurrent().blocks.push({
-							kind: "assistant",
-							text: event.payload.text,
-							...(reasoning === undefined ? {} : { reasoning }),
-							seq: event.seq,
-							ts: event.ts,
-						});
-					}
-					break;
-				}
-				case "tool.call": {
-					const args = asRecord(event.payload.args);
-					const plan = stringField(args, "plan");
-					if (event.payload.tool === "plan" && plan !== undefined) {
-						this.#planCalls.add(event.payload.toolCallId);
-						ensureCurrent().blocks.push({ kind: "plan", text: plan });
-						break;
-					}
-					if (event.payload.tool === "todo" && args !== undefined) {
-						const view = todoFromArgs(args);
-						if (view !== undefined) {
-							this.#todoCalls.add(event.payload.toolCallId);
-							ensureCurrent().blocks.push({
-								kind: "todo",
-								view,
-								finished: todoFinished(view.items),
-								seq: event.seq,
-							});
-							break;
-						}
-						// 解析失败（参数形状不对）时按普通工具行处理，让校验错误有处可挂。
-					}
-					const block: ToolBlock = {
-						kind: "tool",
-						callId: event.payload.toolCallId,
-						name: event.payload.tool,
-						args: event.payload.args,
-					};
-					this.#tools.set(block.callId, block);
-					ensureCurrent().blocks.push(block);
-					break;
-				}
-				case "tool.result": {
-					if (this.#planCalls.has(event.payload.toolCallId) || this.#todoCalls.has(event.payload.toolCallId)) break;
-					const existing = this.#tools.get(event.payload.toolCallId);
-					if (existing !== undefined) {
-						const next: ToolBlock = {
-							...existing,
-							result: event.payload.result,
-							isError: event.payload.isError,
-							...(event.payload.elapsedMs === undefined ? {} : { durationMs: event.payload.elapsedMs }),
-						};
-						this.#tools.set(next.callId, next);
-						replaceBlock(existing, next);
-					} else {
-						const block: ToolBlock = {
-							kind: "tool",
-							callId: event.payload.toolCallId,
-							name: event.payload.tool,
-							args: {},
-							result: event.payload.result,
-							isError: event.payload.isError,
-							...(event.payload.elapsedMs === undefined ? {} : { durationMs: event.payload.elapsedMs }),
-						};
-						this.#tools.set(block.callId, block);
-						ensureCurrent().blocks.push(block);
-					}
-					break;
-				}
-				case "subagent.started": {
-					const turn = ensureCurrent();
-					const existing = this.#tools.get(event.payload.toolCallId);
-					const block: ToolBlock = existing ?? {
-						kind: "tool",
-						callId: event.payload.toolCallId,
-						name: "task",
-						args: { task: event.payload.task },
-						subagent: { task: event.payload.task, status: "running" },
-					};
-					const next: ToolBlock = { ...block, subagent: { task: event.payload.task, status: "running" } };
-					if (existing === undefined) {
-						this.#tools.set(block.callId, next);
-						turn.blocks.push(next);
-					} else {
-						this.#tools.set(block.callId, next);
-						replaceBlock(existing, next);
-					}
-					break;
-				}
-				case "subagent.finished": {
-					const existing = this.#tools.get(event.payload.toolCallId);
-					if (existing !== undefined) {
-						const next: ToolBlock = {
-							...existing,
-							result: event.payload.preview,
-							isError: !event.payload.ok,
-							durationMs: event.payload.durationMs,
-							subagent: {
-								task: existing.subagent?.task ?? "task",
-								status: event.payload.ok ? "done" : "failed",
-								steps: event.payload.steps,
-								totalTokens: event.payload.totalTokens,
-							},
-						};
-						this.#tools.set(existing.callId, next);
-						replaceBlock(existing, next);
-					}
-					break;
-				}
-				case "file.changed": {
-					ensureCurrent().blocks.push({
-						kind: "file",
-						path: event.payload.path,
-						op: event.payload.op,
-						seq: event.seq,
-					});
-					break;
-				}
-				case "compaction.start": {
-					ensureCurrent().compacting = true;
-					break;
-				}
-				case "compaction.done": {
-					const turn = ensureCurrent();
-					turn.compacting = false;
-					turn.blocks.push({
-						kind: "notice",
-						tone: "info",
-						text: t("上下文已压缩（事件 {from}–{to}）", {
-							from: event.payload.fromSeq,
-							to: event.payload.toSeq,
-						}),
-					});
-					break;
-				}
-				case "rollback.done": {
-					ensureCurrent().blocks.push({
-						kind: "notice",
-						tone: "info",
-						text: t("已回滚 {scope}：{files}", {
-							scope: event.payload.scope === "step" ? t("最近一步") : t("整任务"),
-							files: event.payload.files.map(displayPath).join(", ") || t("无文件"),
-						}),
-					});
-					break;
-				}
-				case "breakpoint.paused":
-				case "breakpoint.resumed": {
-					ensureCurrent().blocks.push({
-						kind: "notice",
-						tone: "info",
-						text: event.type === "breakpoint.paused" ? t("任务已暂停") : t("任务已继续"),
-					});
-					break;
-				}
-				case "limit.blocked": {
-					ensureCurrent().blocks.push({
-						kind: "notice",
-						tone: "error",
-						text: event.payload.message ?? event.payload.command ?? event.payload.kind ?? t("请求被策略拦截"),
-					});
-					break;
-				}
-				case "error": {
-					const label =
-						event.payload.kind === "llm"
-							? t("模型请求失败")
-							: event.payload.kind === "compaction"
-								? t("上下文压缩失败")
-								: t("运行失败");
-					ensureCurrent().blocks.push({
-						kind: "notice",
-						tone: "error",
-						text: t("{label}：{message}", { label, message: event.payload.message }),
-					});
-					break;
-				}
-				case "model.changed": {
-					const divider: DividerBlock = {
-						kind: "divider",
-						text: t("模型已从 {from} 更改为 {to}", { from: event.payload.from, to: event.payload.to }),
-					};
-					if (event.payload.appliesNextTurn) {
-						// 运行中切换：延后到下一轮，连续切换只保留最后一条。
-						this.#pendingModelDivider = divider;
-					} else {
-						pushDivider(ensureCurrent(), divider);
-					}
-					break;
-				}
-				case "approval.granted":
-				case "approval.denied":
-				case "approval.reviewed":
-				case "session.created":
-				case "session.renamed":
-				case "session.archived":
-				case "mode.switched":
-				case "llm.request":
-				case "approval.requested":
-					break;
-			}
-		}
-	}
-}
-
 /** 回合时长：首末事件时间戳之差；缺一端或非法时省略。 */
 function turnDuration(turn: MutableTurn): number | undefined {
 	if (turn.startedTs === undefined || turn.endedTs === undefined) return undefined;
@@ -556,15 +196,283 @@ function turnDuration(turn: MutableTurn): number | undefined {
 	return Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined;
 }
 
-/** 把内部可变回合转成快照对象，并复制 blocks 数组，避免后续追加污染已渲染的快照。 */
-function toTurnView(turn: MutableTurn): TurnView {
-	const durationMs = turnDuration(turn);
-	return { ...turn, blocks: [...turn.blocks], ...(durationMs === undefined ? {} : { durationMs }) };
-}
-
 /** 只依赖事件流的稳定时间线；live 状态由 applyLiveState 叠加。 */
 export function buildTimelineBase(events: readonly EventRecord[], translate: Translate = tr): readonly TurnView[] {
-	return new TimelineBuilder(translate).update(events, "");
+	const turns: MutableTurn[] = [];
+	let current: MutableTurn | undefined;
+	const tools = new Map<string, ToolBlock>();
+	const planCalls = new Set<string>();
+	const todoCalls = new Set<string>();
+	/** 运行中切换模型时，分隔线延后到下一轮开头显示；连续切换只保留最后一条。 */
+	let pendingModelDivider: DividerBlock | undefined;
+
+	const ensureCurrent = (): MutableTurn => {
+		if (current !== undefined) return current;
+		current = {
+			key: `turn-orphan-${turns.length + 1}`,
+			inputSeq: undefined,
+			prompt: "",
+			images: 0,
+			blocks: [],
+		};
+		turns.push(current);
+		return current;
+	};
+	/** 同一位置覆盖：连续的分隔块合并为一条，避免堆叠。 */
+	const pushDivider = (turn: MutableTurn, divider: DividerBlock): void => {
+		const last = turn.blocks.at(-1);
+		if (last?.kind === "divider") turn.blocks[turn.blocks.length - 1] = divider;
+		else turn.blocks.push(divider);
+	};
+	const replaceBlock = (oldBlock: ToolBlock, next: ToolBlock): void => {
+		for (const turn of turns) {
+			const blockIndex = turn.blocks.findIndex((block) => block === oldBlock);
+			if (blockIndex === -1) continue;
+			turn.blocks[blockIndex] = next;
+			return;
+		}
+	};
+
+	for (const event of events) {
+		// 记录回合首末时间戳；首事件即 user.input，后续事件持续刷新 endedTs
+		if (event.type !== "user.input" && current !== undefined) current.endedTs = event.ts;
+		switch (event.type) {
+			case "user.input": {
+				current = {
+					key: `turn-${event.seq}`,
+					inputSeq: event.seq,
+					prompt: event.payload.text,
+					images: event.payload.images?.length ?? 0,
+					...(event.payload.images === undefined ? {} : { imageAttachments: event.payload.images }),
+					blocks: [],
+					startedTs: event.ts,
+					endedTs: event.ts,
+				};
+				// 运行中切换的模型在下一轮发送后才显示分隔线。
+				if (pendingModelDivider !== undefined) {
+					current.blocks.push(pendingModelDivider);
+					pendingModelDivider = undefined;
+				}
+				turns.push(current);
+				tools.clear();
+				break;
+			}
+			case "llm.response": {
+				const reasoning = hasReasoningText(event.payload.reasoning) ? event.payload.reasoning : undefined;
+				if (event.payload.text.length > 0 || reasoning !== undefined) {
+					ensureCurrent().blocks.push({
+						kind: "assistant",
+						text: event.payload.text,
+						...(reasoning === undefined ? {} : { reasoning }),
+						seq: event.seq,
+						ts: event.ts,
+					});
+				}
+				break;
+			}
+			case "tool.call": {
+				const args = asRecord(event.payload.args);
+				const plan = stringField(args, "plan");
+				if (event.payload.tool === "plan" && plan !== undefined) {
+					planCalls.add(event.payload.toolCallId);
+					ensureCurrent().blocks.push({ kind: "plan", text: plan });
+					break;
+				}
+				if (event.payload.tool === "todo" && args !== undefined) {
+					const view = todoFromArgs(args);
+					if (view !== undefined) {
+						todoCalls.add(event.payload.toolCallId);
+						ensureCurrent().blocks.push({
+							kind: "todo",
+							view,
+							finished: todoFinished(view.items),
+							seq: event.seq,
+						});
+						break;
+					}
+					// 解析失败（参数形状不对）时按普通工具行处理，让校验错误有处可挂。
+				}
+				const block: ToolBlock = {
+					kind: "tool",
+					callId: event.payload.toolCallId,
+					name: event.payload.tool,
+					args: event.payload.args,
+				};
+				tools.set(block.callId, block);
+				ensureCurrent().blocks.push(block);
+				break;
+			}
+			case "tool.result": {
+				if (planCalls.has(event.payload.toolCallId) || todoCalls.has(event.payload.toolCallId)) break;
+				const existing = tools.get(event.payload.toolCallId);
+				if (existing !== undefined) {
+					const next: ToolBlock = {
+						...existing,
+						result: event.payload.result,
+						isError: event.payload.isError,
+						...(event.payload.elapsedMs === undefined ? {} : { durationMs: event.payload.elapsedMs }),
+					};
+					tools.set(next.callId, next);
+					replaceBlock(existing, next);
+				} else {
+					const block: ToolBlock = {
+						kind: "tool",
+						callId: event.payload.toolCallId,
+						name: event.payload.tool,
+						args: {},
+						result: event.payload.result,
+						isError: event.payload.isError,
+						...(event.payload.elapsedMs === undefined ? {} : { durationMs: event.payload.elapsedMs }),
+					};
+					tools.set(block.callId, block);
+					ensureCurrent().blocks.push(block);
+				}
+				break;
+			}
+			case "subagent.started": {
+				const turn = ensureCurrent();
+				const existing = tools.get(event.payload.toolCallId);
+				const block: ToolBlock = existing ?? {
+					kind: "tool",
+					callId: event.payload.toolCallId,
+					name: "task",
+					args: { task: event.payload.task },
+					subagent: { task: event.payload.task, status: "running" },
+				};
+				const next: ToolBlock = { ...block, subagent: { task: event.payload.task, status: "running" } };
+				if (existing === undefined) {
+					tools.set(block.callId, next);
+					turn.blocks.push(next);
+				} else {
+					tools.set(block.callId, next);
+					replaceBlock(existing, next);
+				}
+				break;
+			}
+			case "subagent.finished": {
+				const existing = tools.get(event.payload.toolCallId);
+				if (existing !== undefined) {
+					const next: ToolBlock = {
+						...existing,
+						result: event.payload.preview,
+						isError: !event.payload.ok,
+						durationMs: event.payload.durationMs,
+						subagent: {
+							task: existing.subagent?.task ?? "task",
+							status: event.payload.ok ? "done" : "failed",
+							steps: event.payload.steps,
+							totalTokens: event.payload.totalTokens,
+						},
+					};
+					tools.set(existing.callId, next);
+					replaceBlock(existing, next);
+				}
+				break;
+			}
+			case "file.changed": {
+				ensureCurrent().blocks.push({
+					kind: "file",
+					path: event.payload.path,
+					op: event.payload.op,
+					seq: event.seq,
+				});
+				break;
+			}
+			case "compaction.start": {
+				ensureCurrent().compacting = true;
+				break;
+			}
+			case "compaction.done": {
+				const turn = ensureCurrent();
+				turn.compacting = false;
+				turn.blocks.push({
+					kind: "notice",
+					tone: "info",
+					text: translate("上下文已压缩（事件 {from}–{to}）", {
+						from: event.payload.fromSeq,
+						to: event.payload.toSeq,
+					}),
+				});
+				break;
+			}
+			case "rollback.done": {
+				ensureCurrent().blocks.push({
+					kind: "notice",
+					tone: "info",
+					text: translate("已回滚 {scope}：{files}", {
+						scope: event.payload.scope === "step" ? translate("最近一步") : translate("整任务"),
+						files: event.payload.files.map(displayPath).join(", ") || translate("无文件"),
+					}),
+				});
+				break;
+			}
+			case "breakpoint.paused":
+			case "breakpoint.resumed": {
+				ensureCurrent().blocks.push({
+					kind: "notice",
+					tone: "info",
+					text: event.type === "breakpoint.paused" ? translate("任务已暂停") : translate("任务已继续"),
+				});
+				break;
+			}
+			case "limit.blocked": {
+				ensureCurrent().blocks.push({
+					kind: "notice",
+					tone: "error",
+					text: event.payload.message ?? event.payload.command ?? event.payload.kind ?? translate("请求被策略拦截"),
+				});
+				break;
+			}
+			case "error": {
+				const label =
+					event.payload.kind === "llm"
+						? translate("模型请求失败")
+						: event.payload.kind === "compaction"
+							? translate("上下文压缩失败")
+							: translate("运行失败");
+				ensureCurrent().blocks.push({
+					kind: "notice",
+					tone: "error",
+					text: translate("{label}：{message}", { label, message: event.payload.message }),
+				});
+				break;
+			}
+			case "model.changed": {
+				const divider: DividerBlock = {
+					kind: "divider",
+					text: translate("模型已从 {from} 更改为 {to}", { from: event.payload.from, to: event.payload.to }),
+				};
+				if (event.payload.appliesNextTurn) {
+					// 运行中切换：延后到下一轮，连续切换只保留最后一条。
+					pendingModelDivider = divider;
+				} else {
+					pushDivider(ensureCurrent(), divider);
+				}
+				break;
+			}
+			case "approval.granted":
+			case "approval.denied":
+			case "approval.reviewed":
+			case "session.created":
+			case "session.renamed":
+			case "session.archived":
+			case "mode.switched":
+			case "llm.request":
+			case "approval.requested":
+				break;
+		}
+	}
+
+	// 运行中切换后本轮直接结束（没有下一轮 user.input）时，分隔线挂在最后一个回合上，
+	// 否则事件存在但界面永远看不到这次切换。
+	if (pendingModelDivider !== undefined) {
+		pushDivider(turns.at(-1) ?? ensureCurrent(), pendingModelDivider);
+	}
+
+	return turns.map((turn) => {
+		const durationMs = turnDuration(turn);
+		return { ...turn, blocks: [...turn.blocks], ...(durationMs === undefined ? {} : { durationMs }) };
+	});
 }
 
 /**
@@ -668,16 +576,6 @@ interface MutableTurn {
 	startedTs?: string;
 	endedTs?: string;
 	durationMs?: number;
-}
-
-function replaceBlock(turns: readonly MutableTurn[], oldBlock: ToolBlock, next: ToolBlock): void {
-	for (const turn of turns) {
-		const index = turn.blocks.findIndex((block) => block === oldBlock);
-		if (index !== -1) {
-			turn.blocks[index] = next;
-			return;
-		}
-	}
 }
 
 /** 工作步骤相关设置（来自 ui.workStepDetail / collapseTiming / collapsedReplies）。 */

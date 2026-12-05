@@ -36,11 +36,12 @@ import { Markdown } from "../components/Markdown.tsx";
 import { ConversationPanel } from "../components/ConversationPanel.tsx";
 import { ConversationSearch } from "../components/ConversationSearch.tsx";
 import { canEditUserMessages, useApp, type Action } from "../store/state.tsx";
+import { useDesktopActions } from "../hooks/actions.ts";
 import {
 	applyLiveState,
+	buildTimelineBase,
 	currentSubagentGroup,
 	currentTodoView,
-	TimelineBuilder,
 	Transcript,
 	type WorkStepsConfig,
 } from "../components/Transcript.tsx";
@@ -70,6 +71,7 @@ function lastUserInputSeqOf(events: readonly EventRecord[]): number | undefined 
 
 export function ChatPage(): JSX.Element {
 	const { state, dispatch } = useApp();
+	const actions = useDesktopActions();
 	const t = useT();
 	const current = state.current;
 	const project = state.project;
@@ -85,14 +87,12 @@ export function ChatPage(): JSX.Element {
 	const [showScrollBottom, setShowScrollBottom] = useState(false);
 	/** 当前渲染的回合窗口大小：只渲染最近 N 轮，向上滚动时分批放量。 */
 	const [turnWindow, setTurnWindow] = useState(TURN_WINDOW_INITIAL);
-	/** 放量前的「距底部距离」：渲染后按它恢复滚动位置，避免视口跳动。 */
-	const windowAnchor = useRef<number | undefined>(undefined);
-	/** 放量是否在进行中：防止同一帧的连续 scroll 事件重复加窗。 */
-	const expandingWindow = useRef(false);
+	/** 窗口提交后要做的一次性动作：恢复视口锚点，或跳转到搜索目标。 */
+	const pendingWindow = useRef<{ readonly anchor?: number; readonly jump?: string } | undefined>(undefined);
+	/** 更早事件是否正在加载，避免同一帧的多次滚动重复请求。 */
+	const olderLoading = useRef(false);
 	/** 上一次滚动位置：只在用户向上滚动时自动加窗，避免“回到底部”的平滑滚动触发加载。 */
 	const lastScrollTop = useRef(0);
-	/** 等待窗口渲染后再定位的搜索目标（目标回合当前不在窗口内时）。 */
-	const pendingJump = useRef<string | undefined>(undefined);
 	/** 标题栏：对话搜索与右侧面板的开合状态。 */
 	const [searchOpen, setSearchOpen] = useState(false);
 	const [searchQuery, setSearchQuery] = useState("");
@@ -120,6 +120,8 @@ export function ChatPage(): JSX.Element {
 	}, [state.panelWidth, state.sidebarWidth, state.sidebarOpen, panelOpen, dispatch]);
 
 	const events = current === undefined ? [] : (state.events[current.meta.id] ?? []);
+	const oldestEventSeq = events[0]?.seq;
+	const hasOlderEvents = current !== undefined && (state.eventCursors[current.meta.id]?.hasOlder ?? false);
 	const lastEventSeq = events.at(-1)?.seq;
 	/** 最近一条用户输入：发出新消息时据此强制回到底部。 */
 	const lastUserInputSeq = lastUserInputSeqOf(events);
@@ -140,14 +142,8 @@ export function ChatPage(): JSX.Element {
 					},
 		[uiConfig?.workStepDetail, uiConfig?.collapseTiming, uiConfig?.collapsedReplies],
 	);
-	// 时间线增量构建：事件只追加时只处理新事件；切会话、切语言或输入替换导致数组变化时
-	// 构建器内部全量重建。引用保存在 ref 里，跨渲染保留已投影的回合。
-	const timeline = useRef<TimelineBuilder | undefined>(undefined);
 	// 已完成回合只随事件流重建；流式增量只克隆受影响的最后一条回合与工具块。
-	const baseTurns = useMemo(() => {
-		timeline.current ??= new TimelineBuilder(t);
-		return timeline.current.update(events, current?.meta.id ?? "", t);
-	}, [events, current?.meta.id, t]);
+	const baseTurns = useMemo(() => buildTimelineBase(events, t), [events, t]);
 	const turns = useMemo(
 		() => (live === undefined ? baseTurns : applyLiveState(baseTurns, live, subagents)),
 		[baseTurns, live, subagents],
@@ -187,11 +183,6 @@ export function ChatPage(): JSX.Element {
 			console.error(errorMessage(error)),
 		);
 	});
-	const approvals = [...state.approvals].sort((left, right) => {
-		const leftCurrent = current !== undefined && left.sessionId === current.meta.id ? 0 : 1;
-		const rightCurrent = current !== undefined && right.sessionId === current.meta.id ? 0 : 1;
-		return leftCurrent - rightCurrent;
-	});
 	const exitingApprovals = useExitingItems(state.approvals, approvalKey);
 	const approvalSlots = [
 		...state.approvals.map((card) => ({ card, leaving: false })),
@@ -218,10 +209,8 @@ export function ChatPage(): JSX.Element {
 		stickToBottom.current = true;
 		pinnedTop.current = 0;
 		forcedSeq.current = undefined;
-		windowAnchor.current = undefined;
-		expandingWindow.current = false;
+		pendingWindow.current = undefined;
 		lastScrollTop.current = 0;
-		pendingJump.current = undefined;
 		setShowScrollBottom(false);
 		setTurnWindow(TURN_WINDOW_INITIAL);
 	}, [current?.meta.id]);
@@ -255,40 +244,66 @@ export function ChatPage(): JSX.Element {
 		return () => cancelAnimationFrame(frame);
 	}, [lastEventSeq, lastUserInputSeq, live?.text, live?.reasoning, current?.meta.id]);
 
-	/** 向上加载一批更早的回合；放量前记住视口距底部的距离，渲染后恢复位置。 */
+	/** 扩窗：记录提交后要做的动作，渲染完成再统一恢复视口或定位搜索目标。 */
+	const growWindow = useCallback(
+		(size: number, jump?: string): void => {
+			const next = Math.min(turns.length, size);
+			if (next <= turnWindow) return;
+			const element = scrollRef.current;
+			const anchor = jump === undefined && element !== null ? element.scrollHeight - element.scrollTop : undefined;
+			pendingWindow.current = { ...(anchor === undefined ? {} : { anchor }), ...(jump === undefined ? {} : { jump }) };
+			setTurnWindow(next);
+		},
+		[turnWindow, turns.length],
+	);
+
+	/** 向上加载一批更早的回合。 */
 	const expandTurnWindow = useCallback((): void => {
-		if (expandingWindow.current || turnWindow >= turns.length) return;
+		growWindow(turnWindow + TURN_WINDOW_STEP);
+	}, [growWindow, turnWindow]);
+
+	/** 窗口已覆盖全部已加载回合时，继续向后端取更早的一页事件。 */
+	const loadOlder = useCallback((): void => {
+		if (olderLoading.current || !hasOlderEvents || current === undefined || oldestEventSeq === undefined) return;
 		const element = scrollRef.current;
 		if (element === null) return;
-		const next = Math.min(turns.length, turnWindow + TURN_WINDOW_STEP);
-		if (next === turnWindow) return;
-		windowAnchor.current = element.scrollHeight - element.scrollTop;
-		expandingWindow.current = true;
-		setTurnWindow(next);
-		// 兜底：状态更新若被同一帧的重复触发合并掉，400ms 后解锁，避免加载入口永久失效。
-		window.setTimeout(() => {
-			expandingWindow.current = false;
-		}, 400);
-	}, [turnWindow, turns.length]);
+		olderLoading.current = true;
+		pendingWindow.current = { anchor: element.scrollHeight - element.scrollTop };
+		void actions
+			.loadOlderEvents(current.meta.id, oldestEventSeq)
+			.catch((error: unknown) => {
+				pendingWindow.current = undefined;
+				console.error(`[moros] 无法加载更早消息：${errorMessage(error)}`);
+			})
+			.finally(() => {
+				olderLoading.current = false;
+				// 新回合插在时间线头部，窗口同步放宽才能看到它们。
+				setTurnWindow((size) => size + TURN_WINDOW_STEP);
+			});
+	}, [actions, current, hasOlderEvents, oldestEventSeq]);
 
 	useLayoutEffect(() => {
-		const anchor = windowAnchor.current;
-		if (anchor === undefined) return;
-		windowAnchor.current = undefined;
-		expandingWindow.current = false;
+		const action = pendingWindow.current;
+		if (action === undefined) return;
+		pendingWindow.current = undefined;
+		if (action.jump !== undefined) {
+			scrollToTurn(action.jump);
+			return;
+		}
 		const element = scrollRef.current;
-		if (element === null) return;
-		element.scrollTop = element.scrollHeight - anchor;
+		if (element === null || action.anchor === undefined) return;
+		element.scrollTop = element.scrollHeight - action.anchor;
 		pinnedTop.current = element.scrollTop;
-	}, [turnWindow]);
+	}, [turnWindow, oldestEventSeq]);
 
-	// 窗口没填满视口时滚不到顶，主动再放一批，避免“有更早内容却加载不出来”。
+	// 窗口没填满视口时滚不到顶：先放窗口，窗口已全开则继续向后端取更早事件。
 	useEffect(() => {
-		if (!hasEarlierTurns) return;
 		const element = scrollRef.current;
 		if (element === null) return;
-		if (element.scrollHeight <= element.clientHeight + 1) expandTurnWindow();
-	}, [hasEarlierTurns, turns.length, turnWindow, expandTurnWindow]);
+		if (element.scrollHeight > element.clientHeight + 1) return;
+		if (hasEarlierTurns) expandTurnWindow();
+		else loadOlder();
+	}, [hasEarlierTurns, turns.length, turnWindow, expandTurnWindow, loadOlder]);
 
 	// 滚动事件每帧都会来：合并到下一帧再读布局，避免长会话里每来一个滚动事件
 	// 都同步读 scrollHeight/clientHeight 并触发 setState。
@@ -301,13 +316,19 @@ export function ChatPage(): JSX.Element {
 			const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD_PX;
 			stickToBottom.current = atBottom;
 			if (atBottom) pinnedTop.current = element.scrollTop;
-			setShowScrollBottom((previous) => (previous === !atBottom ? previous : !atBottom));
-			// 只在用户向上滚动到顶部附近时自动放量；平滑滚到底部（scrollTop 增大）不触发。
+			// 只在向上滚动时报到：点击「回到底部」的平滑滚动是向下滚，若按「不在底部」显示，
+			// 按钮会在动画第一帧重新冒出来、滚到底又消失，表现为闪烁。
 			const scrolledUp = element.scrollTop < lastScrollTop.current;
 			lastScrollTop.current = element.scrollTop;
-			if (scrolledUp && element.scrollTop < LOAD_EARLIER_THRESHOLD_PX) expandTurnWindow();
+			if (atBottom) setShowScrollBottom(false);
+			else if (scrolledUp) setShowScrollBottom(true);
+			// 只在用户向上滚动到顶部附近时自动放量；平滑滚到底部（scrollTop 增大）不触发。
+			if (scrolledUp && element.scrollTop < LOAD_EARLIER_THRESHOLD_PX) {
+				if (hasEarlierTurns) expandTurnWindow();
+				else loadOlder();
+			}
 		});
-	}, [expandTurnWindow]);
+	}, [expandTurnWindow, hasEarlierTurns, loadOlder]);
 	useEffect(
 		() => () => {
 			if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current);
@@ -323,7 +344,8 @@ export function ChatPage(): JSX.Element {
 		const element = scrollRef.current;
 		if (element === null) return;
 		element.scrollTo({ top: element.scrollHeight, behavior: scrollBehavior() });
-		pinnedTop.current = element.scrollHeight - element.clientHeight;
+		// 贴底基准取当前位置：动画途中若有新内容到达，不会因为「离 pinnedTop 很远」被误判成用户上翻。
+		pinnedTop.current = element.scrollTop;
 		stickToBottom.current = true;
 		setShowScrollBottom(false);
 	};
@@ -337,22 +359,13 @@ export function ChatPage(): JSX.Element {
 		window.setTimeout(() => target.classList.remove("is-search-hit"), 1600);
 	};
 
-	// 放量渲染完成后再定位搜索目标，避免 setState 尚未提交时 getElementById 落空。
-	useLayoutEffect(() => {
-		const turnKey = pendingJump.current;
-		if (turnKey === undefined) return;
-		pendingJump.current = undefined;
-		scrollToTurn(turnKey);
-	}, [turnWindow]);
-
 	/** 搜索结果定位：目标在窗口外时先放量渲染，再滚动过去。 */
 	const jumpToTurn = (turnKey: string): void => {
 		const index = turns.findIndex((turn) => turn.key === turnKey);
 		if (index < 0) return;
 		const required = windowSizeForTurn(turns.length, index, turnWindow);
 		if (required > turnWindow) {
-			pendingJump.current = turnKey;
-			setTurnWindow(required);
+			growWindow(required, turnKey);
 			return;
 		}
 		scrollToTurn(turnKey);
@@ -420,7 +433,7 @@ export function ChatPage(): JSX.Element {
 					<TodoPanel view={currentTodo} running={current?.running === true} />
 					{showScrollBottom ? (
 						<button
-							className="scroll-bottom-button"
+							className={`scroll-bottom-button ${current?.running === true ? "is-running" : ""}`}
 							aria-label={t("回到底部")}
 							data-tooltip={t("回到底部")}
 							onClick={scrollToBottom}
@@ -535,9 +548,13 @@ export function ChatPage(): JSX.Element {
 												<span>{state.loadError}</span>
 											</div>
 										) : null}
-										{hasEarlierTurns ? (
+										{hasEarlierTurns || hasOlderEvents ? (
 											<div className="load-earlier">
-												<button type="button" className="ghost-button small" onClick={expandTurnWindow}>
+												<button
+													type="button"
+													className="ghost-button small"
+													onClick={hasEarlierTurns ? expandTurnWindow : loadOlder}
+												>
 													{t("加载更早的对话")}
 												</button>
 											</div>

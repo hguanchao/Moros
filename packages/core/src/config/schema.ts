@@ -97,14 +97,16 @@ const ConfigSchema = z.object({
 			theme: z.enum(["auto", "light", "dark"]).default("auto"),
 			/** 界面语言：auto 跟随系统；zh-CN 简体中文；en English。 */
 			language: z.enum(["auto", "zh-CN", "en"]).default("auto"),
+			/** 是否用后台模型调用生成会话标题；关闭时标题直接由首条用户输入派生。 */
+			llmTitle: z.boolean().default(false),
 			notify: z.enum(["auto", "bell", "desktop", "off"]).default("auto"),
 			/** 界面文字基准字号（px）；图标与布局尺寸不受影响。 */
 			fontSize: z.number().int().min(12).max(20).default(14),
 			/** 工作步骤展示的详细程度：minimal 仅摘要；standard 工具名+关键参数；detailed 展开参数与结果；full 额外含原始事件。 */
 			workStepDetail: z.enum(["minimal", "standard", "detailed", "full"]).default("standard"),
-			/** 工作步骤自动收起时机：never 不收起；immediately 工具完成即收起；afterToolCall 每步完成后收起；afterAnswer 回答结束后收起。 */
+			/** 工作步骤自动收起时机：never 不收起；immediately 工具完成即收起；afterAnswer 回答结束后收起。afterToolCall 是兼容旧配置的 immediately 别名。 */
 			collapseTiming: z.enum(["never", "immediately", "afterToolCall", "afterAnswer"]).default("afterAnswer"),
-			/** 收起后保留的助手回复：all 全部；last 仅最后一条；key 关键回复（当前等同 last）；none 不保留。 */
+			/** 收起后保留的助手回复：all 全部；last 仅最后一条；none 不保留。key 是兼容旧配置的 last 别名。 */
 			collapsedReplies: z.enum(["all", "last", "key", "none"]).default("all"),
 			/** 是否显示代码工作视图（轨迹、本轮代码差异、Agent 预设切换入口）。 */
 			codeWorkspace: z.boolean().default(true),
@@ -121,6 +123,7 @@ const ConfigSchema = z.object({
 		.default({
 			theme: "auto",
 			language: "auto",
+			llmTitle: false,
 			notify: "auto",
 			fontSize: 14,
 			workStepDetail: "standard",
@@ -278,6 +281,7 @@ export function parseConfig(
 			[
 				"theme",
 				"language",
+				"llmTitle",
 				"notify",
 				"fontSize",
 				"workStepDetail",

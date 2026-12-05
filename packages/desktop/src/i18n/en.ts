@@ -166,12 +166,19 @@ export const EN: Readonly<Record<string, string>> = {
 	默认行为: "Default behavior",
 	"新建会话时采用的审批与通知默认值；修改后自动保存。":
 		"Approval and notification defaults for new sessions. Changes save automatically.",
+	"新建会话时采用的审批、标题与通知默认值；修改后自动保存。":
+		"Approval, title, and notification defaults for new sessions. Changes save automatically.",
+	模型生成会话标题: "Generate session titles with a model",
+	"关闭时标题直接取首条用户输入的首行；开启后由后台模型调用生成，失败会回退到首行。":
+		"Off: derive the title from the first line of the first user message. On: a background model call generates it, falling back to that line on failure.",
+	标题策略已更新: "Title policy updated",
 	审批档位: "Approval mode",
-	"工具调用前是否询问：每次询问、自动执行（高危交由审查模型）、完全访问。":
-		"Whether to ask before tool calls: ask every time, run automatically (high-risk reviewed by a model), or full access.",
+	"工具调用前是否询问：每次询问、自动执行（高危交由审查模型）、不逐条询问（仍保留危险命令拦截与路径沙箱）。":
+		"Whether to ask before tool calls: ask every time, run automatically (high-risk reviewed by a model), or skip per-call prompts (dangerous-command denylist and path sandbox still apply).",
 	每次询问: "Ask every time",
 	"自动（高危审查）": "Auto (review high-risk)",
 	完全访问: "Full access",
+	不逐条询问: "No per-call prompts",
 	客户端标识: "Client identity",
 	"调用模型时呈现的 UA；保持默认则不修改供应商 headers，仅用 Moros 默认 UA。":
 		"User agent presented to models. Keeping the default leaves provider headers unchanged and uses the Moros default.",
@@ -199,9 +206,13 @@ export const EN: Readonly<Record<string, string>> = {
 	代理地址: "Proxy address",
 	"例如 http://127.0.0.1:7890；留空则按直连处理。":
 		"For example http://127.0.0.1:7890. Leave empty to connect directly.",
+	"例如 http://127.0.0.1:7890；留空会静默改为直连，请填写地址或切换模式。":
+		"For example http://127.0.0.1:7890. Leaving it empty silently falls back to direct connection; enter an address or switch modes.",
 	运行限制: "Limits",
 	"单回合步数上限、工具输出落盘阈值与流式空闲超时（秒）；0 表示使用默认或不限制。修改后自动保存。":
 		"Per-turn step limit, tool output spill threshold, and streaming idle timeout (seconds). 0 uses defaults or no limit. Changes save automatically.",
+	"单回合步数上限、工具输出落盘阈值与流式空闲超时（秒）；0 的含义见各项说明。修改后自动保存。":
+		"Per-turn step limit, tool output spill threshold, and streaming idle timeout (seconds). See each field for the meaning of 0. Changes save automatically.",
 	最大步数: "Max steps",
 	"单回合最多执行的步数；0 为不限制。": "Maximum steps per turn. 0 means unlimited.",
 	输出落盘阈值: "Output spill threshold",
@@ -541,7 +552,9 @@ export const EN: Readonly<Record<string, string>> = {
 	发送: "Send",
 	松开以添加图片: "Release to add images",
 	确认允许完全访问: "Confirm full access",
+	确认切换到不逐条询问: "Confirm switching to no per-call prompts",
 	"启用完全访问模式？": "Enable full access mode?",
+	"启用不逐条询问模式？": "Enable no-per-call-prompts mode?",
 	"此模式下 Agent 执行操作不再逐条征求确认，仅危险命令仍由策略拦截。请确认你了解以下影响：":
 		"In this mode the agent no longer asks for each action; only dangerous commands are still blocked by policy. Make sure you understand the following:",
 	文件读写: "File access",

@@ -9,10 +9,10 @@
 /** 工具调用细节级别，对应设置项 `ui.workStepDetail`。 */
 export type WorkStepDetail = "minimal" | "standard" | "detailed" | "full";
 
-/** 工作步骤自动收起时机，对应设置项 `ui.collapseTiming`。 */
+/** 工作步骤自动收起时机；`afterToolCall` 是旧配置里的 `immediately` 别名，界面不再暴露。 */
 export type CollapseTiming = "never" | "immediately" | "afterToolCall" | "afterAnswer";
 
-/** 收起后保留的助手回复，对应设置项 `ui.collapsedReplies`。 */
+/** 收起后保留的助手回复；`key` 是旧配置里的 `last` 别名，界面不再暴露。 */
 export type CollapsedReplies = "all" | "last" | "key" | "none";
 
 /** 工具详情面板的渲染策略。 */

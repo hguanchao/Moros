@@ -68,6 +68,7 @@ import { AgentLoop, type AgentLoopInput, type LoopResult } from "./loop/agent-lo
 import { replayMessages } from "./loop/message-replay.ts";
 import type { ConversationEventsPage } from "./session/event-store.ts";
 import { Session, SessionManager, SessionNotArchivedError, type SessionMeta } from "./session/session-manager.ts";
+import { DEFAULT_SESSION_TITLE, resolveSessionTitle } from "./session/session-title.ts";
 import { SessionLease } from "./session/session-lease.ts";
 import { AttachmentStore } from "./session/attachment-store.ts";
 import { prepareImageBuffer, prepareImageFile, type SessionImageInput } from "./session/image-file.ts";
@@ -572,12 +573,17 @@ export class Core {
 	}
 
 	/** 在租约保护下执行写操作；已有租约时复用，否则临时获取并在结束后释放。 */
-	async #withSessionLease<T>(session: Session, operation: () => Promise<T>): Promise<T> {
+	async #withSessionLease<T>(
+		session: Session,
+		operation: () => Promise<T>,
+		options: { force?: boolean } = {},
+	): Promise<T> {
 		const id = session.meta.id;
+		if (this.#disposed) throw new Error("Core is disposed");
 		if (this.#sessionLeaseFailures.has(id))
 			throw new Error("Session lease heartbeat failed; reopen the session to continue");
 		if (this.#sessionLeases.has(id)) return operation();
-		await this.acquireSessionLease(session);
+		await this.acquireSessionLease(session, options);
 		try {
 			// 句柄可能在无租约期间被其他进程追加过事件；取得租约后必须重读，
 			// 否则用陈旧 lastSeq 追加会写出重复 seq，直接损坏事件流。
@@ -761,6 +767,12 @@ export class Core {
 		return session;
 	}
 
+	#assertSessionIdle(sessionId: string): void {
+		if (this.#sessionRuns.has(sessionId) || this.#sessionLoops.has(sessionId)) {
+			throw new Error("Session is busy");
+		}
+	}
+
 	async #withSessionManagement<T>(
 		sessionId: string,
 		operation: (session: Session) => Promise<T>,
@@ -773,26 +785,23 @@ export class Core {
 		});
 		const tail = previous.then(() => queued);
 		this.#sessionManagementQueues.set(sessionId, tail);
-		await previous.catch(() => undefined);
 		try {
-			if (this.#sessionRuns.has(sessionId) || this.#sessionLoops.has(sessionId)) {
-				throw new Error("Session has an active run");
-			}
+			await previous.catch(() => undefined);
+			this.#assertSessionIdle(sessionId);
+			const session = this.#sessionLeaseSessions.get(sessionId) ?? (await this.#sessions.openForMutation(sessionId));
+			if (session.meta.id !== sessionId) throw new Error("A full session ID is required");
 			this.#sessionManagementActive.add(sessionId);
 			try {
-				const existingLease = this.#sessionLeases.has(sessionId);
-				const session = this.#sessionLeaseSessions.get(sessionId) ?? (await this.#sessions.openForMutation(sessionId));
-				if (session.meta.id !== sessionId) throw new Error("A full session ID is required");
-				if (!existingLease) await this.acquireSessionLease(session, options);
-				try {
-					if (this.#sessionRuns.has(sessionId) || this.#sessionLoops.has(sessionId)) {
-						throw new Error("Session has an active run");
-					}
-					await this.#sessions.refresh(session);
-					return await operation(session);
-				} finally {
-					if (!existingLease) await this.releaseSessionLease(sessionId);
-				}
+				return await this.#withSessionLease(
+					session,
+					async () => {
+						// 取租约期间别的入口可能启动了回合，落盘前再确认一次。
+						this.#assertSessionIdle(sessionId);
+						await this.#sessions.refresh(session);
+						return await operation(session);
+					},
+					options,
+				);
 			} finally {
 				this.#sessionManagementActive.delete(sessionId);
 			}
@@ -1691,9 +1700,8 @@ export class Core {
 
 	async #withSessionRun<T>(session: Session, operation: (current: Session) => Promise<T>): Promise<T> {
 		const sessionId = session.meta.id;
-		if (this.#sessionManagementActive.has(sessionId) || this.#sessionRuns.has(sessionId)) {
-			throw new Error("Session is busy");
-		}
+		if (this.#sessionManagementActive.has(sessionId)) throw new Error("Session is busy");
+		this.#assertSessionIdle(sessionId);
 		this.#sessionRuns.add(sessionId);
 		try {
 			const current = this.#sessionLeaseSessions.get(sessionId) ?? session;
@@ -1797,8 +1805,10 @@ export class Core {
 			...(options.onRetry ? { onRetry: options.onRetry } : {}),
 			onInputCommitted: () => {
 				options.onInputCommitted?.();
-				// 只为已落盘的文本调度后台标题，替换校验失败不会启动模型或写标题。
-				if (text.length > 0) this.#scheduleTitleGeneration(session, llm, request, text);
+				// 只为已落盘的文本设置标题；替换校验失败不会写标题。
+				if (text.length === 0) return;
+				if (config.ui.llmTitle) this.#scheduleTitleGeneration(session, llm, request, text);
+				else this.#scheduleDerivedTitle(session, text);
 			},
 			...(options.onInputConsumed ? { onInputConsumed: options.onInputConsumed } : {}),
 			// 未完成任务停滞提醒：8 次模型响应未更新 todo 时注入一次柔性提醒。
@@ -1842,6 +1852,32 @@ export class Core {
 	}
 
 	/**
+	 * 默认标题策略：直接用首条用户输入的首行派生，不调用模型。
+	 * 写回前复查 auto-titleable，与用户手动改名做 CAS。
+	 */
+	#scheduleDerivedTitle(session: Session, text: string): void {
+		const sessionId = session.meta.id;
+		if (this.#disposed || this.#titleTasks.has(sessionId)) return;
+		const task = (async () => {
+			if (this.#disposed || !(await this.#sessions.isAutoTitleable(session))) return;
+			const title = resolveSessionTitle(DEFAULT_SESSION_TITLE, text);
+			if (this.#disposed) return;
+			await this.#withSessionLease(session, async () => {
+				if (!(await this.#sessions.isAutoTitleable(session))) return;
+				await this.#sessions.rename(session, title);
+			});
+		})()
+			.catch((error: unknown) => {
+				const message = error instanceof Error ? error.message : String(error);
+				this.#options.onWarning?.(`Session title derivation failed: ${message}`);
+			})
+			.finally(() => {
+				if (this.#titleTasks.get(sessionId) === task) this.#titleTasks.delete(sessionId);
+			});
+		this.#titleTasks.set(sessionId, task);
+	}
+
+	/**
 	 * 调度后台会话标题生成（fire-and-forget）。
 	 *
 	 * 仅当会话仍无显式命名（`isAutoTitleable`）时接管；生成与写回全部后台完成，
@@ -1865,6 +1901,7 @@ export class Core {
 		const task = (async () => {
 			if (!(await this.#sessions.isAutoTitleable(session))) return;
 			const title = await generateTitle(text);
+			// dispose 已释放全部租约后才恢复的后台任务不能再取租约，否则会留下无人释放的锁。
 			if (title === undefined || this.#disposed) return;
 			await this.#withSessionLease(session, async () => {
 				if (!(await this.#sessions.isAutoTitleable(session))) return;
@@ -2592,7 +2629,6 @@ export class Core {
 				},
 			},
 			session.events,
-			this.#options.monotonicNow,
 		);
 	}
 

@@ -35,7 +35,6 @@ import {
 	type TestModelResult,
 	type SessionImageInput,
 	type SessionMeta,
-	type SessionMetrics,
 	type SettingsPatch,
 	type SettingsSnapshot,
 	type SkillSummary,
@@ -63,7 +62,6 @@ import {
 	type McpServerDetail,
 	type McpServerDraftInput,
 	type PreparedImage,
-	type QueueImageEditReference,
 	type QueueMessageEditContent,
 	type QueueMessageEditInput,
 	type QueueSendNowResult,
@@ -116,6 +114,7 @@ interface QueuedEntry {
 	readonly sessionId: string;
 	readonly text: string;
 	readonly images: readonly QueuedAttachment[];
+	readonly state: "queued" | "sending";
 }
 
 interface ReplacementCommit {
@@ -203,7 +202,6 @@ export class DesktopHost {
 	#mutatingSessions = new Set<string>();
 	#sessionMutationQueues = new Map<string, Promise<void>>();
 	#queues = new Map<string, QueuedEntry[]>();
-	#injectedQueues = new Map<string, QueuedEntry[]>();
 	#live = new Map<string, MutableLive>();
 	#streams = new Map<string, PendingStream>();
 	#preparedImages = new Map<string, { image: SessionImageInput; preview: PreparedImage; createdAt: number }>();
@@ -524,7 +522,6 @@ export class DesktopHost {
 			this.#live.delete(deletedSessionId);
 			this.#dropSubscription(deletedSessionId);
 			this.#queues.delete(deletedSessionId);
-			this.#injectedQueues.delete(deletedSessionId);
 			this.#pushQueue(deletedSessionId);
 			const wasCurrent = this.#current?.meta.id === deletedSessionId;
 			if (wasCurrent) this.#current = undefined;
@@ -648,7 +645,6 @@ export class DesktopHost {
 		const clearedId = currentId !== undefined && deletedSet.has(currentId) ? currentId : undefined;
 		for (const id of result.deleted) {
 			this.#queues.delete(id);
-			this.#injectedQueues.delete(id);
 			this.#sessions.delete(id);
 			this.#readOnlyIds.delete(id);
 			this.#createdSessionIds.delete(id);
@@ -1010,7 +1006,7 @@ export class DesktopHost {
 			);
 		}
 
-		return { id: randomUUID(), sessionId: session.meta.id, text, images };
+		return { id: randomUUID(), sessionId: session.meta.id, text, images, state: "queued" };
 	}
 
 	async #send(input: ChatSendInput): Promise<ChatSendResult> {
@@ -1021,7 +1017,7 @@ export class DesktopHost {
 		const queued = this.#runs.has(sessionId) || this.#starting.has(sessionId);
 		if (queued) {
 			const entries = this.#queues.get(sessionId) ?? [];
-			if (entries.length + (this.#injectedQueues.get(sessionId)?.length ?? 0) >= MAX_QUEUE) {
+			if (entries.length >= MAX_QUEUE) {
 				throw new Error(`Queue is full (${MAX_QUEUE})`);
 			}
 			this.#enqueueQueue(entry);
@@ -1081,7 +1077,10 @@ export class DesktopHost {
 		if (this.#readOnlyIds.has(session.meta.id)) {
 			throw new Error("Session is read-only: it is open in another window");
 		}
-		this.#queues.delete(session.meta.id);
+		const entries = this.#queues.get(session.meta.id) ?? [];
+		const remaining = entries.filter((entry) => entry.state === "sending");
+		if (remaining.length === 0) this.#queues.delete(session.meta.id);
+		else this.#queues.set(session.meta.id, remaining);
 		this.#pushQueue(session.meta.id);
 	}
 
@@ -1101,7 +1100,7 @@ export class DesktopHost {
 	editQueueItem(input: QueueMessageEditInput): void {
 		this.#requireQueueSession(input.sessionId);
 		const entries = this.#queues.get(input.sessionId) ?? [];
-		const index = entries.findIndex((entry) => entry.id === input.id);
+		const index = entries.findIndex((entry) => entry.id === input.id && entry.state === "queued");
 		if (index < 0) throw new Error("Queued message is no longer editable");
 		const existing = entries[index]!;
 		if (input.text.trim().length === 0 && input.images.length === 0) throw new Error("Message is empty");
@@ -1137,7 +1136,7 @@ export class DesktopHost {
 	deleteQueueItem(sessionId: string, id: string): void {
 		this.#requireQueueSession(sessionId);
 		const entries = this.#queues.get(sessionId) ?? [];
-		const index = entries.findIndex((entry) => entry.id === id);
+		const index = entries.findIndex((entry) => entry.id === id && entry.state === "queued");
 		if (index < 0) throw new Error("Queued message is no longer deletable");
 		entries.splice(index, 1);
 		if (entries.length === 0) this.#queues.delete(sessionId);
@@ -1147,22 +1146,25 @@ export class DesktopHost {
 	reorderQueue(sessionId: string, ids: readonly string[]): void {
 		this.#requireQueueSession(sessionId);
 		const entries = this.#queues.get(sessionId) ?? [];
-		if (ids.length !== entries.length || new Set(ids).size !== ids.length) throw new Error("Invalid queue order");
-		const byId = new Map(entries.map((entry) => [entry.id, entry]));
+		const sending = entries.filter((entry) => entry.state === "sending");
+		const queued = entries.filter((entry) => entry.state === "queued");
+		if (ids.length !== queued.length || new Set(ids).size !== ids.length) throw new Error("Invalid queue order");
+		const byId = new Map(queued.map((entry) => [entry.id, entry]));
 		const reordered = ids.map((id) => {
 			const entry = byId.get(id);
 			if (entry === undefined) throw new Error("Invalid queue order");
 			return entry;
 		});
-		if (reordered.length === 0) this.#queues.delete(sessionId);
-		else this.#queues.set(sessionId, reordered);
+		const next = [...sending, ...reordered];
+		if (next.length === 0) this.#queues.delete(sessionId);
+		else this.#queues.set(sessionId, next);
 		this.#pushQueue(sessionId);
 	}
 
 	async sendQueueItemNow(sessionId: string, id: string): Promise<QueueSendNowResult> {
 		this.#requireQueueSession(sessionId);
 		const entries = this.#queues.get(sessionId) ?? [];
-		const index = entries.findIndex((entry) => entry.id === id);
+		const index = entries.findIndex((entry) => entry.id === id && entry.state === "queued");
 		if (index < 0) throw new Error("Queued message is no longer available");
 		const entry = entries[index]!;
 		const running = this.#runs.has(sessionId);
@@ -1174,10 +1176,7 @@ export class DesktopHost {
 			});
 			if (accepted) {
 				entries.splice(index, 1);
-				const injected = this.#injectedQueues.get(sessionId) ?? [];
-				injected.push(entry);
-				this.#injectedQueues.set(sessionId, injected);
-				if (entries.length === 0) this.#queues.delete(sessionId);
+				entries.unshift({ ...entry, state: "sending" });
 				this.#pushQueue(sessionId);
 				return { state: "inserted" };
 			}
@@ -1185,7 +1184,6 @@ export class DesktopHost {
 		if (this.#starting.has(sessionId) || running) {
 			entries.splice(index, 1);
 			entries.unshift(entry);
-			this.#queues.set(sessionId, entries);
 			this.#pushQueue(sessionId);
 			return { state: "queued" };
 		}
@@ -1196,7 +1194,10 @@ export class DesktopHost {
 			await this.#startRun(entry);
 			return { state: "started" };
 		} catch (error) {
-			this.#queues.set(sessionId, [entry, ...(this.#queues.get(sessionId) ?? [])]);
+			// 启动失败时回到原来位置，不让一次失败的「立即发送」改变队列顺序。
+			const remaining = this.#queues.get(sessionId) ?? [];
+			remaining.splice(Math.min(index, remaining.length), 0, entry);
+			this.#queues.set(sessionId, remaining);
 			this.#pushQueue(sessionId);
 			throw error;
 		}
@@ -1717,12 +1718,7 @@ export class DesktopHost {
 	}
 
 	#queueSnapshot(sessionId: string): QueuedMessage[] {
-		const injected = this.#injectedQueues.get(sessionId) ?? [];
-		const queued = this.#queues.get(sessionId) ?? [];
-		return [
-			...injected.map((entry) => toQueuedMessage(entry, "sending")),
-			...queued.map((entry) => toQueuedMessage(entry, "queued")),
-		];
+		return (this.#queues.get(sessionId) ?? []).map((entry) => toQueuedMessage(entry, entry.state));
 	}
 
 	#requireQueueSession(sessionId: string): Session {
@@ -1733,33 +1729,37 @@ export class DesktopHost {
 	}
 
 	#findQueuedEntry(sessionId: string, id: string): QueuedEntry {
-		const entry = this.#queues.get(sessionId)?.find((candidate) => candidate.id === id);
+		const entry = this.#queues.get(sessionId)?.find((candidate) => candidate.id === id && candidate.state === "queued");
 		if (entry === undefined) throw new Error("Queued message is no longer available");
 		return entry;
 	}
 
 	#consumeInjectedInput(sessionId: string, id: string): void {
-		const entries = this.#injectedQueues.get(sessionId);
+		const entries = this.#queues.get(sessionId);
 		if (entries === undefined) return;
-		const remaining = entries.filter((entry) => entry.id !== id);
-		if (remaining.length === 0) this.#injectedQueues.delete(sessionId);
-		else this.#injectedQueues.set(sessionId, remaining);
+		const remaining = entries.filter((entry) => entry.id !== id || entry.state !== "sending");
+		if (remaining.length === 0) this.#queues.delete(sessionId);
+		else this.#queues.set(sessionId, remaining);
 		this.#pushQueue(sessionId);
 	}
 
 	#restoreInjectedInputs(sessionId: string): void {
-		const injected = this.#injectedQueues.get(sessionId);
-		if (injected === undefined || injected.length === 0) return;
-		this.#injectedQueues.delete(sessionId);
-		const queued = this.#queues.get(sessionId) ?? [];
-		this.#queues.set(sessionId, [...injected, ...queued]);
+		const entries = this.#queues.get(sessionId);
+		if (entries === undefined || !entries.some((entry) => entry.state === "sending")) return;
+		this.#queues.set(
+			sessionId,
+			entries.map((entry) => (entry.state === "sending" ? { ...entry, state: "queued" } : entry)),
+		);
 		this.#pushQueue(sessionId);
 	}
 
 	#takeQueue(sessionId: string): QueuedEntry | undefined {
 		const entries = this.#queues.get(sessionId);
-		const next = entries?.shift();
-		if (entries !== undefined && entries.length === 0) this.#queues.delete(sessionId);
+		if (entries === undefined) return undefined;
+		const index = entries.findIndex((entry) => entry.state === "queued");
+		if (index < 0) return undefined;
+		const next = entries.splice(index, 1)[0];
+		if (entries.length === 0) this.#queues.delete(sessionId);
 		return next;
 	}
 
@@ -2041,7 +2041,6 @@ export class DesktopHost {
 		this.#streams.clear();
 		this.#live.clear();
 		this.#queues.clear();
-		this.#injectedQueues.clear();
 		this.#runs.clear();
 		this.#runPromises.clear();
 		this.#starting.clear();

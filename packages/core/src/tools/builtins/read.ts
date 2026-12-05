@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import type { ToolDefinition, ToolResult } from "../../harness/types.ts";
 import { READ_RESULT_MAX_BYTES } from "../output-collector.ts";
-import { asToolArguments } from "../tool-utils.ts";
+import { asToolArguments, utf8BoundaryEnd } from "../tool-utils.ts";
 import { isMissingPath } from "../../fs-error.ts";
 
 const READ_SCHEMA = z.object({
@@ -131,10 +131,7 @@ async function readFileTool(args: Record<string, unknown>): Promise<ToolResult> 
 /** 单行就吃掉整份预算时（压缩过的 JSON、超长日志行）按字节截断，仍保留行号与开头。 */
 function truncateLine(line: string, limit: number): string {
 	const buffer = Buffer.from(line, "utf8");
-	let end = Math.max(0, limit - 3);
-	// 回退到字符边界，别把最后一个多字节字符截成 U+FFFD
-	while (end > 0 && (buffer[end]! & 0xc0) === 0x80) end -= 1;
-	return `${buffer.subarray(0, end).toString("utf8")}...`;
+	return `${buffer.subarray(0, utf8BoundaryEnd(buffer, Math.max(0, limit - 3))).toString("utf8")}...`;
 }
 
 /** 看文件头部有没有 NUL，判断是否二进制；只读 8KB，不加载全文。 */

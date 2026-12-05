@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -42,12 +42,6 @@ const TITLE_RESPONSE = () =>
 		{ choices: [{ delta: { content: "标题" } }] },
 		{ choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 10, completion_tokens: 5 } },
 	]);
-
-interface Harness {
-	readonly core: Core;
-	/** 主回合请求体（带 tools 的请求）；标题请求不记录。 */
-	readonly mainRequests: Array<Record<string, unknown>>;
-}
 
 /** 两个模型的全局默认是 fake/fake-model；fake-model-2 只能靠会话级选择命中。 */
 async function makeCore(home: string, fetchImpl: typeof fetch): Promise<Core> {

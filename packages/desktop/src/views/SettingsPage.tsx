@@ -10,6 +10,7 @@ import type { ConfigSummary } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { Dropdown } from "../components/Dropdown.tsx";
 import { MultiSelect, type MultiSelectOption } from "../components/MultiSelect.tsx";
+import { TruncatedText } from "../components/TruncatedText.tsx";
 import {
 	CheckIcon,
 	CircleAlertIcon,
@@ -1175,8 +1176,10 @@ export function ProvidersTab({
 												<div className="prov-model-main">
 													{/* 单行紧凑展示：模型 ID、名称、上下文窗口、额外输入能力图标 */}
 													<div className="prov-model-title">
-														<strong>{model.id}</strong>
-														{model.name.trim().length > 0 ? <span>{model.name}</span> : null}
+														<TruncatedText text={model.id} strong />
+														{model.name.trim().length > 0 ? (
+															<TruncatedText text={model.name} className="prov-model-name" />
+														) : null}
 														<span className="prov-model-context" data-tooltip={t("上下文窗口")}>
 															{formatCompactCount(model.contextWindow)}
 														</span>
@@ -1376,7 +1379,7 @@ export function WorkspaceTab({
 	readonly onTrust: (remember: boolean) => Promise<void>;
 	readonly onDeny: () => Promise<void>;
 }): JSX.Element {
-	const { state, dispatch } = useApp();
+	const { state } = useApp();
 	const t = useT();
 	const project = state.project;
 	const [shellPath, setShellPath] = useState(settings?.config.shellPath ?? "");

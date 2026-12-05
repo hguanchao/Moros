@@ -290,23 +290,3 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-
-.url-attach {
-	display: flex;
-	align-items: center;
-	gap: 7px;
-	padding: 5px 8px;
-	border: 1px solid var(--line);
-	color: var(--text-faint);
-}
-
-.url-attach input {
-	flex: 1;
-	min-width: 0;
-	height: 26px;
-	border: none;
-	outline: none;
-	background: transparent;
-	font-size: var(--text-small);
-	color: var(--text-primary);
-}

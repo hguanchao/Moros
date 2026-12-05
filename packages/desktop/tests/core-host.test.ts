@@ -1114,7 +1114,7 @@ describe("DesktopHost running drafts and prepared images", () => {
 		const firstRun = new Promise<typeof RUN_RESULT>((resolve) => {
 			finishFirst = () => resolve(RUN_RESULT);
 		});
-		const run = vi.spyOn(Core.prototype, "runSession").mockImplementation(async (_session, _text, options) => {
+		const run = vi.spyOn(Core.prototype, "runSession").mockImplementation(async (_session, _text, _options) => {
 			if (run.mock.calls.length === 1) {
 				await firstRun;
 				return RUN_RESULT;

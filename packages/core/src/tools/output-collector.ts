@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, open, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { utf8BoundaryEnd, utf8BoundaryStart } from "./tool-utils.ts";
+
 /**
  * 内联预算：超过即落盘。
  *
@@ -83,7 +85,7 @@ export class OutputCollector {
 		const buffer = Buffer.from(chunk, "utf8");
 		// 命中上限时回退到字符边界，避免把半个汉字/代理对写进结果与预览
 		const accepted =
-			buffer.length > remaining ? buffer.subarray(0, backOffToCharBoundary(buffer, Math.max(0, remaining))) : buffer;
+			buffer.length > remaining ? buffer.subarray(0, utf8BoundaryEnd(buffer, Math.max(0, remaining))) : buffer;
 		const value = accepted.toString("utf8");
 		this.#byteLength += accepted.length;
 		this.#lineBreaks += countNewlines(accepted);
@@ -140,21 +142,12 @@ function countNewlines(buffer: Buffer): number {
 function headBytes(text: string, limit: number): string {
 	const buffer = Buffer.from(text, "utf8");
 	if (buffer.length <= limit) return text;
-	return buffer.subarray(0, backOffToCharBoundary(buffer, limit)).toString("utf8");
+	return buffer.subarray(0, utf8BoundaryEnd(buffer, limit)).toString("utf8");
 }
 
 /** 保留末尾的字节预算；起点同样要落在字符边界上。 */
 function tailBytes(text: string, limit: number): string {
 	const buffer = Buffer.from(text, "utf8");
 	if (buffer.length <= limit) return text;
-	let start = buffer.length - limit;
-	while (start < buffer.length && (buffer[start]! & 0xc0) === 0x80) start += 1;
-	return buffer.subarray(start).toString("utf8");
-}
-
-/** 从 end 向前回退到 UTF-8 字符起始字节：续字节形如 10xxxxxx。 */
-function backOffToCharBoundary(buffer: Buffer, end: number): number {
-	let index = end;
-	while (index > 0 && (buffer[index]! & 0xc0) === 0x80) index -= 1;
-	return index;
+	return buffer.subarray(utf8BoundaryStart(buffer, buffer.length - limit)).toString("utf8");
 }

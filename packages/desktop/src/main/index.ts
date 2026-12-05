@@ -7,7 +7,6 @@ import { DesktopHost } from "./core-host.ts";
 import { registerIpc } from "./ipc.ts";
 import { PUSH_CHANNEL } from "../shared/contract.ts";
 
-const TITLEBAR_HEIGHT = 40;
 const DARK_SURFACE = "#202020";
 const LIGHT_SURFACE = "#ebebeb";
 

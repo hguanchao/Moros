@@ -365,6 +365,7 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 }
 
 .chat-empty {
+	flex: 1;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
@@ -373,6 +374,7 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	padding: 56px 24px;
 	text-align: center;
 	font-size: var(--text-ui);
+	color: var(--text-dim);
 }
 
 .chat-empty p {
@@ -622,50 +624,6 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	white-space: nowrap;
 }
 
-/* 会话变更摘要条：对话区顶部的净改动统计 + 双粒度撤销 */
-.changes-bar {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
-	flex: none;
-	padding: 5px 10px;
-	border-bottom: 1px solid var(--line);
-	background: var(--surface-sunken);
-	font-size: var(--text-caption);
-}
-
-.changes-bar-summary {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	min-width: 0;
-	padding: 2px 4px;
-	border: 0;
-	border-radius: var(--r-sm);
-	background: transparent;
-	color: var(--text-secondary);
-	cursor: pointer;
-}
-
-.changes-bar-summary:hover {
-	background: var(--fill-hover);
-	color: var(--text-primary);
-}
-
-.changes-bar-actions {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	flex: none;
-}
-
-.changes-bar-actions .ghost-button.small {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-}
-
 /* 轮结束后页脚：分割线 + 本轮改动（可展开收起）+ 消息操作栏 */
 .turn-footer {
 	display: flex;
@@ -720,10 +678,15 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	/* 内容区固定浅灰背景，标题区保持卡片原背景不变 */
+	/* 内容区浅灰背景，标题区保持卡片原背景不变；深色主题用代码底色，避免亮块 */
 	background: #f5f5f5;
 	padding: 5px 8px;
 	border-radius: 0 0 var(--r-md) var(--r-md);
+}
+
+/* 深色主题下改用代码底色，与工具详情块保持一致 */
+:root[data-theme="dark"] .turn-changes-body {
+	background: var(--code-bg);
 }
 
 .turn-change-file {

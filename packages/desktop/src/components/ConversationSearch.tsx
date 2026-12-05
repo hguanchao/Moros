@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { useEffect, useMemo, useRef, type JSX } from "react";
 
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import { SearchIcon, XIcon } from "./Icons.tsx";

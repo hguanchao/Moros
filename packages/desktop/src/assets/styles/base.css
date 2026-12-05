@@ -138,9 +138,9 @@
 	--fill-hover: rgba(0, 0, 0, 0.04);
 	--fill-strong: rgba(0, 0, 0, 0.09);
 	--row-selected: rgba(0, 0, 0, 0.1);
-	/* 工具行交互底色：hover 比展开态更深，详情块最浅；深色主题回退到 --fill-hover / --code-bg。 */
-	--tool-row-hover: #e3e3e3;
-	--tool-row-open: #eaeaea;
+	/* 工具行交互底色：悬停最浅、选中（展开）更深，详情块用浅灰底；深色主题回退到 --fill-hover / --code-bg。 */
+	--tool-row-hover: #eaeaea;
+	--tool-row-open: #e1e1e1;
 	--tool-detail-bg: #f5f5f5;
 	--accent: #0a0a0a;
 	--accent-soft: rgba(10, 10, 10, 0.14);
@@ -312,11 +312,6 @@ h6 {
 	font-weight: var(--weight-regular);
 }
 
-.session-title {
-	font-size: var(--text-ui);
-	font-weight: var(--weight-regular);
-}
-
 * {
 	box-sizing: border-box;
 }
@@ -353,11 +348,6 @@ textarea:not(:disabled)::placeholder {
 	opacity: 1;
 }
 
-/* 等宽数字：token/耗时/行数/字节等会实时跳动的数字用等宽字形，避免宽度抖动 */
-.tabular-nums {
-	font-variant-numeric: tabular-nums;
-}
-
 button {
 	cursor: pointer;
 	border: 0;
@@ -388,4 +378,25 @@ html[data-theme-transition] *::after {
 		color, background-color, border-color, fill, stroke, box-shadow, text-decoration-color !important;
 	transition-duration: 150ms !important;
 	transition-timing-function: ease !important;
+}
+
+/* 全局滚动条：细轨 + 半透明滑块，悬停加深 */
+::-webkit-scrollbar {
+	width: 5px;
+	height: 5px;
+}
+
+::-webkit-scrollbar-thumb {
+	background: var(--scrollbar);
+	border-radius: var(--r-pill);
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: var(--text-faint);
+}
+
+::-webkit-scrollbar-button {
+	display: none;
+	width: 0;
+	height: 0;
 }

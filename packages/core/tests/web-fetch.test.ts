@@ -117,6 +117,7 @@ describe("createWebFetchTool", () => {
 		const result = await tool.execute({ url: PUBLIC_URL }, context());
 		const sent = headers.mock.calls[0]?.[0] as Record<string, string>;
 		expect(sent["user-agent"]).toContain("Mozilla/5.0");
+		expect(["zh-CN,zh;q=0.9,en;q=0.8", "en-US,en;q=0.9"]).toContain(sent["accept-language"]);
 		expect(sent["sec-fetch-mode"]).toBe("navigate");
 		expect(result.content).toContain("# 今日新闻");
 		expect(result.content).toContain("untrusted data");

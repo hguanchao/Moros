@@ -1003,11 +1003,11 @@ function YoloConfirmModal({
 			<div
 				className="rename-dialog yolo-dialog"
 				role="dialog"
-				aria-label={t("确认允许完全访问")}
+				aria-label={t("确认切换到不逐条询问")}
 				onClick={(event) => event.stopPropagation()}
 			>
 				<div className="modal-head">
-					<h2>{t("启用完全访问模式？")}</h2>
+					<h2>{t("启用不逐条询问模式？")}</h2>
 					<button className="icon-button" aria-label={t("关闭")} onClick={onCancel}>
 						<XIcon size={16} />
 					</button>
@@ -1059,8 +1059,9 @@ function YoloConfirmModal({
 const EFFORT_VALUES: readonly SessionView["effort"][] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /**
- * 模型与推理强度合并菜单：第一级选供应商，第二级选模型与推理强度。
- * 第二级分两组：选供应商或模型保持菜单开启（选完模型可继续选强度），选强度后关闭；重新打开总是从供应商列表开始。
+ * 模型与推理强度合并菜单：两级。第一级选供应商，第二级选模型与推理强度。
+ * 已选模型时默认直接落在它的供应商上（模型列表 + 强度），切换供应商才需要多走一级；
+ * 未选模型或供应商已失效时从供应商列表开始。选模型保持菜单开启（可继续选强度），选强度后关闭。
  */
 function ModelEffortPicker({
 	model,
@@ -1079,8 +1080,11 @@ function ModelEffortPicker({
 }): JSX.Element {
 	const { state } = useApp();
 	const t = useT();
-	const [providerName, setProviderName] = useState<string | undefined>();
 	const providers = state.models.providers;
+	// 打开菜单时的默认层级：跟随当前模型的供应商；未选模型或供应商已删除时退回供应商列表。
+	const defaultProviderName =
+		model === undefined ? undefined : providers.find((item) => item.name === model.provider)?.name;
+	const [providerName, setProviderName] = useState<string | undefined>(defaultProviderName);
 	const provider = providerName === undefined ? undefined : providers.find((item) => item.name === providerName);
 	const selectedValue = model === undefined ? "" : JSON.stringify([model.provider, model.model]);
 	const selectedEntry =
@@ -1162,7 +1166,8 @@ function ModelEffortPicker({
 			}
 			keepOpenOnSelect={(value) => !EFFORT_VALUES.some((effortValue) => effortValue === value)}
 			onOpenChange={(open) => {
-				if (!open) setProviderName(undefined);
+				// 每次打开都回到默认层级：跟随当前模型的供应商，不停留在上次浏览的位置。
+				if (open) setProviderName(defaultProviderName);
 			}}
 			menuHeader={
 				provider === undefined ? undefined : (

@@ -34,18 +34,11 @@ export class ContextCompactor {
 	readonly #options: CompactionOptions;
 	readonly #generator: SummaryGenerator;
 	readonly #events: EventStore;
-	readonly #now: () => number;
 
-	constructor(
-		options: CompactionOptions,
-		generator: SummaryGenerator,
-		events: EventStore,
-		now: () => number = Date.now,
-	) {
+	constructor(options: CompactionOptions, generator: SummaryGenerator, events: EventStore) {
 		this.#options = options;
 		this.#generator = generator;
 		this.#events = events;
-		this.#now = now;
 	}
 
 	async compact(

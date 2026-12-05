@@ -1,4 +1,26 @@
-/* 桌面端全局样式：按职责拆分，以下 @import 顺序即级联顺序，勿随意调整。 */
+/* 桌面端全局样式入口。
+   职责划分（新增样式按此归位，不要往别的文件里塞）：
+     fonts.css        字体与字体度量覆盖
+     base.css         token、排版基线、全局元素与滚动条
+     code-themes.css  代码高亮主题
+     shell.css        窗口壳、侧栏、主区布局
+     welcome.css      空会话欢迎区（EmptyBrand）
+     chat.css         对话流、消息、回合
+     markdown.css     Markdown 正文排版
+     agent.css        工具调用、审批、子代理
+     modal.css        弹窗、通用输入框
+     pages.css        文件/变更/轨迹页与页面头
+     settings.css     设置页共用控件
+     feedback.css     审批卡、反馈与提示
+     composer.css     输入框及其弹层
+     task-view.css    待办与子代理胶囊
+     interaction.css  跨组件交互态（悬停过渡、操作栏对齐）
+     responsive.css   响应式与窗口尺寸适配
+     settings-app.css 设置应用（导航 + 分组）
+     providers.css    供应商页
+     tooltip.css      气泡提示
+     a11y.css         可访问性兜底
+   以下 @import 顺序即级联顺序，勿随意调整；同名选择器只应出现在归属文件里。 */
 @import "./fonts.css";
 @import "./base.css";
 @import "./code-themes.css";
@@ -11,10 +33,9 @@
 @import "./pages.css";
 @import "./settings.css";
 @import "./feedback.css";
-@import "./shell-late.css";
 @import "./composer.css";
 @import "./task-view.css";
-@import "./overrides.css";
+@import "./interaction.css";
 @import "./responsive.css";
 @import "./settings-app.css";
 @import "./providers.css";

@@ -16,7 +16,7 @@ import {
 	type ConnectorCandidate,
 	type SkillCandidate,
 } from "../src/utils/inline-completion.ts";
-import { DESKTOP_COMMANDS, findDesktopCommand } from "../src/utils/command-list.ts";
+import { findDesktopCommand } from "../src/utils/command-list.ts";
 import { runDesktopCommand, splitCommand } from "../src/utils/command-runner.ts";
 
 describe("findTriggerToken 触发片段定位", () => {

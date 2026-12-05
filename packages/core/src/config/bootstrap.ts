@@ -50,6 +50,7 @@ const CONFIG_TEMPLATE = `# Moros Harness global configuration
 # review_model = "qwen2.5"   # high-risk review in auto mode
 #
 # [ui]
+# llm_title = false               # true: use a background model call to name sessions
 # work_step_detail = "standard"   # minimal | standard | detailed | full
 # collapse_timing = "afterAnswer" # never | immediately | afterToolCall | afterAnswer
 # collapsed_replies = "all"       # all | last | key | none

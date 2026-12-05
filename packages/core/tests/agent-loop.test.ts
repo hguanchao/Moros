@@ -514,11 +514,13 @@ describe("AgentLoop todo 停滞提醒", () => {
 
 		// 至少有一次请求里带了 system-reminder，且只注入一次。
 		const reminders = llm.calls.filter((call) =>
-			call.messages.some((message) => message.role === "user" && String(message.content).includes("<system-reminder>")),
+			call.messages.some(
+				(message) => message.role === "system" && String(message.content).includes("<system-reminder>"),
+			),
 		);
 		expect(reminders.length).toBeGreaterThanOrEqual(1);
 		const reminderText = reminders[0]!.messages.find(
-			(message) => message.role === "user" && String(message.content).includes("<system-reminder>"),
+			(message) => message.role === "system" && String(message.content).includes("<system-reminder>"),
 		);
 		expect(String(reminderText?.content)).toContain("设计接口");
 		// 提醒没有写入事件流。
@@ -531,7 +533,7 @@ describe("AgentLoop todo 停滞提醒", () => {
 	it("注入提醒后仍保持消息与事件 seq 一一对应，压缩区间不错位", async () => {
 		const events = await makeEvents();
 		const diffs: number[] = [];
-		// 只观察压缩器收到的两份数组长度：提醒不落事件流，但必须占一个 seq 位。
+		// 提醒走系统提示通道，不进 #messages；压缩器收到的消息与 seq 必须始终等长。
 		const compactor = {
 			compact: async (
 				messages: readonly CanonicalMessage[],
@@ -557,7 +559,7 @@ describe("AgentLoop todo 停滞提醒", () => {
 
 		await loop.run("start");
 
-		// 提醒在第二次请求前注入，第三次压缩才会看到它。
+		// 提醒只改系统提示，不改变压缩器看到的历史消息与 seq 对齐。
 		expect(diffs.length).toBeGreaterThanOrEqual(3);
 		expect(diffs.every((diff) => diff === 0)).toBe(true);
 	});
@@ -576,7 +578,9 @@ describe("AgentLoop todo 停滞提醒", () => {
 
 		await loop.run("start");
 		const hasReminder = llm.calls.some((call) =>
-			call.messages.some((message) => message.role === "user" && String(message.content).includes("<system-reminder>")),
+			call.messages.some(
+				(message) => message.role === "system" && String(message.content).includes("<system-reminder>"),
+			),
 		);
 		expect(hasReminder).toBe(false);
 	});

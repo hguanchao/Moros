@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createEditor, $getSelection, $isRangeSelection } from "lexical";
 
-import { ChipNode, $createChipNode, $isChipNode } from "../src/components/editor/ChipNode.tsx";
+import { ChipNode, $isChipNode } from "../src/components/editor/ChipNode.tsx";
 import {
 	rebuildEditorFromDraft,
 	serializeEditor,

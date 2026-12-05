@@ -25,7 +25,6 @@ export type CompletionTrigger = "/" | "@" | "$";
  */
 export function InlineCompletion({
 	trigger,
-	token,
 	options,
 	activeIndex,
 	rect,

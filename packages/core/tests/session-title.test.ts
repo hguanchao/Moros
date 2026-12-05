@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -55,6 +55,8 @@ interface Harness {
 }
 
 interface HarnessOptions {
+	/** 是否开启 LLM 命名；缺省开启以覆盖原有行为，关闭时标题由首条消息派生。 */
+	readonly llmTitle?: boolean;
 	/** 标题请求返回的响应；缺省成功返回「贪吃蛇游戏开发」。 */
 	readonly titleResponse?: () => Response;
 	/** createSession 的额外选项（如显式 title）。 */
@@ -68,7 +70,18 @@ async function makeHarness(projectRoot: string, options: HarnessOptions = {}): P
 	// max_retries = 0：标题调用失败立即抛错，测试不必等退避
 	await writeFile(
 		join(home, ".moros", "config.toml"),
-		['provider = "fake"', 'model = "fake-model"', 'approval = "yolo"', "", "[retry]", "max_retries = 0", ""].join("\n"),
+		[
+			'provider = "fake"',
+			'model = "fake-model"',
+			'approval = "yolo"',
+			"",
+			"[retry]",
+			"max_retries = 0",
+			"",
+			"[ui]",
+			`llm_title = ${options.llmTitle === false ? "false" : "true"}`,
+			"",
+		].join("\n"),
 	);
 	await writeFile(
 		join(home, ".moros", "providers.json"),
@@ -254,6 +267,23 @@ describe("LLM 自动生成会话标题", () => {
 				async () => (await titleOf(core, projectRoot, session.meta.id)) === "贪吃蛇游戏开发",
 			);
 			expect(titleRequests).toHaveLength(2);
+		} finally {
+			await core.dispose();
+		}
+	});
+});
+
+describe("默认标题派生", () => {
+	it("llm_title 关闭时标题取首条消息首行，且没有标题模型请求", async () => {
+		const projectRoot = await makeRoot("moros-title-derived-");
+		const { core, session, titleRequests } = await makeHarness(projectRoot, { llmTitle: false });
+		try {
+			await core.runSession(session, "帮我写一个贪吃蛇游戏\n附带排行榜");
+			await waitFor(
+				"派生标题写回",
+				async () => (await titleOf(core, projectRoot, session.meta.id)) === "帮我写一个贪吃蛇游戏",
+			);
+			expect(titleRequests).toHaveLength(0);
 		} finally {
 			await core.dispose();
 		}

@@ -39,7 +39,7 @@ interface RecordedRequest {
 
 function fakeFetch(handler: (request: RecordedRequest) => Response | Promise<Response>) {
 	const requests: RecordedRequest[] = [];
-	const fetchImpl: typeof fetch = async (input, init = {}) => {
+	const fetchImpl: typeof fetch = async (_input, init = {}) => {
 		const request: RecordedRequest = {
 			method: init.method ?? "GET",
 			headers: new Headers(init.headers),

@@ -67,7 +67,6 @@ export interface SessionLeaseOptions {
  */
 export class SessionLease {
 	readonly #path: string;
-	readonly #staleMs: number;
 	readonly #heartbeatMs: number;
 	#owner: SessionLeaseOwner;
 	#timer: NodeJS.Timeout | undefined;
@@ -78,7 +77,6 @@ export class SessionLease {
 	private constructor(path: string, owner: SessionLeaseOwner, options: SessionLeaseOptions) {
 		this.#path = path;
 		this.#owner = owner;
-		this.#staleMs = options.staleMs ?? DEFAULT_STALE_MS;
 		this.#heartbeatMs = options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
 		this.#onHeartbeatError = options.onHeartbeatError;
 	}

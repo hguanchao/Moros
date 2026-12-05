@@ -72,7 +72,6 @@ import {
 	ShieldAlert,
 	ShieldCheck,
 	SlidersHorizontal,
-	SlidersVertical,
 	Sparkles,
 	Square,
 	Sun,

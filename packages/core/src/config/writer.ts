@@ -204,6 +204,7 @@ const SECTION_KEYS = {
 	ui: {
 		theme: ["theme"],
 		language: ["language"],
+		llmTitle: ["llmTitle", "llm_title"],
 		notify: ["notify"],
 		fontSize: ["fontSize", "font_size"],
 		workStepDetail: ["workStepDetail", "work_step_detail"],
@@ -406,6 +407,7 @@ const SECTION_CANONICAL: Readonly<Record<SectionName, Readonly<Record<string, st
 	ui: {
 		theme: "theme",
 		language: "language",
+		llmTitle: "llm_title",
 		notify: "notify",
 		fontSize: "font_size",
 		workStepDetail: "work_step_detail",

@@ -36,6 +36,8 @@ export interface DesktopActions {
 	readonly goBack: () => Promise<void>;
 	readonly goForward: () => Promise<void>;
 	readonly refreshSessions: () => Promise<void>;
+	/** 加载当前快照之前的一批事件；beforeSeq 取已加载的最早事件 seq。 */
+	readonly loadOlderEvents: (sessionId: string, beforeSeq: number) => Promise<void>;
 	readonly setPage: (page: Page) => void;
 	readonly hydrate: (view: SessionView, epoch?: number) => Promise<void>;
 }
@@ -62,6 +64,14 @@ export function useDesktopActions(): DesktopActions {
 			} catch (error) {
 				if (epoch === navigationEpoch) throw error;
 			}
+		},
+		[dispatch],
+	);
+
+	const loadOlderEvents = useCallback(
+		async (sessionId: string, beforeSeq: number): Promise<void> => {
+			const page = await call(window.moros.sessionsEvents(sessionId, beforeSeq, 200));
+			dispatch({ type: "events-older", sessionId, page });
 		},
 		[dispatch],
 	);
@@ -247,6 +257,7 @@ export function useDesktopActions(): DesktopActions {
 		goBack,
 		goForward,
 		refreshSessions,
+		loadOlderEvents,
 		setPage,
 		hydrate,
 	};
