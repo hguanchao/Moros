@@ -1155,8 +1155,7 @@ export function ProvidersTab({
 											{t("取消")}
 										</button>
 										<button className="primary-button" onClick={() => commitModel(modelEditor.model)}>
-											<CheckIcon size={14} />
-											{t("保存模型")}
+											{t("保存")}
 										</button>
 									</div>
 								</div>
@@ -1466,7 +1465,7 @@ export function WorkspaceTab({
 						);
 					}}
 				>
-					{t("保存运行环境")}
+					{t("保存")}
 				</button>
 				<button
 					className="ghost-button"

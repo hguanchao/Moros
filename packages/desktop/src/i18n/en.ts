@@ -296,7 +296,6 @@ export const EN: Readonly<Record<string, string>> = {
 	搜索技能: "Search skills",
 	刷新技能: "Refresh skills",
 	添加技能: "Add skill",
-	创建技能: "Create skill",
 	上传技能: "Upload skill",
 	"当前有回合正在运行，期间不能添加或删除技能。": "A turn is running. Skills cannot be added or removed right now.",
 	"没有可用技能。点右上角 + 新建，或上传一个含 SKILL.md 的目录。":
@@ -339,9 +338,6 @@ export const EN: Readonly<Record<string, string>> = {
 	"保存不会改变审批模式或工作区信任。": "Saving does not change approval mode or workspace trust.",
 	复制草稿: "Copy draft",
 	丢弃草稿并重新载入: "Discard draft and reload",
-	取消更改: "Cancel changes",
-	"正在保存…": "Saving…",
-	保存指令: "Save instructions",
 
 	// 归档
 	已归档会话: "Archived sessions",
@@ -455,7 +451,6 @@ export const EN: Readonly<Record<string, string>> = {
 	选择模型能力: "Select model capabilities",
 	推理强度: "Reasoning effort",
 	关闭并清空已选推理档位: "Turn off and clear selected reasoning levels",
-	保存模型: "Save model",
 	"当前没有配置模型，添加模型后可在聊天中使用。": "No models configured. Add a model to use it in chat.",
 	上下文窗口: "Context window",
 	测试模型: "Test model",
@@ -479,7 +474,6 @@ export const EN: Readonly<Record<string, string>> = {
 	"Shell 路径": "Shell path",
 	"HTTP 代理": "HTTP proxy",
 	运行环境已保存: "Runtime settings saved",
-	保存运行环境: "Save runtime settings",
 	查看诊断: "View diagnostics",
 	"配置：{path}": "Config: {path}",
 	"供应商：{path}": "Providers: {path}",
@@ -720,7 +714,7 @@ export const EN: Readonly<Record<string, string>> = {
 		"Choose a parent folder, then create a same-named folder as the project. Git is not initialized and no template is added.",
 	项目名称: "Project name",
 	"例如 Ferry": "e.g. Ferry",
-	"正在创建…": "Creating…",
+	"创建中…": "Creating…",
 	选择位置并创建: "Choose location and create",
 	新标签页: "New tab",
 	关闭标签: "Close tab",

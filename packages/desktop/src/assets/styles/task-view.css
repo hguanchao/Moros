@@ -163,7 +163,7 @@
 	height: 30px;
 	padding: 0 7px;
 	border: 1px solid var(--line-strong);
-	border-radius: 999px;
+	border-radius: var(--r-pill);
 	/* 玻璃拟态：半透明底色 + 背景模糊 + 内高光描边。 */
 	background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
 	backdrop-filter: blur(14px) saturate(160%);
@@ -313,7 +313,7 @@
 	height: 30px;
 	padding: 0 7px;
 	border: 1px solid var(--line-strong);
-	border-radius: 999px;
+	border-radius: var(--r-pill);
 	background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
 	backdrop-filter: blur(14px) saturate(160%);
 	-webkit-backdrop-filter: blur(14px) saturate(160%);

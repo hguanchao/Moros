@@ -401,7 +401,7 @@ try {
 	const instructionEditor = page.locator("#user-instructions-editor");
 	await page.waitForFunction(() => document.querySelector("#user-instructions-editor")?.disabled === false);
 	await instructionEditor.fill("Smoke test user instructions.\n");
-	await page.getByRole("button", { name: "保存指令" }).click();
+	await page.getByRole("button", { name: "保存", exact: true }).click();
 	await page.getByText("个性化指令已保存", { exact: false }).waitFor({ timeout: 10_000 });
 	const savedSnapshot = await page.evaluate(async () => {
 		const result = await window.moros.userInstructionsGet();
@@ -413,7 +413,7 @@ try {
 		throw new Error(`user instructions were not persisted: ${JSON.stringify(savedSnapshot)}`);
 	}
 	await instructionEditor.fill("cancelled draft");
-	await page.getByRole("button", { name: "取消更改" }).click();
+	await page.getByRole("button", { name: "取消", exact: true }).click();
 	if ((await instructionEditor.inputValue()) !== savedInstructions)
 		throw new Error("cancel did not restore saved instructions");
 
@@ -421,7 +421,7 @@ try {
 	const instructionsPath = join(home, ".moros", "AGENTS.md");
 	await writeFile(instructionsPath, externalInstructions, "utf8");
 	await instructionEditor.fill("stale instruction draft");
-	await page.getByRole("button", { name: "保存指令" }).click();
+	await page.getByRole("button", { name: "保存", exact: true }).click();
 	await page.getByText("已在其他位置修改", { exact: false }).waitFor({ timeout: 10_000 });
 	if ((await instructionEditor.inputValue()) !== "stale instruction draft") {
 		throw new Error("external edit conflict did not preserve the unsaved instruction draft");
@@ -440,7 +440,7 @@ try {
 	}
 	const nextTurnInstructions = `${reloadedInstructions}${SAVED_INSTRUCTION_MARKER}\n`;
 	await instructionEditor.fill(nextTurnInstructions);
-	await page.getByRole("button", { name: "保存指令" }).click();
+	await page.getByRole("button", { name: "保存", exact: true }).click();
 	await page.getByText("个性化指令已保存", { exact: false }).waitFor({ timeout: 10_000 });
 	const nextTurnSnapshot = await page.evaluate(async () => {
 		const result = await window.moros.userInstructionsGet();

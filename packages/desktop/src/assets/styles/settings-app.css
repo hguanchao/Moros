@@ -560,7 +560,7 @@ html.is-resizing-sidebar .settings-nav > * {
 	min-width: 132px;
 	padding: 5px;
 	border: 1px solid var(--line-strong);
-	border-radius: var(--r-lg);
+	border-radius: var(--r-xl);
 	background: var(--surface-chrome);
 	box-shadow: var(--shadow);
 	animation: menu-up-in var(--duration-fast) var(--ease-out);
@@ -798,7 +798,7 @@ html.is-resizing-sidebar .settings-nav > * {
 	min-width: 156px;
 	padding: 5px;
 	border: 1px solid var(--line-strong);
-	border-radius: var(--r-lg);
+	border-radius: var(--r-xl);
 	background: var(--surface-chrome);
 	box-shadow: var(--shadow);
 }
@@ -903,18 +903,18 @@ html.is-resizing-sidebar .settings-nav > * {
 	width: 100%;
 	padding: 7px 9px;
 	border: 1px solid var(--line-strong);
-	border-radius: var(--r-md);
+	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	color: var(--text-primary);
 	font-family: inherit;
-	font-size: var(--text-small);
+	font-size: var(--text-ui);
 	resize: vertical;
 }
 
 .mcp-field .form-input:focus,
 .mcp-field .form-area:focus {
 	outline: none;
-	border-color: var(--accent);
+	border-color: var(--accent-ring);
 }
 
 .mcp-field .form-hint {

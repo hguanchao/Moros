@@ -24,7 +24,6 @@ import { SkillDialog } from "../components/SkillDialog.tsx";
 import {
 	ArchiveIcon2,
 	ArrowLeftIcon,
-	CheckIcon,
 	CopyIcon,
 	FileTextIcon,
 	FolderIcon,
@@ -1601,7 +1600,7 @@ function SkillsPanel({
 								}}
 							>
 								<FileTextIcon size={14} />
-								{t("创建技能")}
+								{t("添加技能")}
 							</button>
 							<button
 								type="button"
@@ -1862,15 +1861,14 @@ function PersonalizationPanel({
 			{notice === undefined ? null : <div className="inline-notice notice-ok">{notice}</div>}
 			<div className="personalize-actions">
 				<button className="ghost-button" disabled={!changed || saving || loading} onClick={onCancel}>
-					{t("取消更改")}
+					{t("取消")}
 				</button>
 				<button
 					className="primary-button"
 					disabled={!changed || saving || loading || !canEdit || maxBytes === 0 || bytes > maxBytes}
 					onClick={onSave}
 				>
-					<CheckIcon size={14} />
-					{saving ? t("正在保存…") : t("保存指令")}
+					{saving ? t("保存中…") : t("保存")}
 				</button>
 			</div>
 		</SettingsSection>

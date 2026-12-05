@@ -23,7 +23,6 @@ import { prepareUserMessageImages, type HistoricalUserMessage } from "../utils/u
 import { useExitingItems } from "../hooks/use-exiting.ts";
 import {
 	ArrowDownIcon,
-	CheckIcon,
 	CircleAlertIcon,
 	CircleQuestionIcon,
 	ChevronDownIcon,
@@ -667,7 +666,6 @@ function ApprovalPanel({
 			{expanded ? <pre className="approval-preview">{card.preview}</pre> : null}
 			<div className="approval-actions">
 				<button className="primary-button" disabled={busy} onClick={() => void respond("allow")}>
-					<CheckIcon size={14} />
 					{t("允许一次")}
 				</button>
 				{card.saveShort !== undefined ? (

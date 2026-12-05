@@ -340,7 +340,7 @@ pre.is-error {
 .file-op {
 	font-size: var(--text-micro);
 	padding: 0 4px;
-	border-radius: 3px;
+	border-radius: var(--r-sm);
 	background: var(--fill-hover);
 }
 

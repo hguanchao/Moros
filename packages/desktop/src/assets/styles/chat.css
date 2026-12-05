@@ -54,7 +54,7 @@
 	max-width: calc(100vw - 40px);
 	padding: 8px;
 	border: 1px solid var(--line-strong);
-	border-radius: var(--r-lg);
+	border-radius: var(--r-xl);
 	background: var(--surface-chrome);
 	box-shadow: var(--shadow);
 	animation: menu-down-in var(--duration-fast) var(--ease-out);

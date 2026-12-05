@@ -36,7 +36,7 @@
 	justify-content: center;
 	gap: 10px;
 	padding: 0 10px;
-	border-radius: 9px;
+	border-radius: var(--r-lg);
 	background: transparent;
 	color: var(--text-secondary);
 	font-size: var(--text-ui);

@@ -218,7 +218,7 @@ function CreateProjectDialog({ onClose }: { readonly onClose: () => void }): JSX
 						{t("取消")}
 					</button>
 					<button type="submit" className="primary-button" disabled={isCreating || name.trim().length === 0}>
-						{isCreating ? t("正在创建…") : t("选择位置并创建")}
+						{isCreating ? t("创建中…") : t("选择位置并创建")}
 					</button>
 				</div>
 			</form>

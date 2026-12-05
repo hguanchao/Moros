@@ -9,6 +9,9 @@
 	background: transparent;
 	color: var(--text-secondary);
 	font-size: var(--text-small);
+	transition:
+		color var(--duration-fast) var(--ease-standard),
+		border-color var(--duration-fast) var(--ease-standard);
 }
 
 .settings-tab:hover {
@@ -56,18 +59,18 @@
 
 .field input,
 .field select {
-	height: 33px;
-	border: 1px solid var(--line);
+	height: 36px;
+	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
-	background: var(--surface-chrome);
-	padding: 0 10px;
+	background: var(--control-bg);
+	padding: 0 10px 2px;
 	outline: none;
-	font-size: var(--text-small);
+	font-size: var(--text-ui);
 }
 
 .field input:focus,
 .field select:focus {
-	border-color: var(--text-faint);
+	border-color: var(--accent-ring);
 }
 
 .field-grid {

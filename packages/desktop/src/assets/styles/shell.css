@@ -51,6 +51,9 @@
 	background: transparent;
 	color: var(--text-secondary);
 	flex: none;
+	transition:
+		background-color var(--duration-fast) var(--ease-standard),
+		color var(--duration-fast) var(--ease-standard);
 }
 
 .icon-button:hover:not(:disabled) {
@@ -76,6 +79,11 @@
 	border: 1px solid transparent;
 	font-size: var(--text-ui);
 	white-space: nowrap;
+	transition:
+		background-color var(--duration-fast) var(--ease-standard),
+		border-color var(--duration-fast) var(--ease-standard),
+		color var(--duration-fast) var(--ease-standard),
+		opacity var(--duration-fast) var(--ease-standard);
 }
 
 .primary-button {
@@ -738,7 +746,7 @@ html.is-resizing-sidebar .sidebar > * {
 	min-width: 136px;
 	padding: 5px;
 	border: 1px solid var(--line-strong);
-	border-radius: var(--r-lg);
+	border-radius: var(--r-xl);
 	background: var(--surface-chrome);
 	box-shadow: var(--shadow);
 	animation: menu-down-in var(--duration-fast) var(--ease-out);
@@ -1071,7 +1079,7 @@ html.is-resizing-sidebar .sidebar > * {
 	display: grid;
 	place-items: center;
 	border: 1px solid var(--line-strong);
-	border-radius: 999px;
+	border-radius: var(--r-pill);
 	/* 底纹抽成变量，悬停时显式复用同一个值：只换边框，避免被其它 hover 规则叠上底色。 */
 	--scroll-bottom-surface: color-mix(in srgb, var(--surface-raised) 82%, transparent);
 	background: var(--scroll-bottom-surface);
