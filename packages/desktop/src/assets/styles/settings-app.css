@@ -149,9 +149,6 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	/* 中文标签与图标同排时墨迹视觉偏上；统一光学补偿。 */
-	position: relative;
-	top: var(--optical-offset);
 }
 
 /* 内容区：居中固定宽度列 */
@@ -195,7 +192,7 @@
 .settings-section-desc {
 	margin: 0 0 14px;
 	font-size: var(--text-small);
-	color: var(--text-faint);
+	color: var(--text-help);
 }
 
 .settings-card {
@@ -230,7 +227,7 @@
 .settings-row-desc {
 	margin-top: 2px;
 	font-size: var(--text-small);
-	color: var(--text-faint);
+	color: var(--text-help);
 }
 
 .settings-row-control {
@@ -511,6 +508,7 @@
 .settings-coming-soon p {
 	margin: 0 auto;
 	max-width: 420px;
+	color: var(--text-help);
 	font-size: var(--text-small);
 }
 
@@ -662,8 +660,11 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--text-faint);
 	font-size: var(--text-caption);
+}
+
+.ext-row-desc:not(.text-help) {
+	color: var(--text-faint);
 }
 
 /* 个性化纯文本编辑器与字节计数 */
@@ -810,6 +811,12 @@
 	padding: 0 8px;
 }
 
+/* 菜单展开时保持与 hover 一致的激活反馈。 */
+.archive-more-trigger[aria-expanded="true"] {
+	background: var(--fill-soft);
+	color: var(--text-primary);
+}
+
 .archive-row-dropdown {
 	position: absolute;
 	right: 0;
@@ -849,9 +856,12 @@
 	border: 1px dashed var(--line-strong);
 	border-radius: var(--r-xl);
 	background: var(--surface-chrome);
-	color: var(--text-faint);
 	font-size: var(--text-small);
 	line-height: 1.6;
+}
+
+.settings-empty-hint:not(.text-help) {
+	color: var(--text-faint);
 }
 
 .settings-empty-hint code {
@@ -935,7 +945,7 @@
 }
 
 .mcp-field .form-hint {
-	color: var(--text-faint);
+	color: var(--text-help);
 	font-size: var(--text-caption);
 }
 

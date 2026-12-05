@@ -6,9 +6,9 @@ import type { ProjectRef, WorkspaceTarget } from "../shared/contract.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
 import { call, errorMessage } from "../api/api.ts";
 import {
-	AlertIcon,
 	ArchiveIcon,
 	CheckIcon,
+	CircleAlertIcon,
 	CopyIcon,
 	FolderIcon,
 	FolderOpenIcon,
@@ -249,7 +249,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							{isRunning ? (
 								<span className="spinner small" />
 							) : isPaused ? (
-								<AlertIcon size={14} />
+								<CircleAlertIcon size={14} />
 							) : isPinned ? (
 								<PinIcon size={14} />
 							) : null}
@@ -344,7 +344,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 
 			{sidebarError !== undefined ? (
 				<div className="sidebar-error inline-notice notice-error" role="alert">
-					<AlertIcon size={13} />
+					<CircleAlertIcon size={13} />
 					<span>{sidebarError}</span>
 					<button
 						type="button"

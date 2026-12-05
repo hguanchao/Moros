@@ -12,6 +12,8 @@
 	--text-primary: #e8e8e8;
 	--text-secondary: #d6d6d6;
 	--text-muted: #c4c4c4;
+	/* 说明、备注和输入占位共用，随主题取对应灰阶。 */
+	--text-help: var(--text-muted);
 	--text-dim: #a3a3a3;
 	/* 元信息在卡片底上仍需 ≥4.5:1；#8f8f8f 对 #262626 为 4.68。 */
 	--text-faint: #8f8f8f;
@@ -136,6 +138,10 @@
 	--fill-hover: rgba(0, 0, 0, 0.04);
 	--fill-strong: rgba(0, 0, 0, 0.09);
 	--row-selected: rgba(0, 0, 0, 0.1);
+	/* 工具行交互底色：hover 比展开态更深，详情块最浅；深色主题回退到 --fill-hover / --code-bg。 */
+	--tool-row-hover: #e3e3e3;
+	--tool-row-open: #eaeaea;
+	--tool-detail-bg: #f5f5f5;
 	--accent: #0a0a0a;
 	--accent-soft: rgba(10, 10, 10, 0.14);
 	--accent-contrast: #ffffff;
@@ -220,10 +226,6 @@
 	--leading-heading: 1.35;
 	--leading-body: 1.6;
 	--leading-small: 1.5;
-
-	/* 中文字符墨迹重心在行盒内偏高，单行文字与其它字号共享基线时视觉上偏上。
-	   统一的光学下移补偿：用 em 随字号缩放（14px 约 1px），换字体时只需改这一处。 */
-	--optical-offset: 0.07em;
 
 	--weight-regular: 400;
 	--weight-medium: 500;
@@ -339,6 +341,16 @@ select,
 textarea {
 	font: inherit;
 	color: inherit;
+}
+
+.text-help {
+	color: var(--text-help);
+}
+
+input:not(:disabled)::placeholder,
+textarea:not(:disabled)::placeholder {
+	color: var(--text-help);
+	opacity: 1;
 }
 
 /* 等宽数字：token/耗时/行数/字节等会实时跳动的数字用等宽字形，避免宽度抖动 */

@@ -5,17 +5,31 @@
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	padding: 4px 0 2px 22px;
+	/* 对话流任务卡的手风琴缩进；条目自身有 8px padding，这里用 14px 合计 22px。 */
+	padding: 4px 0 2px 14px;
 }
 
 .todo-item {
 	display: flex;
 	align-items: flex-start;
 	gap: 6px;
-	padding: 2px 0;
+	/* 与统一菜单选项（.dropdown-option）一致的横向 padding 与圆角。 */
+	padding: 3px 9px;
+	border-radius: var(--r-md);
+	cursor: default;
 	font-size: var(--text-caption);
 	line-height: 1.5;
 	color: var(--text-secondary);
+	transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+/* 悬停高亮：浅色主题用 #e3e3e3，深色主题用等效的淡白。仅视觉反馈，不可点击。 */
+.todo-item:hover {
+	background-color: #e3e3e3;
+}
+
+:root[data-theme="dark"] .todo-item:hover {
+	background-color: rgba(255, 255, 255, 0.09);
 }
 
 .todo-item-icon {
@@ -27,34 +41,53 @@
 
 .todo-item-text {
 	min-width: 0;
+	flex: 1;
 	overflow-wrap: anywhere;
 }
 
+/* 待办/等待：空心圆 + 浅色字体。 */
+.todo-item.status-pending .todo-item-icon,
+.todo-item.status-pending .todo-item-text {
+	color: var(--text-faint);
+}
+
+/* 进行中：转圈圈 + 强调色字体（spinner 由组件渲染）。 */
 .todo-item.status-in_progress .todo-item-icon,
 .todo-item.status-in_progress .todo-item-text {
 	color: var(--accent);
 }
 
-.todo-item.status-completed .todo-item-icon {
-	color: var(--ok);
+/* spinner 的顶边颜色独立于 color，这里按强调色覆盖。 */
+.todo-item.status-in_progress .spinner {
+	border-top-color: var(--accent);
 }
 
+/* 已完成：circle-check + 浅色字体 + 删除线。 */
+.todo-item.status-completed .todo-item-icon,
 .todo-item.status-completed .todo-item-text {
 	color: var(--text-muted);
 }
 
+.todo-item.status-completed .todo-item-text {
+	text-decoration: line-through;
+}
+
+/* 失败：circle-x + 错误色 + 删除线。 */
 .todo-item.status-failed .todo-item-icon,
 .todo-item.status-failed .todo-item-text {
 	color: var(--danger);
 }
 
-/* ---------- 对话流收尾任务卡 ---------- */
+.todo-item.status-failed .todo-item-text {
+	text-decoration: line-through;
+}
+
+/* ---------- 对话流收尾任务卡（与文件变更卡 .turn-changes-card 同款） ---------- */
 .todo-card {
 	border: 1px solid var(--line);
-	border-radius: var(--r-lg);
+	border-radius: var(--r-md);
 	background: var(--fill-soft);
-	padding: 4px 8px 6px;
-	margin: 2px 0;
+	padding: 3px 8px;
 }
 
 .todo-card-head {
@@ -94,51 +127,293 @@
 	margin-left: auto;
 }
 
-/* ---------- 底部常驻任务面板 ---------- */
-.todo-panel {
+/* 展开区：与文件变更卡 .turn-changes-body 同款浅底贴边布局。
+   贴边负边距挂在折叠外壳上，内层被 overflow 裁切。 */
+.todo-card-collapse {
+	margin: 2px -8px -3px;
+}
+
+.todo-card-body {
+	background: var(--surface-main);
+	padding: 5px 8px;
+	border-radius: 0 0 var(--r-md) var(--r-md);
+}
+
+/* ---------- 输入框上方居中悬浮待办胶囊（玻璃拟态） ---------- */
+/* 保留在 flex 流中的位置（approval 卡片存在时自动跟随下移），但自身高度归零，
+   不撑开对话区与输入框之间的留白；按钮与弹层用绝对定位浮在上面。 */
+.todo-capsule {
+	position: relative;
 	flex: none;
-	border: 1px solid var(--line);
-	border-radius: var(--r-md);
-	background: var(--surface-raised);
-	padding: 4px 8px 6px;
+	z-index: 4;
+}
+
+/* 胶囊保持在堆叠容器里的正常位置；由 .composer-capsules 统一控制上浮与居中。 */
+.todo-capsule-trigger-wrap {
+	position: relative;
+}
+
+.todo-capsule-trigger {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	/* 宽度随文案自适应（中文/英文、不同进度），只保底 100px，避免英文文案溢出胶囊。 */
+	min-width: 100px;
+	height: 30px;
+	padding: 0 7px;
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	/* 玻璃拟态：半透明底色 + 背景模糊 + 内高光描边。 */
+	background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+	backdrop-filter: blur(14px) saturate(160%);
+	-webkit-backdrop-filter: blur(14px) saturate(160%);
+	box-shadow:
+		0 1px 0 rgba(255, 255, 255, 0.16) inset,
+		0 2px 6px rgba(0, 0, 0, 0.1),
+		0 10px 28px var(--shadow-soft);
+	color: var(--text-secondary);
+	cursor: pointer;
+	font-size: var(--text-caption);
+	font-weight: var(--weight-medium);
+	transform: translateY(-2px);
+	transition: border-color var(--duration-fast) var(--ease-standard);
 	animation: menu-up-in var(--duration-normal) var(--ease-out);
 }
 
-.todo-panel-summary {
-	width: 100%;
-	display: flex;
+/* 状态徽章：圆形底色承载图标，是胶囊的视觉锚点。默认（进行中/待办）用强调色淡底。 */
+.todo-capsule-badge {
+	display: inline-flex;
 	align-items: center;
-	gap: 6px;
-	padding: 2px 0;
-	border: 0;
-	background: transparent;
-	color: var(--text-secondary);
-	cursor: pointer;
-	font-size: var(--text-small);
-	text-align: left;
+	justify-content: center;
+	flex: none;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--accent) 12%, transparent);
+	color: var(--accent);
 }
 
-.todo-panel-summary:hover {
+.state-done .todo-capsule-badge {
+	background: color-mix(in srgb, var(--ok) 16%, transparent);
+	color: var(--ok);
+}
+
+.state-failed .todo-capsule-badge {
+	background: color-mix(in srgb, var(--danger) 16%, transparent);
+	color: var(--danger);
+}
+
+/* 进行中徽章里是 spinner，顶边颜色按强调色（默认 text-primary 不协调）。 */
+.todo-capsule-badge .spinner {
+	width: 11px;
+	height: 11px;
+	border-width: 2px;
+	border-top-color: var(--accent);
+}
+
+/* 悬停与弹窗展开时都保持焦点态：边框加深，不上浮、不改阴影与文字色。 */
+.todo-capsule-trigger:hover,
+.todo-capsule.is-open .todo-capsule-trigger {
+	border-color: color-mix(in srgb, var(--text-secondary) 45%, var(--line-strong));
+}
+
+/* 部分完成态的静态三点（进行中已改用 spinner，与清单 in_progress 图标一致）。 */
+.todo-capsule-dots {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.todo-capsule-dots > span {
+	width: 3px;
+	height: 3px;
+	border-radius: 50%;
+	background: currentColor;
+	opacity: 0.55;
+}
+
+.todo-capsule-label {
+	white-space: nowrap;
 	color: var(--text-primary);
 }
 
-.todo-panel-sep {
-	color: var(--text-faint);
+.todo-capsule-progress {
+	font-variant-numeric: tabular-nums;
+	color: var(--text-primary);
+	font-weight: var(--weight-semibold);
+	letter-spacing: 0.02em;
 }
 
-.todo-panel-active {
-	color: var(--accent);
-	overflow: hidden;
-	text-overflow: ellipsis;
+.todo-capsule-trigger > svg:last-child {
+	flex: none;
+	transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.todo-capsule-trigger > svg:last-child.is-open {
+	transform: rotate(180deg);
+}
+
+.todo-capsule-popover {
+	position: absolute;
+	bottom: calc(100% + 10px);
+	/* 相对胶囊水平居中：left 50% + 回退自身一半宽度（配合下方 translate）。 */
+	left: 50%;
+	transform: translateX(-50%);
+	min-width: 260px;
+	max-width: min(380px, 80vw);
+	/* 与项目统一弹窗（.dropdown-menu）一致的四边内边距。 */
+	padding: 7px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-xl);
+	background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+	backdrop-filter: blur(16px) saturate(180%);
+	-webkit-backdrop-filter: blur(16px) saturate(180%);
+	box-shadow:
+		0 1px 0 rgba(255, 255, 255, 0.12) inset,
+		0 8px 32px var(--shadow-soft);
+	animation: capsule-pop-in var(--duration-normal) var(--ease-out);
+}
+
+@keyframes capsule-pop-in {
+	from {
+		opacity: 0;
+		transform: translateX(-50%) translateY(6px) scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: translateX(-50%) translateY(0) scale(1);
+	}
+}
+
+/* 胶囊弹层里清单不继承任务卡缩进；四边内边距完全由弹窗的 7px 统一控制。 */
+.todo-capsule-popover .todo-items {
+	padding: 0;
+}
+
+/* ---------- 子代理胶囊（与待办胶囊同一视觉体系） ---------- */
+
+.subagent-capsule {
+	position: relative;
+	flex: none;
+	z-index: 4;
+}
+
+.subagent-capsule-trigger-wrap {
+	position: relative;
+}
+
+.subagent-capsule-trigger {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	/* 与待办胶囊一致：随文案自适应，只保底 100px。 */
+	min-width: 100px;
+	height: 30px;
+	padding: 0 7px;
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+	backdrop-filter: blur(14px) saturate(160%);
+	-webkit-backdrop-filter: blur(14px) saturate(160%);
+	box-shadow:
+		0 1px 0 rgba(255, 255, 255, 0.16) inset,
+		0 2px 6px rgba(0, 0, 0, 0.1),
+		0 10px 28px var(--shadow-soft);
+	color: var(--text-secondary);
+	cursor: pointer;
+	font-size: var(--text-caption);
+	font-weight: var(--weight-medium);
+	transform: translateY(-2px);
+	transition: border-color var(--duration-fast) var(--ease-standard);
+	animation: menu-up-in var(--duration-normal) var(--ease-out);
+}
+
+.subagent-capsule-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--lane-model, var(--accent)) 14%, transparent);
+	color: var(--lane-model, var(--accent));
+}
+
+.subagent-capsule-label {
 	white-space: nowrap;
+	color: var(--text-primary);
 }
 
-.todo-panel-summary > svg:last-child {
-	margin-left: auto;
+.subagent-capsule-progress {
+	font-variant-numeric: tabular-nums;
+	color: var(--text-primary);
+	font-weight: var(--weight-semibold);
 }
 
-.todo-panel-body .todo-items {
-	padding-left: 22px;
+.subagent-capsule-trigger > svg:last-child {
+	flex: none;
+	transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.subagent-capsule-trigger > svg:last-child.is-open {
+	transform: rotate(180deg);
+}
+
+.subagent-capsule-trigger:hover,
+.subagent-capsule.is-open .subagent-capsule-trigger {
+	border-color: color-mix(in srgb, var(--text-secondary) 45%, var(--line-strong));
+}
+
+/* 运行中：徽章轻微脉冲，强化"正在执行"的观感。 */
+.subagent-capsule-trigger.is-active .subagent-capsule-badge {
+	animation: subagent-badge-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes subagent-badge-pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.5;
+	}
+}
+
+.subagent-capsule-popover {
+	position: absolute;
+	bottom: calc(100% + 10px);
+	left: 50%;
+	transform: translateX(-50%);
+	min-width: 260px;
+	max-width: min(380px, 80vw);
+	/* 与统一弹窗（.dropdown-menu）一致的四边内边距。 */
+	padding: 7px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-xl);
+	background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+	backdrop-filter: blur(16px) saturate(180%);
+	-webkit-backdrop-filter: blur(16px) saturate(180%);
+	box-shadow:
+		0 1px 0 rgba(255, 255, 255, 0.12) inset,
+		0 8px 32px var(--shadow-soft);
+	animation: capsule-pop-in var(--duration-normal) var(--ease-out);
+}
+
+.subagent-capsule-popover-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 9px 6px;
+	color: var(--text-secondary);
+	font-size: var(--text-caption);
+}
+
+.subagent-capsule-counts {
+	color: var(--text-faint);
 }
 
 /* ---------- 子代理分组视图 ---------- */
@@ -254,11 +529,11 @@
 	height: 20px;
 }
 
+/* 失败原因只靠红字区分，不铺淡红底 */
 .subagent-failure {
 	margin: 2px 0 4px;
 	padding: 5px 8px;
 	border-radius: var(--r-sm);
-	background: var(--danger-soft);
 	color: var(--danger);
 	font-size: var(--text-caption);
 	white-space: pre-wrap;

@@ -20,6 +20,7 @@ import {
 	type ApprovalMode,
 	type ApprovalRequest,
 	type ChangeStats,
+	type ConversationEventsPage,
 	type DiagnosticReport,
 	type DiscoveredModel,
 	type DiscoverModelsRequest,
@@ -50,6 +51,7 @@ import {
 	type ApprovalCard,
 	type AttachmentReadResult,
 	type ChatLiveResult,
+	type ChatReplaceUserMessageInput,
 	type ChatSendInput,
 	type ChatSendResult,
 	type CheckpointView,
@@ -61,6 +63,12 @@ import {
 	type McpServerDetail,
 	type McpServerDraftInput,
 	type PreparedImage,
+	type QueueImageEditReference,
+	type QueueMessageEditContent,
+	type QueueMessageEditInput,
+	type QueueSendNowResult,
+	type QueuedImage,
+	type ProjectConfigView,
 	type ProjectSelection,
 	type ProjectSnapshot,
 	type PushMessage,
@@ -98,11 +106,22 @@ interface ActiveRun {
 	paused: boolean;
 }
 
+interface QueuedAttachment {
+	readonly id: string;
+	readonly image: SessionImageInput;
+}
+
 interface QueuedEntry {
 	readonly id: string;
 	readonly sessionId: string;
 	readonly text: string;
-	readonly images: readonly SessionImageInput[];
+	readonly images: readonly QueuedAttachment[];
+}
+
+interface ReplacementCommit {
+	readonly inputSeq: number;
+	readonly onCommit: () => void;
+	readonly onReject: (error: unknown) => void;
 }
 
 interface MutableLive {
@@ -184,6 +203,7 @@ export class DesktopHost {
 	#mutatingSessions = new Set<string>();
 	#sessionMutationQueues = new Map<string, Promise<void>>();
 	#queues = new Map<string, QueuedEntry[]>();
+	#injectedQueues = new Map<string, QueuedEntry[]>();
 	#live = new Map<string, MutableLive>();
 	#streams = new Map<string, PendingStream>();
 	#preparedImages = new Map<string, { image: SessionImageInput; preview: PreparedImage; createdAt: number }>();
@@ -332,6 +352,15 @@ export class DesktopHost {
 	 */
 	async prepareWorkspace(target: WorkspaceTarget): Promise<ProjectSnapshot> {
 		return this.#withWorkspace(() => this.#prepareWorkspace(target));
+	}
+
+	/**
+	 * 读取目标工作区生效的默认配置（project > global，经过信任门控）；只读，不切换工作区。
+	 * 新建任务页据此显示项目默认模型/档位，避免与实际建出的会话不一致。
+	 */
+	async workspaceDefaults(target: WorkspaceTarget): Promise<ProjectConfigView> {
+		const root = await this.#resolveTarget(target);
+		return toProjectConfigView(await this.#requiredCore().getConfigSummary(root));
 	}
 
 	/**
@@ -495,6 +524,7 @@ export class DesktopHost {
 			this.#live.delete(deletedSessionId);
 			this.#dropSubscription(deletedSessionId);
 			this.#queues.delete(deletedSessionId);
+			this.#injectedQueues.delete(deletedSessionId);
 			this.#pushQueue(deletedSessionId);
 			const wasCurrent = this.#current?.meta.id === deletedSessionId;
 			if (wasCurrent) this.#current = undefined;
@@ -618,6 +648,7 @@ export class DesktopHost {
 		const clearedId = currentId !== undefined && deletedSet.has(currentId) ? currentId : undefined;
 		for (const id of result.deleted) {
 			this.#queues.delete(id);
+			this.#injectedQueues.delete(id);
 			this.#sessions.delete(id);
 			this.#readOnlyIds.delete(id);
 			this.#createdSessionIds.delete(id);
@@ -763,16 +794,18 @@ export class DesktopHost {
 	}
 
 	async forkSession(id: string, uptoSeq?: number): Promise<SessionView> {
-		const core = this.#requiredCore();
-		if (this.#hasPendingWork(id)) throw new Error("A turn is running in this session");
-		const source = await this.#sessionFor(id);
-		const forked = await core.forkSession(source, uptoSeq);
-		this.#sessions.set(forked.session.meta.id, forked.session);
-		this.#createdSessionIds.add(forked.session.meta.id);
-		await this.activateSession(forked.session.meta.id);
-		await this.#refreshMetas();
-		this.#push({ type: "sessions-changed" });
-		return this.#buildView(forked.session);
+		return this.#withWorkspace(async () => {
+			const core = this.#requiredCore();
+			const source = await this.#sessionFor(id);
+			if (this.#hasPendingWork(source.meta.id)) throw new Error("A turn is running in this session");
+			const forked = await core.forkSession(source, uptoSeq);
+			this.#sessions.set(forked.session.meta.id, forked.session);
+			this.#createdSessionIds.add(forked.session.meta.id);
+			const context = await this.#activateSession(forked.session.meta.id);
+			await this.#refreshMetas();
+			this.#push({ type: "sessions-changed" });
+			return context.session;
+		});
 	}
 
 	async exportSession(id: string): Promise<SessionExportResult | null> {
@@ -797,10 +830,10 @@ export class DesktopHost {
 		return this.#requiredCore().readEvents(session);
 	}
 
-	async eventsPage(id: string, beforeSeq?: number, limit?: number): Promise<readonly EventRecord[]> {
+	async eventsPage(id: string, beforeSeq?: number, limit?: number): Promise<ConversationEventsPage> {
 		const core = this.#requiredCore();
 		const session = await this.#sessionFor(id);
-		return core.readEventsPage(session, {
+		return core.readConversationEventsPage(session, {
 			...(beforeSeq === undefined ? {} : { beforeSeq }),
 			...(limit === undefined ? {} : { limit }),
 		});
@@ -930,7 +963,25 @@ export class DesktopHost {
 		return this.#withWorkspace(() => this.#send(input));
 	}
 
-	async #send(input: ChatSendInput): Promise<ChatSendResult> {
+	replaceUserMessage(input: ChatReplaceUserMessageInput): Promise<void> {
+		// 工作区队列只等到回合启动；IPC 则等到替换消息落盘，不等模型回复。
+		return new Promise<void>((resolve, reject) => {
+			void this.#withWorkspace(async () => {
+				const entry = await this.#prepareChatEntry(input);
+				if (this.#hasPendingWork(entry.sessionId)) throw new DesktopSessionBusyError();
+				await this.#startRun(entry, {
+					inputSeq: input.inputSeq,
+					onCommit: () => {
+						for (const id of input.imageIds ?? []) this.#preparedImages.delete(id);
+						resolve();
+					},
+					onReject: reject,
+				});
+			}).catch(reject);
+		});
+	}
+
+	async #prepareChatEntry(input: ChatSendInput): Promise<QueuedEntry> {
 		const session = this.#requireCurrent();
 		if (input.sessionId !== session.meta.id) throw new Error("The active session changed; send again");
 		if (this.#mutatingSessions.has(session.meta.id)) throw new Error("Session is being updated; try again shortly");
@@ -947,9 +998,9 @@ export class DesktopHost {
 		const images = imageIds.map((id) => {
 			const entry = this.#preparedImages.get(id);
 			if (entry === undefined) throw new Error("An attached image has expired; attach it again");
-			return entry.image;
+			return { id: randomUUID(), image: entry.image };
 		});
-		const totalBytes = images.reduce((sum, image) => sum + Buffer.byteLength(image.data, "base64"), 0);
+		const totalBytes = images.reduce((sum, image) => sum + Buffer.byteLength(image.image.data, "base64"), 0);
 		if (images.length > MAX_IMAGES_PER_REQUEST) {
 			throw new Error(`Too many images: ${images.length}; the maximum per message is ${MAX_IMAGES_PER_REQUEST}`);
 		}
@@ -959,20 +1010,26 @@ export class DesktopHost {
 			);
 		}
 
-		if (this.#mutatingSessions.has(session.meta.id)) throw new Error("Session is being updated; try again shortly");
-		const entry: QueuedEntry = { id: randomUUID(), sessionId: session.meta.id, text, images };
+		return { id: randomUUID(), sessionId: session.meta.id, text, images };
+	}
+
+	async #send(input: ChatSendInput): Promise<ChatSendResult> {
+		const entry = await this.#prepareChatEntry(input);
+		const { sessionId } = entry;
 		// 会话是并发的最小单位：同会话排队串行，不同会话立即并行启动
-		if (this.#mutatingSessions.has(session.meta.id)) throw new Error("Session is being updated; try again shortly");
-		const queued = this.#runs.has(session.meta.id) || this.#starting.has(session.meta.id);
+		if (this.#mutatingSessions.has(sessionId)) throw new Error("Session is being updated; try again shortly");
+		const queued = this.#runs.has(sessionId) || this.#starting.has(sessionId);
 		if (queued) {
-			const entries = this.#queues.get(session.meta.id) ?? [];
-			if (entries.length >= MAX_QUEUE) throw new Error(`Queue is full (${MAX_QUEUE})`);
+			const entries = this.#queues.get(sessionId) ?? [];
+			if (entries.length + (this.#injectedQueues.get(sessionId)?.length ?? 0) >= MAX_QUEUE) {
+				throw new Error(`Queue is full (${MAX_QUEUE})`);
+			}
 			this.#enqueueQueue(entry);
-			this.#pushQueue(session.meta.id);
+			this.#pushQueue(sessionId);
 		} else {
 			await this.#startRun(entry);
 		}
-		for (const id of imageIds) this.#preparedImages.delete(id);
+		for (const id of input.imageIds ?? []) this.#preparedImages.delete(id);
 		return { queued };
 	}
 
@@ -1013,16 +1070,136 @@ export class DesktopHost {
 		return {
 			sessionId: id,
 			live: this.#liveState(id),
-			queued: (this.#queues.get(id) ?? []).map(toQueuedMessage),
+			queued: this.#queueSnapshot(id),
 		};
 	}
 
 	clearQueue(): void {
 		// 队列按会话隔离；清空只影响当前会话，后台会话的排队消息不能被顺手丢弃。
-		const sessionId = this.#current?.meta.id;
-		if (sessionId === undefined) return;
-		this.#queues.delete(sessionId);
+		const session = this.#current;
+		if (session === undefined) return;
+		if (this.#readOnlyIds.has(session.meta.id)) {
+			throw new Error("Session is read-only: it is open in another window");
+		}
+		this.#queues.delete(session.meta.id);
+		this.#pushQueue(session.meta.id);
+	}
+
+	queueItem(sessionId: string, id: string): QueueMessageEditContent {
+		this.#requireQueueSession(sessionId);
+		const entry = this.#findQueuedEntry(sessionId, id);
+		return {
+			id: entry.id,
+			text: entry.text,
+			images: entry.images.map(({ id: imageId, image }) => ({
+				...toQueuedImage(imageId, image),
+				dataUrl: `data:${image.mediaType};base64,${image.data}`,
+			})),
+		};
+	}
+
+	editQueueItem(input: QueueMessageEditInput): void {
+		this.#requireQueueSession(input.sessionId);
+		const entries = this.#queues.get(input.sessionId) ?? [];
+		const index = entries.findIndex((entry) => entry.id === input.id);
+		if (index < 0) throw new Error("Queued message is no longer editable");
+		const existing = entries[index]!;
+		if (input.text.trim().length === 0 && input.images.length === 0) throw new Error("Message is empty");
+		if (input.images.length > MAX_IMAGES_PER_REQUEST) {
+			throw new Error(`Too many images: ${input.images.length}; the maximum is ${MAX_IMAGES_PER_REQUEST}`);
+		}
+		this.#prunePreparedImages();
+		const used = new Set<string>();
+		const images = input.images.map((reference): QueuedAttachment => {
+			if (used.has(`${reference.type}:${reference.id}`)) throw new Error("Duplicate image in queued message");
+			used.add(`${reference.type}:${reference.id}`);
+			if (reference.type === "existing") {
+				const attachment = existing.images.find((image) => image.id === reference.id);
+				if (attachment === undefined) throw new Error("Queued image is no longer available");
+				return attachment;
+			}
+			const prepared = this.#preparedImages.get(reference.id);
+			if (prepared === undefined) throw new Error("An attached image has expired; attach it again");
+			return { id: randomUUID(), image: prepared.image };
+		});
+		const totalBytes = images.reduce((sum, attachment) => sum + Buffer.byteLength(attachment.image.data, "base64"), 0);
+		if (totalBytes > MAX_IMAGE_BYTES_PER_REQUEST) {
+			throw new Error(
+				`Images total ${formatImageBytes(totalBytes)}; the maximum is ${formatImageBytes(MAX_IMAGE_BYTES_PER_REQUEST)}`,
+			);
+		}
+		const updated = [...entries];
+		updated[index] = { ...existing, text: input.text.trim(), images };
+		this.#queues.set(input.sessionId, updated);
+		this.#pushQueue(input.sessionId);
+	}
+
+	deleteQueueItem(sessionId: string, id: string): void {
+		this.#requireQueueSession(sessionId);
+		const entries = this.#queues.get(sessionId) ?? [];
+		const index = entries.findIndex((entry) => entry.id === id);
+		if (index < 0) throw new Error("Queued message is no longer deletable");
+		entries.splice(index, 1);
+		if (entries.length === 0) this.#queues.delete(sessionId);
 		this.#pushQueue(sessionId);
+	}
+
+	reorderQueue(sessionId: string, ids: readonly string[]): void {
+		this.#requireQueueSession(sessionId);
+		const entries = this.#queues.get(sessionId) ?? [];
+		if (ids.length !== entries.length || new Set(ids).size !== ids.length) throw new Error("Invalid queue order");
+		const byId = new Map(entries.map((entry) => [entry.id, entry]));
+		const reordered = ids.map((id) => {
+			const entry = byId.get(id);
+			if (entry === undefined) throw new Error("Invalid queue order");
+			return entry;
+		});
+		if (reordered.length === 0) this.#queues.delete(sessionId);
+		else this.#queues.set(sessionId, reordered);
+		this.#pushQueue(sessionId);
+	}
+
+	async sendQueueItemNow(sessionId: string, id: string): Promise<QueueSendNowResult> {
+		this.#requireQueueSession(sessionId);
+		const entries = this.#queues.get(sessionId) ?? [];
+		const index = entries.findIndex((entry) => entry.id === id);
+		if (index < 0) throw new Error("Queued message is no longer available");
+		const entry = entries[index]!;
+		const running = this.#runs.has(sessionId);
+		if (running) {
+			const accepted = this.#requiredCore().enqueueSessionInput(sessionId, {
+				id: entry.id,
+				text: entry.text,
+				images: entry.images.map(({ image }) => image),
+			});
+			if (accepted) {
+				entries.splice(index, 1);
+				const injected = this.#injectedQueues.get(sessionId) ?? [];
+				injected.push(entry);
+				this.#injectedQueues.set(sessionId, injected);
+				if (entries.length === 0) this.#queues.delete(sessionId);
+				this.#pushQueue(sessionId);
+				return { state: "inserted" };
+			}
+		}
+		if (this.#starting.has(sessionId) || running) {
+			entries.splice(index, 1);
+			entries.unshift(entry);
+			this.#queues.set(sessionId, entries);
+			this.#pushQueue(sessionId);
+			return { state: "queued" };
+		}
+		entries.splice(index, 1);
+		if (entries.length === 0) this.#queues.delete(sessionId);
+		this.#pushQueue(sessionId);
+		try {
+			await this.#startRun(entry);
+			return { state: "started" };
+		} catch (error) {
+			this.#queues.set(sessionId, [entry, ...(this.#queues.get(sessionId) ?? [])]);
+			this.#pushQueue(sessionId);
+			throw error;
+		}
 	}
 
 	respondApproval(id: string, decision: ApprovalDecision): void {
@@ -1063,7 +1240,20 @@ export class DesktopHost {
 	}
 
 	async updateSettings(patch: SettingsPatch): Promise<SettingsSnapshot> {
-		const snapshot = await this.#requiredCore().updateSettings(patch);
+		const core = this.#requiredCore();
+		// 设置补丁也能改默认模型（草稿期选择走这里）；写前按注册表校验，避免写入幽灵引用。
+		if (patch.provider !== undefined || patch.model !== undefined) {
+			if (patch.provider === undefined || patch.model === undefined) {
+				throw new Error("provider and model must be updated together");
+			}
+			const catalog = await core.listModels(this.#projectRoot ?? "");
+			const provider = catalog.providers.find((entry) => entry.name === patch.provider);
+			if (provider === undefined) throw new Error(`Unknown provider: ${patch.provider}`);
+			if (!provider.models.some((entry) => entry.id === patch.model)) {
+				throw new Error(`Unknown model: ${patch.provider}/${patch.model}`);
+			}
+		}
+		const snapshot = await core.updateSettings(patch);
 		this.#languageChoice = snapshot.config.ui.language;
 		await this.#refreshCatalog();
 		await this.#pushViewIfCurrent(this.#current?.meta.id);
@@ -1126,8 +1316,11 @@ export class DesktopHost {
 			throw new Error(`Unknown model: ${provider}/${model}`);
 		}
 		const previous = await core.getSelectedModel(session);
-		// 只改当前会话的进程内选择；不动全局默认，避免一个会话的切换扩散到所有会话。
 		await core.selectModel(session, provider, model);
+		// 同步写回全局默认：重启或新建任务都从这次选择开始；已有会话的会话级选择不受影响。
+		if (await this.#saveDefault(session.meta.id, core.setDefaultModel(provider, model))) {
+			await this.#pushSettings();
+		}
 		const next = { provider, model };
 		const changed = previous === undefined || previous.provider !== provider || previous.model !== model;
 		if (changed) {
@@ -1159,9 +1352,44 @@ export class DesktopHost {
 	async selectEffort(effort: ReasoningEffort): Promise<void> {
 		const core = this.#requiredCore();
 		const session = this.#requireCurrent();
-		// 同 selectModel：推理强度仅覆盖当前会话，全局默认由配置文件/设置管理。
 		core.selectEffort(session, effort);
+		// 同 selectModel：选择同时成为全局默认，重启后新任务沿用；已有会话仍是各自的选择。
+		if (await this.#saveDefault(session.meta.id, core.setDefaultEffort(effort))) {
+			await this.#pushSettings();
+		}
 		await this.#pushViewIfCurrent(session.meta.id);
+	}
+
+	/**
+	 * 写回全局默认失败只提示、不抛出：选择已经在本会话生效，配置写不进去不该把切换回滚成失败。
+	 * @param sessionId 提示落点会话。
+	 * @param operation 配置写回任务。
+	 * @returns 是否写回成功；成功后调用方刷新 renderer 的设置快照。
+	 */
+	async #saveDefault(sessionId: string, operation: Promise<void>): Promise<boolean> {
+		try {
+			await operation;
+			return true;
+		} catch (error) {
+			const detail = messageOf(error);
+			this.#inlineNotice(
+				sessionId,
+				"warn",
+				this.#errorLocale() === "en"
+					? `Could not save the default model settings: ${detail}`
+					: `无法保存默认模型设置：${detail}`,
+			);
+			return false;
+		}
+	}
+
+	/** 推送最新设置快照：会话切换写回默认后，草稿默认值/设置页不能继续用旧配置。 */
+	async #pushSettings(): Promise<void> {
+		try {
+			this.#push({ type: "settings", settings: await this.#requiredCore().getSettings() });
+		} catch (error) {
+			console.warn(`[moros] Could not refresh settings: ${messageOf(error)}`);
+		}
 	}
 
 	async selectApproval(mode: ApprovalMode): Promise<void> {
@@ -1488,6 +1716,46 @@ export class DesktopHost {
 		this.#queues.set(entry.sessionId, entries);
 	}
 
+	#queueSnapshot(sessionId: string): QueuedMessage[] {
+		const injected = this.#injectedQueues.get(sessionId) ?? [];
+		const queued = this.#queues.get(sessionId) ?? [];
+		return [
+			...injected.map((entry) => toQueuedMessage(entry, "sending")),
+			...queued.map((entry) => toQueuedMessage(entry, "queued")),
+		];
+	}
+
+	#requireQueueSession(sessionId: string): Session {
+		const session = this.#requireCurrent();
+		if (session.meta.id !== sessionId) throw new Error("The active session changed; try again");
+		if (this.#readOnlyIds.has(sessionId)) throw new Error("Session is read-only: it is open in another window");
+		return session;
+	}
+
+	#findQueuedEntry(sessionId: string, id: string): QueuedEntry {
+		const entry = this.#queues.get(sessionId)?.find((candidate) => candidate.id === id);
+		if (entry === undefined) throw new Error("Queued message is no longer available");
+		return entry;
+	}
+
+	#consumeInjectedInput(sessionId: string, id: string): void {
+		const entries = this.#injectedQueues.get(sessionId);
+		if (entries === undefined) return;
+		const remaining = entries.filter((entry) => entry.id !== id);
+		if (remaining.length === 0) this.#injectedQueues.delete(sessionId);
+		else this.#injectedQueues.set(sessionId, remaining);
+		this.#pushQueue(sessionId);
+	}
+
+	#restoreInjectedInputs(sessionId: string): void {
+		const injected = this.#injectedQueues.get(sessionId);
+		if (injected === undefined || injected.length === 0) return;
+		this.#injectedQueues.delete(sessionId);
+		const queued = this.#queues.get(sessionId) ?? [];
+		this.#queues.set(sessionId, [...injected, ...queued]);
+		this.#pushQueue(sessionId);
+	}
+
 	#takeQueue(sessionId: string): QueuedEntry | undefined {
 		const entries = this.#queues.get(sessionId);
 		const next = entries?.shift();
@@ -1616,6 +1884,8 @@ export class DesktopHost {
 		this.#catalog = models;
 		const skills = await core.listSkills(root).catch(() => []);
 		const mcp = core.mcpStatus(root);
+		const summary = await core.getConfigSummary(root).catch(() => undefined);
+		const config = toProjectConfigView(summary);
 		const session = current === undefined ? undefined : await this.#buildView(current);
 		const target: WorkspaceTarget =
 			normalizeProjectRoot(root) === normalizeProjectRoot(this.#taskRoot)
@@ -1627,6 +1897,7 @@ export class DesktopHost {
 			target,
 			recentProjects: this.#recentProjects(),
 			trust,
+			config,
 			models,
 			skills,
 			mcp,
@@ -1770,6 +2041,7 @@ export class DesktopHost {
 		this.#streams.clear();
 		this.#live.clear();
 		this.#queues.clear();
+		this.#injectedQueues.clear();
 		this.#runs.clear();
 		this.#runPromises.clear();
 		this.#starting.clear();
@@ -1805,8 +2077,11 @@ export class DesktopHost {
 		});
 	}
 
-	async #startRun(entry: QueuedEntry): Promise<void> {
-		if (this.#disposed) return;
+	async #startRun(entry: QueuedEntry, replacement?: ReplacementCommit): Promise<void> {
+		if (this.#disposed) {
+			if (replacement !== undefined) throw new Error("Desktop host is closed");
+			return;
+		}
 		const sessionId = entry.sessionId;
 		this.#starting.add(sessionId);
 		try {
@@ -1846,24 +2121,41 @@ export class DesktopHost {
 			});
 			this.#push({ type: "run", sessionId: session.meta.id, runId, state: "running" });
 			this.#pushQueue(session.meta.id);
-			this.#runPromises.set(session.meta.id, this.#run(entry, session, runId, controller));
+			this.#runPromises.set(session.meta.id, this.#run(entry, session, runId, controller, replacement));
 		} finally {
 			this.#starting.delete(sessionId);
 		}
 	}
 
-	async #run(entry: QueuedEntry, session: Session, runId: string, controller: AbortController): Promise<void> {
+	async #run(
+		entry: QueuedEntry,
+		session: Session,
+		runId: string,
+		controller: AbortController,
+		replacement?: ReplacementCommit,
+	): Promise<void> {
 		const core = this.#requiredCore();
 		const sessionId = session.meta.id;
 		const live = this.#liveFor(sessionId);
 		// 内部任务工作区的会话不向模型披露路径；项目会话照常注入 ## Workspace
 		const isTaskSession = normalizeProjectRoot(session.meta.projectRoot) === normalizeProjectRoot(this.#taskRoot);
-		let outcome: "ok" | "aborted" | "error" = "ok";
+		let outcome: "ok" | "aborted" | "error" | "rejected" = "ok";
+		let committed = false;
 		try {
 			await core.runSession(session, entry.text, {
 				signal: controller.signal,
 				...(isTaskSession ? { internalWorkspace: true } : {}),
-				...(entry.images.length > 0 ? { images: entry.images } : {}),
+				...(entry.images.length > 0 ? { images: entry.images.map(({ image }) => image) } : {}),
+				...(replacement === undefined
+					? {}
+					: {
+							replacesInputSeq: replacement.inputSeq,
+							onInputCommitted: () => {
+								committed = true;
+								replacement.onCommit();
+							},
+						}),
+				onInputConsumed: (inputId) => this.#consumeInjectedInput(sessionId, inputId),
 				onText: (delta) => {
 					live.text += delta;
 					this.#enqueueStream({
@@ -1913,9 +2205,14 @@ export class DesktopHost {
 					});
 				},
 			});
+			if (replacement !== undefined && !committed) throw new Error("The edited message was not saved");
 		} catch (error) {
 			const aborted = controller.signal.aborted || isAbortError(error);
-			if (aborted) {
+			if (replacement !== undefined && !committed) {
+				// 还没替换历史，只向输入框报错，保留编辑草稿和待发送图片。
+				replacement.onReject(error);
+				outcome = "rejected";
+			} else if (aborted) {
 				outcome = "aborted";
 			} else {
 				outcome = "error";
@@ -1930,6 +2227,7 @@ export class DesktopHost {
 			}
 		} finally {
 			this.#flushSessionStreams(sessionId);
+			this.#restoreInjectedInputs(sessionId);
 			if (this.#runs.get(sessionId)?.runId === runId) this.#runs.delete(sessionId);
 			this.#runPromises.delete(sessionId);
 			live.running = false;
@@ -1948,7 +2246,7 @@ export class DesktopHost {
 			if (outcome !== "error") {
 				this.#push({ type: "run", sessionId, runId, state: "idle" });
 			}
-			await this.#notifyRunFinished(sessionId, outcome === "error");
+			if (outcome !== "rejected") await this.#notifyRunFinished(sessionId, outcome === "error");
 			void this.#drainQueue(sessionId);
 		}
 	}
@@ -2121,11 +2419,16 @@ export class DesktopHost {
 
 	async #buildView(session: Session): Promise<SessionView> {
 		const core = this.#requiredCore();
-		const loaded = await core.loadConfig(this.#requiredProject());
+		// 用 getConfigSummary 而不是 loadConfig：前者走工作区信任门控，未信任时 project.toml
+		// 不参与合并，视图展示的模型/档位/审批与实际运行口径一致。
+		const summary = await core.getConfigSummary(this.#requiredProject());
 		const [selected, metrics] = await Promise.all([core.getSelectedModel(session), core.getSessionMetrics(session)]);
 		const fallback = this.#catalog.selected;
-		const configuredProvider = loaded.config.provider;
-		const configuredModel = loaded.config.model;
+		const configuredProvider = typeof summary.provider === "string" ? summary.provider : undefined;
+		const configuredModel = typeof summary.model === "string" ? summary.model : undefined;
+		const configuredEffort =
+			typeof summary.reasoningEffort === "string" ? (summary.reasoningEffort as ReasoningEffort) : "off";
+		const configuredApproval = typeof summary.approval === "string" ? (summary.approval as ApprovalMode) : "ask";
 		const model =
 			selected ??
 			fallback ??
@@ -2140,12 +2443,12 @@ export class DesktopHost {
 			readOnly: this.#readOnlyIds.has(session.meta.id),
 			running: this.#runs.has(session.meta.id),
 			...(model === undefined ? {} : { model }),
-			effort: core.getSelectedEffort(session) ?? loaded.config.reasoningEffort,
-			approval: core.getSelectedApproval(session) ?? loaded.config.approval,
+			effort: core.getSelectedEffort(session) ?? configuredEffort,
+			approval: core.getSelectedApproval(session) ?? configuredApproval,
 			plan: core.isSessionPlan(session),
 			metrics,
 			live: this.#liveState(session.meta.id),
-			queued: (this.#queues.get(session.meta.id) ?? []).length,
+			queued: this.#queueSnapshot(session.meta.id).length,
 		};
 	}
 
@@ -2258,11 +2561,7 @@ export class DesktopHost {
 	}
 
 	#pushQueue(sessionId: string): void {
-		this.#push({
-			type: "queue",
-			sessionId,
-			items: (this.#queues.get(sessionId) ?? []).map(toQueuedMessage),
-		});
+		this.#push({ type: "queue", sessionId, items: this.#queueSnapshot(sessionId) });
 	}
 
 	#rememberImage(image: SessionImageInput): PreparedImage {
@@ -2407,8 +2706,30 @@ function systemPrefersChinese(): boolean {
 	return Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith("zh");
 }
 
-function toQueuedMessage(entry: QueuedEntry): QueuedMessage {
-	return { id: entry.id, text: entry.text, imageCount: entry.images.length };
+function toQueuedImage(id: string, image: SessionImageInput): QueuedImage {
+	return {
+		id,
+		mediaType: image.mediaType,
+		width: image.width,
+		height: image.height,
+		bytes: Buffer.byteLength(image.data, "base64"),
+	};
+}
+
+/** 把配置摘要转成工作区默认配置视图；缺省/非法值回落到 off/ask。 */
+function toProjectConfigView(summary: Record<string, unknown> | undefined): ProjectConfigView {
+	return {
+		...(typeof summary?.provider === "string" && summary.provider.length > 0 ? { provider: summary.provider } : {}),
+		...(typeof summary?.model === "string" && summary.model.length > 0 ? { model: summary.model } : {}),
+		reasoningEffort:
+			typeof summary?.reasoningEffort === "string" ? (summary.reasoningEffort as ReasoningEffort) : "off",
+		approval: typeof summary?.approval === "string" ? (summary.approval as ApprovalMode) : "ask",
+	};
+}
+
+function toQueuedMessage(entry: QueuedEntry, state: QueuedMessage["state"]): QueuedMessage {
+	const images = entry.images.map(({ id, image }) => toQueuedImage(id, image));
+	return { id: entry.id, text: entry.text, imageCount: images.length, images, state };
 }
 
 function toApprovalCard(request: ApprovalRequest, sessionId: string): ApprovalCard {

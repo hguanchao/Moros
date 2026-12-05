@@ -127,17 +127,40 @@ describe("ToolPipeline 审批闸门", () => {
 		expect(result.content).toContain("denylist");
 	});
 
-	it.each(['rm -rf "/"', "rm -rf '/'", "rm -rf / --no-preserve-root", "rm -rf \\\n/"])(
-		"yolo 档硬拦 denylist 的等价写法：%s",
-		async (command) => {
-			const pipeline = createPipeline("yolo", async () => "allow");
+	it.each([
+		'rm -rf "/"',
+		"rm -rf '/'",
+		"rm -rf / --no-preserve-root",
+		"rm -rf \\\n/",
+		"FOO=1 rm -rf /",
+		"sudo rm -rf /",
+		"sudo -u root rm -rf /",
+		"env A=1 rm -rf /",
+		"xargs rm -rf /",
+		"timeout 5 rm -rf /",
+		'bash -c "rm -rf /"',
+		'bash -lc "rm -rf /"',
+	])("yolo 档硬拦 denylist 的等价写法：%s", async (command) => {
+		const pipeline = createPipeline("yolo", async () => "allow");
 
-			const result = await pipeline.run("bash", { command }, "turn-yolo-denylist-quoted");
+		const result = await pipeline.run("bash", { command }, "turn-yolo-denylist-quoted");
 
-			expect(result.isError).toBe(true);
-			expect(result.content).toContain("denylist");
-		},
-	);
+		expect(result.isError).toBe(true);
+		expect(result.content).toContain("denylist");
+	});
+
+	it("denylist 不误伤仅在参数里提到危险命令的内联脚本", async () => {
+		const pipeline = createPipeline("yolo", async () => "allow");
+
+		const result = await pipeline.run(
+			"bash",
+			{ command: 'bash -c "echo rm -rf /"' },
+			"turn-yolo-denylist-benign-payload",
+		);
+
+		expect(result.isError).toBeFalsy();
+		expect(result.content).not.toContain("denylist");
+	});
 
 	it("denylist 不误伤工作区内的普通删除", async () => {
 		const pipeline = createPipeline("yolo", async () => "allow");

@@ -65,7 +65,12 @@ export const EventSchema = z.discriminatedUnion("type", [
 	EventBaseSchema.extend({ type: z.literal("session.archived"), payload: z.object({ archived: z.boolean() }) }),
 	EventBaseSchema.extend({
 		type: z.literal("user.input"),
-		payload: z.object({ text: z.string(), images: z.array(UserInputImageSchema).optional() }),
+		payload: z.object({
+			text: z.string(),
+			images: z.array(UserInputImageSchema).optional(),
+			/** 被替换的当前用户输入在原始事件流中的 seq。 */
+			replacesInputSeq: z.number().int().positive().optional(),
+		}),
 	}),
 	EventBaseSchema.extend({
 		type: z.literal("llm.request"),
@@ -178,6 +183,13 @@ export const EventSchema = z.discriminatedUnion("type", [
 		payload: z.object({ reason: z.enum(["user", "circuit-break", "turn-limit"]) }),
 	}),
 	EventBaseSchema.extend({
+		type: z.literal("compaction.start"),
+		payload: z.object({
+			/** 压缩前的消息条数，便于在轨迹里对照压缩掉了多少。 */
+			messageCount: z.number().int().nonnegative(),
+		}),
+	}),
+	EventBaseSchema.extend({
 		type: z.literal("compaction.done"),
 		payload: z.object({
 			fromSeq: z.number().int().nonnegative(),
@@ -238,6 +250,7 @@ export const EVENT_TYPES = [
 	"rollback.done",
 	"breakpoint.paused",
 	"breakpoint.resumed",
+	"compaction.start",
 	"compaction.done",
 	"subagent.started",
 	"subagent.finished",

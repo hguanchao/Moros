@@ -71,6 +71,10 @@
 	text-align: center;
 }
 
+.conv-search-hint.text-help {
+	color: var(--text-help);
+}
+
 .conv-search-results {
 	display: flex;
 	flex-direction: column;
@@ -216,9 +220,6 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	/* 中文标签墨迹重心偏高，与图标/关闭钮同排时视觉偏上；统一光学补偿。 */
-	position: relative;
-	top: var(--optical-offset);
 }
 
 .conv-wb-tab-close,
@@ -278,12 +279,6 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 .conv-wb-action-row > svg {
 	flex: none;
 	color: var(--text-dim);
-}
-
-.conv-wb-action-row > span {
-	/* 中文标签与图标同排时墨迹视觉偏上；统一光学补偿。 */
-	position: relative;
-	top: var(--optical-offset);
 }
 
 .conv-wb-action-row:hover:not(:disabled) {
@@ -422,6 +417,11 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	justify-content: flex-end;
 }
 
+/* 错误提示铺满助手栏；为绝对定位的用户操作按钮预留高度，避免覆盖提示。 */
+.user-message:has(+ .assistant-column .notice-error) {
+	margin-bottom: 20px;
+}
+
 /* 用户消息悬停操作：浮在气泡右下外侧，落在下方内容的右侧空白处，不遮挡文字、不占位。 */
 .user-message-actions {
 	position: absolute;
@@ -492,6 +492,12 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	gap: 8px;
 }
 
+/* 流式正文按正文列缩进：与最终答案（.assistant-column > .prose）同一竖线。
+   行尾三点已并入运行状态行（.turn-hint），这里不再单独缩进 */
+.live-block > .prose {
+	padding-left: 7px;
+}
+
 .chat-loading {
 	position: absolute;
 	inset: 50px 0 0;
@@ -535,7 +541,7 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 
 .project-create-dialog .project-create-desc {
 	margin: 0 0 16px;
-	color: var(--text-secondary);
+	color: var(--text-help);
 	font-size: var(--text-ui);
 }
 
@@ -553,12 +559,13 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	color: var(--danger);
 }
 
-/* 回合运行中且尚无流式输出时的轻量占位（正在推理） */
+/* 回合运行中且尚无流式输出时的轻量占位（正在思考） */
 .turn-hint {
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	padding: 4px 0;
+	/* 与上方步骤行的图标列对齐：行首缩进 7px，和 .thinking-head / .tool-group-head 一致 */
+	padding: 4px 0 4px 7px;
 	color: var(--text-faint);
 	font-size: var(--text-small);
 }
@@ -613,9 +620,6 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	font-size: var(--text-micro);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
-	/* 与 24px 图标按钮同排，11px 中文/数字墨迹偏高；统一光学补偿。 */
-	position: relative;
-	top: var(--optical-offset);
 }
 
 /* 会话变更摘要条：对话区顶部的净改动统计 + 双粒度撤销 */
@@ -707,13 +711,17 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	margin-left: auto;
 }
 
+/* 展开区的贴边负边距挂在折叠外壳上：内层被 overflow 裁切，放在外壳才能撑到卡片边缘 */
+.turn-changes-collapse {
+	margin: 2px -8px -3px;
+}
+
 .turn-changes-body {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
 	/* 内容区固定浅灰背景，标题区保持卡片原背景不变 */
 	background: #f5f5f5;
-	margin: 2px -8px -3px;
 	padding: 5px 8px;
 	border-radius: 0 0 var(--r-md) var(--r-md);
 }
@@ -737,7 +745,9 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	text-align: left;
 }
 
-.turn-change-file-head:hover {
+/* 悬停与展开同规则：展开后鼠标移出仍保持高亮。 */
+.turn-change-file-head:hover,
+.turn-change-file.is-expanded .turn-change-file-head {
 	background: var(--fill-hover);
 	color: var(--text-primary);
 }

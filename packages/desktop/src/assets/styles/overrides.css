@@ -44,6 +44,11 @@
 	white-space: nowrap;
 }
 
+.changes-page .page-subtitle,
+.trace-page .page-subtitle {
+	color: var(--text-help);
+}
+
 .page-actions .ghost-button,
 .page-actions .danger-button {
 	height: 28px;

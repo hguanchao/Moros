@@ -181,6 +181,8 @@ export function mapCoreEvent(event: EventRecord, state: CoreEventStreamState): r
 			return [notice(`Paused: ${event.payload.reason}`)];
 		case "breakpoint.resumed":
 			return [notice(`Resumed: ${event.payload.reason}`)];
+		case "compaction.start":
+			return [notice(`Compacting context · ${event.payload.messageCount} messages`, { phase: "compaction" })];
 		case "compaction.done":
 			return [
 				notice(

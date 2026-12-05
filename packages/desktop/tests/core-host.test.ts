@@ -428,6 +428,46 @@ describe("DesktopHost explicit session ownership", () => {
 		await input.core.releaseSessionLease(first.session.meta.id);
 	});
 
+	it("通用分叉仍支持指定截止事件并保留原会话", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		const initial = await host.initialize();
+		const source = await input.core.createSession(initial.taskRoot, { title: "source" });
+		const first = await source.append({ type: "user.input", payload: { text: "earlier" } });
+		const edited = await source.append({ type: "user.input", payload: { text: "original" } });
+		await source.append({ type: "error", payload: { kind: "llm", message: "later reply", recoverable: true } });
+		await host.activateSession(source.meta.id);
+
+		const forked = await host.forkSession(source.meta.id, edited.seq - 1);
+		const { events: sourceEvents } = await host.eventsPage(source.meta.id);
+		const { events: forkEvents } = await host.eventsPage(forked.meta.id);
+
+		expect(forked.meta.forkedFrom).toBe(source.meta.id);
+		expect(sourceEvents.filter((event) => event.type === "user.input").map((event) => event.payload.text)).toEqual([
+			"earlier",
+			"original",
+		]);
+		expect(forkEvents.filter((event) => event.type === "user.input").map((event) => event.payload.text)).toEqual([
+			"earlier",
+		]);
+		expect(first.seq).toBe(2);
+		expect((await host.projectSnapshot()).session?.meta.id).toBe(forked.meta.id);
+	});
+
+	it("分叉期间发起的会话切换不会被分叉激活覆盖", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		const { taskRoot } = await host.initialize();
+		const source = await savedSession(input.core, taskRoot, "source");
+		const next = await savedSession(input.core, taskRoot, "next");
+		await host.activateSession(source.meta.id);
+
+		const [forked] = await Promise.all([host.forkSession(source.meta.id), host.activateSession(next.meta.id)]);
+
+		expect(forked.meta.forkedFrom).toBe(source.meta.id);
+		expect((await host.projectSnapshot()).session?.meta.id).toBe(next.meta.id);
+	});
+
 	it("跨 tasks/project 激活返回正确上下文，其他会话操作仍拒绝跨根及防串消息", async () => {
 		const input = await fixture();
 		const root = await projectDirectory(input, "project");
@@ -583,6 +623,114 @@ describe("DesktopHost explicit session ownership", () => {
 		expect(settings.config.provider).toBeUndefined();
 		expect(settings.config.reasoningEffort).toBe("off");
 		expect(settings.config.approval).toBe("ask");
+	});
+
+	it("切换模型与推理强度写回全局默认，重开宿主后新任务沿用", async () => {
+		const input = await fixture();
+		await input.core.upsertProvider("fixture", {
+			api: "chat-completions",
+			baseUrl: "https://example.invalid/v1",
+			models: [
+				{ id: "first", maxTokens: 1024, contextWindow: 8192, reasoning: true, input: ["text"] },
+				{ id: "second", maxTokens: 1024, contextWindow: 8192, reasoning: true, input: ["text"] },
+			],
+		});
+		const { host, messages } = await openHost(input);
+		await host.initialize();
+		await host.createSession({ target: { kind: "tasks" } });
+
+		await host.selectModel("fixture", "second");
+		await host.selectEffort("high");
+
+		const configText = await readFile(join(input.homeDir, ".moros", "config.toml"), "utf8");
+		expect(configText).toContain('provider = "fixture"');
+		expect(configText).toContain('model = "second"');
+		expect(configText).toContain('reasoning_effort = "high"');
+		// 写回后必须把新设置快照推给 renderer，否则草稿默认值仍是旧配置。
+		expect(messages.filter((message) => message.type === "settings").at(-1)).toMatchObject({
+			type: "settings",
+			settings: { config: { provider: "fixture", model: "second", reasoningEffort: "high" } },
+		});
+
+		// 重开宿主后的首个新任务从这份默认开始。
+		await host.dispose();
+		const { host: reopened } = await openHost(input);
+		await reopened.initialize();
+		const context = await reopened.createSession({ target: { kind: "tasks" } });
+		expect(context.session).toMatchObject({ model: { provider: "fixture", model: "second" }, effort: "high" });
+	});
+
+	it("设置补丁写默认模型时按注册表校验，拒绝幽灵引用", async () => {
+		const input = await fixture();
+		await input.core.upsertProvider("fixture", {
+			api: "chat-completions",
+			baseUrl: "https://example.invalid/v1",
+			models: [{ id: "sample", maxTokens: 1024, reasoning: true, input: ["text"] }],
+		});
+		const { host } = await openHost(input);
+		await host.initialize();
+
+		await expect(host.updateSettings({ provider: "fixture", model: "missing" })).rejects.toThrow("Unknown model");
+		await expect(host.updateSettings({ provider: "missing", model: "sample" })).rejects.toThrow("Unknown provider");
+		await expect(host.updateSettings({ provider: "fixture" })).rejects.toThrow("provider and model");
+		expect((await host.settings()).config.provider).toBeUndefined();
+
+		const next = await host.updateSettings({ provider: "fixture", model: "sample" });
+		expect(next.config).toMatchObject({ provider: "fixture", model: "sample" });
+	});
+
+	it("删除默认供应商后清空失效的默认模型与会话覆盖", async () => {
+		const input = await fixture();
+		await input.core.upsertProvider("fixture", {
+			api: "chat-completions",
+			baseUrl: "https://example.invalid/v1",
+			models: [{ id: "sample", maxTokens: 1024, reasoning: true, input: ["text"] }],
+		});
+		const { host } = await openHost(input);
+		await host.initialize();
+		await host.createSession({ target: { kind: "tasks" } });
+		await host.selectModel("fixture", "sample");
+		expect((await host.settings()).config.provider).toBe("fixture");
+
+		await host.deleteProvider("fixture");
+
+		const settings = await host.settings();
+		expect(settings.config.provider).toBeUndefined();
+		expect(settings.config.model).toBeUndefined();
+		// 会话级覆盖同样失效，视图回落为“未选择”，不再显示幽灵模型。
+		expect((await host.projectSnapshot()).session?.model).toBeUndefined();
+	});
+
+	it("项目快照携带工作区生效的默认配置", async () => {
+		const input = await fixture();
+		await input.core.upsertProvider("fixture", {
+			api: "chat-completions",
+			baseUrl: "https://example.invalid/v1",
+			models: [{ id: "sample", maxTokens: 1024, reasoning: true, input: ["text"] }],
+		});
+		const root = await projectDirectory(input, "project-config");
+		await mkdir(join(root, ".moros"), { recursive: true });
+		await writeFile(
+			join(root, ".moros", "project.toml"),
+			'provider = "fixture"\nmodel = "sample"\nreasoning_effort = "high"\n',
+		);
+		await input.core.acceptWorkspaceTrust(root, true);
+		const { host } = await openHost(input);
+		await host.initialize();
+		await host.prepareWorkspace({ kind: "project", root });
+
+		expect((await host.projectSnapshot()).config).toEqual({
+			provider: "fixture",
+			model: "sample",
+			reasoningEffort: "high",
+			approval: "ask",
+		});
+		expect(await host.workspaceDefaults({ kind: "project", root })).toEqual({
+			provider: "fixture",
+			model: "sample",
+			reasoningEffort: "high",
+			approval: "ask",
+		});
 	});
 
 	it("草稿模型选项失败删除新会话/释放租约，原会话不被顶掉", async () => {
@@ -784,6 +932,121 @@ describe("DesktopHost explicit session ownership", () => {
 	});
 });
 
+describe("DesktopHost historical message replacement", () => {
+	it("替换落盘即确认，不等待模型，当前会话和审计记录保留", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		const { taskRoot } = await host.initialize();
+		const session = await savedSession(input.core, taskRoot, "earlier");
+		const target = await session.append({ type: "user.input", payload: { text: "original" } });
+		const later = await session.append({ type: "user.input", payload: { text: "later" } });
+		const sessionId = session.meta.id;
+		await host.activateSession(sessionId);
+		const image = await host.prepareImageFromBytes(IMAGE_BYTES);
+		const client = ipcClient(host);
+		let commit = (): void => undefined;
+		const beforeCommit = new Promise<void>((resolve) => {
+			commit = resolve;
+		});
+		let finish = (): void => undefined;
+		const beforeReply = new Promise<void>((resolve) => {
+			finish = resolve;
+		});
+		const run = vi.spyOn(Core.prototype, "runSession").mockImplementation(async (current, text, options) => {
+			await beforeCommit;
+			await current.append({
+				type: "user.input",
+				payload: { text: text!, replacesInputSeq: options!.replacesInputSeq! },
+			});
+			options?.onInputCommitted?.();
+			await beforeReply;
+			return RUN_RESULT;
+		});
+		const request = { sessionId, inputSeq: target.seq, text: "revised", imageIds: [image.id] };
+		let accepted = false;
+		const pending = client.request(IPC.chatReplaceUserMessage, request).then((result) => {
+			accepted = result.ok;
+			return result;
+		});
+		try {
+			await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+			expect(accepted).toBe(false);
+			expect((await host.eventsPage(sessionId)).lastSeq).toBe(later.seq);
+			expect(run.mock.calls[0]?.[2]).toMatchObject({
+				replacesInputSeq: target.seq,
+				images: [{ mediaType: "image/gif" }],
+			});
+			expect(await client.request(IPC.chatReplaceUserMessage, request)).toMatchObject({
+				ok: false,
+				error: { code: "session-busy" },
+			});
+			commit();
+			await expect(pending).resolves.toMatchObject({ ok: true });
+			expect(host.liveState(sessionId).live.running).toBe(true);
+			expect((await host.projectSnapshot()).session?.meta.id).toBe(sessionId);
+			expect((await input.core.listSessions(taskRoot)).map((entry) => entry.id)).toEqual([sessionId]);
+			const page = await host.eventsPage(sessionId);
+			expect(page.events.filter((event) => event.type === "user.input").map((event) => event.payload.text)).toEqual([
+				"earlier",
+				"revised",
+			]);
+			expect(page.revisionSeq).toBe(later.seq + 1);
+			expect((await host.replaySession(sessionId)).some((event) => event.seq === target.seq)).toBe(true);
+			expect(messages).toContainEqual({ type: "event", sessionId, event: page.events.at(-1) });
+		} finally {
+			commit();
+			finish();
+			await pending;
+			await vi.waitFor(() =>
+				expect(messages).toContainEqual(expect.objectContaining({ type: "run", sessionId, state: "idle" })),
+			);
+		}
+	});
+
+	it("校验不通过和提交前失败都保留原记录和待发送图片", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		const { taskRoot } = await host.initialize();
+		const source = await savedSession(input.core, taskRoot, "original");
+		const sessionId = source.meta.id;
+		await host.activateSession(sessionId);
+		const original = await host.replaySession(sessionId);
+		const client = ipcClient(host);
+		const message = { sessionId, inputSeq: original.at(-1)!.seq, text: "revised" };
+		const run = vi
+			.spyOn(Core.prototype, "runSession")
+			.mockRejectedValue(new Error("Model does not accept image input"));
+		expect(await client.request(IPC.chatReplaceUserMessage, { ...message, inputSeq: 0 })).toMatchObject({
+			ok: false,
+			error: { code: "invalid-request" },
+		});
+		await expect(host.replaceUserMessage({ ...message, sessionId: "not-active" })).rejects.toThrow(
+			"active session changed",
+		);
+		await expect(host.replaceUserMessage({ ...message, text: " ", imageIds: [] })).rejects.toThrow("Message is empty");
+		await expect(host.replaceUserMessage({ ...message, imageIds: ["expired"] })).rejects.toThrow("expired");
+		expect(run).not.toHaveBeenCalled();
+		const image = await host.prepareImageFromBytes(IMAGE_BYTES);
+		await expect(host.replaceUserMessage({ ...message, imageIds: [image.id] })).rejects.toThrow(
+			"Model does not accept image input",
+		);
+		await vi.waitFor(() =>
+			expect(messages).toContainEqual(expect.objectContaining({ type: "run", sessionId, state: "idle" })),
+		);
+		expect(await host.replaySession(sessionId)).toEqual(original);
+		expect(host.liveState(sessionId).queued).toEqual([]);
+		expect(messages).not.toContainEqual(expect.objectContaining({ type: "run", sessionId, state: "error" }));
+		run.mockResolvedValue(RUN_RESULT);
+		await expect(host.send({ sessionId, text: "normal send", imageIds: [image.id] })).resolves.toEqual({
+			queued: false,
+		});
+		expect(run.mock.calls[1]?.[2]?.images).toHaveLength(1);
+		await vi.waitFor(() =>
+			expect(messages.filter((message) => message.type === "run" && message.state === "idle")).toHaveLength(2),
+		);
+	});
+});
+
 describe("DesktopHost running drafts and prepared images", () => {
 	it("跨根准备不再阻塞运行；picker 不打断运行，同根新会话不会被误清理", async () => {
 		const input = await fixture();
@@ -838,6 +1101,113 @@ describe("DesktopHost running drafts and prepared images", () => {
 		} finally {
 			finishFirst();
 			finishSecond();
+		}
+	});
+
+	it("排队消息支持附件编辑、拖拽顺序、删除和当前运行内立即发送", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		await host.initialize();
+		const context = await host.createSession({ target: { kind: "tasks" } });
+		const sessionId = context.session.meta.id;
+		let finishFirst = (): void => undefined;
+		const firstRun = new Promise<typeof RUN_RESULT>((resolve) => {
+			finishFirst = () => resolve(RUN_RESULT);
+		});
+		const run = vi.spyOn(Core.prototype, "runSession").mockImplementation(async (_session, _text, options) => {
+			if (run.mock.calls.length === 1) {
+				await firstRun;
+				return RUN_RESULT;
+			}
+			return RUN_RESULT;
+		});
+		const image = await host.prepareImageFromBytes(IMAGE_BYTES);
+		const addedImage = await host.prepareImageFromBytes(IMAGE_BYTES);
+		try {
+			await host.send({ sessionId, text: "running" });
+			await host.send({ sessionId, text: "second", imageIds: [image.id] });
+			await host.send({ sessionId, text: "third" });
+			let queued = host.liveState(sessionId).queued;
+			const second = queued.find((item) => item.text === "second");
+			const third = queued.find((item) => item.text === "third");
+			expect(second?.images).toHaveLength(1);
+			expect(third).toBeDefined();
+			if (second === undefined || third === undefined) throw new Error("queue fixture is missing messages");
+
+			const content = host.queueItem(sessionId, second.id);
+			expect(content.images[0]?.dataUrl).toContain("data:image/gif;base64,");
+			host.editQueueItem({
+				sessionId,
+				id: second.id,
+				text: "edited second",
+				images: [{ type: "existing", id: content.images[0]!.id }],
+			});
+			host.editQueueItem({
+				sessionId,
+				id: third.id,
+				text: "edited third",
+				images: [{ type: "prepared", id: addedImage.id }],
+			});
+			host.reorderQueue(sessionId, [third.id, second.id]);
+			host.deleteQueueItem(sessionId, second.id);
+			queued = host.liveState(sessionId).queued;
+			expect(queued.map((item) => item.text)).toEqual(["edited third"]);
+			expect(queued[0]?.images).toHaveLength(1);
+
+			const injected: unknown[] = [];
+			vi.spyOn(Core.prototype, "enqueueSessionInput").mockImplementation((_id, item) => {
+				injected.push(item);
+				return true;
+			});
+			expect(await host.sendQueueItemNow(sessionId, third.id)).toEqual({ state: "inserted" });
+			expect(injected[0]).toMatchObject({ text: "edited third", images: [{ mediaType: "image/gif" }] });
+			expect(host.liveState(sessionId).queued).toMatchObject([{ id: third.id, state: "sending" }]);
+			run.mock.calls[0]?.[2]?.onInputConsumed?.(third.id);
+			expect(host.liveState(sessionId).queued).toEqual([]);
+		} finally {
+			finishFirst();
+			await vi.waitFor(() => expect(host.liveState(sessionId).live.running).toBe(false));
+		}
+	});
+
+	it("队列编辑、重排和删除 IPC 操作接到当前会话", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		await host.initialize();
+		const context = await host.createSession({ target: { kind: "tasks" } });
+		const sessionId = context.session.meta.id;
+		let finishRun = (): void => undefined;
+		const pendingRun = new Promise<typeof RUN_RESULT>((resolve) => {
+			finishRun = () => resolve(RUN_RESULT);
+		});
+		vi.spyOn(Core.prototype, "runSession").mockImplementation(async () => {
+			await pendingRun;
+			return RUN_RESULT;
+		});
+		try {
+			await host.send({ sessionId, text: "running" });
+			await host.send({ sessionId, text: "queued" });
+			const queued = host.liveState(sessionId).queued[0];
+			if (queued === undefined) throw new Error("queue fixture is missing a message");
+			const client = ipcClient(host);
+
+			const content = await client.request(IPC.chatQueueItemGet, sessionId, queued.id);
+			expect(content).toMatchObject({ ok: true, value: { id: queued.id, text: "queued", images: [] } });
+			expect(
+				await client.request(IPC.chatQueueItemEdit, {
+					sessionId,
+					id: queued.id,
+					text: "edited over IPC",
+					images: [],
+				}),
+			).toMatchObject({ ok: true });
+			expect(await client.request(IPC.chatQueueReorder, sessionId, [queued.id])).toMatchObject({ ok: true });
+			expect(host.liveState(sessionId).queued[0]?.text).toBe("edited over IPC");
+			expect(await client.request(IPC.chatQueueItemDelete, sessionId, queued.id)).toMatchObject({ ok: true });
+			expect(host.liveState(sessionId).queued).toEqual([]);
+		} finally {
+			finishRun();
+			await vi.waitFor(() => expect(host.liveState(sessionId).live.running).toBe(false));
 		}
 	});
 
@@ -1329,6 +1699,7 @@ describe("desktop workspace IPC and preload", () => {
 		await bridge.sidebarSetWidth(320);
 		await bridge.panelSetWidth(400);
 		await bridge.chatSend({ sessionId: "session-id", text: "message" });
+		await bridge.chatReplaceUserMessage({ sessionId: "session-id", inputSeq: 7, text: "edited" });
 		await bridge.mcpServerUpsert("docs", { type: "stdio", command: "npx" });
 		await bridge.mcpServerRemove("docs");
 		await bridge.mcpServerDetail("docs");
@@ -1360,6 +1731,7 @@ describe("desktop workspace IPC and preload", () => {
 			[IPC.sidebarSetWidth, 320],
 			[IPC.panelSetWidth, 400],
 			[IPC.chatSend, { sessionId: "session-id", text: "message" }],
+			[IPC.chatReplaceUserMessage, { sessionId: "session-id", inputSeq: 7, text: "edited" }],
 			[IPC.mcpServerUpsert, "docs", { type: "stdio", command: "npx" }],
 			[IPC.mcpServerRemove, "docs"],
 			[IPC.mcpServerDetail, "docs"],

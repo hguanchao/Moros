@@ -14,6 +14,7 @@ import type {
 	ModelCatalog,
 	SessionMetrics,
 } from "@moros/core/core.ts";
+import type { ConversationEventsPage } from "@moros/core";
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import type { ReasoningEffort } from "@moros/core/llm/types.ts";
 import type { McpStatus } from "@moros/core/mcp/types.ts";
@@ -37,6 +38,7 @@ export const IPC = {
 	appCopyProjectPath: "moros:app-copy-project-path",
 	appForgetProject: "moros:app-forget-project",
 	workspacePrepare: "moros:workspace-prepare",
+	workspaceDefaults: "moros:workspace-defaults",
 	gitBranches: "moros:git-branches",
 	gitCheckout: "moros:git-checkout",
 	appOpenExternal: "moros:app-open-external",
@@ -71,11 +73,17 @@ export const IPC = {
 	sessionsCompact: "moros:sessions-compact",
 	sessionsReview: "moros:sessions-review",
 	chatSend: "moros:chat-send",
+	chatReplaceUserMessage: "moros:chat-replace-user-message",
 	chatAbort: "moros:chat-abort",
 	chatPause: "moros:chat-pause",
 	chatResume: "moros:chat-resume",
 	chatLive: "moros:chat-live",
 	chatClearQueue: "moros:chat-clear-queue",
+	chatQueueItemGet: "moros:chat-queue-item-get",
+	chatQueueItemEdit: "moros:chat-queue-item-edit",
+	chatQueueItemDelete: "moros:chat-queue-item-delete",
+	chatQueueReorder: "moros:chat-queue-reorder",
+	chatQueueSendNow: "moros:chat-queue-send-now",
 	approvalRespond: "moros:approval-respond",
 	workspaceList: "moros:workspace-list",
 	workspaceRead: "moros:workspace-read",
@@ -223,6 +231,14 @@ export interface SessionView {
 	readonly queued: number;
 }
 
+/** 工作区生效的默认配置（project > global 合并，且经过信任门控）；草稿默认值据此显示。 */
+export interface ProjectConfigView {
+	readonly provider?: string;
+	readonly model?: string;
+	readonly reasoningEffort: ReasoningEffort;
+	readonly approval: ApprovalMode;
+}
+
 export interface ProjectSnapshot {
 	readonly root: string;
 	readonly name: string;
@@ -230,6 +246,8 @@ export interface ProjectSnapshot {
 	readonly target: WorkspaceTarget;
 	readonly recentProjects: readonly RecentProject[];
 	readonly trust: WorkspaceTrustView;
+	/** 当前工作区生效的默认模型/档位/审批；旧宿主快照可能缺省。 */
+	readonly config?: ProjectConfigView;
 	readonly models: ModelCatalog;
 	readonly skills: readonly SkillSummary[];
 	readonly mcp: readonly McpStatus[];
@@ -309,10 +327,44 @@ export interface ApprovalCard {
 	readonly requestedAt: string;
 }
 
+export interface QueuedImage {
+	readonly id: string;
+	readonly mediaType: PreparedImage["mediaType"];
+	readonly width: number;
+	readonly height: number;
+	readonly bytes: number;
+}
+
+export interface QueuedImagePreview extends QueuedImage {
+	readonly dataUrl: string;
+}
+
+export type QueueImageEditReference =
+	{ readonly type: "existing"; readonly id: string } | { readonly type: "prepared"; readonly id: string };
+
+export interface QueueMessageEditInput {
+	readonly sessionId: string;
+	readonly id: string;
+	readonly text: string;
+	readonly images: readonly QueueImageEditReference[];
+}
+
+export interface QueueMessageEditContent {
+	readonly id: string;
+	readonly text: string;
+	readonly images: readonly QueuedImagePreview[];
+}
+
 export interface QueuedMessage {
 	readonly id: string;
 	readonly text: string;
 	readonly imageCount: number;
+	readonly images: readonly QueuedImage[];
+	readonly state: "queued" | "sending";
+}
+
+export interface QueueSendNowResult {
+	readonly state: "inserted" | "started" | "queued";
 }
 
 export interface PreparedImage {
@@ -330,6 +382,10 @@ export interface ChatSendInput {
 	readonly sessionId: string;
 	readonly text: string;
 	readonly imageIds?: readonly string[];
+}
+
+export interface ChatReplaceUserMessageInput extends ChatSendInput {
+	readonly inputSeq: number;
 }
 
 /** 历史消息中的图片附件内容，供回放/渲染用户消息缩略图。 */
@@ -509,6 +565,8 @@ export type PushMessage =
 	  }
 	| { readonly type: "project"; readonly project: ProjectSnapshot }
 	| { readonly type: "trust"; readonly trust: WorkspaceTrustView }
+	/** 全局设置/默认模型变更后的完整快照；渲染层据此刷新草稿默认值。 */
+	| { readonly type: "settings"; readonly settings: SettingsSnapshot }
 	| { readonly type: "queue"; readonly sessionId: string; readonly items: readonly QueuedMessage[] }
 	| {
 			readonly type: "review";
@@ -539,6 +597,8 @@ export interface DesktopBridge {
 	forgetProject(root: string): Promise<RpcResult<readonly RecentProject[]>>;
 	/** 准备明确的任务目标，不自动恢复或创建会话；返回信任与模型信息供首次发送校验。 */
 	prepareWorkspace(target: WorkspaceTarget): Promise<RpcResult<ProjectSnapshot>>;
+	/** 只读目标工作区的生效默认配置，不切换工作区；供新建任务页显示项目默认值。 */
+	workspaceDefaults(target: WorkspaceTarget): Promise<RpcResult<ProjectConfigView>>;
 	/** 查询已登记项目的本地分支；非 Git 仓库返回空列表。 */
 	gitBranches(root: string): Promise<RpcResult<GitBranches>>;
 	/** 首次发送前切换到所选分支；工作区有未提交改动或切换失败时返回 RpcError。 */
@@ -578,7 +638,7 @@ export interface DesktopBridge {
 	sessionsFork(id: string, uptoSeq?: number): Promise<RpcResult<SessionView>>;
 	sessionsExport(id: string): Promise<RpcResult<SessionExportResult | null>>;
 	sessionsReplay(id: string): Promise<RpcResult<readonly EventRecord[]>>;
-	sessionsEvents(id: string, beforeSeq?: number, limit?: number): Promise<RpcResult<readonly EventRecord[]>>;
+	sessionsEvents(id: string, beforeSeq?: number, limit?: number): Promise<RpcResult<ConversationEventsPage>>;
 	/** 对某条 llm.response 事件点赞/点踩/撤销；写入会话事件流，跨重启保留。 */
 	messageFeedback(sessionId: string, targetSeq: number, rating: "up" | "down" | "none"): Promise<RpcResult<void>>;
 	sessionsChanges(id?: string): Promise<RpcResult<readonly FileChangeSummary[]>>;
@@ -595,11 +655,18 @@ export interface DesktopBridge {
 	sessionsReview(prompt: string): Promise<RpcResult<ReviewResult>>;
 
 	chatSend(input: ChatSendInput): Promise<RpcResult<ChatSendResult>>;
+	/** 原位置替换历史消息；替换事件落盘后返回，不等待新回复。 */
+	chatReplaceUserMessage(input: ChatReplaceUserMessageInput): Promise<RpcResult<void>>;
 	chatAbort(): Promise<RpcResult<void>>;
 	chatPause(): Promise<RpcResult<void>>;
 	chatResume(): Promise<RpcResult<void>>;
 	chatLive(sessionId?: string): Promise<RpcResult<ChatLiveResult>>;
 	chatClearQueue(): Promise<RpcResult<void>>;
+	chatQueueItemGet(sessionId: string, id: string): Promise<RpcResult<QueueMessageEditContent>>;
+	chatQueueItemEdit(input: QueueMessageEditInput): Promise<RpcResult<void>>;
+	chatQueueItemDelete(sessionId: string, id: string): Promise<RpcResult<void>>;
+	chatQueueReorder(sessionId: string, ids: readonly string[]): Promise<RpcResult<void>>;
+	chatQueueSendNow(sessionId: string, id: string): Promise<RpcResult<QueueSendNowResult>>;
 	approvalRespond(id: string, decision: "allow" | "deny" | "allow-session"): Promise<RpcResult<void>>;
 
 	workspaceList(path: string, includeHidden?: boolean): Promise<RpcResult<readonly WorkspaceEntry[]>>;

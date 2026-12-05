@@ -18,7 +18,8 @@ const TOOL_VERBS: Readonly<Record<string, string>> = {
 	bash: "运行命令",
 	powershell: "运行命令",
 	task: "委派子任务",
-	web_fetch: "获取网页",
+	web_fetch: "浏览网页",
+	skill: "加载技能",
 	plan: "提交计划",
 	todo: "更新待办",
 };
@@ -33,6 +34,81 @@ const EDIT_TOOLS = new Set(["write", "edit"]);
 /** 单个工具的动词；未映射的工具返回原名。 */
 export function toolVerb(name: string): string {
 	return t(TOOL_VERBS[name] ?? name);
+}
+
+/** 从工具入参里取非空字符串字段。 */
+function stringArg(args: Record<string, unknown> | undefined, key: string): string | undefined {
+	const value = args?.[key];
+	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/** 压成单行并截断，避免长命令/长文本撑破工具行。 */
+function oneLine(text: string, limit = 120): string {
+	const line = text.replaceAll(/\s+/g, " ").trim();
+	return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+	return value !== null && typeof value === "object" && !Array.isArray(value)
+		? (value as Record<string, unknown>)
+		: undefined;
+}
+
+/**
+ * 生成工具行的折叠摘要：只取该工具最关键的信息，完整参数在展开面板里查看。
+ * 各内置工具的关键字段：
+ * - read/write/edit：path
+ * - glob/grep：搜索模式（grep 带目录时用 `模式 @ 目录`）
+ * - bash/powershell：命令
+ * - web_fetch：URL
+ * - task：子任务说明；todo：条目数与说明；skill：技能名；plan：提交计划
+ * @param name 工具名。
+ * @param args 工具入参（原始值）。
+ * @param fallback 无法提取核心信息时的兜底文案（一般是紧凑 JSON）。
+ * @returns 单行摘要。
+ */
+export function describeToolArgs(name: string, args: unknown, fallback: string): string {
+	const record = asRecord(args);
+	const path = stringArg(record, "path") ?? stringArg(record, "file_path");
+	switch (name) {
+		case "web_fetch":
+			return stringArg(record, "url") ?? oneLine(fallback, 100);
+		case "bash":
+		case "powershell": {
+			const command = stringArg(record, "command");
+			return command === undefined ? oneLine(fallback, 100) : oneLine(command, 120);
+		}
+		case "glob":
+		case "grep": {
+			const pattern = stringArg(record, "pattern");
+			if (pattern === undefined) return oneLine(fallback, 100);
+			// 默认目录 `.` 没有信息量，只在指定了别的目录时补上。
+			const searchPath = stringArg(record, "path");
+			return searchPath !== undefined && searchPath !== "." ? `${pattern} @ ${searchPath}` : pattern;
+		}
+		case "read":
+		case "write":
+		case "edit":
+			return path ?? oneLine(fallback, 100);
+		case "task":
+			return oneLine(stringArg(record, "task") ?? fallback, 100);
+		case "skill":
+			return stringArg(record, "name") ?? oneLine(fallback, 100);
+		case "todo": {
+			const todos = record?.["todos"];
+			const count = Array.isArray(todos) ? todos.length : undefined;
+			const explanation = stringArg(record, "explanation");
+			if (count !== undefined)
+				return explanation === undefined
+					? t("{count} 项待办", { count })
+					: `${t("{count} 项待办", { count })} · ${oneLine(explanation, 60)}`;
+			return oneLine(fallback, 100);
+		}
+		case "plan":
+			return t("提交计划");
+		default:
+			return path ?? oneLine(fallback, 100);
+	}
 }
 
 /** 探索类工具判定，用于工具组文案聚合。 */

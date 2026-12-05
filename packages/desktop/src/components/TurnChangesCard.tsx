@@ -3,7 +3,8 @@ import { useEffect, useState, type JSX } from "react";
 import type { FileChangeDiff } from "@moros/core/core.ts";
 import { call } from "../api/api.ts";
 import { displayPath } from "../utils/format.ts";
-import { AlertIcon, ChevronDownIcon, ChevronRightIcon, DiffIcon } from "./Icons.tsx";
+import { Collapse, DisclosureChevron } from "./Collapse.tsx";
+import { CircleAlertIcon, DiffIcon } from "./Icons.tsx";
 import { useT, t as tr } from "../i18n/index.tsx";
 
 /** 拼接项目根与相对路径为完整路径（渲染进程无 node:path，做简单规范化）。 */
@@ -88,7 +89,7 @@ export function TurnChangesCard({
 
 	return (
 		<div className={`turn-changes-card ${open ? "is-open" : ""}`}>
-			<button type="button" className="turn-changes-head" onClick={() => setOpen(!open)}>
+			<button type="button" className="turn-changes-head" aria-expanded={open} onClick={() => setOpen(!open)}>
 				<DiffIcon size={12} />
 				<span className="turn-changes-count">{t("{count} 个文件已更改", { count: files.length })}</span>
 				{stats === undefined ? null : (
@@ -98,9 +99,9 @@ export function TurnChangesCard({
 						{stats.removed > 0 ? <span className="removed">−{stats.removed}</span> : null}
 					</span>
 				)}
-				{open ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+				<DisclosureChevron open={open} size={12} />
 			</button>
-			{open ? (
+			<Collapse open={open} className="turn-changes-collapse">
 				<div className="turn-changes-body">
 					{files.map((file) => (
 						<FileChangeRow
@@ -112,7 +113,7 @@ export function TurnChangesCard({
 						/>
 					))}
 				</div>
-			) : null}
+			</Collapse>
 		</div>
 	);
 }
@@ -137,8 +138,8 @@ function FileChangeRow({
 	const absolutePath = fullPath(projectRoot, file.path);
 	return (
 		<div className={`turn-change-file ${expanded ? "is-expanded" : ""}`}>
-			<button type="button" className="turn-change-file-head" onClick={handleClick}>
-				{expanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+			<button type="button" className="turn-change-file-head" aria-expanded={expanded} onClick={handleClick}>
+				<DisclosureChevron open={expanded} size={12} />
 				<span className={`file-op op-${file.op}`}>{opLabel(file.op)}</span>
 				<span className="file-path">
 					<span className="turn-change-file-link" data-tooltip={absolutePath}>
@@ -152,19 +153,19 @@ function FileChangeRow({
 					</span>
 				)}
 			</button>
-			{expanded ? (
+			<Collapse open={expanded}>
 				<div className="turn-change-diff">
 					{state === undefined || state.loading ? (
 						<div className="turn-change-diff-loading">{t("正在加载改动…")}</div>
 					) : state.diff === undefined ? (
 						<div className="inline-notice notice-warn">
-							<AlertIcon size={13} /> {t("无法加载该文件的改动")}
+							<CircleAlertIcon size={13} /> {t("无法加载该文件的改动")}
 						</div>
 					) : (
 						<DiffBlock diff={state.diff} />
 					)}
 				</div>
-			) : null}
+			</Collapse>
 		</div>
 	);
 }
@@ -175,7 +176,7 @@ function DiffBlock({ diff }: { readonly diff: FileChangeDiff }): JSX.Element {
 	if (diff.binary) {
 		return (
 			<div className="inline-notice notice-warn">
-				<AlertIcon size={13} /> {t("二进制文件，仅记录变更")}
+				<CircleAlertIcon size={13} /> {t("二进制文件，仅记录变更")}
 			</div>
 		);
 	}

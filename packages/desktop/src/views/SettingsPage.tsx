@@ -11,9 +11,10 @@ import { call, errorMessage } from "../api/api.ts";
 import { Dropdown } from "../components/Dropdown.tsx";
 import { MultiSelect, type MultiSelectOption } from "../components/MultiSelect.tsx";
 import {
-	AlertIcon,
 	CheckIcon,
+	CircleAlertIcon,
 	CircleCheckIcon,
+	CircleQuestionIcon,
 	CircleXIcon,
 	EyeIcon,
 	EyeOffIcon,
@@ -91,13 +92,14 @@ const modelCapabilityOptions = (t: Translate): readonly ModelCapabilityOption[] 
 
 type ReasoningLevel = Exclude<ReasoningEffort, "off">;
 
-const REASONING_VALUES: readonly ReasoningLevel[] = ["minimal", "low", "medium", "high", "max"];
+const REASONING_VALUES: readonly ReasoningLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
 
 const reasoningOptions = (t: Translate): readonly { readonly value: ReasoningLevel; readonly label: string }[] => [
 	{ value: "minimal", label: t("最低") },
 	{ value: "low", label: t("低") },
 	{ value: "medium", label: t("中") },
 	{ value: "high", label: t("高") },
+	{ value: "xhigh", label: t("极高") },
 	{ value: "max", label: t("最高") },
 ];
 
@@ -258,6 +260,7 @@ function FieldLabel({ children, hint }: { readonly children: ReactNode; readonly
 				role="img"
 				aria-label={hint}
 				data-tooltip={hint}
+				data-tooltip-tone="help"
 				onClick={(event) => event.preventDefault()}
 			>
 				<HelpCircleIcon size={13} />
@@ -1159,7 +1162,7 @@ export function ProvidersTab({
 							) : draft.models.length === 0 ? (
 								<div className="prov-empty">
 									<InfoIcon size={16} />
-									<span>{t("当前没有配置模型，添加模型后可在聊天中使用。")}</span>
+									<span className="text-help">{t("当前没有配置模型，添加模型后可在聊天中使用。")}</span>
 								</div>
 							) : (
 								<div className="prov-model-list">
@@ -1397,11 +1400,11 @@ export function WorkspaceTab({
 				</div>
 			) : trust.decision === false ? (
 				<div className="inline-notice notice-warn">
-					<AlertIcon size={14} /> {t("已拒绝：项目配置与项目技能不生效")}
+					<CircleAlertIcon size={14} /> {t("已拒绝：项目配置与项目技能不生效")}
 				</div>
 			) : (
 				<div className="inline-notice notice-warn">
-					<AlertIcon size={14} /> {t("尚未决定；聊天发送会被阻止")}
+					<CircleQuestionIcon size={14} /> {t("尚未决定；聊天发送会被阻止")}
 				</div>
 			)}
 			<div className="button-row">

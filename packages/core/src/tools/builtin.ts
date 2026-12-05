@@ -15,6 +15,10 @@ export type { TaskRunner } from "./builtins/task.ts";
 export interface BuiltinToolOptions extends BashToolOptions {
 	/** 子代理执行通道；提供时在工具面里加入 task 工具。 */
 	readonly taskRunner?: TaskRunner;
+	/** 网页浏览的网络代理模式；与 Core 全局配置一致。 */
+	readonly proxyMode?: "system" | "direct" | "manual";
+	/** manual 模式的代理地址。 */
+	readonly httpProxy?: string;
 }
 
 /**
@@ -31,7 +35,7 @@ export function createBuiltinTools(options: BuiltinToolOptions = {}): readonly T
 		createWriteTool(),
 		createTodoTool(),
 		createShellToolForPlatform(options),
-		createWebFetchTool(),
+		createWebFetchTool(options),
 	];
 	// task 工具只在执行通道就绪时装配：Core 运行态注入通道，未注入执行通道的调用点保持原工具面
 	if (options.taskRunner !== undefined) tools.push(createTaskTool(options.taskRunner));

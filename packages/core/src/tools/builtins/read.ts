@@ -6,6 +6,7 @@ import { createInterface } from "node:readline";
 import { z } from "zod";
 
 import type { ToolDefinition, ToolResult } from "../../harness/types.ts";
+import { READ_RESULT_MAX_BYTES } from "../output-collector.ts";
 import { asToolArguments } from "../tool-utils.ts";
 import { isMissingPath } from "../../fs-error.ts";
 
@@ -17,9 +18,17 @@ const READ_SCHEMA = z.object({
 		.nonnegative()
 		.default(0)
 		.describe("Zero-based line offset to start from; returned lines are prefixed with 1-based line numbers."),
-	limit: z.number().int().positive().max(20_000).default(1000).describe("Maximum number of lines to return."),
+	limit: z
+		.number()
+		.int()
+		.positive()
+		.max(20_000)
+		.default(1000)
+		.describe("Maximum number of lines to return; one call also stops at 16 KiB."),
 });
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
+/** 每行除正文外的固定开销：10 位行号 + 制表符 + 换行，按上限留足。 */
+const LINE_PREFIX_BYTES = 12;
 const IMAGE_TYPES: Readonly<Record<string, string>> = {
 	".png": "image/png",
 	".jpg": "image/jpeg",
@@ -74,6 +83,8 @@ async function readFileTool(args: Record<string, unknown>): Promise<ToolResult> 
 	const limit = args.limit as number;
 	const selected: string[] = [];
 	let total = 0;
+	let bytes = 0;
+	let stopped = false;
 	// 逐行流式读取：大文件（含 spill 输出）不需要整份进内存，也仍能数出总行数
 	const stream = createReadStream(path, { encoding: "utf8" });
 	const lines = createInterface({ input: stream, crlfDelay: Infinity });
@@ -82,7 +93,17 @@ async function readFileTool(args: Record<string, unknown>): Promise<ToolResult> 
 			// UTF-8 BOM 不是正文，留在首行会让模型复制出带不可见字符的 oldText
 			const line = total === 0 ? raw.replace(/^\uFEFF/, "") : raw;
 			total += 1;
-			if (total > offset && selected.length < limit) selected.push(line);
+			if (total <= offset || stopped || selected.length >= limit) continue;
+			// 行号列 + 制表符 + 换行也要计入预算，否则「每行两个字」的文件会把上限撑出好几倍
+			const size = Buffer.byteLength(line, "utf8") + LINE_PREFIX_BYTES;
+			// 按字节封顶：一次返回超过落盘阈值，读取结果自己就会再落一层，回读变成链条
+			if (bytes + size > READ_RESULT_MAX_BYTES) {
+				if (selected.length === 0) selected.push(truncateLine(line, READ_RESULT_MAX_BYTES));
+				stopped = true;
+				continue;
+			}
+			bytes += size;
+			selected.push(line);
 		}
 	} finally {
 		lines.close();
@@ -92,7 +113,7 @@ async function readFileTool(args: Record<string, unknown>): Promise<ToolResult> 
 	// 空结果与「没有内容」在内容上无法区分：显式给一句提示，模型不必猜工具是不是失败了
 	if (offset >= total) return { content: `(no content: offset ${offset} is past the end of a ${total}-line file)` };
 
-	const end = Math.min(offset + limit, total);
+	const end = Math.min(offset + selected.length, total);
 	// 行号列按总行数补宽：制表符因此每行落在同一列，TUI 与终端里的正文对齐
 	const numberWidth = String(total).length;
 	const content = selected
@@ -105,6 +126,15 @@ async function readFileTool(args: Record<string, unknown>): Promise<ToolResult> 
 				? `${content}\n\n[Showing lines ${offset + 1}-${end} of ${total}. Use offset=${end} to continue.]`
 				: content,
 	};
+}
+
+/** 单行就吃掉整份预算时（压缩过的 JSON、超长日志行）按字节截断，仍保留行号与开头。 */
+function truncateLine(line: string, limit: number): string {
+	const buffer = Buffer.from(line, "utf8");
+	let end = Math.max(0, limit - 3);
+	// 回退到字符边界，别把最后一个多字节字符截成 U+FFFD
+	while (end > 0 && (buffer[end]! & 0xc0) === 0x80) end -= 1;
+	return `${buffer.subarray(0, end).toString("utf8")}...`;
 }
 
 /** 看文件头部有没有 NUL，判断是否二进制；只读 8KB，不加载全文。 */

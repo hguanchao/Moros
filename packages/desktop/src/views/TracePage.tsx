@@ -24,9 +24,9 @@ export function TracePage(): JSX.Element {
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
-	const eventCount = current === undefined ? 0 : (state.events[current.meta.id]?.length ?? 0);
+	const lastSeq = current === undefined ? 0 : (state.eventCursors[current.meta.id]?.lastSeq ?? 0);
 	// 事件流稳定 300ms 后再重读轨迹，避免每个工具事件都全量扫描历史。
-	const debouncedEventCount = useDebouncedValue(eventCount, 300);
+	const debouncedSeq = useDebouncedValue(lastSeq, 300);
 
 	useEffect(() => {
 		if (current === undefined) {
@@ -59,7 +59,7 @@ export function TracePage(): JSX.Element {
 		return () => {
 			cancelled = true;
 		};
-	}, [current?.meta.id, debouncedEventCount, version]);
+	}, [current?.meta.id, debouncedSeq, version]);
 
 	if (current === undefined) {
 		return (

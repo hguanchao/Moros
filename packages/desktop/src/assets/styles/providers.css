@@ -28,7 +28,7 @@
 .prov-page-desc {
 	margin: 6px 0 0;
 	font-size: var(--text-small);
-	color: var(--text-faint);
+	color: var(--text-help);
 }
 
 .prov-page-actions {
@@ -47,8 +47,9 @@
 .prov-workspace {
 	display: grid;
 	grid-template-columns: 240px minmax(0, 1fr);
-	/* 高度锁定在一屏内：超出部分交给右侧模型列表 / 左侧供应商列表内部滚动 */
-	height: max(480px, calc(100vh - 300px));
+	/* 一屏内尽量铺满：给页头与内容留白后剩下的高度都归表单，减少内部滚动条出现。
+	   扣除量从 300px 收紧到 190px（实测页头+留白约占 190px），短屏再退回 520px 保底。 */
+	height: max(520px, calc(100vh - 190px));
 	grid-template-rows: minmax(0, 1fr);
 	border: 1px solid var(--line);
 	border-radius: 14px;
@@ -178,6 +179,7 @@
 
 .prov-empty-state p {
 	margin: 0;
+	color: var(--text-help);
 	font-size: var(--text-ui);
 	line-height: 1.6;
 }
@@ -366,10 +368,6 @@
 	outline: none;
 }
 
-.prov-input::placeholder {
-	color: var(--text-faint);
-}
-
 /* 已有密钥的圆点占位按正常填写内容显示，字号略大让圆点更清晰 */
 .prov-input.has-key-placeholder::placeholder {
 	color: var(--text-primary);
@@ -435,7 +433,9 @@
 	font-size: var(--text-ui);
 }
 
-.dropdown-inline .dropdown-trigger:hover {
+/* 悬停与展开同规则：弹层打开后鼠标移出仍保持激活反馈。 */
+.dropdown-inline .dropdown-trigger:hover,
+.dropdown-inline .dropdown-trigger.is-open {
 	color: var(--text-primary);
 }
 
@@ -587,6 +587,10 @@
 	font-weight: var(--weight-medium);
 }
 
+.dropdown-empty > span:not(.dropdown-empty-title) {
+	color: var(--text-help);
+}
+
 .dropdown-option {
 	width: 100%;
 	min-height: 30px;
@@ -673,7 +677,7 @@
 }
 
 .dropdown-option-description {
-	color: var(--text-faint);
+	color: var(--text-help);
 	font-size: var(--text-micro);
 	font-weight: var(--weight-regular);
 	line-height: 1.45;
@@ -1164,10 +1168,6 @@
 	background: transparent;
 	color: var(--text-primary);
 	font-size: var(--text-body);
-}
-
-.search-select-input::placeholder {
-	color: var(--text-faint);
 }
 
 .search-select-chevron {

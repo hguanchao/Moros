@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useId, useState, type JSX } from "react";
 
 import type { SkillDraftInput } from "../shared/contract.ts";
 import { errorMessage } from "../api/api.ts";
@@ -16,6 +16,7 @@ export function SkillDialog({
 	onSave(draft: SkillDraftInput): Promise<void>;
 }): JSX.Element | null {
 	const t = useT();
+	const hintId = useId();
 	const [name, setName] = useState("");
 	const [description, setDescription] = useState("");
 	const [body, setBody] = useState("");
@@ -71,13 +72,19 @@ export function SkillDialog({
 				</div>
 				<div className="mcp-dialog-body">
 					<label className="mcp-field">
-						<span className="detail-label">{t("技能名（kebab-case）")}</span>
+						<span className="detail-label">
+							{t("技能名")}
+							<span className="text-help" id={`${hintId}-name`}>
+								{t("（kebab-case）")}
+							</span>
+						</span>
 						<input
 							className="form-input"
 							value={name}
 							onChange={(event) => setName(event.target.value)}
 							placeholder="deploy-docs"
 							aria-label={t("技能名")}
+							aria-describedby={`${hintId}-name`}
 						/>
 					</label>
 					<label className="mcp-field">
@@ -91,13 +98,19 @@ export function SkillDialog({
 						/>
 					</label>
 					<label className="mcp-field">
-						<span className="detail-label">{t("指令正文（Markdown）")}</span>
+						<span className="detail-label">
+							{t("指令正文")}
+							<span className="text-help" id={`${hintId}-body`}>
+								{t("（Markdown）")}
+							</span>
+						</span>
 						<textarea
 							className="form-area"
 							value={body}
 							onChange={(event) => setBody(event.target.value)}
 							rows={12}
 							aria-label={t("指令正文")}
+							aria-describedby={`${hintId}-body`}
 						/>
 					</label>
 					{error === undefined ? null : <div className="inline-notice notice-error">{error}</div>}

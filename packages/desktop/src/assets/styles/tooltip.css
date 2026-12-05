@@ -19,6 +19,10 @@
 	animation: tooltip-in var(--duration-fast) var(--ease-out);
 }
 
+.ui-tooltip.text-help {
+	color: var(--text-help);
+}
+
 @keyframes tooltip-in {
 	from {
 		opacity: 0;

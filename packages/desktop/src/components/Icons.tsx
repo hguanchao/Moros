@@ -12,8 +12,11 @@ import {
 	ChevronDown,
 	ChevronLeft,
 	ChevronRight,
+	CircleAlert,
 	CircleCheck,
+	CircleDashed,
 	CircleHelp,
+	CircleQuestionMark,
 	CircleX,
 	Clock,
 	Copy,
@@ -77,7 +80,6 @@ import {
 	ThumbsDown,
 	ThumbsUp,
 	Trash2,
-	TriangleAlert,
 	Quote,
 	UserCog,
 	Video,
@@ -119,9 +121,14 @@ export const MessageIcon = wrap(MessageCircle);
 export const SearchIcon = wrap(Search);
 export const XIcon = wrap(X);
 export const RefreshIcon = wrap(RefreshCw);
-export const AlertIcon = wrap(TriangleAlert);
+/** 确定的警示/错误：失败提示、被拒绝、无法加载等。 */
+export const CircleAlertIcon = wrap(CircleAlert);
 export const CheckIcon = wrap(Check);
 export const CircleCheckIcon = wrap(CircleCheck);
+/** 待办（未开始）：空心圆，与 CircleCheck/CircleX 组成状态系列。 */
+export const CircleDashedIcon = wrap(CircleDashed);
+/** 需要用户决定：待审批、尚未做出选择。 */
+export const CircleQuestionIcon = wrap(CircleQuestionMark);
 export const CircleXIcon = wrap(CircleX);
 export const PlayIcon = wrap(Play);
 export const ClockIcon = wrap(Clock);

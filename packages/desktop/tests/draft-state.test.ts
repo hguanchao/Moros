@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { EventRecord } from "@moros/core/events/schema.ts";
 import type { SessionMeta } from "@moros/core/session/session-manager.ts";
 
 import type {
@@ -103,6 +104,20 @@ function populatedDraft(state: AppState = activeState()): AppState {
 		generation: task.draftGeneration,
 	});
 }
+
+describe("renderer startup readiness", () => {
+	it("keeps the startup gate closed until init or error settles", () => {
+		expect(initialState.ready).toBe(false);
+
+		const initialized = reducer(initialState, { type: "init", app: APP });
+		expect(initialized.ready).toBe(true);
+		expect(initialized.settings).toBeUndefined();
+
+		const failed = reducer(initialState, { type: "error", message: "startup failed" });
+		expect(failed.ready).toBe(true);
+		expect(failed.loadError).toBe("startup failed");
+	});
+});
 
 describe("renderer task draft state", () => {
 	it("init 没有会话时不保留旧 current", () => {
@@ -553,6 +568,55 @@ describe("renderer task draft state", () => {
 		expect(next.page).toBe("chat");
 	});
 
+	it("session-cleared 清理按会话索引的缓存并修剪导航历史", () => {
+		const before: AppState = {
+			...activeState(),
+			sessions: [SESSION.meta, TASK_META],
+			events: { [TASK_META.id]: [] },
+			eventCursors: { [TASK_META.id]: { revisionSeq: 0, lastSeq: 3 } },
+			live: { [TASK_META.id]: SESSION.live },
+			queue: { [TASK_META.id]: [] },
+			subagents: { [TASK_META.id]: {} },
+			inlineNotices: { [TASK_META.id]: [{ tone: "warn", text: "notice" }] },
+			runStates: { [TASK_META.id]: "running" },
+			approvals: [
+				{
+					id: "approval-1",
+					sessionId: TASK_META.id,
+					tool: "write",
+					risk: "high",
+					reason: "test",
+					summary: "test",
+					preview: "",
+					requestedAt: TIMESTAMP,
+				},
+			],
+			history: [
+				{ type: "new-task" },
+				{ type: "session", sessionId: TASK_META.id },
+				{ type: "session", sessionId: SESSION.meta.id },
+			],
+			historyIndex: 2,
+		};
+
+		const next = reducer(before, {
+			type: "push",
+			message: { type: "session-cleared", sessionId: TASK_META.id },
+		});
+
+		expect(next.sessions.map((meta) => meta.id)).toEqual([SESSION.meta.id]);
+		expect(next.events[TASK_META.id]).toBeUndefined();
+		expect(next.eventCursors[TASK_META.id]).toBeUndefined();
+		expect(next.live[TASK_META.id]).toBeUndefined();
+		expect(next.queue[TASK_META.id]).toBeUndefined();
+		expect(next.subagents[TASK_META.id]).toBeUndefined();
+		expect(next.inlineNotices[TASK_META.id]).toBeUndefined();
+		expect(next.runStates[TASK_META.id]).toBeUndefined();
+		expect(next.approvals).toEqual([]);
+		expect(next.history).toEqual([{ type: "new-task" }, { type: "session", sessionId: SESSION.meta.id }]);
+		expect(next.historyIndex).toBe(1);
+	});
+
 	it("异步附件拒绝旧 generation 和重复 id，并限制为 8 张", () => {
 		const previous = populatedDraft();
 		const task: AppState = {
@@ -592,6 +656,151 @@ describe("renderer task draft state", () => {
 		expect(overflow.draftRevision).toBe(filled.draftRevision);
 		// 超出图片上限时静默忽略，不再产生任何提示消息。
 		expect(overflow).toBe(filled);
+	});
+});
+
+describe("Composer 历史消息编辑", () => {
+	const ordinary: AppState = {
+		...activeState(),
+		draft: {
+			...initialState.draft,
+			text: "Unsent task",
+			images: [makeImage("ordinary")],
+			quotes: [{ id: "quote", text: "Quoted text", display: "Quote" }],
+			mentions: [{ id: "file", kind: "file", value: "readme.md", display: "readme.md" }],
+			commands: [{ id: "command", value: "compact", display: "/compact" }],
+			project: PROJECT_REF,
+			branch: "dev",
+			model: SESSION.model,
+			effort: "off",
+			approval: "ask",
+			plan: true,
+		},
+	};
+	const source = { sessionId: SESSION.meta.id, inputSeq: 4 };
+	const start: Action = { type: "message-edit-start", source, generation: ordinary.draftGeneration };
+	const loading = reducer(ordinary, start);
+	const ready: Action = {
+		type: "message-edit-ready",
+		generation: loading.draftGeneration,
+		text: "Historical message",
+		images: [makeImage("historical")],
+	};
+	const cancel: Action = { type: "message-edit-cancel", generation: loading.draftGeneration };
+	const edited = reducer(loading, ready);
+	const sent: Action = { type: "message-edit-sent", generation: edited.draftGeneration };
+
+	it("只回填目标文字和图片，取消恢复未发送草稿的全部内容", () => {
+		expect(edited.current).toBe(ordinary.current);
+		expect(edited.draft).toEqual({ ...initialState.draft, text: ready.text, images: ready.images });
+		const restored = reducer(reducer(edited, { type: "draft-text", text: "Edited" }), cancel);
+		expect(restored.messageEdit).toBeUndefined();
+		expect(restored.current).toBe(ordinary.current);
+		expect(restored.draft).toBe(ordinary.draft);
+	});
+
+	it("图片读取期间取消后，不接收迟到的回填、图片或编辑器更新", () => {
+		const restored = reducer(loading, cancel);
+		expect(reducer(restored, ready)).toBe(restored);
+		expect(
+			reducer(restored, { type: "draft-image-added", image: makeImage("late"), generation: ready.generation }),
+		).toBe(restored);
+		expect(
+			reducer(restored, {
+				type: "draft-sync",
+				generation: ready.generation,
+				text: "late",
+				quotes: [],
+				mentions: [],
+				commands: [],
+			}),
+		).toBe(restored);
+		expect(reducer(restored, sent)).toBe(restored);
+	});
+
+	it("读图失败时恢复普通草稿并在原会话报错", () => {
+		const restored = reducer(loading, { ...cancel, error: "Cannot read image" });
+		expect(restored.messageEdit).toBeUndefined();
+		expect(restored.draft).toBe(ordinary.draft);
+		expect(restored.inlineNotices[source.sessionId]).toEqual([{ tone: "error", text: "Cannot read image" }]);
+	});
+
+	it("当前会话重发接收后恢复普通草稿，不改变导航或运行状态", () => {
+		const running = reducer(edited, {
+			type: "push",
+			message: { type: "run", sessionId: source.sessionId, runId: "replacement-run", state: "running" },
+		});
+		const next = reducer(running, sent);
+		expect(next.messageEdit).toBeUndefined();
+		expect(next.draft).toBe(ordinary.draft);
+		expect(next.current).toBe(running.current);
+		expect(next.current?.meta.id).toBe(source.sessionId);
+		expect(next.current?.running).toBe(true);
+		expect(next.history).toBe(ordinary.history);
+		expect(next.historyIndex).toBe(ordinary.historyIndex);
+	});
+
+	it.each<Action>([
+		{ type: "new-task" },
+		{ type: "view-new-task" },
+		{ type: "open-project", project: { ...TASK_WORKSPACE, session: CREATED_SESSION }, keepHistory: true },
+		{ type: "push", message: { type: "session-activated", view: CREATED_SESSION } },
+	])("$type 离开历史消息时恢复普通草稿并拒绝过时的重发结果", (action) => {
+		const next = reducer(edited, action);
+		expect(next.messageEdit).toBeUndefined();
+		expect(next.draft).toEqual(ordinary.draft);
+		expect(reducer(next, sent)).toBe(next);
+	});
+});
+
+describe("有效对话分页与实时替换", () => {
+	const sessionId = SESSION.meta.id;
+	const userInput = (seq: number, text: string, replacesInputSeq?: number): EventRecord => ({
+		type: "user.input",
+		seq,
+		ts: TIMESTAMP,
+		payload: { text, ...(replacesInputSeq === undefined ? {} : { replacesInputSeq }) },
+	});
+	const before = userInput(2, "earlier");
+	const target = userInput(4, "original");
+	const oldReply: EventRecord = {
+		type: "llm.response",
+		seq: 5,
+		ts: TIMESTAMP,
+		payload: { text: "old reply", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 }, stopReason: "stop" },
+	};
+	const later = userInput(7, "later");
+	const revised = userInput(9, "revised", target.seq);
+	const newInput = userInput(11, "following input");
+	const olderPage: Action = {
+		type: "events",
+		sessionId,
+		page: { events: [target, oldReply, later], revisionSeq: 0, lastSeq: later.seq },
+	};
+	const newPage: Action = {
+		type: "events",
+		sessionId,
+		page: { events: [before, revised], revisionSeq: revised.seq, lastSeq: revised.seq },
+	};
+	const push = (state: AppState, event: EventRecord): AppState =>
+		reducer(state, { type: "push", message: { type: "event", sessionId, event } });
+
+	it("替换推送移除旧后缀，旧快照和迟到事件不会恢复它，新分页补回更早的前文", () => {
+		const cached = reducer(activeState(), olderPage);
+		const replaced = push(cached, revised);
+		expect(replaced.events[sessionId]).toEqual([revised]);
+		expect(reducer(replaced, olderPage)).toBe(replaced);
+		expect(push(replaced, oldReply)).toBe(replaced);
+		const next = reducer(push(replaced, newInput), newPage);
+		expect(next.events[sessionId]).toEqual([before, revised, newInput]);
+		expect(next.eventCursors[sessionId]).toEqual({ revisionSeq: revised.seq, lastSeq: newInput.seq });
+	});
+
+	it("重新载入未订阅时发生的替换，丢弃旧缓存并保留快照之后的实时消息", () => {
+		const cached = push(reducer(activeState(), olderPage), newInput);
+		const next = reducer(cached, newPage);
+		expect(next.events[sessionId]).toEqual([before, revised, newInput]);
+		expect(reducer(next, olderPage)).toBe(next);
 	});
 });
 

@@ -131,6 +131,282 @@ describe("AgentLoop 中止与步数上限", () => {
 	});
 });
 
+describe("AgentLoop 运行中输入", () => {
+	it("当前请求不变，输入在下一次请求前追加到上下文", async () => {
+		const events = await makeEvents();
+		const calls: ModelRequest[] = [];
+		let releaseFirst = (_response: ModelResponse): void => undefined;
+		let signalFirst = (): void => undefined;
+		const firstResponse = new Promise<ModelResponse>((resolve) => {
+			releaseFirst = resolve;
+		});
+		const firstStarted = new Promise<void>((resolve) => {
+			signalFirst = resolve;
+		});
+		const llm = {
+			complete: async (request: ModelRequest): Promise<ModelResponse> => {
+				calls.push({ ...request, messages: [...request.messages] });
+				if (calls.length === 1) {
+					signalFirst();
+					return firstResponse;
+				}
+				return { text: "done", toolCalls: [], usage: USAGE, stopReason: "end_turn" };
+			},
+		} as unknown as LlmClient;
+		const consumed: string[] = [];
+		let initialCommits = 0;
+		const loop = new AgentLoop({
+			llm,
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "ok" }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 3,
+			onInputCommitted: () => {
+				initialCommits += 1;
+			},
+			onInputConsumed: (id) => consumed.push(id),
+		});
+
+		const running = loop.run("original");
+		await firstStarted;
+		expect(initialCommits).toBe(1);
+		expect(loop.enqueueInput({ id: "queued-1", text: "during run", images: [] })).toBe(true);
+		expect(calls[0]?.messages.filter((message) => message.role === "user").map((message) => message.content)).toEqual([
+			"original",
+		]);
+		releaseFirst({ text: "first response", toolCalls: [], usage: USAGE, stopReason: "end_turn" });
+		await running;
+
+		expect(calls).toHaveLength(2);
+		expect(calls[1]?.messages.filter((message) => message.role === "user").map((message) => message.content)).toEqual([
+			"original",
+			"during run",
+		]);
+		expect(consumed).toEqual(["queued-1"]);
+		expect(
+			(await events.read()).filter((event) => event.type === "user.input").map((event) => event.payload.text),
+		).toEqual(["original", "during run"]);
+	});
+
+	it("输入在请求准备阶段到达时仍进入即将发出的下一请求", async () => {
+		const events = await makeEvents();
+		const calls: ModelRequest[] = [];
+		let releaseFirst = (_response: ModelResponse): void => undefined;
+		let signalFirst = (): void => undefined;
+		const firstResponse = new Promise<ModelResponse>((resolve) => {
+			releaseFirst = resolve;
+		});
+		const firstStarted = new Promise<void>((resolve) => {
+			signalFirst = resolve;
+		});
+		let releaseCompaction = (): void => undefined;
+		let signalCompaction = (): void => undefined;
+		const compactionGate = new Promise<void>((resolve) => {
+			releaseCompaction = resolve;
+		});
+		const compactionStarted = new Promise<void>((resolve) => {
+			signalCompaction = resolve;
+		});
+		let compactCalls = 0;
+		const compactor = {
+			compact: async (
+				messages: readonly CanonicalMessage[],
+				_window: number,
+				_signal?: AbortSignal,
+				seqs: readonly number[] = [],
+			) => {
+				compactCalls += 1;
+				if (compactCalls === 2) {
+					signalCompaction();
+					await compactionGate;
+				}
+				return { messages: [...messages], compacted: false, seqs: [...seqs] };
+			},
+		} as unknown as ContextCompactor;
+		const llm = {
+			complete: async (request: ModelRequest): Promise<ModelResponse> => {
+				calls.push({ ...request, messages: [...request.messages] });
+				if (calls.length === 1) {
+					signalFirst();
+					return firstResponse;
+				}
+				return { text: "done", toolCalls: [], usage: USAGE, stopReason: "end_turn" };
+			},
+		} as unknown as LlmClient;
+		const loop = new AgentLoop({
+			llm,
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "ok" }) },
+			events,
+			compactor,
+			contextWindow: 10_000,
+			maxTurns: 4,
+		});
+
+		const running = loop.run("original");
+		await firstStarted;
+		expect(loop.enqueueInput({ id: "queued-before-compact", text: "before compact", images: [] })).toBe(true);
+		releaseFirst({ text: "first response", toolCalls: [], usage: USAGE, stopReason: "end_turn" });
+		await compactionStarted;
+		expect(loop.enqueueInput({ id: "queued-during-compact", text: "during compact", images: [] })).toBe(true);
+		releaseCompaction();
+		await running;
+
+		expect(calls).toHaveLength(2);
+		expect(calls[1]?.messages.filter((message) => message.role === "user").map((message) => message.content)).toEqual([
+			"original",
+			"before compact",
+			"during compact",
+		]);
+	});
+
+	it("等当前工具调用组全部结束后再注入输入", async () => {
+		const events = await makeEvents();
+		const llm = new FakeLlm([
+			{
+				text: "",
+				toolCalls: [{ id: "call-1", name: "read", arguments: { path: "a" } }],
+				usage: USAGE,
+				stopReason: "tool_use",
+			},
+			{ text: "done", toolCalls: [], usage: USAGE, stopReason: "end_turn" },
+		]);
+		let releaseTool = (): void => undefined;
+		let signalTool = (): void => undefined;
+		const toolGate = new Promise<void>((resolve) => {
+			releaseTool = resolve;
+		});
+		const toolStarted = new Promise<void>((resolve) => {
+			signalTool = resolve;
+		});
+		const loop = new AgentLoop({
+			llm: asLlm(llm),
+			request: REQUEST,
+			tools: {
+				execute: async () => {
+					signalTool();
+					await toolGate;
+					return { content: "tool result" };
+				},
+			},
+			events,
+			contextWindow: 10_000,
+			maxTurns: 3,
+		});
+
+		const running = loop.run("original");
+		await toolStarted;
+		expect(loop.enqueueInput({ id: "queued-2", text: "after tools", images: [] })).toBe(true);
+		expect(llm.calls).toHaveLength(1);
+		releaseTool();
+		await running;
+
+		const messages = llm.calls[1]?.messages ?? [];
+		expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "tool", "user"]);
+		expect(messages.at(-1)?.content).toBe("after tools");
+	});
+
+	it("运行中注入的图片在写入事件后附加到下一请求", async () => {
+		const events = await makeEvents();
+		const calls: ModelRequest[] = [];
+		let releaseFirst = (_response: ModelResponse): void => undefined;
+		let signalFirst = (): void => undefined;
+		const firstResponse = new Promise<ModelResponse>((resolve) => {
+			releaseFirst = resolve;
+		});
+		const firstStarted = new Promise<void>((resolve) => {
+			signalFirst = resolve;
+		});
+		const stored: string[] = [];
+		const llm = {
+			complete: async (request: ModelRequest): Promise<ModelResponse> => {
+				calls.push({ ...request, messages: [...request.messages] });
+				if (calls.length === 1) {
+					signalFirst();
+					return firstResponse;
+				}
+				return { text: "done", toolCalls: [], usage: USAGE, stopReason: "end_turn" };
+			},
+		} as unknown as LlmClient;
+		const loop = new AgentLoop({
+			llm,
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "ok" }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 3,
+			storeImages: async (images) => {
+				stored.push(...images.map((image) => image.data));
+				return images.map((image) => ({
+					attachmentId: "queued-image",
+					mediaType: image.mediaType,
+					width: image.width,
+					height: image.height,
+					bytes: 3,
+				}));
+			},
+			loadImage: async () => "AQID",
+		});
+
+		const running = loop.run("original");
+		await firstStarted;
+		expect(
+			loop.enqueueInput({
+				id: "queued-image-message",
+				text: "look at this",
+				images: [{ mediaType: "image/gif", data: "AQID", width: 1, height: 1 }],
+			}),
+		).toBe(true);
+		releaseFirst({ text: "first response", toolCalls: [], usage: USAGE, stopReason: "end_turn" });
+		await running;
+
+		expect(stored).toEqual(["AQID"]);
+		expect(calls[1]?.messages.at(-1)).toMatchObject({
+			role: "user",
+			content: [
+				{ type: "text", text: "look at this" },
+				{ type: "image", mediaType: "image/gif", data: "AQID" },
+			],
+		});
+		expect((await events.read()).filter((event) => event.type === "user.input").at(-1)).toMatchObject({
+			payload: { text: "look at this", images: [{ attachmentId: "queued-image" }] },
+		});
+	});
+
+	it("当前请求已占满本轮步数时拒绝注入，交由宿主后续排队", async () => {
+		const events = await makeEvents();
+		let releaseFirst = (_response: ModelResponse): void => undefined;
+		let signalFirst = (): void => undefined;
+		const firstResponse = new Promise<ModelResponse>((resolve) => {
+			releaseFirst = resolve;
+		});
+		const firstStarted = new Promise<void>((resolve) => {
+			signalFirst = resolve;
+		});
+		const llm = {
+			complete: async (): Promise<ModelResponse> => {
+				signalFirst();
+				return firstResponse;
+			},
+		} as unknown as LlmClient;
+		const loop = new AgentLoop({
+			llm,
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "ok" }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 1,
+		});
+
+		const running = loop.run("original");
+		await firstStarted;
+		expect(loop.enqueueInput({ id: "queued-3", text: "next run", images: [] })).toBe(false);
+		releaseFirst({ text: "done", toolCalls: [], usage: USAGE, stopReason: "end_turn" });
+		await running;
+	});
+});
+
 describe("AgentLoop 压缩结果", () => {
 	it("压缩后回写消息与 seq，同一回合的后续请求不再重复摘要", async () => {
 		const events = await makeEvents();
@@ -184,5 +460,124 @@ describe("AgentLoop 压缩结果", () => {
 		const secondRequest = llm.calls[1]!;
 		expect(secondRequest.messages).toHaveLength(3);
 		expect(secondRequest.messages[0]).toMatchObject({ role: "system", content: "summary" });
+	});
+});
+
+describe("AgentLoop todo 停滞提醒", () => {
+	function done(text = "done"): ModelResponse {
+		return { text, toolCalls: [], usage: USAGE, stopReason: "end_turn" };
+	}
+	/** 用工具响应延续回合（纯文本响应会结束回合，无法观察后续请求）。 */
+	function toolStep(): ModelResponse {
+		return {
+			text: "",
+			toolCalls: [{ id: `read-${Math.random()}`, name: "read", arguments: { path: "a.txt" } }],
+			usage: USAGE,
+			stopReason: "tool_use",
+		};
+	}
+	function todoCall(): ModelResponse {
+		return {
+			text: "",
+			toolCalls: [
+				{
+					id: "todo-1",
+					name: "todo",
+					arguments: {
+						todos: [
+							{ content: "设计接口", status: "in_progress" },
+							{ content: "运行测试", status: "pending" },
+						],
+					},
+				},
+			],
+			usage: USAGE,
+			stopReason: "tool_use",
+		};
+	}
+
+	it("未完成任务长期未更新时注入提醒，且提醒不落事件流", async () => {
+		const events = await makeEvents();
+		// 第 1 步建 todo；随后多次工具响应延续回合（intervalSteps=2，第 2 次后应注入提醒）。
+		const llm = new FakeLlm([todoCall(), toolStep(), toolStep(), done("c")]);
+		const loop = new AgentLoop({
+			llm: asLlm(llm),
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "Task list updated (2 tasks)." }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 0,
+			todoReminder: { intervalSteps: 2 },
+		});
+
+		await loop.run("start");
+
+		// 至少有一次请求里带了 system-reminder，且只注入一次。
+		const reminders = llm.calls.filter((call) =>
+			call.messages.some((message) => message.role === "user" && String(message.content).includes("<system-reminder>")),
+		);
+		expect(reminders.length).toBeGreaterThanOrEqual(1);
+		const reminderText = reminders[0]!.messages.find(
+			(message) => message.role === "user" && String(message.content).includes("<system-reminder>"),
+		);
+		expect(String(reminderText?.content)).toContain("设计接口");
+		// 提醒没有写入事件流。
+		const raw = await events.read();
+		expect(
+			raw.some((event) => event.type === "user.input" && String(event.payload.text).includes("<system-reminder>")),
+		).toBe(false);
+	});
+
+	it("注入提醒后仍保持消息与事件 seq 一一对应，压缩区间不错位", async () => {
+		const events = await makeEvents();
+		const diffs: number[] = [];
+		// 只观察压缩器收到的两份数组长度：提醒不落事件流，但必须占一个 seq 位。
+		const compactor = {
+			compact: async (
+				messages: readonly CanonicalMessage[],
+				_contextWindow: number,
+				_signal?: AbortSignal,
+				seqs: readonly number[] = [],
+			) => {
+				diffs.push(messages.length - seqs.length);
+				return { messages: [...messages], compacted: false };
+			},
+		} as unknown as ContextCompactor;
+		const llm = new FakeLlm([todoCall(), toolStep(), toolStep(), done("c")]);
+		const loop = new AgentLoop({
+			llm: asLlm(llm),
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "Task list updated (2 tasks)." }) },
+			events,
+			compactor,
+			contextWindow: 10_000,
+			maxTurns: 0,
+			todoReminder: { intervalSteps: 1 },
+		});
+
+		await loop.run("start");
+
+		// 提醒在第二次请求前注入，第三次压缩才会看到它。
+		expect(diffs.length).toBeGreaterThanOrEqual(3);
+		expect(diffs.every((diff) => diff === 0)).toBe(true);
+	});
+
+	it("未配置 todoReminder 时不注入提醒", async () => {
+		const events = await makeEvents();
+		const llm = new FakeLlm([todoCall(), toolStep(), toolStep(), done("b")]);
+		const loop = new AgentLoop({
+			llm: asLlm(llm),
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "ok" }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 0,
+		});
+
+		await loop.run("start");
+		const hasReminder = llm.calls.some((call) =>
+			call.messages.some((message) => message.role === "user" && String(message.content).includes("<system-reminder>")),
+		);
+		expect(hasReminder).toBe(false);
 	});
 });

@@ -68,12 +68,17 @@ const ConfigSchema = z.object({
 	limits: z
 		.object({
 			maxTurns: z.number().int().nonnegative().default(0),
-			spillThreshold: z.number().int().nonnegative().default(8192),
+			/** 默认值须与 tools/output-collector.ts 的 DEFAULT_SPILL_THRESHOLD 一致（32 KiB）。 */
+			spillThreshold: z
+				.number()
+				.int()
+				.nonnegative()
+				.default(32 * 1024),
 			streamIdleTimeoutSec: z.number().nonnegative().default(0),
 			/** auto 档高风险审查的单次模型调用时限；推理模型偏慢，过短会频繁超时退回人工。 */
 			reviewTimeoutSec: z.number().int().positive().max(600).default(90),
 		})
-		.default({ maxTurns: 0, spillThreshold: 8192, streamIdleTimeoutSec: 0, reviewTimeoutSec: 90 }),
+		.default({ maxTurns: 0, spillThreshold: 32 * 1024, streamIdleTimeoutSec: 0, reviewTimeoutSec: 90 }),
 	retry: z
 		.object({
 			maxRetries: z.number().int().nonnegative().default(3),

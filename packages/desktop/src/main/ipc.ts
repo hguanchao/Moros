@@ -118,6 +118,19 @@ const ChatSendSchema = z
 		imageIds: z.array(z.string().max(100)).max(16).optional(),
 	})
 	.strict();
+const ChatReplaceUserMessageSchema = ChatSendSchema.extend({ inputSeq: z.number().int().positive() });
+const QueueImageEditReferenceSchema = z.discriminatedUnion("type", [
+	z.object({ type: z.literal("existing"), id: z.string().min(1).max(100) }).strict(),
+	z.object({ type: z.literal("prepared"), id: z.string().min(1).max(100) }).strict(),
+]);
+const QueueMessageEditSchema = z
+	.object({
+		sessionId: z.string().min(1).max(200),
+		id: z.string().min(1).max(100),
+		text: z.string().max(200_000),
+		images: z.array(QueueImageEditReferenceSchema).max(16),
+	})
+	.strict();
 
 const TraceQuerySchema = z.string().min(1).max(200).optional();
 
@@ -181,6 +194,9 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 	handle(IPC.appForgetProject, getWindow, z.tuple([z.string().min(1).max(4096)]), ([root]) => host.forgetProject(root));
 	handle(IPC.workspacePrepare, getWindow, z.tuple([WorkspaceTargetSchema]), ([target]) =>
 		host.prepareWorkspace(target),
+	);
+	handle(IPC.workspaceDefaults, getWindow, z.tuple([WorkspaceTargetSchema]), ([target]) =>
+		host.workspaceDefaults(target),
 	);
 	handle(IPC.gitBranches, getWindow, z.tuple([z.string().min(1).max(4096)]), ([root]) => host.gitBranches(root));
 	handle(
@@ -292,6 +308,14 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 			...(input.imageIds === undefined ? {} : { imageIds: input.imageIds }),
 		}),
 	);
+	handle(IPC.chatReplaceUserMessage, getWindow, z.tuple([ChatReplaceUserMessageSchema]), ([input]) =>
+		host.replaceUserMessage({
+			sessionId: input.sessionId,
+			inputSeq: input.inputSeq,
+			text: input.text,
+			...(input.imageIds === undefined ? {} : { imageIds: input.imageIds }),
+		}),
+	);
 	handle(IPC.chatAbort, getWindow, z.tuple([]), () => host.abort());
 	handle(IPC.chatPause, getWindow, z.tuple([]), () => host.pause());
 	handle(IPC.chatResume, getWindow, z.tuple([]), () => host.resume());
@@ -299,6 +323,31 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		host.liveState(sessionId),
 	);
 	handle(IPC.chatClearQueue, getWindow, z.tuple([]), () => host.clearQueue());
+	handle(
+		IPC.chatQueueItemGet,
+		getWindow,
+		z.tuple([z.string().min(1).max(200), z.string().min(1).max(100)]),
+		([sessionId, id]) => host.queueItem(sessionId, id),
+	);
+	handle(IPC.chatQueueItemEdit, getWindow, z.tuple([QueueMessageEditSchema]), ([input]) => host.editQueueItem(input));
+	handle(
+		IPC.chatQueueItemDelete,
+		getWindow,
+		z.tuple([z.string().min(1).max(200), z.string().min(1).max(100)]),
+		([sessionId, id]) => host.deleteQueueItem(sessionId, id),
+	);
+	handle(
+		IPC.chatQueueReorder,
+		getWindow,
+		z.tuple([z.string().min(1).max(200), z.array(z.string().min(1).max(100)).max(20)]),
+		([sessionId, ids]) => host.reorderQueue(sessionId, ids),
+	);
+	handle(
+		IPC.chatQueueSendNow,
+		getWindow,
+		z.tuple([z.string().min(1).max(200), z.string().min(1).max(100)]),
+		([sessionId, id]) => host.sendQueueItemNow(sessionId, id),
+	);
 	handle(
 		IPC.approvalRespond,
 		getWindow,

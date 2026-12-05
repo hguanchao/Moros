@@ -40,10 +40,10 @@ describe("availableModel", () => {
 		});
 	});
 
-	it("兼容历史 provider/id 复合格式", () => {
+	it("兼容历史 provider/id 复合格式并返回规范 id", () => {
 		expect(availableModel(catalog, { provider: "moxuna", model: "moxuna/deepseek-chat" })).toEqual({
 			provider: "moxuna",
-			model: "moxuna/deepseek-chat",
+			model: "deepseek-chat",
 		});
 	});
 
@@ -84,8 +84,8 @@ describe("clampEffortToModel", () => {
 		expect(clampEffortToModel(catalog, midModel, "max")).toBe("high");
 	});
 
-	it("低于支持范围时钳到最低支持档（Off→Low）", () => {
-		expect(clampEffortToModel(catalog, midModel, "off")).toBe("low");
+	it("关闭推理档位始终受支持（Off→Off）", () => {
+		expect(clampEffortToModel(catalog, midModel, "off")).toBe("off");
 	});
 
 	it("距离相同时取更弱档位（档位缺口 [low, high] 之间的 Medium→Low）", () => {

@@ -67,6 +67,11 @@ const MESSAGE_RULES: readonly MessageRule[] = [
 	[/^Session is busy$/i, "会话正忙，请稍后重试"],
 	[/^Session is read-only/i, "会话为只读，可能正在另一个窗口使用"],
 	[/^Message is empty$/i, "消息内容为空"],
+	[/^No active user input at seq /i, "这条消息已不在当前对话中"],
+	[
+		/^The conversation before this message contains unfinished tool calls$/i,
+		"这条消息之前还有未结束的工具调用，无法重发",
+	],
 	[/^Workspace trust is required/i, "请先确认工作区信任"],
 	[/^No project is open$/i, "当前没有打开的项目"],
 	[/^No session is active$/i, "当前没有活动会话"],

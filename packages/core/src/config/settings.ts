@@ -183,6 +183,7 @@ export async function upsertProvider(homeDir: string, name: string, draft: Provi
 		throw new Error(`Invalid provider ${name}: ${reason}`);
 	}
 	await writeProvidersJson(homeDir, candidate);
+	await clearInvalidDefaultSelection(homeDir);
 	return readSettings(homeDir);
 }
 
@@ -213,6 +214,7 @@ export async function renameProvider(homeDir: string, from: string, to: string):
 		const active = (await loadConfig({ homeDir })).config.provider;
 		if (active === from) await updateGlobalConfig({ provider: nextName }, { homeDir });
 	}
+	await clearInvalidDefaultSelection(homeDir);
 	return readSettings(homeDir);
 }
 
@@ -223,7 +225,23 @@ export async function deleteProvider(homeDir: string, name: string): Promise<Set
 	const providers = { ...raw.providers };
 	delete providers[name];
 	await writeProvidersJson(homeDir, { providers });
+	await clearInvalidDefaultSelection(homeDir);
 	return readSettings(homeDir);
+}
+
+/**
+ * 供应商注册表变更后清理失效的默认模型引用：config.toml 指向已删除的供应商/模型时，
+ * 视图会显示幽灵模型、发送时直接报错；清空后回到「未选择」，由用户重新选择。
+ */
+async function clearInvalidDefaultSelection(homeDir: string): Promise<void> {
+	const loaded = await loadConfig({ homeDir });
+	const { provider, model } = loaded.config;
+	if (provider === undefined && model === undefined) return;
+	const registered =
+		provider !== undefined &&
+		model !== undefined &&
+		loaded.providers.providers[provider]?.models.some((candidate) => candidate.id === model) === true;
+	if (!registered) await updateGlobalSettings({ provider: null, model: null }, { homeDir });
 }
 
 interface RawProviders {

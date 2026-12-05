@@ -4,6 +4,7 @@ import { EventStore } from "../session/event-store.ts";
 import type { LlmClient } from "../llm/client.ts";
 import type { CanonicalMessage, ModelRequest, ModelResponse } from "../llm/types.ts";
 import type { UserInputImage } from "../events/schema.ts";
+import type { SessionImageInput } from "../session/image-file.ts";
 import type { ContextCompactor } from "../compaction/compactor.ts";
 import { applyImageBudget } from "./image-budget.ts";
 import { createUserMessage, replayMessages, type ToolInvocation } from "./message-replay.ts";
@@ -40,8 +41,36 @@ export interface LoopOptions {
 	readonly maxConsecutiveFailures?: number;
 	readonly now?: () => number;
 	readonly createId?: () => string;
+	/** 将待注入输入中的预处理图片写入会话附件目录。 */
+	readonly storeImages?: (images: readonly SessionImageInput[]) => Promise<readonly UserInputImage[]>;
 	/** 根据事件附件元数据读取 Base64 图片数据。 */
 	readonly loadImage?: (image: UserInputImage) => Promise<string>;
+	/** 本次运行的初始 user.input 已落盘；不包含运行中注入的输入。 */
+	readonly onInputCommitted?: () => void;
+	/** 输入已作为 user.input 事件加入当前运行上下文。 */
+	readonly onInputConsumed?: (id: string) => void;
+	/** 未完成任务列表长时间未更新时，注入提醒促使模型同步 todo；缺省关闭。 */
+	readonly todoReminder?: TodoReminderOptions;
+}
+
+/** todo 停滞提醒配置。 */
+export interface TodoReminderOptions {
+	/** 距上次 todo 更新多少次模型响应后触发提醒。 */
+	readonly intervalSteps: number;
+	/** 提醒里最多带多少字符的清单摘要。 */
+	readonly maxChars?: number;
+}
+
+/** 未完成任务摘要条目。 */
+interface OpenTodo {
+	readonly content: string;
+	readonly status: string;
+}
+
+export interface AgentLoopInput {
+	readonly id: string;
+	readonly text: string;
+	readonly images: readonly SessionImageInput[];
 }
 
 export interface LoopResult {
@@ -69,6 +98,14 @@ export class AgentLoop {
 	#turns = 0;
 	/** 本次 run() 的模型请求步数；maxTurns 只限制单回合，不累计历史。 */
 	#runTurns = 0;
+	#inputInbox: AgentLoopInput[] = [];
+	#acceptingInputs = false;
+	#requestInFlight = false;
+	#requestStarting = false;
+	/** 最近一次 todo 调用里未完成的条目；空表示无未完成任务。 */
+	#openTodos: readonly OpenTodo[] = [];
+	/** 自上次 todo 更新以来的模型响应次数。 */
+	#stepsSinceTodo = 0;
 
 	constructor(options: LoopOptions) {
 		this.#options = options;
@@ -102,35 +139,65 @@ export class AgentLoop {
 		this.#pauseGate = undefined;
 	}
 
+	/** 将输入排入当前运行；当前请求不变，消息在下次模型请求前写入上下文。 */
+	enqueueInput(input: AgentLoopInput): boolean {
+		if (!this.#acceptingInputs || this.#requestStarting || this.#abort.signal.aborted) return false;
+		if (this.#options.maxTurns > 0 && this.#runTurns + Number(this.#requestInFlight) >= this.#options.maxTurns) {
+			return false;
+		}
+		this.#inputInbox.push(input);
+		return true;
+	}
+
 	/**
 	 * 追加用户输入并运行至助手停止、达到限制或暂停。
 	 * @param text 用户输入文本。
 	 * @param images 已持久化的图片附件元数据，数据由注入读取器加载。
+	 * @param replacesInputSeq 可选的当前用户输入 seq；替换时只恢复它之前的对话。
 	 * @returns 当前会话恢复出的完整规范消息及运行状态。
 	 */
-	run(text: string, images: readonly UserInputImage[] = []): Promise<LoopResult> {
+	run(text: string, images: readonly UserInputImage[] = [], replacesInputSeq?: number): Promise<LoopResult> {
 		if (this.#running) return Promise.reject(new Error("Agent loop is already running"));
 		this.#abort = new AbortController();
-		this.#running = this.#run(text, images).finally(() => {
+		this.#runTurns = 0;
+		this.#inputInbox = [];
+		this.#acceptingInputs = true;
+		this.#requestInFlight = false;
+		this.#requestStarting = false;
+		this.#stepsSinceTodo = 0;
+		this.#running = this.#run(text, images, replacesInputSeq).finally(() => {
+			this.#acceptingInputs = false;
+			this.#requestInFlight = false;
+			this.#requestStarting = false;
+			this.#inputInbox = [];
 			this.#running = undefined;
 		});
 		return this.#running;
 	}
 
-	async #run(text: string, images: readonly UserInputImage[]): Promise<LoopResult> {
+	async #run(text: string, images: readonly UserInputImage[], replacesInputSeq?: number): Promise<LoopResult> {
 		const { events } = this.#options;
-		await this.#restoreContext();
+		if (replacesInputSeq !== undefined) {
+			this.#abort.signal.throwIfAborted();
+			if (!text && images.length === 0) throw new Error("Replacement input must include text or images");
+		}
+		await this.#restoreContext(replacesInputSeq);
 		if (text || images.length > 0) {
-			// 上一回合可能因中止/触顶留下未执行的 toolCalls；先补齐取消结果，
-			// 否则新请求会带着悬空 tool_use，供应商直接 400。
-			await this.#settlePendingCalls("Tool call was cancelled before execution.");
+			// 普通新回合先补齐历史上未执行的 toolCalls；替换只恢复目标之前已结清的对话。
+			if (replacesInputSeq === undefined) await this.#settlePendingCalls("Tool call was cancelled before execution.");
 			const userMessage = await createUserMessage(text, images, this.#options.loadImage);
+			if (replacesInputSeq !== undefined) this.#abort.signal.throwIfAborted();
 			const userEvent = await events.append({
 				type: "user.input",
-				payload: { text, ...(images.length > 0 ? { images: [...images] } : {}) },
+				payload: {
+					text,
+					...(images.length > 0 ? { images: [...images] } : {}),
+					...(replacesInputSeq === undefined ? {} : { replacesInputSeq }),
+				},
 			});
 			this.#messages.push(userMessage);
 			this.#messageSeqs.push(userEvent.seq);
+			this.#options.onInputCommitted?.();
 		}
 
 		while (!this.#abort.signal.aborted) {
@@ -151,6 +218,9 @@ export class AgentLoop {
 				continue;
 			}
 
+			await this.#appendInbox();
+			if (this.#abort.signal.aborted) break;
+
 			// 图片按「最近优先」裁剪后再发请求：常驻消息与请求体都只保留预算内的 Base64，
 			// 旧图替换为文本占位。数组长度与顺序不变，#messageSeqs 的对应关系不受影响。
 			this.#messages = applyImageBudget(this.#messages);
@@ -167,23 +237,31 @@ export class AgentLoop {
 					if (compacted.seqs !== undefined) this.#messageSeqs = compacted.seqs;
 				}
 			}
+			if (this.#inputInbox.length > 0) continue;
+			await this.#maybeInjectTodoReminder();
 			const inputMessages = this.#options.systemMessage
 				? [{ role: "system" as const, content: this.#options.systemMessage }, ...this.#messages]
 				: this.#messages;
 			const corr = (this.#options.createId ?? randomUUID)();
 			const request = { ...this.#options.request, messages: inputMessages };
-			await events.append({
-				type: "llm.request",
-				corr,
-				payload: {
-					endpoint: request.api,
-					model: request.model,
-					// 路由与档位随真实请求落流（DeepSeek Harness 语义）：会话重开时据此恢复选择
-					provider: request.provider,
-					...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
-					messageCount: inputMessages.length,
-				},
-			});
+			this.#requestInFlight = true;
+			this.#requestStarting = true;
+			try {
+				await events.append({
+					type: "llm.request",
+					corr,
+					payload: {
+						endpoint: request.api,
+						model: request.model,
+						// 路由与档位随真实请求落流（DeepSeek Harness 语义）：会话重开时据此恢复选择
+						provider: request.provider,
+						...(request.reasoningEffort === undefined ? {} : { reasoningEffort: request.reasoningEffort }),
+						messageCount: inputMessages.length,
+					},
+				});
+			} finally {
+				this.#requestStarting = false;
+			}
 
 			let response: ModelResponse;
 			try {
@@ -194,16 +272,23 @@ export class AgentLoop {
 					...(this.#options.onRetry ? { onRetry: this.#options.onRetry } : {}),
 				});
 			} catch (error) {
+				this.#requestInFlight = false;
 				if (this.#abort.signal.aborted) break;
 				const message = error instanceof Error ? error.message : "Unknown LLM error";
 				await events.append({ type: "error", corr, payload: { kind: "llm", message, recoverable: true } });
 				return { messages: this.#messages, turns: this.#turns, paused: false, error: message };
 			}
 
+			this.#requestInFlight = false;
 			this.#turns += 1;
 			this.#runTurns += 1;
 			await this.#recordResponse(response, corr);
-			if (response.toolCalls.length === 0) break;
+			this.#stepsSinceTodo += 1;
+			if (response.toolCalls.length === 0) {
+				if (this.#inputInbox.length > 0) continue;
+				this.#acceptingInputs = false;
+				break;
+			}
 			this.#pendingCalls = response.toolCalls.map((call) => ({
 				corr,
 				invocation: { id: call.id, name: call.name, arguments: call.arguments },
@@ -211,6 +296,56 @@ export class AgentLoop {
 		}
 		if (this.#abort.signal.aborted) await this.#settlePendingCalls("Tool call was cancelled.");
 		return { messages: this.#messages, turns: this.#turns, paused: this.#paused };
+	}
+
+	/**
+	 * 未完成任务列表长时间未更新时，注入一条 model-visible 提醒。
+	 * 与 dsh 的 stale-list reminder 同思路：只提醒同步 todo，不强制模型照做；
+	 * 提醒不落事件流，只进入本次模型上下文。
+	 */
+	async #maybeInjectTodoReminder(): Promise<void> {
+		const config = this.#options.todoReminder;
+		if (config === undefined || config.intervalSteps <= 0) return;
+		if (this.#stepsSinceTodo < config.intervalSteps) return;
+		if (this.#openTodos.length === 0) return;
+		// 触发后重新计数，保留 openTodos 供下次继续提醒。
+		this.#stepsSinceTodo = 0;
+		const maxChars = config.maxChars ?? 4_096;
+		let list = this.#openTodos.map((todo) => `- [${todo.status}] ${todo.content}`).join("\n");
+		if (list.length > maxChars) list = `${list.slice(0, maxChars)}…`;
+		const reminder =
+			"<system-reminder>\n" +
+			"An open task list has remained unchanged while work continued. Reconcile it with actual progress: " +
+			"call the todo tool with the full list — mark finished work `completed`, current work `in_progress`, " +
+			"later work `pending`. If tracking is no longer useful, clear it with an empty list. " +
+			"Keep this reminder out of your reply to the user.\n\n" +
+			`Current task list:\n${list}\n` +
+			"</system-reminder>";
+		// user 角色：各家协议都允许会话中途插入，兼容性最好。
+		// 提醒不落事件流，但仍要占一个 seq 位：压缩器按 index 把消息映射回事件区间，
+		// #messages 比 #messageSeqs 长会让 compaction.done 的 fromSeq/toSeq 错位。
+		this.#messages.push({ role: "user", content: reminder });
+		this.#messageSeqs.push(this.#options.events.lastSeq);
+	}
+
+	async #appendInbox(): Promise<void> {
+		while (this.#inputInbox.length > 0) {
+			// 停止后不再提交待注入输入：它们留在 inbox 外，由宿主恢复回队列。
+			if (this.#abort.signal.aborted) return;
+			const input = this.#inputInbox[0];
+			if (input === undefined) return;
+			const images = input.images.length === 0 ? [] : await this.#options.storeImages?.(input.images);
+			if (images === undefined) throw new Error("Image storage is not configured");
+			const message = await createUserMessage(input.text, images, this.#options.loadImage);
+			const event = await this.#options.events.append({
+				type: "user.input",
+				payload: { text: input.text, ...(images.length === 0 ? {} : { images: [...images] }) },
+			});
+			this.#messages.push(message);
+			this.#messageSeqs.push(event.seq);
+			this.#inputInbox.shift();
+			this.#options.onInputConsumed?.(input.id);
+		}
 	}
 
 	/**
@@ -264,6 +399,11 @@ export class AgentLoop {
 		});
 		this.#messageSeqs.push(this.#options.events.lastSeq);
 		this.#consecutiveFailures = outcome.isError ? this.#consecutiveFailures + 1 : 0;
+		// 成功写入 todo 后重置停滞计数并记下未完成条目；失败调用不改变 todo 状态。
+		if (!outcome.isError && next.invocation.name === "todo") {
+			this.#openTodos = parseOpenTodos(next.invocation.arguments);
+			this.#stepsSinceTodo = 0;
+		}
 
 		const maxFailures = this.#options.maxConsecutiveFailures ?? 5;
 		if (outcome.paused) return { paused: true };
@@ -299,19 +439,38 @@ export class AgentLoop {
 		this.#messageSeqs.push(responseEvent.seq);
 	}
 
-	async #restoreContext(): Promise<void> {
-		if (this.#messages.length > 0) return;
-		// 与手动压缩共用同一份重放：compaction.done 带摘要时上下文按区间折叠
-		const replayed = await replayMessages(
-			await this.#options.events.read(),
-			this.#options.loadImage,
-			this.#options.maxConsecutiveFailures,
-		);
-		this.#messages.push(...replayed.messages);
-		this.#messageSeqs.push(...replayed.seqs);
-		this.#turns += replayed.turns;
+	async #restoreContext(replacesInputSeq?: number): Promise<void> {
+		const { events, loadImage, maxConsecutiveFailures } = this.#options;
+		let { events: records } = await events.readConversation();
+		if (replacesInputSeq !== undefined) {
+			const index = records.findIndex((event) => event.seq === replacesInputSeq && event.type === "user.input");
+			if (index < 0) throw new Error(`No active user input at seq ${replacesInputSeq}`);
+			records = records.slice(0, index);
+		}
+		const replayed = await replayMessages(records, loadImage, maxConsecutiveFailures);
+		if (replacesInputSeq !== undefined && replayed.pendingCalls.length > 0) {
+			throw new Error("The conversation before this message contains unfinished tool calls");
+		}
+		this.#messages = replayed.messages;
+		this.#messageSeqs = replayed.seqs;
+		this.#turns = replayed.turns;
 		this.#pendingCalls = [...replayed.pendingCalls];
 		this.#consecutiveFailures = replayed.consecutiveFailures;
+		// 恢复会话时从事件流还原最后一次 todo 的未完成项；只有新一轮 user.input 之后才需要提醒。
+		this.#openTodos = [];
+		if (replacesInputSeq === undefined) {
+			for (let i = records.length - 1; i >= 0; i -= 1) {
+				const event = records[i];
+				if (event === undefined) continue;
+				if (event.type === "user.input") break;
+				if (event.type !== "tool.call" || event.payload.tool !== "todo") continue;
+				const args = event.payload.args;
+				this.#openTodos = parseOpenTodos(
+					args !== null && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : {},
+				);
+				break;
+			}
+		}
 	}
 
 	async #checkpoint(): Promise<void> {
@@ -330,4 +489,20 @@ export class AgentLoop {
 		this.#pauseGate = undefined;
 		await this.#options.events.append({ type: "breakpoint.resumed", payload: { reason: "user" } });
 	}
+}
+
+/** 从 todo 工具参数里取未完成条目（pending / in_progress）；输入异常时返回空。 */
+function parseOpenTodos(args: Record<string, unknown>): readonly OpenTodo[] {
+	const todos = args["todos"];
+	if (!Array.isArray(todos)) return [];
+	const open: OpenTodo[] = [];
+	for (const entry of todos) {
+		if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+		const record = entry as Record<string, unknown>;
+		if (typeof record["content"] !== "string") continue;
+		const status = typeof record["status"] === "string" ? record["status"] : "pending";
+		if (status === "completed" || status === "failed" || status === "cancelled") continue;
+		open.push({ content: record["content"], status });
+	}
+	return open;
 }

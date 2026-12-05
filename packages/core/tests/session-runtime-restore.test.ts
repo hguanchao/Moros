@@ -165,6 +165,63 @@ describe("会话模型/档位选择的折叠恢复", () => {
 			await core2.dispose();
 		}
 	});
+
+	it("会话覆盖的模型已从注册表删除时回落全局默认", async () => {
+		const home = await makeRoot("moros-restore-home-");
+		const projectRoot = await makeRoot("moros-restore-proj-");
+		await writeFixture(home);
+		const fetch1: typeof fetch = async (_input, init) => {
+			const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+			if (!("tools" in body)) return TITLE_RESPONSE();
+			return MAIN_RESPONSE();
+		};
+
+		const core1 = await makeCore(home, fetch1);
+		let sessionId: string;
+		try {
+			const session = await core1.createSession(projectRoot, { mode: "creator" });
+			sessionId = session.meta.id;
+			await core1.selectModel(session, "fake", "fake-model-2");
+			core1.selectEffort(session, "high");
+			await core1.runSession(session, "hi");
+		} finally {
+			await core1.dispose();
+		}
+
+		// 模拟供应商侧删除该模型：注册表只剩全局默认的 fake-model
+		await writeFile(
+			join(home, ".moros", "providers.json"),
+			JSON.stringify({
+				providers: {
+					fake: {
+						api: "chat-completions",
+						baseUrl: "https://fake.test/v1",
+						apiKey: "test",
+						models: [{ id: "fake-model", maxTokens: 1_000, reasoning: true, input: ["text"], contextWindow: 8_000 }],
+					},
+				},
+			}),
+		);
+
+		const core2Requests: Array<Record<string, unknown>> = [];
+		const fetch2: typeof fetch = async (_input, init) => {
+			const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+			if (!("tools" in body)) return TITLE_RESPONSE();
+			core2Requests.push(body);
+			return MAIN_RESPONSE();
+		};
+		const core2 = await makeCore(home, fetch2);
+		try {
+			const restored = await core2.openSession(sessionId);
+			expect(await core2.getSelectedModel(restored)).toEqual({ provider: "fake", model: "fake-model" });
+			expect(core2.getSelectedEffort(restored)).toBeUndefined();
+
+			await core2.runSession(restored, "again");
+			expect(core2Requests[0]?.["model"]).toBe("fake-model");
+		} finally {
+			await core2.dispose();
+		}
+	});
 });
 
 describe("会话租约刷新", () => {

@@ -25,6 +25,14 @@ export interface ToolDetailPolicy {
 	readonly showRawEvent: boolean;
 }
 
+/** 细节级别到渲染策略的固定映射：返回稳定对象，供 memo 化的工具行按引用比较。 */
+const TOOL_DETAIL_POLICIES: Readonly<Record<WorkStepDetail, ToolDetailPolicy>> = {
+	minimal: { showSummary: false, defaultOpenDetail: false, showRawEvent: false },
+	standard: { showSummary: true, defaultOpenDetail: false, showRawEvent: false },
+	detailed: { showSummary: true, defaultOpenDetail: true, showRawEvent: false },
+	full: { showSummary: true, defaultOpenDetail: true, showRawEvent: true },
+};
+
 /**
  * 解析工具调用细节级别为渲染策略。
  *
@@ -34,16 +42,7 @@ export interface ToolDetailPolicy {
  * - `full`：详情默认展开并显示原始事件标识。
  */
 export function resolveToolDetail(level: WorkStepDetail): ToolDetailPolicy {
-	switch (level) {
-		case "minimal":
-			return { showSummary: false, defaultOpenDetail: false, showRawEvent: false };
-		case "standard":
-			return { showSummary: true, defaultOpenDetail: false, showRawEvent: false };
-		case "detailed":
-			return { showSummary: true, defaultOpenDetail: true, showRawEvent: false };
-		case "full":
-			return { showSummary: true, defaultOpenDetail: true, showRawEvent: true };
-	}
+	return TOOL_DETAIL_POLICIES[level];
 }
 
 /**

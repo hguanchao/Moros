@@ -34,6 +34,11 @@ describe("工作步骤展示详细度", () => {
 			showRawEvent: true,
 		});
 	});
+
+	it("同一档位返回同一个策略对象（memo 工具行依赖引用稳定）", () => {
+		expect(resolveToolDetail("standard")).toBe(resolveToolDetail("standard"));
+		expect(resolveToolDetail("full")).toBe(resolveToolDetail("full"));
+	});
 });
 
 describe("工作步骤自动收起时机", () => {

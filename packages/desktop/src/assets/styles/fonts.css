@@ -1,12 +1,19 @@
 /* 内置界面字体：英文 Roboto（Apache-2.0）+ 中文思源黑体 / Noto Sans SC（SIL OFL），均商用免费。
    仅引入 woff2 与实际用到的 400/500/600/700 字重，避免 fontsource 默认 CSS 连 woff 一并打包。 */
 
-/* Roboto：拉丁字形。放在字体栈首位，英文与数字由它渲染。 */
+/* Roboto：拉丁字形。放在字体栈首位，英文与数字由它渲染。
+   浏览器用字体栈首个可用字体（Roboto）的 ascent/descent 计算所有行盒，而中文字形墨迹在行盒内偏高；
+   这里把 Roboto 的基线下移 0.07em（ascent +0.07em、descent -0.07em，总和不变，行盒高度不变），
+   所有单行文字即自动光学居中，不再需要逐元素加 top 补偿。 */
 @font-face {
 	font-family: "Roboto";
 	font-style: normal;
 	font-weight: 400;
 	font-display: swap;
+	/* 92.77% + 7% / 24.41% - 7%，对应基线在行盒内下移 0.07em。 */
+	ascent-override: 99.77%;
+	descent-override: 17.41%;
+	line-gap-override: 0%;
 	src: url("@fontsource/roboto/files/roboto-latin-400-normal.woff2") format("woff2");
 }
 @font-face {
@@ -14,6 +21,9 @@
 	font-style: normal;
 	font-weight: 500;
 	font-display: swap;
+	ascent-override: 99.77%;
+	descent-override: 17.41%;
+	line-gap-override: 0%;
 	src: url("@fontsource/roboto/files/roboto-latin-500-normal.woff2") format("woff2");
 }
 @font-face {
@@ -21,6 +31,9 @@
 	font-style: normal;
 	font-weight: 600;
 	font-display: swap;
+	ascent-override: 99.77%;
+	descent-override: 17.41%;
+	line-gap-override: 0%;
 	src: url("@fontsource/roboto/files/roboto-latin-600-normal.woff2") format("woff2");
 }
 @font-face {
@@ -28,6 +41,9 @@
 	font-style: normal;
 	font-weight: 700;
 	font-display: swap;
+	ascent-override: 99.77%;
+	descent-override: 17.41%;
+	line-gap-override: 0%;
 	src: url("@fontsource/roboto/files/roboto-latin-700-normal.woff2") format("woff2");
 }
 

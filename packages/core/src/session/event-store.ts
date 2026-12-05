@@ -9,6 +9,14 @@ export interface EventStoreOptions {
 	onRecoveryWarning?: (message: string) => void;
 }
 
+export interface ConversationEventsPage {
+	readonly events: readonly EventRecord[];
+	/** 最近一次输入替换事件的 seq；从未替换时为 0。 */
+	readonly revisionSeq: number;
+	/** 本次读取的原始事件流末尾 seq，不受分页影响。 */
+	readonly lastSeq: number;
+}
+
 /** 仅追加 JSONL 事件，并在恢复时裁去崩溃留下的不完整尾行。 */
 export class EventStore {
 	readonly #path: string;
@@ -136,6 +144,26 @@ export class EventStore {
 				(options.fromSeq === undefined || event.seq >= options.fromSeq) &&
 				(options.toSeq === undefined || event.seq <= options.toSeq),
 		);
+	}
+
+	/** 按顺序折叠输入替换，保留生效对话事件的原始 seq。 */
+	async readConversation(): Promise<ConversationEventsPage> {
+		await this.load();
+		const events: EventRecord[] = [];
+		let revisionSeq = 0;
+		for (const event of this.#events) {
+			if (event.type === "user.input" && event.payload.replacesInputSeq !== undefined) {
+				const targetSeq = event.payload.replacesInputSeq;
+				// 从尾部回退：每条移除的事件只会被回退一次。
+				let index = events.length - 1;
+				while (index >= 0 && events[index]!.seq > targetSeq) index -= 1;
+				const target = events[index];
+				if (target?.seq === targetSeq && target.type === "user.input") events.length = index;
+				revisionSeq = event.seq;
+			}
+			events.push(event);
+		}
+		return { events, revisionSeq, lastSeq: this.lastSeq };
 	}
 
 	/**

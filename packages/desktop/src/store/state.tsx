@@ -1,5 +1,6 @@
 import { createContext, useContext, useReducer, type Dispatch, type JSX, type ReactNode } from "react";
 
+import type { ConversationEventsPage } from "@moros/core";
 import type { SettingsSnapshot } from "@moros/core/config/settings.ts";
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import type { ModelCatalog } from "@moros/core/core.ts";
@@ -9,6 +10,7 @@ import type {
 	ApprovalCard,
 	LiveState,
 	PreparedImage,
+	ProjectConfigView,
 	ProjectRef,
 	ProjectSelection,
 	ProjectSnapshot,
@@ -60,6 +62,24 @@ export interface SubagentProgressView {
 	readonly elapsedMs: number;
 }
 
+interface MessageEditSource {
+	readonly sessionId: string;
+	readonly inputSeq: number;
+}
+
+interface MessageEdit {
+	readonly source: MessageEditSource;
+	readonly previousDraft: TaskDraft;
+	readonly loading: boolean;
+}
+
+export function canEditUserMessages(state: AppState): boolean {
+	const current = state.current;
+	if (current === undefined || current.readOnly === true || state.isNavigating || state.isSending) return false;
+	const live = state.live[current.meta.id] ?? current.live;
+	return !current.running && !live.running && !live.paused && current.queued === 0;
+}
+
 export interface AppState {
 	readonly ready: boolean;
 	readonly loadError: string | undefined;
@@ -68,6 +88,9 @@ export interface AppState {
 	readonly history: readonly HistoryEntry[];
 	readonly historyIndex: number;
 	readonly draft: TaskDraft;
+	/** 草稿目标工作区生效的默认配置；未加载完成时回退全局设置。 */
+	readonly draftConfig: ProjectConfigView | undefined;
+	readonly messageEdit: MessageEdit | undefined;
 	/** 导航代次与编辑版本分开记录，迟到的发送不能清掉新任务或新输入。 */
 	readonly draftGeneration: number;
 	readonly draftRevision: number;
@@ -86,6 +109,7 @@ export interface AppState {
 	readonly sessionsVersion: number;
 	readonly current: SessionView | undefined;
 	readonly events: Readonly<Record<string, readonly EventRecord[]>>;
+	readonly eventCursors: Readonly<Record<string, Pick<ConversationEventsPage, "revisionSeq" | "lastSeq">>>;
 	readonly live: Readonly<Record<string, LiveState>>;
 	readonly queue: Readonly<Record<string, readonly QueuedMessage[]>>;
 	readonly subagents: Readonly<Record<string, Readonly<Record<string, SubagentProgressView>>>>;
@@ -121,11 +145,21 @@ export type Action =
 	/** 富文本编辑器整体验回写（正文 + chip 列表一次同步）。 */
 	| {
 			readonly type: "draft-sync";
+			readonly generation: number;
 			readonly text: string;
 			readonly quotes: readonly DraftQuote[];
 			readonly mentions: readonly DraftMention[];
 			readonly commands: readonly DraftCommand[];
 	  }
+	| { readonly type: "message-edit-start"; readonly source: MessageEditSource; readonly generation: number }
+	| {
+			readonly type: "message-edit-ready";
+			readonly generation: number;
+			readonly text: string;
+			readonly images: readonly PreparedImage[];
+	  }
+	| { readonly type: "message-edit-cancel"; readonly generation: number; readonly error?: string }
+	| { readonly type: "message-edit-sent"; readonly generation: number }
 	/** 追加文本到草稿末尾（划词引用显示文字）。 */
 	| { readonly type: "draft-text-append"; readonly text: string }
 	/** 划词引用 chip：加入 / 移除；引用原文发送时才格式化为 `> ` 块。 */
@@ -138,6 +172,7 @@ export type Action =
 	| { readonly type: "draft-image-added"; readonly image: PreparedImage; readonly generation: number }
 	| { readonly type: "draft-image-removed"; readonly id: string }
 	| { readonly type: "draft-project"; readonly project: ProjectRef | null }
+	| { readonly type: "draft-config"; readonly config: ProjectConfigView | undefined }
 	| { readonly type: "draft-branch"; readonly branch: string | undefined }
 	| { readonly type: "project-selected"; readonly selection: ProjectSelection; readonly generation: number }
 	| {
@@ -163,7 +198,7 @@ export type Action =
 	| { readonly type: "pinned-sessions"; readonly ids: readonly string[] }
 	| { readonly type: "recent-projects"; readonly projects: readonly RecentProject[] }
 	| { readonly type: "session"; readonly view: SessionView }
-	| { readonly type: "events"; readonly sessionId: string; readonly events: readonly EventRecord[] }
+	| { readonly type: "events"; readonly sessionId: string; readonly page: ConversationEventsPage }
 	| {
 			readonly type: "live-snapshot";
 			readonly sessionId: string;
@@ -207,6 +242,8 @@ export const initialState: AppState = {
 	history: [{ type: "new-task" }],
 	historyIndex: 0,
 	draft: createTaskDraft(),
+	draftConfig: undefined,
+	messageEdit: undefined,
 	draftGeneration: 0,
 	draftRevision: 0,
 	draftWorkspace: undefined,
@@ -224,6 +261,7 @@ export const initialState: AppState = {
 	pinnedSessionIds: [],
 	sessionsVersion: 0,
 	events: {},
+	eventCursors: {},
 	live: {},
 	queue: {},
 	subagents: {},
@@ -283,7 +321,7 @@ export function reducer(state: AppState, action: Action): AppState {
 			return { ...newTaskState(state, true), ...pushHistory(state, { type: "new-task" }) };
 		case "view-new-task":
 			return {
-				...state,
+				...restoreMessageDraft(state),
 				current: undefined,
 				page: "chat",
 				loadError: undefined,
@@ -301,7 +339,48 @@ export function reducer(state: AppState, action: Action): AppState {
 			return { ...state, isNavigating: action.isLoading };
 		case "sending":
 			return { ...state, isSending: action.isSending };
+		case "message-edit-start":
+			if (
+				state.messageEdit !== undefined ||
+				state.current?.meta.id !== action.source.sessionId ||
+				state.draftGeneration !== action.generation ||
+				!canEditUserMessages(state)
+			)
+				return state;
+			return {
+				...state,
+				messageEdit: { source: action.source, previousDraft: state.draft, loading: true },
+				draft: createTaskDraft(),
+				draftGeneration: state.draftGeneration + 1,
+				draftRevision: 0,
+			};
+		case "message-edit-ready":
+			if (state.messageEdit?.loading !== true || state.draftGeneration !== action.generation) return state;
+			return {
+				...state,
+				messageEdit: { ...state.messageEdit, loading: false },
+				draft: { ...state.draft, text: action.text, images: action.images },
+			};
+		case "message-edit-cancel": {
+			if (state.messageEdit === undefined || state.draftGeneration !== action.generation) return state;
+			const restored = restoreMessageDraft(state);
+			return action.error === undefined
+				? restored
+				: {
+						...restored,
+						inlineNotices: appendInlineNotice(
+							state.inlineNotices,
+							state.messageEdit.source.sessionId,
+							"error",
+							action.error,
+						),
+					};
+		}
+		case "message-edit-sent":
+			if (state.messageEdit === undefined || state.draftGeneration !== action.generation) return state;
+			return restoreMessageDraft(state);
 		case "draft-sync":
+			if (state.draftGeneration !== action.generation) return state;
 			return {
 				...state,
 				draft: {
@@ -384,9 +463,12 @@ export function reducer(state: AppState, action: Action): AppState {
 				? {
 						...state,
 						draft: { ...state.draft, project: action.project, branch: undefined },
+						draftConfig: undefined,
 						draftWorkspace: undefined,
 					}
 				: state;
+		case "draft-config":
+			return { ...state, draftConfig: action.config };
 		case "draft-branch":
 			return state.current === undefined ? { ...state, draft: { ...state.draft, branch: action.branch } } : state;
 		case "project-selected": {
@@ -398,6 +480,7 @@ export function reducer(state: AppState, action: Action): AppState {
 				...(canAssociate
 					? {
 							draft: { ...state.draft, project: action.selection.project, branch: undefined },
+							draftConfig: undefined,
 							draftWorkspace: undefined,
 						}
 					: {}),
@@ -452,7 +535,9 @@ export function reducer(state: AppState, action: Action): AppState {
 			return {
 				...updateWorkspace(state, action.project),
 				current: action.project.session,
-				draft: createTaskDraft(),
+				draft: state.messageEdit?.previousDraft ?? createTaskDraft(),
+				draftConfig: undefined,
+				messageEdit: undefined,
 				draftGeneration: state.draftGeneration + 1,
 				draftRevision: 0,
 				draftWorkspace: undefined,
@@ -482,9 +567,21 @@ export function reducer(state: AppState, action: Action): AppState {
 				draftWorkspace: undefined,
 			};
 		case "events": {
-			const existing = state.events[action.sessionId] ?? [];
-			const merged = mergeEvents(existing, action.events);
-			return { ...state, events: { ...state.events, [action.sessionId]: merged } };
+			const { sessionId, page } = action;
+			const cursor = state.eventCursors[sessionId];
+			const revisionSeq = cursor?.revisionSeq ?? 0;
+			if (page.revisionSeq < revisionSeq) return state;
+			const existing = state.events[sessionId] ?? [];
+			// 页面携带未见过的替换时，旧缓存不能与它混合；只保留快照之后实时收到的事件。
+			const retained = page.revisionSeq > revisionSeq ? existing.filter((event) => event.seq > page.lastSeq) : existing;
+			return {
+				...state,
+				events: { ...state.events, [sessionId]: mergeEvents(retained, page.events) },
+				eventCursors: {
+					...state.eventCursors,
+					[sessionId]: { revisionSeq: page.revisionSeq, lastSeq: Math.max(cursor?.lastSeq ?? 0, page.lastSeq) },
+				},
+			};
 		}
 		case "live-snapshot":
 			return {
@@ -512,12 +609,7 @@ export function reducer(state: AppState, action: Action): AppState {
 		case "panel-width":
 			return { ...state, panelWidth: action.width };
 		case "settings":
-			return {
-				...state,
-				settings: action.settings,
-				theme: action.settings.config.ui.theme,
-				uiFontSize: action.settings.config.ui.fontSize,
-			};
+			return applySettingsSnapshot(state, action.settings);
 		case "models":
 			return {
 				...state,
@@ -547,11 +639,29 @@ export function reducer(state: AppState, action: Action): AppState {
 	}
 }
 
+/** 全局设置快照统一入口：action 与 push 都走这里，避免两处漏更新主题/字号。 */
+function applySettingsSnapshot(state: AppState, settings: SettingsSnapshot): AppState {
+	return {
+		...state,
+		settings,
+		theme: settings.config.ui.theme,
+		uiFontSize: settings.config.ui.fontSize,
+	};
+}
+
 function applyPush(state: AppState, message: PushMessage): AppState {
 	switch (message.type) {
 		case "event": {
-			const existing = state.events[message.sessionId] ?? [];
-			const live = state.live[message.sessionId];
+			const { sessionId, event } = message;
+			const cursor = state.eventCursors[sessionId];
+			if (event.seq <= (cursor?.revisionSeq ?? 0)) return state;
+			const replacesInputSeq = event.type === "user.input" ? event.payload.replacesInputSeq : undefined;
+			const existing = state.events[sessionId] ?? [];
+			const retained =
+				replacesInputSeq === undefined
+					? existing
+					: existing.filter((entry) => entry.seq < replacesInputSeq || entry.seq > event.seq);
+			const live = state.live[sessionId];
 			let nextLive = live;
 			if (live !== undefined) {
 				if (message.event.type === "llm.request" || message.event.type === "llm.response") {
@@ -564,9 +674,22 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 			}
 			return {
 				...state,
-				events: { ...state.events, [message.sessionId]: mergeEvents(existing, [message.event]) },
-				...(nextLive === undefined ? {} : { live: { ...state.live, [message.sessionId]: nextLive } }),
-				...(nextLive !== undefined && state.current?.meta.id === message.sessionId
+				events: { ...state.events, [sessionId]: mergeEvents(retained, [event]) },
+				eventCursors: {
+					...state.eventCursors,
+					[sessionId]: {
+						revisionSeq: replacesInputSeq === undefined ? (cursor?.revisionSeq ?? 0) : event.seq,
+						lastSeq: Math.max(cursor?.lastSeq ?? 0, event.seq),
+					},
+				},
+				...(replacesInputSeq === undefined
+					? {}
+					: {
+							inlineNotices: { ...state.inlineNotices, [sessionId]: [] },
+							subagents: { ...state.subagents, [sessionId]: {} },
+						}),
+				...(nextLive === undefined ? {} : { live: { ...state.live, [sessionId]: nextLive } }),
+				...(nextLive !== undefined && state.current?.meta.id === sessionId
 					? { current: { ...state.current, live: nextLive } }
 					: {}),
 			};
@@ -669,13 +792,25 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 		case "panel-width":
 			return { ...state, panelWidth: message.width };
 		case "session-cleared": {
+			const sessionId = message.sessionId;
+			const history = pruneHistorySession(state.history, state.historyIndex, sessionId);
 			const next = {
 				...state,
-				sessions: state.sessions.filter((meta) => meta.id !== message.sessionId),
+				...history,
+				sessions: state.sessions.filter((meta) => meta.id !== sessionId),
 				sessionsVersion: state.sessionsVersion + 1,
+				// 会话删除后清掉全部按会话索引的缓存，避免长跑进程累积历史事件与队列。
+				events: withoutKey(state.events, sessionId),
+				eventCursors: withoutKey(state.eventCursors, sessionId),
+				live: withoutKey(state.live, sessionId),
+				queue: withoutKey(state.queue, sessionId),
+				subagents: withoutKey(state.subagents, sessionId),
+				inlineNotices: withoutKey(state.inlineNotices, sessionId),
+				runStates: withoutKey(state.runStates, sessionId),
+				approvals: state.approvals.filter((card) => card.sessionId !== sessionId),
 			};
-			return state.current?.meta.id === message.sessionId
-				? { ...newTaskState(next, false), ...resetHistory({ type: "new-task" }) }
+			return state.current?.meta.id === sessionId
+				? { ...newTaskState(next, next.messageEdit !== undefined), ...resetHistory({ type: "new-task" }) }
 				: next;
 		}
 		case "session-view": {
@@ -740,6 +875,8 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 		}
 		case "window-state":
 			return { ...state, windowMaximized: message.state.maximized };
+		case "settings":
+			return applySettingsSnapshot(state, message.settings);
 	}
 }
 
@@ -756,6 +893,20 @@ function pushHistory(state: AppState, entry: HistoryEntry): Pick<AppState, "hist
 /** 切换项目或删除当前会话后，导航历史收敛为单条入口。 */
 function resetHistory(entry: HistoryEntry): Pick<AppState, "history" | "historyIndex"> {
 	return { history: [entry], historyIndex: 0 };
+}
+
+/** 会话被删除后从前进/后退历史移除该会话；当前索引按删除项位置收敛。 */
+function pruneHistorySession(
+	history: readonly HistoryEntry[],
+	historyIndex: number,
+	sessionId: string,
+): Pick<AppState, "history" | "historyIndex"> {
+	const removed = (entry: HistoryEntry): boolean => entry.type === "session" && entry.sessionId === sessionId;
+	const removedBefore = history.slice(0, historyIndex).filter(removed).length;
+	const next = history.filter((entry) => !removed(entry));
+	if (next.length === history.length) return { history, historyIndex };
+	if (next.length === 0) return { history: [{ type: "new-task" }], historyIndex: 0 };
+	return { history: next, historyIndex: Math.min(Math.max(historyIndex - removedBefore, 0), next.length - 1) };
 }
 
 /** 首次发送创建会话后，把草稿入口替换为新会话，避免后退回到已清空的草稿。 */
@@ -789,19 +940,20 @@ function newTaskState(state: AppState, preserveDraft: boolean): AppState {
 			isNavigating: false,
 			review: undefined,
 			draft: createTaskDraft(seed),
+			draftConfig: undefined,
 			draftGeneration: state.draftGeneration + 1,
 			draftRevision: 0,
 			draftWorkspace: undefined,
 		};
 	}
-	// 用户主动「新建任务」：草稿是显式编辑的状态，切回时原样保留（含正文、chip、
-	// 项目、审批档位、模型与推理强度）。只有从未显式选过模型/强度时才从当前会话补默认值。
+	// 保留原普通草稿；从未显式选过的模型/强度才从当前会话补默认值。
+	const draft = state.messageEdit?.previousDraft ?? state.draft;
 	const inherited =
 		state.current === undefined
 			? {}
 			: {
-					...(state.draft.model === undefined ? { model: state.current.model } : {}),
-					...(state.draft.effort === undefined ? { effort: state.current.effort } : {}),
+					...(draft.model === undefined ? { model: state.current.model } : {}),
+					...(draft.effort === undefined ? { effort: state.current.effort } : {}),
 				};
 	return {
 		...state,
@@ -810,9 +962,21 @@ function newTaskState(state: AppState, preserveDraft: boolean): AppState {
 		loadError: undefined,
 		isNavigating: false,
 		review: undefined,
-		draft: { ...state.draft, ...inherited },
+		draft: { ...draft, ...inherited },
+		messageEdit: undefined,
 		draftGeneration: state.draftGeneration + 1,
 		draftWorkspace: undefined,
+	};
+}
+
+function restoreMessageDraft(state: AppState): AppState {
+	if (state.messageEdit === undefined) return state;
+	return {
+		...state,
+		draft: state.messageEdit.previousDraft,
+		messageEdit: undefined,
+		draftGeneration: state.draftGeneration + 1,
+		draftRevision: 0,
 	};
 }
 
@@ -832,7 +996,7 @@ function updateWorkspace(state: AppState, project: ProjectSnapshot): AppState {
 
 function selectSession(state: AppState, view: SessionView): AppState {
 	return {
-		...state,
+		...restoreMessageDraft(state),
 		current: view,
 		loadError: undefined,
 		live: { ...state.live, [view.meta.id]: view.live },
@@ -860,6 +1024,13 @@ function appWithRecentProjects(
 
 function themeFromSettings(settings: SettingsSnapshot | undefined): ThemeChoice | undefined {
 	return settings?.config.ui.theme;
+}
+
+/** 删除按会话索引的缓存项；键不存在时原样返回，避免无意义的新对象。 */
+function withoutKey<T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> {
+	if (!(key in record)) return record as Record<string, T>;
+	const { [key]: _removed, ...rest } = record;
+	return rest;
 }
 
 function appendInlineNotice(

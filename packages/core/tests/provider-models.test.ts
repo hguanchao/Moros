@@ -137,7 +137,7 @@ describe("清空供应商模型的保存与重新加载", () => {
 		expect((await reopened.loadConfig()).providers.providers.fixture?.models).toEqual([]);
 	});
 
-	it("清空后不自动补回默认模型，选择已删除模型返回明确错误", async () => {
+	it("清空后清理失效的默认模型，选择已删除模型返回明确错误", async () => {
 		const homeDir = await createHome();
 		const core = openCore(homeDir);
 		await core.upsertProvider("fixture", { ...PROVIDER_FIELDS, models: [LAST_MODEL] });
@@ -149,6 +149,8 @@ describe("清空供应商模型的保存与重新加载", () => {
 		await expect(core.setDefaultModel("fixture", LAST_MODEL.id)).rejects.toThrow(
 			`Unknown model: fixture/${LAST_MODEL.id}`,
 		);
-		expect((await core.getSettings()).config).toMatchObject({ provider: "fixture", model: LAST_MODEL.id });
+		const config = (await core.getSettings()).config;
+		expect(config.provider).toBeUndefined();
+		expect(config.model).toBeUndefined();
 	});
 });

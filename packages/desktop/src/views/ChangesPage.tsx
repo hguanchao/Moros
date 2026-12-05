@@ -6,7 +6,14 @@ import type { CheckpointView, FileChangeSummary } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { displayPath, relativeTime } from "../utils/format.ts";
 import { PageHeader } from "../components/PageHeader.tsx";
-import { AlertIcon, ArrowLeftIcon, DiffIcon, RefreshIcon, RestoreIcon, RotateCcwIcon } from "../components/Icons.tsx";
+import {
+	ArrowLeftIcon,
+	CircleAlertIcon,
+	DiffIcon,
+	RefreshIcon,
+	RestoreIcon,
+	RotateCcwIcon,
+} from "../components/Icons.tsx";
 import { useConfirm } from "../components/ConfirmDialog.tsx";
 import { useApp } from "../store/state.tsx";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
@@ -25,9 +32,9 @@ export function ChangesPage(): JSX.Element {
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
-	const eventCount = current === undefined ? 0 : (state.events[current.meta.id]?.length ?? 0);
+	const lastSeq = current === undefined ? 0 : (state.eventCursors[current.meta.id]?.lastSeq ?? 0);
 	// 每个事件都重读全量历史代价太高；事件流稳定 300ms 后再刷新。
-	const debouncedEventCount = useDebouncedValue(eventCount, 300);
+	const debouncedSeq = useDebouncedValue(lastSeq, 300);
 
 	useEffect(() => {
 		if (current === undefined) {
@@ -64,7 +71,7 @@ export function ChangesPage(): JSX.Element {
 		return () => {
 			cancelled = true;
 		};
-	}, [current?.meta.id, debouncedEventCount, version]);
+	}, [current?.meta.id, debouncedSeq, version]);
 
 	useEffect(() => {
 		if (current === undefined || selected === undefined) {
@@ -261,7 +268,7 @@ export function ChangesPage(): JSX.Element {
 							</div>
 							{diff.binary ? (
 								<div className="inline-notice notice-warn">
-									<AlertIcon size={14} /> {t("二进制文件，仅记录变更")}
+									<CircleAlertIcon size={14} /> {t("二进制文件，仅记录变更")}
 								</div>
 							) : null}
 							{diff.degraded ? (

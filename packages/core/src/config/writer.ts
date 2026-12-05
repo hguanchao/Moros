@@ -222,8 +222,8 @@ type SectionName = keyof typeof SECTION_KEYS;
 
 /** 标量设置补丁；null 表示删除该键。 */
 export interface ScalarSettingsPatch {
-	readonly provider?: string | undefined;
-	readonly model?: string | undefined;
+	readonly provider?: string | null | undefined;
+	readonly model?: string | null | undefined;
 	readonly reasoningEffort?: string | undefined;
 	readonly approval?: string | undefined;
 	readonly clientIdentity?: string | null | undefined;

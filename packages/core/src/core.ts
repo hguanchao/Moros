@@ -64,8 +64,9 @@ import { validateMcpServerDraft, type McpServerDraft } from "./mcp/config.ts";
 import { McpManager } from "./mcp/manager.ts";
 import type { McpServerConfig, McpStatus } from "./mcp/types.ts";
 import { VERSION } from "./version.ts";
-import { AgentLoop, type LoopResult } from "./loop/agent-loop.ts";
+import { AgentLoop, type AgentLoopInput, type LoopResult } from "./loop/agent-loop.ts";
 import { replayMessages } from "./loop/message-replay.ts";
+import type { ConversationEventsPage } from "./session/event-store.ts";
 import { Session, SessionManager, SessionNotArchivedError, type SessionMeta } from "./session/session-manager.ts";
 import { SessionLease } from "./session/session-lease.ts";
 import { AttachmentStore } from "./session/attachment-store.ts";
@@ -219,6 +220,10 @@ export interface RunSessionOptions {
 	readonly signal?: AbortSignal;
 	/** 本次用户输入附带的预处理图片；图片数据会写入会话附件目录。 */
 	readonly images?: readonly SessionImageInput[];
+	/** 替换当前对话中指定的 user.input，并舍弃它之后的对话。 */
+	readonly replacesInputSeq?: number;
+	/** 初始 user.input 落盘后、请求模型前调用一次；运行中注入的输入不触发。 */
+	readonly onInputCommitted?: () => void;
 	/** 接收主模型响应的流式文本增量；不落盘，仅供 UI 实时显示。 */
 	readonly onText?: (text: string) => void;
 	/** 接收本次运行中的非致命诊断；未提供时回退到 Core 级 warning 回调。 */
@@ -235,6 +240,8 @@ export interface RunSessionOptions {
 	readonly onSubagent?: (progress: SubagentProgress) => void;
 	/** 接收工具执行中的实时输出；不落盘，仅供界面展示。 */
 	readonly onToolOutput?: (toolCallId: string, chunk: string) => void;
+	/** 当前 AgentLoop 已将指定的运行中输入追加到事件流。 */
+	readonly onInputConsumed?: (inputId: string) => void;
 }
 
 /** 子代理运行进度；界面卡片实时展示，结构化完成态另落 subagent.finished 事件。 */
@@ -316,6 +323,11 @@ function assertRegisteredModel(loaded: LoadedConfig, provider: string, model: st
 		throw new Error(`Unknown model: ${provider}/${model}`);
 }
 
+/** 模型是否仍在注册表中；会话级覆盖与历史事件恢复用它剔除已删除的引用。 */
+function isRegisteredModel(loaded: LoadedConfig, provider: string, model: string): boolean {
+	return loaded.providers.providers[provider]?.models.some((candidate) => candidate.id === model) === true;
+}
+
 /**
  * 应用层业务入口：组装配置、会话、LLM 与 Harness 服务。
  *
@@ -359,7 +371,7 @@ export class Core {
 	/** 同一 Core 内归档、恢复和删除按会话串行。 */
 	readonly #sessionManagementQueues = new Map<string, Promise<void>>();
 	readonly #sessionManagementActive = new Set<string>();
-	/** runSession 的准备阶段也算活跃，避免尚未创建 AgentLoop 时删除会话。 */
+	/** 同会话的 runSession 与手动压缩互斥，准备阶段也算活跃。 */
 	readonly #sessionRuns = new Set<string>();
 	/** 同一 Core 实例内串行保存全局用户指令，避免两个设置页互相覆盖。 */
 	#userInstructionsWrite: Promise<void> = Promise.resolve();
@@ -486,6 +498,9 @@ export class Core {
 			if (event === undefined || event.type !== "llm.request") continue;
 			const { provider, model, reasoningEffort } = event.payload;
 			if (provider === undefined) break;
+			// 供应商被删除/重命名后，历史请求里的引用可能已失效；此时不恢复覆盖，回落全局默认。
+			const loaded = await this.#getConfig(resolve(session.meta.projectRoot));
+			if (!isRegisteredModel(loaded, provider, model)) return;
 			if (!this.#sessionModels.has(sessionId)) this.#sessionModels.set(sessionId, { provider, model });
 			if (!this.#sessionEfforts.has(sessionId) && reasoningEffort !== undefined) {
 				this.#sessionEfforts.set(sessionId, reasoningEffort);
@@ -630,6 +645,24 @@ export class Core {
 		options: { beforeSeq?: number; limit?: number } = {},
 	): Promise<readonly EventRecord[]> {
 		return session.events.readPage(options);
+	}
+
+	/** 读取输入替换后的生效对话，事件仍使用原始 seq。 */
+	async readConversationEvents(session: Session): Promise<readonly EventRecord[]> {
+		return (await session.events.readConversation()).events;
+	}
+
+	/** 先折叠整条对话，再按原始 seq 取 `beforeSeq` 之前最近的事件。 */
+	async readConversationEventsPage(
+		session: Session,
+		options: { beforeSeq?: number; limit?: number } = {},
+	): Promise<ConversationEventsPage> {
+		const { events, revisionSeq, lastSeq } = await session.events.readConversation();
+		const limit = Math.min(Math.max(options.limit ?? 200, 1), 500);
+		const beforeSeq = options.beforeSeq ?? lastSeq + 1;
+		let end = events.length;
+		while (end > 0 && events[end - 1]!.seq >= beforeSeq) end -= 1;
+		return { events: events.slice(Math.max(0, end - limit), end), revisionSeq, lastSeq };
 	}
 
 	/**
@@ -902,7 +935,30 @@ export class Core {
 	 * @returns 新会话与复制的事件条数。
 	 */
 	async forkSession(source: Session, uptoSeq?: number): Promise<{ session: Session; copied: number }> {
-		return this.#withSessionLease(source, async () => this.#sessions.fork(source, uptoSeq));
+		return this.#withSessionLease(source, async () => {
+			const events = await source.events.read();
+			const lastSeq = events.at(-1)?.seq ?? 0;
+			const limit = uptoSeq === undefined ? lastSeq : Math.max(0, Math.min(uptoSeq, lastSeq));
+			const attachmentIds = new Set(
+				events
+					.filter((event) => event.seq > 1 && event.seq <= limit && event.type === "user.input")
+					.flatMap((event) => (event.type === "user.input" ? (event.payload.images ?? []) : []))
+					.map((image) => image.attachmentId),
+			);
+			const forked = await this.#sessions.fork(source, uptoSeq);
+			try {
+				await Promise.all(
+					[...attachmentIds].map(async (attachmentId) => {
+						const content = await this.#attachments.get(source.directory, attachmentId);
+						await this.#attachments.put(forked.session.directory, attachmentId, content);
+					}),
+				);
+				return forked;
+			} catch (error) {
+				await this.#sessions.delete(forked.session.meta.id).catch(() => undefined);
+				throw error;
+			}
+		});
 	}
 
 	/**
@@ -984,10 +1040,18 @@ export class Core {
 	 * @throws 配置无效时抛出错误。
 	 */
 	async getSelectedModel(session: Session): Promise<{ provider: string; model: string } | undefined> {
-		const override = this.#sessionModels.get(session.meta.id);
-		if (override) return override;
+		const sessionId = session.meta.id;
 		const loaded = await this.#getConfig(resolve(session.meta.projectRoot));
-		return loaded.config.provider && loaded.config.model
+		const override = this.#sessionModels.get(sessionId);
+		if (override !== undefined) {
+			if (isRegisteredModel(loaded, override.provider, override.model)) return override;
+			// 供应商删除/重命名后覆盖可能指向已不存在的模型；模型与档位一起回落全局默认。
+			this.#sessionModels.delete(sessionId);
+			this.#sessionEfforts.delete(sessionId);
+		}
+		return loaded.config.provider &&
+			loaded.config.model &&
+			isRegisteredModel(loaded, loaded.config.provider, loaded.config.model)
 			? { provider: loaded.config.provider, model: loaded.config.model }
 			: undefined;
 	}
@@ -1062,9 +1126,12 @@ export class Core {
 	 * @throws 供应商或模型不在注册表中，或配置文件不可读/写回失败时抛出错误。
 	 */
 	async setDefaultModel(provider: string, model: string): Promise<void> {
-		assertRegisteredModel(await this.#getConfig(""), provider, model);
-		await updateGlobalConfig({ provider, model }, { homeDir: this.#homeDir });
-		this.#loadedConfigs.clear();
+		// 与设置页写操作共用同一队列：两者都是 config.toml 的读-改-写，并发会互相覆盖。
+		await this.#withSettingsWrite(async () => {
+			assertRegisteredModel(await this.#getConfig(""), provider, model);
+			await updateGlobalConfig({ provider, model }, { homeDir: this.#homeDir });
+			this.#loadedConfigs.clear();
+		});
 	}
 
 	/**
@@ -1076,8 +1143,11 @@ export class Core {
 	 */
 	async setDefaultEffort(effort: ReasoningEffort): Promise<void> {
 		if (!REASONING_EFFORTS.has(effort)) throw new Error(`Unknown reasoning effort: ${effort}`);
-		await updateGlobalConfig({ reasoningEffort: effort }, { homeDir: this.#homeDir });
-		this.#loadedConfigs.clear();
+		// 同 setDefaultModel：与设置页写操作串行，避免并发读-改-写丢更新。
+		await this.#withSettingsWrite(async () => {
+			await updateGlobalConfig({ reasoningEffort: effort }, { homeDir: this.#homeDir });
+			this.#loadedConfigs.clear();
+		});
 	}
 
 	/**
@@ -1341,7 +1411,13 @@ export class Core {
 			...config.config,
 			...(selected === undefined ? {} : { provider: selected.provider, model: selected.model }),
 		};
-		const tools = options.tools ?? createBuiltinTools(effective.shellPath ? { shellPath: effective.shellPath } : {});
+		const tools =
+			options.tools ??
+			createBuiltinTools({
+				...(effective.shellPath ? { shellPath: effective.shellPath } : {}),
+				proxyMode: effective.proxyMode,
+				...(effective.httpProxy ? { httpProxy: effective.httpProxy } : {}),
+			});
 		const approval = options.approval ?? effective.approval;
 		// 只有 auto 档会把高危动作送审；其余档位省掉这次供应商解析
 		const reviewCommand =
@@ -1595,22 +1671,33 @@ export class Core {
 		return scopes;
 	}
 
+	/** 将消息投递到活跃会话的 AgentLoop；无可接收的运行时返回 false。 */
+	enqueueSessionInput(sessionId: string, input: AgentLoopInput): boolean {
+		return this.#sessionLoops.get(sessionId)?.enqueueInput(input) ?? false;
+	}
+
 	/**
 	 * 运行或恢复一个会话；工具调用始终通过 Harness 管线。
 	 * @param session 目标会话及其 append-only 事件流。
 	 * @param text 本次用户输入文本；可以为空但仍须提供图片时有效。
 	 * @param options 取消信号与图片附件选项。
 	 * @returns 会话完整规范消息及运行状态。
-	 * @throws 配置无效、图片数据不合规、模型不支持图片或同会话已有运行时抛出错误。
+	 * @throws 配置无效、输入或替换目标无效、替换落盘前中止，或同会话已有运行时抛出错误。
 	 */
 	async runSession(session: Session, text = "", options: RunSessionOptions = {}): Promise<LoopResult> {
+		if (options.replacesInputSeq !== undefined) options.signal?.throwIfAborted();
+		return this.#withSessionRun(session, (current) => this.#runSessionUnlocked(current, text, options));
+	}
+
+	async #withSessionRun<T>(session: Session, operation: (current: Session) => Promise<T>): Promise<T> {
 		const sessionId = session.meta.id;
 		if (this.#sessionManagementActive.has(sessionId) || this.#sessionRuns.has(sessionId)) {
 			throw new Error("Session is busy");
 		}
 		this.#sessionRuns.add(sessionId);
 		try {
-			return await this.#withSessionLease(session, () => this.#runSessionUnlocked(session, text, options));
+			const current = this.#sessionLeaseSessions.get(sessionId) ?? session;
+			return await this.#withSessionLease(current, () => operation(current));
 		} finally {
 			this.#sessionRuns.delete(sessionId);
 		}
@@ -1641,10 +1728,18 @@ export class Core {
 		}
 		const mcpTools = mcp?.tools() ?? [];
 		// 递归深度 1：只有主会话（非子代理）才注入 task 执行通道；子代理的工具面没有 task
+		const webFetchOptions = {
+			proxyMode: config.proxyMode,
+			...(config.httpProxy ? { httpProxy: config.httpProxy } : {}),
+		} as const;
 		const baseTools = options.subagent
-			? createBuiltinTools(config.shellPath ? { shellPath: config.shellPath } : {})
+			? createBuiltinTools({
+					...(config.shellPath ? { shellPath: config.shellPath } : {}),
+					...webFetchOptions,
+				})
 			: createBuiltinTools({
 					...(config.shellPath ? { shellPath: config.shellPath } : {}),
+					...webFetchOptions,
 					taskRunner: (task, context) => this.#runSubagent(session, projectRoot, task, context, options),
 				});
 		const localTools = [
@@ -1700,6 +1795,15 @@ export class Core {
 			...(options.onText ? { onText: options.onText } : {}),
 			...(options.onReasoning ? { onReasoning: options.onReasoning } : {}),
 			...(options.onRetry ? { onRetry: options.onRetry } : {}),
+			onInputCommitted: () => {
+				options.onInputCommitted?.();
+				// 只为已落盘的文本调度后台标题，替换校验失败不会启动模型或写标题。
+				if (text.length > 0) this.#scheduleTitleGeneration(session, llm, request, text);
+			},
+			...(options.onInputConsumed ? { onInputConsumed: options.onInputConsumed } : {}),
+			// 未完成任务停滞提醒：8 次模型响应未更新 todo 时注入一次柔性提醒。
+			todoReminder: { intervalSteps: 8, maxChars: 4_096 },
+			storeImages: (images) => this.#storeImages(session.directory, images),
 			loadImage: async (image) =>
 				(await this.#attachments.get(session.directory, image.attachmentId)).toString("base64"),
 			tools: {
@@ -1724,9 +1828,7 @@ export class Core {
 		const signal = options.signal;
 		const abortLoop = () => loop.abort(signal?.reason);
 		try {
-			// 标题后台生成（opencode 模式）：输入可见即并行发起，不 await、不阻塞主请求
-			if (text.length > 0) this.#scheduleTitleGeneration(session, llm, request, text);
-			const running = loop.run(text, imageAttachments);
+			const running = loop.run(text, imageAttachments, options.replacesInputSeq);
 			if (signal) {
 				if (signal.aborted) abortLoop();
 				else signal.addEventListener("abort", abortLoop, { once: true });
@@ -1859,7 +1961,7 @@ export class Core {
 					: finalText.length > 0
 						? finalText
 						: "The subagent finished without a final answer.";
-			// 统计放开头：结果超 spillThreshold 落盘时模型只看到前 1KB 预览，放尾部会被截掉
+			// 统计放开头：结果超 spillThreshold 落盘时模型只看到头尾预览，放尾部会被截掉
 			return {
 				content: `[subagent] steps: ${stats.steps} · tokens: ${stats.totalTokens} · ${(Date.now() - startedAt) / 1000}s\n\n${content}`,
 				...(failed || (aborted && finalText.length === 0) ? { isError: true } : {}),
@@ -1946,7 +2048,7 @@ export class Core {
 		readonly summaryChars: number;
 		readonly degraded: boolean;
 	}> {
-		return this.#withSessionLease(session, () => this.#compactSessionUnlocked(session, options));
+		return this.#withSessionRun(session, (current) => this.#compactSessionUnlocked(current, options));
 	}
 
 	async #compactSessionUnlocked(
@@ -1963,7 +2065,7 @@ export class Core {
 		readonly degraded: boolean;
 	}> {
 		const { active, compactor } = await this.#resolveRuntime(session, options.signal);
-		const replayed = await replayMessages(await session.events.read(), async (image: UserInputImage) =>
+		const replayed = await replayMessages(await this.readConversationEvents(session), async (image: UserInputImage) =>
 			(await this.#attachments.get(session.directory, image.attachmentId)).toString("base64"),
 		);
 		const result = await compactor.compact(replayed.messages, active.contextWindow, options.signal, replayed.seqs, {
@@ -2419,7 +2521,14 @@ export class Core {
 		const projectRoot = resolve(session.meta.projectRoot);
 		const loaded = await this.#getConfig(projectRoot);
 		const sessionId = session.meta.id;
-		const model = this.#sessionModels.get(sessionId);
+		const override = this.#sessionModels.get(sessionId);
+		// 覆盖可能指向已删除/重命名的供应商；失效时连档位一起清掉，本次运行回落配置默认。
+		const model =
+			override !== undefined && isRegisteredModel(loaded, override.provider, override.model) ? override : undefined;
+		if (override !== undefined && model === undefined) {
+			this.#sessionModels.delete(sessionId);
+			this.#sessionEfforts.delete(sessionId);
+		}
 		const effort = this.#sessionEfforts.get(sessionId);
 		const approval = this.#sessionApprovals.get(sessionId);
 		const config: AppConfig = {
@@ -2713,6 +2822,8 @@ function auditSummary(event: EventRecord): Record<string, unknown> {
 		case "breakpoint.paused":
 		case "breakpoint.resumed":
 			return { reason: event.payload.reason };
+		case "compaction.start":
+			return { messageCount: event.payload.messageCount };
 		case "compaction.done":
 			return { fromSeq: event.payload.fromSeq, toSeq: event.payload.toSeq, summaryChars: event.payload.summaryChars };
 		case "subagent.started":

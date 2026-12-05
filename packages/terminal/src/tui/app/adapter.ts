@@ -513,9 +513,9 @@ async function refreshSessions(state: AdapterState): Promise<void> {
 	}
 }
 
-/** 把 append-only 事件流翻译成会话消息，再交给历史回放器构建对话流。 */
+/** 把生效的对话事件翻译成会话消息，再交给历史回放器构建对话流。 */
 async function buildHistory(core: Core, session: Session, projectRoot: string): Promise<SessionHistory> {
-	const events = await core.readEvents(session);
+	const events = await core.readConversationEvents(session);
 	const messages: LlmMessage[] = [];
 	for (const event of events) {
 		if (event.type === "user.input") {
@@ -685,7 +685,7 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 	const compact = async (onEvent: AgentEventListener, signal: AbortSignal): Promise<void> => {
 		const session = state.sessions.get(state.currentSessionId);
 		if (!session) throw new Error("The selected session is unavailable");
-		const events = await core.readEvents(session);
+		const events = await core.readConversationEvents(session);
 		const messages = events.filter(
 			(event) => event.type === "user.input" || event.type === "llm.response" || event.type === "tool.result",
 		).length;

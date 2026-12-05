@@ -94,7 +94,7 @@
 .welcome-brand-desc {
 	margin: 0;
 	font-size: var(--text-small);
-	color: var(--text-dim);
+	color: var(--text-help);
 }
 
 .welcome-brand-examples {
@@ -104,7 +104,7 @@
 .welcome-brand-hint {
 	margin: 0 0 9px;
 	font-size: var(--text-caption);
-	color: var(--text-faint);
+	color: var(--text-help);
 }
 
 .welcome-example-list {

@@ -1222,7 +1222,7 @@ function GeneralSettings({
 					/>
 					<SettingsRow
 						label={t("输出落盘阈值")}
-						description={t("工具输出超过该 Token 数时写入文件而非内联；0 为不落盘。")}
+						description={t("工具输出超过该字节数时写入文件而非内联；0 为不落盘，默认 32 KB。")}
 						control={
 							<NumberStepper
 								value={config.limits.spillThreshold}
@@ -1540,7 +1540,9 @@ function SkillsPanel({
 			</span>
 			<span className="ext-row-main">
 				<strong>{skill.name}</strong>
-				<span className="ext-row-desc">{skill.description || t("无描述")}</span>
+				<span className={`ext-row-desc${skill.description ? " text-help" : ""}`}>
+					{skill.description || t("无描述")}
+				</span>
 			</span>
 			{skill.scope === "user" ? (
 				<span className="mcp-actions">
@@ -1607,7 +1609,9 @@ function SkillsPanel({
 			</div>
 			{mcpBlocked ? <div className="mcp-busy-hint">{t("当前有回合正在运行，期间不能添加或删除技能。")}</div> : null}
 			{skills.length === 0 ? (
-				<div className="settings-empty-hint">{t("没有可用技能。点右上角 + 新建，或上传一个含 SKILL.md 的目录。")}</div>
+				<div className="settings-empty-hint text-help">
+					{t("没有可用技能。点右上角 + 新建，或上传一个含 SKILL.md 的目录。")}
+				</div>
 			) : matched.length === 0 ? (
 				<div className="settings-empty-hint">{t("没有匹配的技能。")}</div>
 			) : (
@@ -1700,7 +1704,7 @@ function McpPanel({
 				<div className="mcp-busy-hint">{t("当前有回合正在运行，期间不能新增、编辑或删除 MCP 服务器。")}</div>
 			) : null}
 			{mcp.length === 0 ? (
-				<div className="settings-empty-hint">{t("没有配置 MCP server。点「添加连接器」新建一个。")}</div>
+				<div className="settings-empty-hint text-help">{t("没有配置 MCP server。点「添加连接器」新建一个。")}</div>
 			) : (
 				<div className="mcp-list">
 					{mcp.map((server) => {
@@ -1827,7 +1831,7 @@ function PersonalizationPanel({
 				<span className={maxBytes > 0 && bytes > maxBytes ? "is-over-limit" : ""}>
 					{t("{used} / {max} 字节", { used: bytes.toLocaleString(), max: maxBytes.toLocaleString() })}
 				</span>
-				<span>{t("保存不会改变审批模式或工作区信任。")}</span>
+				<span className="text-help">{t("保存不会改变审批模式或工作区信任。")}</span>
 			</div>
 			{error === undefined ? null : (
 				<div className="inline-notice notice-error personalize-state">

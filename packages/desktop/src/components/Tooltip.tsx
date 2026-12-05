@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 interface TooltipAnchor {
 	readonly text: string;
+	readonly help: boolean;
 	readonly left: number;
 	readonly right: number;
 	readonly top: number;
@@ -66,6 +67,10 @@ export function TooltipHost(): JSX.Element | null {
 				) !== null
 			);
 		};
+		const show = (target: HTMLElement, text: string): void => {
+			const { left, right, top, bottom } = target.getBoundingClientRect();
+			setAnchor({ text, help: target.dataset.tooltipTone === "help", left, right, top, bottom });
+		};
 		/** 悬停：先取消旧计时，延迟后再显示，避免划过时逐个弹出。 */
 		const scheduleShow = (target: HTMLElement): void => {
 			const text = target.dataset.tooltip;
@@ -84,8 +89,7 @@ export function TooltipHost(): JSX.Element | null {
 					hide();
 					return;
 				}
-				const rect = target.getBoundingClientRect();
-				setAnchor({ text, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
+				show(target, text);
 			}, SHOW_DELAY_MS);
 		};
 		/** 键盘聚焦：无障碍场景下即时显示。 */
@@ -94,8 +98,7 @@ export function TooltipHost(): JSX.Element | null {
 			if (text === undefined || text.length === 0 || !isTargetValid(target) || isSuppressed(target)) return;
 			clearTimer();
 			activeTarget.current = target;
-			const rect = target.getBoundingClientRect();
-			setAnchor({ text, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom });
+			show(target, text);
 		};
 
 		const onOver = (event: PointerEvent): void => {
@@ -188,7 +191,12 @@ export function TooltipHost(): JSX.Element | null {
 
 	if (anchor === undefined) return null;
 	return createPortal(
-		<div ref={bubbleRef} className="ui-tooltip" role="tooltip" style={{ top: -9999, left: -9999 }}>
+		<div
+			ref={bubbleRef}
+			className={anchor.help ? "ui-tooltip text-help" : "ui-tooltip"}
+			role="tooltip"
+			style={{ top: -9999, left: -9999 }}
+		>
 			{anchor.text}
 		</div>,
 		document.body,

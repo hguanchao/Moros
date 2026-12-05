@@ -141,7 +141,7 @@ export function ConversationSearch({
 				</button>
 			</div>
 			{query.trim().length === 0 ? (
-				<div className="conv-search-hint">{t("输入关键词搜索本会话的对话内容")}</div>
+				<div className="conv-search-hint text-help">{t("输入关键词搜索本会话的对话内容")}</div>
 			) : hits.length === 0 ? (
 				<div className="conv-search-hint">{t("无匹配")}</div>
 			) : (

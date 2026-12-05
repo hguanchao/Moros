@@ -9,6 +9,8 @@ export interface CompletionOption {
 	readonly value: string;
 	readonly label: string;
 	readonly description?: string;
+	/** 来源或连接状态，不是命令说明。 */
+	readonly meta?: string;
 	/** 命令菜单的分组标题（命令 / 技能 / MCP 连接器）；缺省不分段。 */
 	readonly group?: string;
 	/** 选中后插入的 chip 类型；缺省按 trigger 推断（/命令、@文件、$技能）。 */
@@ -74,6 +76,13 @@ export function InlineCompletion({
 									{option.group}
 								</div>
 							) : null;
+						const detail = option.description ?? option.meta;
+						const detailView =
+							detail === undefined ? null : (
+								<span className={option.description === undefined ? "completion-desc is-meta" : "completion-desc"}>
+									{detail}
+								</span>
+							);
 						return (
 							<Fragment key={option.value}>
 								{groupHeader}
@@ -89,18 +98,14 @@ export function InlineCompletion({
 									{isCommandMenu ? (
 										<>
 											<span className="completion-command-label">{option.label}</span>
-											{option.description === undefined ? null : (
-												<span className="completion-desc">{option.description}</span>
-											)}
+											{detailView}
 										</>
 									) : (
 										<>
 											<span className="completion-icon">{iconFor(trigger)}</span>
 											<span className="completion-text">
 												<span className="completion-label">{option.label}</span>
-												{option.description === undefined ? null : (
-													<span className="completion-desc">{option.description}</span>
-												)}
+												{detailView}
 											</span>
 										</>
 									)}

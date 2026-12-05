@@ -1,7 +1,7 @@
 import DOMPurify from "dompurify";
 import { common, createLowlight } from "lowlight";
 import { Marked } from "marked";
-import { useMemo, type JSX, type MouseEvent } from "react";
+import { memo, useMemo, type JSX, type MouseEvent } from "react";
 
 const lowlight = createLowlight(common);
 
@@ -52,8 +52,13 @@ export interface MarkdownProps {
 	readonly className?: string;
 }
 
-/** 渲染模型输出的 Markdown；链接统一交给主进程打开，禁止脚本与远程资源注入。 */
-export function Markdown({ text, className }: MarkdownProps): JSX.Element {
+/**
+ * 渲染模型输出的 Markdown；链接统一交给主进程打开，禁止脚本与远程资源注入。
+ *
+ * memo：流式输出时父级每个 token 都会重渲染，正文未变的 Markdown（历史答案、计划卡）
+ * 无需重复执行 marked/DOMPurify 与 React 协调；live 段自身文本变化时仍会重解析。
+ */
+export const Markdown = memo(function Markdown({ text, className }: MarkdownProps): JSX.Element {
 	const html = useMemo(() => {
 		const rendered = marked.parse(text, { async: false });
 		return DOMPurify.sanitize(rendered, {
@@ -80,7 +85,7 @@ export function Markdown({ text, className }: MarkdownProps): JSX.Element {
 			dangerouslySetInnerHTML={{ __html: html }}
 		/>
 	);
-}
+});
 
 interface HastNode {
 	readonly type: string;

@@ -78,6 +78,8 @@ export class ContextCompactor {
 		const oldMessages = messages.slice(0, firstRecent);
 		const compactedTokens = estimateTokens(oldMessages);
 		const recentMessages = messages.slice(firstRecent);
+		// 摘要生成要调用一次模型，耗时可感知：先落一条开始事件，界面据此显示「正在压缩上下文」。
+		await this.#events.append({ type: "compaction.start", payload: { messageCount: messages.length } });
 		let summary: string | undefined;
 		let summaryFailed = false;
 		try {

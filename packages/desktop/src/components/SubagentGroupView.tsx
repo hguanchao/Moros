@@ -1,7 +1,8 @@
 import { useState, type JSX } from "react";
 
 import { formatSubagentCounts, subagentGroupCounts, type SubagentGroup } from "../utils/task-view.ts";
-import { BranchIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, CircleXIcon } from "./Icons.tsx";
+import { Collapse, DisclosureChevron } from "./Collapse.tsx";
+import { BranchIcon, CheckIcon, CircleXIcon } from "./Icons.tsx";
 import { useT, t as tr } from "../i18n/index.tsx";
 
 /** 子代理分组：组头计数 + 可展开成员清单 + 失败原因展开。 */
@@ -18,21 +19,28 @@ export function SubagentGroupView({ group }: { readonly group: SubagentGroup }):
 
 	return (
 		<div className={`subagent-group ${hasRunning ? "is-running" : ""}`}>
-			<button type="button" className="subagent-group-head" onClick={() => setOpen(!open)}>
+			<button type="button" className="subagent-group-head" aria-expanded={open} onClick={() => setOpen(!open)}>
 				<BranchIcon size={13} />
 				<span className="subagent-group-label">{t("子任务")}</span>
 				<span className="subagent-group-counts">{formatSubagentCounts(counts)}</span>
 				{maxDuration === undefined ? null : <span className="subagent-group-duration">{formatMs(maxDuration)}</span>}
 				{tokenTotal > 0 ? <span className="subagent-group-tokens">⇣ {tokenTotal}</span> : null}
-				{open ? <ChevronDownIcon size={13} /> : <ChevronRightIcon size={13} />}
+				<DisclosureChevron open={open} />
 			</button>
-			{open ? (
-				<div className="subagent-members">
-					{group.members.map((member) => (
-						<SubagentMemberRow key={member.callId} member={member} />
-					))}
-				</div>
-			) : null}
+			<Collapse open={open}>
+				<SubagentMemberList members={group.members} />
+			</Collapse>
+		</div>
+	);
+}
+
+/** 子代理成员清单：对话流卡片与悬浮胶囊共用。 */
+export function SubagentMemberList({ members }: { readonly members: SubagentGroup["members"] }): JSX.Element {
+	return (
+		<div className="subagent-members">
+			{members.map((member) => (
+				<SubagentMemberRow key={member.callId} member={member} />
+			))}
 		</div>
 	);
 }
@@ -78,7 +86,11 @@ function SubagentMemberRow({ member }: { readonly member: SubagentGroup["members
 					</button>
 				)}
 			</div>
-			{member.failure === undefined || !showFailure ? null : <div className="subagent-failure">{member.failure}</div>}
+			{member.failure === undefined ? null : (
+				<Collapse open={showFailure}>
+					<div className="subagent-failure">{member.failure}</div>
+				</Collapse>
+			)}
 		</div>
 	);
 }

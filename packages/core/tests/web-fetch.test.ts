@@ -1,6 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { assertPublicDestination, bodyToText, isPrivateAddress } from "../src/tools/builtins/web-fetch.ts";
+import type { ToolContext } from "../src/harness/types.ts";
+import {
+	assertPublicDestination,
+	bodyToText,
+	createWebFetchTool,
+	isPrivateAddress,
+} from "../src/tools/builtins/web-fetch.ts";
+
+const context = (): ToolContext => ({
+	sessionId: "s1",
+	projectRoot: "/tmp",
+	policy: {} as ToolContext["policy"],
+});
 
 describe("isPrivateAddress", () => {
 	it.each([
@@ -84,5 +96,77 @@ describe("bodyToText", () => {
 
 	it("二进制类型给出不支持的说明", () => {
 		expect(bodyToText("application/octet-stream", "\u0000data")).toContain("Unsupported content type");
+	});
+});
+
+describe("createWebFetchTool", () => {
+	// 用公网 IP 字面量绕过 DNS，注入 fetch 观察请求；direct 模式避免读取环境代理。
+	const PUBLIC_URL = "https://8.8.8.8/news";
+	const direct = { proxyMode: "direct" as const };
+
+	it("用浏览器 UA 与浏览器请求头抓取，内容转成 Markdown", async () => {
+		const headers = vi.fn();
+		const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+			headers(init?.headers);
+			return new Response("<html><body><h1>今日新闻</h1></body></html>", {
+				status: 200,
+				headers: { "content-type": "text/html; charset=utf-8" },
+			});
+		});
+		const tool = createWebFetchTool({ ...direct, fetch: fetchImpl as unknown as typeof fetch });
+		const result = await tool.execute({ url: PUBLIC_URL }, context());
+		const sent = headers.mock.calls[0]?.[0] as Record<string, string>;
+		expect(sent["user-agent"]).toContain("Mozilla/5.0");
+		expect(sent["sec-fetch-mode"]).toBe("navigate");
+		expect(result.content).toContain("# 今日新闻");
+		expect(result.content).toContain("untrusted data");
+	});
+
+	it("正文按 UTF-8 字节封顶，且不把多字节字符截成替换符", async () => {
+		// 前缀 1 字节，使 30 KiB 截断点落在汉字中间，验证回退到字符边界。
+		const body = `a${"中".repeat(30_000)}`;
+		const fetchImpl = vi.fn(
+			async () => new Response(body, { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } }),
+		);
+		const tool = createWebFetchTool({ ...direct, fetch: fetchImpl as unknown as typeof fetch });
+
+		const result = await tool.execute({ url: PUBLIC_URL }, context());
+		const payload = result.content.split("\n\n")[1] ?? "";
+		const [text] = payload.split("\n[Content truncated");
+		expect(payload).toContain("[Content truncated at 30720 bytes]");
+		expect(payload).not.toContain("\uFFFD");
+		expect(text?.trimEnd().endsWith("中")).toBe(true);
+		expect(Buffer.byteLength(text ?? "", "utf8")).toBeLessThanOrEqual(30 * 1024);
+	});
+
+	it("403 给出站点可能拦截自动化访问的提示", async () => {
+		const fetchImpl = vi.fn(async () => new Response("", { status: 403, statusText: "Forbidden" }));
+		const tool = createWebFetchTool({ ...direct, fetch: fetchImpl as unknown as typeof fetch });
+		await expect(tool.execute({ url: PUBLIC_URL }, context())).rejects.toThrow("site may block automated access");
+	});
+
+	it("网络错误带上底层 cause，不再只剩 fetch failed", async () => {
+		const fetchImpl = vi.fn(async () => {
+			throw new Error("fetch failed", { cause: new Error("connect ECONNREFUSED 8.8.8.8:443") });
+		});
+		const tool = createWebFetchTool({ ...direct, fetch: fetchImpl as unknown as typeof fetch });
+		await expect(tool.execute({ url: PUBLIC_URL }, context())).rejects.toThrow(
+			"Fetch failed for https://8.8.8.8/news: fetch failed: connect ECONNREFUSED 8.8.8.8:443",
+		);
+	});
+
+	it("manual/system 模式的代理不能被自定义 fetch 覆盖", async () => {
+		// 自定义 fetch 与代理互斥（与 HttpTransport 同一约束），避免测试里代理静默失效。
+		const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 })) as unknown as typeof fetch;
+		for (const options of [
+			{ proxyMode: "manual" as const, httpProxy: "http://127.0.0.1:7890" },
+			{ proxyMode: "system" as const, env: { HTTPS_PROXY: "http://127.0.0.1:7890" } },
+		]) {
+			const tool = createWebFetchTool({ ...options, fetch: fetchImpl });
+			await expect(tool.execute({ url: PUBLIC_URL }, context())).rejects.toThrow(
+				"Custom fetch implementations cannot be combined with a proxy",
+			);
+		}
+		expect(fetchImpl).not.toHaveBeenCalled();
 	});
 });

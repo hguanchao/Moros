@@ -84,6 +84,25 @@ export async function resolveSandboxPath(
 	}
 }
 
+/**
+ * 判断已解析的路径是否落在 harness 管理的 spill 目录内。
+ *
+ * 管线用它做回读豁免：读取落盘结果时不再二次落盘，断开多级链条。
+ * @param spillDirectory harness 的 spill 目录。
+ * @param target 已经过 {@link resolveSandboxPath} 解析的绝对路径。
+ * @param platform 目标平台；测试可注入。
+ */
+export function isInsideSpillDirectory(
+	spillDirectory: string,
+	target: string,
+	platform: NodeJS.Platform = process.platform,
+): boolean {
+	const windows = platform === "win32";
+	const root = windows ? win32.resolve(spillDirectory) : resolve(spillDirectory);
+	const absolute = windows ? win32.resolve(target) : resolve(target);
+	return isContained(root, absolute, windows);
+}
+
 /** 只做不依赖宿主操作系统的 Windows 路径形式预检，供跨平台安全用例使用。 */
 export function validateWindowsPath(root: string, target: string): void {
 	const normalizedRoot = win32.resolve(root);

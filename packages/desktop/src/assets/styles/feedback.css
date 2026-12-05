@@ -168,19 +168,6 @@
 	}
 }
 
-/* 工具行成功：短暂绿色底闪一下后消退 */
-@keyframes tool-success-flash {
-	0% {
-		background: transparent;
-	}
-	30% {
-		background: rgba(114, 214, 158, 0.14);
-	}
-	100% {
-		background: transparent;
-	}
-}
-
 /* 工具行失败：轻微左右抖动 */
 @keyframes tool-error-shake {
 	0%,

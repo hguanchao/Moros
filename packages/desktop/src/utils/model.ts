@@ -20,10 +20,12 @@ export function availableModel(
 	if (model === undefined) return undefined;
 	const provider = catalog.providers.find((item) => item.name === model.provider);
 	if (provider === undefined) return undefined;
-	const exists = provider.models.some(
-		(entry) => entry.id === model.model || `${provider.name}/${entry.id}` === model.model,
+	// 历史 provider/id 复合格式也返回规范 id：picker 用 [provider, id] 匹配目录项，
+	// 原样回传复合串会让菜单找不到选中项，档位控件也随之消失。
+	const entry = provider.models.find(
+		(item) => item.id === model.model || `${provider.name}/${item.id}` === model.model,
 	);
-	return exists ? { provider: provider.name, model: model.model } : undefined;
+	return entry === undefined ? undefined : { provider: provider.name, model: entry.id };
 }
 
 /**
@@ -56,8 +58,9 @@ const EFFORT_ORDER: readonly SessionView["effort"][] = ["off", "minimal", "low",
  * 把推理强度钳到模型支持的最近档位；模型不存在或原档位已受支持时原样返回。
  *
  * 切换模型后原生效档位可能不被新模型支持（如 Max 遇到只支持 Low~High 的模型），
- * 界面会出现一个菜单里选不到的档位。按强度序取距离最近的支持档：Max→High、
- * Off→最低档；距离相同时取更弱的档位（倾向省 token）。
+ * 界面会出现一个菜单里选不到的档位。按强度序取距离最近的支持档：Max→High；
+ * Off 始终保留——关闭推理不依赖模型声明档位，与 TUI 的 /effort 一致。
+ * 距离相同时取更弱的档位（倾向省 token）。
  *
  * @param catalog 当前工作区的模型目录。
  * @param model 目标模型引用。
@@ -76,7 +79,8 @@ export function clampEffortToModel(
 	if (entry === undefined) return effort;
 	const configured = entry.reasoningEfforts;
 	// 与推理强度菜单同一口径，判断顺序固定：显式关闭（reasoning=false）→ Off；
-	// 未配置档位（旧版 reasoning=true 的配置）→ 任意档可用；档位为空数组 → Off。
+	// 未配置档位（旧版 reasoning=true 的配置）→ 任意档可用；档位为空数组 → Off；
+	// 配置了档位时 Off 仍可用——关闭推理不需要模型声明档位，且与 TUI /effort 一致。
 	const supported: readonly SessionView["effort"][] =
 		entry.reasoning === false
 			? ["off"]
@@ -84,7 +88,7 @@ export function clampEffortToModel(
 				? EFFORT_ORDER
 				: configured.length === 0
 					? ["off"]
-					: configured;
+					: ["off", ...configured];
 	if (supported.includes(effort)) return effort;
 	const currentIndex = EFFORT_ORDER.indexOf(effort);
 	let best: SessionView["effort"] = effort;

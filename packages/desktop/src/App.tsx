@@ -27,7 +27,25 @@ export function App(): JSX.Element {
 
 	useEffect(() => {
 		let cancelled = false;
-		const off = window.moros.onPush((message) => dispatch({ type: "push", message }));
+		const off = window.moros.onPush((message) => {
+			dispatch({ type: "push", message });
+			if (
+				message.type !== "event" ||
+				message.event.type !== "user.input" ||
+				message.event.payload.replacesInputSeq === undefined
+			) {
+				return;
+			}
+			// 替换可能让此前不在最近一页里的前文重新可见。
+			const { sessionId } = message;
+			void call(window.moros.sessionsEvents(sessionId))
+				.then((page) => {
+					if (!cancelled) dispatch({ type: "events", sessionId, page });
+				})
+				.catch((error: unknown) => {
+					if (!cancelled) console.warn(`[moros] 无法刷新已编辑的对话：${errorMessage(error)}`);
+				});
+		});
 		const epoch = currentNavigationEpoch();
 		void (async () => {
 			try {
@@ -156,6 +174,8 @@ export function App(): JSX.Element {
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [state.sidebarOpen, state.ready, actions, dispatch]);
+
+	if (!state.ready) return <div className="app" aria-hidden="true" />;
 
 	return (
 		<div

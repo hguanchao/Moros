@@ -11,6 +11,8 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import type { SettingsPatch } from "@moros/core/config/settings.ts";
+
 import type { PreparedImage, SessionView } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { currentNavigationEpoch, useDesktopActions } from "../hooks/actions.ts";
@@ -34,7 +36,7 @@ import {
 	TerminalIcon,
 	XIcon,
 } from "./Icons.tsx";
-import { useApp } from "../store/state.tsx";
+import { canEditUserMessages, useApp } from "../store/state.tsx";
 import type { DraftCommand, DraftMention, DraftQuote } from "../store/draft.ts";
 import { availableModel, clampEffortToModel, configuredModel } from "../utils/model.ts";
 import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
@@ -46,6 +48,7 @@ import {
 	type InlineFile,
 } from "../utils/model-input.ts";
 import { ComposerEditor, type ComposerEditorHandle } from "./editor/ComposerEditor.tsx";
+import { QueuePanel } from "./QueuePanel.tsx";
 import type { ChipData } from "./editor/ChipNode.tsx";
 import {
 	filterCommands,
@@ -95,7 +98,14 @@ export function Composer(): JSX.Element {
 	const current = state.current;
 	const project = state.project;
 	const { text, images, quotes, mentions, commands } = state.draft;
-	const isSending = state.isSending;
+	const { draftGeneration, isSending, messageEdit } = state;
+	const editingMessage = messageEdit !== undefined;
+	const editDescription =
+		messageEdit === undefined
+			? undefined
+			: messageEdit.loading
+				? t("图片加载中…")
+				: t("重发会移除后续对话，文件改动和外部操作不会撤销。");
 	const [dragging, setDragging] = useState(false);
 	const [attachMenu, setAttachMenu] = useState(false);
 	const [showUrlInput, setShowUrlInput] = useState(false);
@@ -104,6 +114,9 @@ export function Composer(): JSX.Element {
 	const [submitError, setSubmitError] = useState<string | undefined>(undefined);
 	const editorRef = useRef<ComposerEditorHandle | null>(null);
 	const isSubmitting = useRef(false);
+	const pendingSessionSetting = useRef<Promise<boolean> | undefined>(undefined);
+	/** 草稿期默认写回串行执行，避免快速切换时旧快照覆盖新快照。 */
+	const pendingDefaults = useRef<Promise<void>>(Promise.resolve());
 	// 编辑器 draft：正文 + chip（编辑器是 chip 真相，回写 draft.quotes/mentions/commands）。
 	const editorDraft = useMemo(
 		() => ({
@@ -139,13 +152,14 @@ export function Composer(): JSX.Element {
 			}));
 			dispatch({
 				type: "draft-sync",
+				generation: draftGeneration,
 				text: next.text,
 				quotes: nextQuotes,
 				mentions: nextMentions,
 				commands: nextCommands,
 			});
 		},
-		[dispatch],
+		[dispatch, draftGeneration],
 	);
 	// 行内补全状态；Esc 关闭后记住 dismissed，输入变化才重置。
 	const [completion, setCompletion] = useState<CompletionState | undefined>(undefined);
@@ -172,23 +186,62 @@ export function Composer(): JSX.Element {
 	const awaitingApproval =
 		current !== undefined && state.runStates[current.meta.id] === "paused" && current.running !== true;
 	const stoppable = running || awaitingApproval;
-	const disabled = !state.ready || state.isNavigating || readOnly || trustBlocked;
+	const disabled =
+		!state.ready ||
+		state.isNavigating ||
+		readOnly ||
+		trustBlocked ||
+		(editingMessage && (messageEdit.loading || isSending));
+	const hasMessage = text.trim().length > 0 || images.length > 0 || quotes.length > 0 || mentions.length > 0;
 	const canSend =
 		!disabled &&
 		!isSending &&
-		(text.trim().length > 0 || images.length > 0 || quotes.length > 0 || mentions.length > 0 || commands.length > 0);
+		(hasMessage || commands.length > 0) &&
+		(!editingMessage || !hasMessage || canEditUserMessages(state));
 	const queued = state.queue[current?.meta.id ?? ""] ?? [];
+	// 草稿默认值用「草稿目标工作区的生效配置」（含 project.toml 且经过信任门控）；
+	// 尚未取回时回退全局设置。切换目标项目后由下方 effect 重新拉取。
+	const draftConfig = state.draftConfig;
+	const projectDefaultModel =
+		draftConfig?.provider !== undefined && draftConfig.model !== undefined
+			? availableModel(state.models, { provider: draftConfig.provider, model: draftConfig.model })
+			: undefined;
 	const model =
 		current === undefined
-			? availableModel(state.models, state.draft.model ?? configuredModel(state.models, state.settings))
+			? (availableModel(state.models, state.draft.model) ??
+				projectDefaultModel ??
+				configuredModel(state.models, state.settings))
 			: availableModel(state.models, current.model);
-	const effort = current?.effort ?? state.draft.effort ?? state.settings?.config.reasoningEffort ?? "off";
-	const approval = current?.approval ?? state.draft.approval ?? state.settings?.config.approval ?? "ask";
+	const effort =
+		current?.effort ??
+		state.draft.effort ??
+		draftConfig?.reasoningEffort ??
+		state.settings?.config.reasoningEffort ??
+		"off";
+	const approval =
+		current?.approval ?? state.draft.approval ?? draftConfig?.approval ?? state.settings?.config.approval ?? "ask";
 	const plan = current?.plan ?? state.draft.plan;
 
 	useEffect(() => {
 		if (!disabled) editorRef.current?.focus();
 	}, [current?.meta.id, state.draftGeneration, disabled]);
+
+	// 草稿目标变化时读取该工作区的生效默认配置；只读 IPC，不切换工作区。
+	const draftProject = state.draft.project;
+	useEffect(() => {
+		if (current !== undefined) return;
+		let cancelled = false;
+		void call(window.moros.workspaceDefaults(workspaceTarget(draftProject)))
+			.then((config) => {
+				if (!cancelled) dispatch({ type: "draft-config", config });
+			})
+			.catch(() => {
+				if (!cancelled) dispatch({ type: "draft-config", config: undefined });
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [draftProject, current, dispatch]);
 
 	// 补全浮层打开时，点击编辑器与浮层之外即关闭（等价于"失去焦点"）。
 	// 浮层用 portal 渲染到 body，不在 .composer 内，故用 role=listbox 判定。
@@ -249,21 +302,18 @@ export function Composer(): JSX.Element {
 
 	/** 命令处理器：只保留桌面端没有专门 UI 入口的两条命令。 */
 	const commandHandlers: CommandHandlers = {
-		compact: () => {
-			void call(window.moros.sessionsCompact())
-				.then((result) => {
-					if (!result.degraded || current === undefined) return;
-					dispatch({
-						type: "inline-notice",
-						sessionId: current.meta.id,
-						tone: "warn",
-						text: t("上下文摘要失败，旧消息已被直接丢弃；请检查压缩模型后重试。"),
-					});
-				})
-				.catch(report);
+		compact: async () => {
+			const result = await call(window.moros.sessionsCompact());
+			if (!result.degraded || current === undefined) return;
+			dispatch({
+				type: "inline-notice",
+				sessionId: current.meta.id,
+				tone: "warn",
+				text: t("上下文摘要失败，旧消息已被直接丢弃；请检查压缩模型后重试。"),
+			});
 		},
-		review: (args) => {
-			void call(window.moros.sessionsReview(args)).catch(report);
+		review: async (args) => {
+			await call(window.moros.sessionsReview(args));
 		},
 	};
 
@@ -299,11 +349,10 @@ export function Composer(): JSX.Element {
 	};
 
 	const send = async (): Promise<void> => {
-		if (disabled || isSending || isSubmitting.current) return;
-		const hasMessage = text.trim().length > 0 || images.length > 0 || quotes.length > 0 || mentions.length > 0;
-		if (!hasMessage && commands.length === 0) return;
+		if (!canSend || isSubmitting.current) return;
 		const epoch = currentNavigationEpoch();
-		const generation = state.draftGeneration;
+		const isCurrent = (): boolean => epoch === currentNavigationEpoch();
+		const generation = draftGeneration;
 		const revision = state.draftRevision;
 		const imageIds = images.map((image) => image.id);
 		isSubmitting.current = true;
@@ -311,10 +360,19 @@ export function Composer(): JSX.Element {
 		dispatch({ type: "sending", isSending: true });
 		let activeSession = current;
 		try {
+			const setting = pendingSessionSetting.current;
+			if (setting !== undefined && (!(await setting) || !isCurrent())) return;
 			// / 命令 chip 在发送时才执行：value 可能带说明（"/review 审查 API"），拆成名与参数。
 			for (const command of commands) {
-				const { name: commandName, args: commandArgs } = splitCommand(command.value);
-				await runDesktopCommand(commandName, commandArgs, commandHandlers);
+				const { name, args } = splitCommand(command.value);
+				const execution = runDesktopCommand(name, args, commandHandlers);
+				if (messageEdit === undefined) {
+					void execution.catch(report);
+				} else {
+					// 历史替换要求会话空闲，先等本次提交的本地命令结束。
+					await execution;
+					if (!isCurrent()) return;
+				}
 			}
 			// 只有命令、没有消息内容时，执行完即清空草稿，不建会话也不发消息。
 			if (!hasMessage) {
@@ -353,17 +411,24 @@ export function Composer(): JSX.Element {
 			// chip 由编辑器真相同步到 draft，直接全用；text 已是纯正文（不含 chip 显示文字）。
 			const files = await collectInlineFilesFromMentions(mentions);
 			const message = buildModelInput({ text: text.trim(), quotes, mentions, files });
-			await call(
-				window.moros.chatSend({
-					sessionId: session.meta.id,
-					text: message,
-					...(imageIds.length === 0 ? {} : { imageIds }),
-				}),
-			);
-			dispatch({ type: "draft-sent", generation, revision, imageIds });
+			const input = {
+				sessionId: messageEdit?.source.sessionId ?? session.meta.id,
+				text: message,
+				...(imageIds.length === 0 ? {} : { imageIds }),
+			};
+			if (messageEdit !== undefined) {
+				if (!isCurrent()) return;
+				await call(window.moros.chatReplaceUserMessage({ ...input, inputSeq: messageEdit.source.inputSeq }));
+				if (isCurrent()) dispatch({ type: "message-edit-sent", generation });
+			} else {
+				await call(window.moros.chatSend(input));
+				dispatch({ type: "draft-sent", generation, revision, imageIds });
+			}
 		} catch (error) {
 			const message = t("发送失败：{message}", { message: errorMessage(error) });
-			if (activeSession !== undefined) {
+			if (editingMessage) {
+				if (isCurrent()) setSubmitError(message);
+			} else if (activeSession !== undefined) {
 				dispatch({ type: "inline-notice", sessionId: activeSession.meta.id, tone: "error", text: message });
 			} else {
 				console.error(`[moros] ${message}`);
@@ -412,7 +477,7 @@ export function Composer(): JSX.Element {
 						value: skill.name,
 						// 展示带 $ 前缀（与 $mention 一致）；value 保持原名供 chip 序列化。
 						label: `$${skill.name}`,
-						description: skill.description || skill.scope,
+						...(skill.description ? { description: skill.description } : { meta: skill.scope }),
 						group: t("技能"),
 						kind: "skill",
 					}));
@@ -430,7 +495,7 @@ export function Composer(): JSX.Element {
 					).map((connector) => ({
 						value: connector.name,
 						label: connector.name,
-						description: connector.description,
+						meta: connector.description,
 						group: t("MCP 连接器"),
 						kind: "mcp",
 					}));
@@ -447,7 +512,7 @@ export function Composer(): JSX.Element {
 					options = filterSkills(skills, detected.query).map((skill) => ({
 						value: skill.name,
 						label: skill.name,
-						description: skill.description || skill.scope,
+						...(skill.description ? { description: skill.description } : { meta: skill.scope }),
 					}));
 				} catch {
 					options = [];
@@ -592,6 +657,36 @@ export function Composer(): JSX.Element {
 		void addFiles(images);
 	};
 
+	/** 最后一次会话设置提交完成后才能启动下一轮，避免重发抢在档位切换之前。 */
+	const updateSessionSetting = (apply: (isCurrent: () => boolean) => Promise<unknown>): Promise<boolean> => {
+		const epoch = currentNavigationEpoch();
+		const isCurrent = (): boolean => epoch === currentNavigationEpoch();
+		const previous = pendingSessionSetting.current;
+		const pending = (async () => {
+			if (previous !== undefined) await previous;
+			if (!isCurrent()) return false;
+			try {
+				await apply(isCurrent);
+				return true;
+			} catch (error) {
+				if (isCurrent()) report(error);
+				return false;
+			}
+		})().finally(() => {
+			if (pendingSessionSetting.current === pending) pendingSessionSetting.current = undefined;
+		});
+		pendingSessionSetting.current = pending;
+		return pending;
+	};
+
+	/** 草稿期没有会话可挂载选择，只能写全局默认；串行写回避免快照乱序，失败只提示。 */
+	const saveDefaults = (patch: SettingsPatch): void => {
+		pendingDefaults.current = pendingDefaults.current
+			.then(() => call(window.moros.settingsUpdate(patch)))
+			.then((settings) => dispatch({ type: "settings", settings }))
+			.catch((error: unknown) => report(error));
+	};
+
 	const changeModel = async (value: string): Promise<void> => {
 		const selected = state.models.providers
 			.flatMap((provider) => provider.models.map((entry) => ({ provider: provider.name, model: entry.id })))
@@ -602,28 +697,30 @@ export function Composer(): JSX.Element {
 		}
 		// 新模型可能不支持当前推理强度（如 Max 遇到只到 High 的模型），钳到最近档位保持与菜单一致
 		const nextEffort = clampEffortToModel(state.models, selected, effort);
-		try {
-			if (current === undefined) {
-				dispatch({
-					type: "draft-options",
-					options: nextEffort === effort ? { model: selected } : { model: selected, effort: nextEffort },
-				});
-				return;
-			}
-			await call(window.moros.sessionSelectModel(selected.provider, selected.model));
-			if (nextEffort !== effort) await call(window.moros.sessionSelectEffort(nextEffort));
-		} catch (error) {
-			report(error);
+		if (current === undefined) {
+			dispatch({
+				type: "draft-options",
+				options: nextEffort === effort ? { model: selected } : { model: selected, effort: nextEffort },
+			});
+			// 草稿期选择同样写回全局默认：重启后首次打开的新任务沿用这次选择。
+			saveDefaults({
+				provider: selected.provider,
+				model: selected.model,
+				...(nextEffort === effort ? {} : { reasoningEffort: nextEffort }),
+			});
+			return;
 		}
+		await updateSessionSetting(async (isCurrent) => {
+			await call(window.moros.sessionSelectModel(selected.provider, selected.model));
+			if (nextEffort !== effort && isCurrent()) await call(window.moros.sessionSelectEffort(nextEffort));
+		});
 	};
 
 	const changeEffort = async (value: SessionView["effort"]): Promise<void> => {
-		try {
-			if (current === undefined) dispatch({ type: "draft-options", options: { effort: value } });
-			else await call(window.moros.sessionSelectEffort(value));
-		} catch (error) {
-			report(error);
-		}
+		if (current === undefined) {
+			dispatch({ type: "draft-options", options: { effort: value } });
+			saveDefaults({ reasoningEffort: value });
+		} else await updateSessionSetting(() => call(window.moros.sessionSelectEffort(value)));
 	};
 
 	// 权限项与计划模式互斥：选择任一审批档位会退出计划模式。
@@ -637,22 +734,20 @@ export function Composer(): JSX.Element {
 	};
 
 	const applyApproval = async (value: SessionView["approval"]): Promise<void> => {
-		try {
-			if (current === undefined) {
-				dispatch({ type: "draft-options", options: { approval: value, plan: false } });
-				return;
-			}
-			if (plan) await call(window.moros.sessionSetPlan(false));
-			await call(window.moros.sessionSelectApproval(value));
-		} catch (error) {
-			report(error);
+		if (current === undefined) {
+			dispatch({ type: "draft-options", options: { approval: value, plan: false } });
+			return;
 		}
+		await updateSessionSetting(async (isCurrent) => {
+			if (plan) await call(window.moros.sessionSetPlan(false));
+			if (isCurrent()) await call(window.moros.sessionSelectApproval(value));
+		});
 	};
 
 	const selectPlan = (): void => {
 		if (plan) return;
 		if (current === undefined) dispatch({ type: "draft-options", options: { plan: true } });
-		else void call(window.moros.sessionSetPlan(true)).catch(report);
+		else void updateSessionSetting(() => call(window.moros.sessionSetPlan(true)));
 	};
 
 	return (
@@ -665,26 +760,31 @@ export function Composer(): JSX.Element {
 			onDragLeave={() => setDragging(false)}
 			onDrop={onDrop}
 		>
-			{current !== undefined && current.queued > 0 ? (
-				<div className="queue-bar">
-					<span>
-						{t("已排队 {count} 条{preview}", {
-							count: current.queued,
-							preview: queued[0] === undefined ? "" : ` · ${truncate(queued[0].text, 80)}`,
-						})}
-					</span>
-					<button
-						className="ghost-button small"
-						onClick={() => {
-							void call(window.moros.chatClearQueue()).catch(report);
-						}}
-					>
-						{t("清空")}
-					</button>
-				</div>
-			) : null}
+			{current !== undefined && queued.length > 0 ? <QueuePanel sessionId={current.meta.id} items={queued} /> : null}
 
 			<div className="composer">
+				{messageEdit === undefined ? null : (
+					<div className="composer-edit-banner">
+						<div className="composer-edit-copy" role="status">
+							<strong>{t("正在编辑历史消息")}</strong>
+							<span
+								className={messageEdit.loading ? undefined : "text-help"}
+								data-tooltip={editDescription}
+								data-tooltip-tone={messageEdit.loading ? undefined : "help"}
+							>
+								{editDescription}
+							</span>
+						</div>
+						<button
+							type="button"
+							className="ghost-button small"
+							disabled={isSending}
+							onClick={() => dispatch({ type: "message-edit-cancel", generation: draftGeneration })}
+						>
+							{t("取消")}
+						</button>
+					</div>
+				)}
 				{current === undefined ? (
 					<div className="composer-project">
 						<ProjectPicker />
@@ -801,6 +901,7 @@ export function Composer(): JSX.Element {
 								className="add-button"
 								data-tooltip={t("添加附件")}
 								aria-label={t("添加附件")}
+								aria-expanded={attachMenu}
 								disabled={disabled}
 								onClick={() => setAttachMenu(!attachMenu)}
 							>
@@ -853,7 +954,7 @@ export function Composer(): JSX.Element {
 							className={`send-button ${stoppable ? "is-stop" : canSend ? "is-ready" : ""}`}
 							data-tooltip={stoppable ? t("停止当前回合") : t("发送")}
 							aria-label={stoppable ? t("停止当前回合") : t("发送")}
-							disabled={!stoppable && (disabled || isSending || !canSend)}
+							disabled={!stoppable && !canSend}
 							onClick={() => {
 								if (stoppable) {
 									void call(window.moros.chatAbort()).catch(report);
@@ -992,8 +1093,8 @@ function ModelEffortPicker({
 		providers.length === 0
 			? t("暂无可用供应商，请先在设置中添加")
 			: isDraft
-				? t("模型与推理强度（未选择时使用工作区默认）")
-				: t("切换当前会话的模型与推理强度，不影响其他会话；新会话使用默认设置");
+				? t("模型与推理强度（选择后写回默认，之后的新任务沿用）")
+				: t("切换当前会话的模型与推理强度，同时写回默认供新任务使用");
 
 	useEffect(() => {
 		if (providerName === undefined) return;
@@ -1022,9 +1123,9 @@ function ModelEffortPicker({
 						};
 					});
 
-	// 推理档位严格按模型配置列出，判断顺序固定：显式关闭（reasoning=false）→ 只有 Off；
-	// 配置了档位就只列这些；档位为空数组 → 只有 Off；未配置档位（旧版配置）→ 全档位可选。
-	// 没有模型时（未选择或所选供应商下已无模型）不显示推理强度——档位依附于具体模型。
+	// 推理档位按模型配置列出，判断顺序固定：显式关闭（reasoning=false）→ 只有 Off；
+	// 配置了档位时列 Off + 这些档位（关闭推理不依赖模型声明档位）；档位为空数组 → 只有 Off；
+	// 未配置档位（旧版配置）→ 全档位可选。没有模型时不显示推理强度——档位依附于具体模型。
 	const effortValues: readonly SessionView["effort"][] =
 		selectedEntry === undefined
 			? []
@@ -1034,7 +1135,7 @@ function ModelEffortPicker({
 					? EFFORT_VALUES
 					: selectedEntry.reasoningEfforts.length === 0
 						? ["off"]
-						: selectedEntry.reasoningEfforts;
+						: ["off", ...selectedEntry.reasoningEfforts];
 	const effortOptions: DropdownOption[] = effortValues.map((value) => ({
 		value,
 		label: effortLabel(value),
@@ -1183,9 +1284,4 @@ function approvalIcon(mode: SessionView["approval"]): JSX.Element {
 
 function effortLabel(effort: SessionView["effort"]): string {
 	return effortText(effort);
-}
-
-function truncate(text: string, limit: number): string {
-	if (text.length <= limit) return text;
-	return `${text.slice(0, limit - 1)}…`;
 }

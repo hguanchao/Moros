@@ -52,12 +52,12 @@ export function useDesktopActions(): DesktopActions {
 	const hydrateEvents = useCallback(
 		async (view: SessionView, epoch: number): Promise<void> => {
 			try {
-				const [events, live] = await Promise.all([
+				const [page, live] = await Promise.all([
 					call(window.moros.sessionsEvents(view.meta.id, undefined, 200)),
 					call(window.moros.chatLive(view.meta.id)),
 				]);
 				if (epoch !== navigationEpoch) return;
-				dispatch({ type: "events", sessionId: view.meta.id, events });
+				dispatch({ type: "events", sessionId: view.meta.id, page });
 				dispatch({ type: "live-snapshot", sessionId: view.meta.id, live: live.live, queued: live.queued });
 			} catch (error) {
 				if (epoch === navigationEpoch) throw error;

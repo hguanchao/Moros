@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useId, useState, type JSX } from "react";
 
 import type { McpServerDetail, McpServerDraftInput } from "../shared/contract.ts";
 import { errorMessage } from "../api/api.ts";
@@ -25,6 +25,7 @@ export function McpServerDialog({
 	onSave(name: string, draft: McpServerDraftInput): Promise<void>;
 }): JSX.Element | null {
 	const t = useT();
+	const hintId = useId();
 	const editing = detail !== undefined;
 	const [name, setName] = useState("");
 	const [transport, setTransport] = useState<Transport>("stdio");
@@ -152,23 +153,35 @@ export function McpServerDialog({
 								/>
 							</label>
 							<label className="mcp-field">
-								<span className="detail-label">{t("参数（每行一个）")}</span>
+								<span className="detail-label">
+									{t("参数")}
+									<span className="text-help" id={`${hintId}-args`}>
+										{t("（每行一个）")}
+									</span>
+								</span>
 								<textarea
 									className="form-area"
 									value={args}
 									onChange={(event) => setArgs(event.target.value)}
 									rows={3}
 									aria-label={t("启动参数")}
+									aria-describedby={`${hintId}-args`}
 								/>
 							</label>
 							<label className="mcp-field">
-								<span className="detail-label">{t("环境变量（KEY=VALUE，每行一个）")}</span>
+								<span className="detail-label">
+									{t("环境变量")}
+									<span className="text-help" id={`${hintId}-env`}>
+										{t("（KEY=VALUE，每行一个）")}
+									</span>
+								</span>
 								<textarea
 									className="form-area"
 									value={env}
 									onChange={(event) => setEnv(event.target.value)}
 									rows={3}
 									aria-label={t("环境变量")}
+									aria-describedby={`${hintId}-env`}
 								/>
 							</label>
 						</>
@@ -185,13 +198,19 @@ export function McpServerDialog({
 								/>
 							</label>
 							<label className="mcp-field">
-								<span className="detail-label">{t("请求头（KEY=VALUE，每行一个）")}</span>
+								<span className="detail-label">
+									{t("请求头")}
+									<span className="text-help" id={`${hintId}-headers`}>
+										{t("（KEY=VALUE，每行一个）")}
+									</span>
+								</span>
 								<textarea
 									className="form-area"
 									value={headers}
 									onChange={(event) => setHeaders(event.target.value)}
 									rows={3}
 									aria-label={t("请求头")}
+									aria-describedby={`${hintId}-headers`}
 								/>
 							</label>
 						</>

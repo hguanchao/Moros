@@ -570,7 +570,7 @@ html.is-resizing-sidebar .sidebar > * {
 	padding: 0 8px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
-	background: var(--fill-soft);
+	background: #d4d4d4;
 }
 
 .batch-select-all {
@@ -584,11 +584,28 @@ html.is-resizing-sidebar .sidebar > * {
 }
 
 .batch-select-all input {
-	width: 13px;
-	height: 13px;
+	appearance: none;
+	position: relative;
+	flex: none;
 	margin: 0;
-	accent-color: var(--accent);
+	background: transparent;
 	cursor: pointer;
+}
+
+.batch-select-all input:checked::after {
+	content: "";
+	position: absolute;
+	inset: 2px;
+	background-color: var(--accent-contrast);
+	-webkit-mask: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"%3E%3Cpath d="M20 6 9 17l-5-5"/%3E%3C/svg%3E')
+		center / contain no-repeat;
+	mask: url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"%3E%3Cpath d="M20 6 9 17l-5-5"/%3E%3C/svg%3E')
+		center / contain no-repeat;
+}
+
+.batch-select-all input:focus-visible {
+	outline: 2px solid var(--accent-ring);
+	outline-offset: 2px;
 }
 
 .batch-count {
@@ -640,20 +657,25 @@ html.is-resizing-sidebar .sidebar > * {
 	background: var(--danger-soft);
 }
 
-/* 批量勾选框：占据与行图标槽相同的 16px 列，标题不位移。 */
+/* 批量勾选框：全选框与行内勾选框共用尺寸、边框与选中态。 */
+.batch-checkbox,
+.batch-select-all input {
+	width: 16px;
+	height: 16px;
+	border: 1.5px solid var(--text-dim);
+	border-radius: var(--r-sm);
+}
+
 .batch-checkbox {
 	display: inline-flex;
 	flex: none;
 	align-items: center;
 	justify-content: center;
-	width: 16px;
-	height: 16px;
-	border: 1.5px solid var(--text-dim);
-	border-radius: var(--r-sm);
 	color: var(--accent-contrast);
 }
 
-.batch-checkbox.is-checked {
+.batch-checkbox.is-checked,
+.batch-select-all input:checked {
 	border-color: var(--accent);
 	background: var(--accent);
 }
@@ -777,9 +799,6 @@ html.is-resizing-sidebar .sidebar > * {
 	font-weight: 500;
 	/* 与对话正文同色，避免标题单独偏暗/偏亮 */
 	color: var(--text-primary);
-	/* 单行中文标题在顶栏内视觉偏上；统一光学补偿（em 随 16px 字号缩放）。 */
-	position: relative;
-	top: var(--optical-offset);
 }
 
 .conversation {
@@ -805,7 +824,7 @@ html.is-resizing-sidebar .sidebar > * {
 	border-radius: var(--r-lg);
 }
 
-/* 会话视口外壳：承载回合生命线（运行中的回合在内容左缘显示流动推进线） */
+/* 会话视口外壳：对话区与右侧面板的定位容器 */
 .conversation-shell {
 	position: relative;
 	flex: 1;
@@ -813,97 +832,81 @@ html.is-resizing-sidebar .sidebar > * {
 	display: flex;
 }
 
-.turn-lifeline {
-	position: absolute;
-	top: 6px;
-	bottom: 6px;
-	left: 0;
-	width: 2px;
-	border-radius: 1px;
-	background: var(--line);
-	opacity: 0;
-	overflow: hidden;
-	transition: opacity var(--duration-fast) var(--ease-standard);
-}
-
-.turn-lifeline::after {
+/* 底部渐隐：滚动中的正文在输入框上方柔和淡出，而不是被滚动边缘硬切掉半行。
+   覆盖层在滚动容器之外，所以固定贴在视口底部，不随内容滚动。 */
+.conversation-shell::after {
 	content: "";
 	position: absolute;
-	left: 0;
-	right: 0;
-	height: 40%;
-	background: linear-gradient(180deg, transparent, var(--accent), transparent);
+	inset: auto 0 0;
+	height: 24px;
+	pointer-events: none;
+	background: linear-gradient(to top, var(--surface-main), transparent);
 }
 
-.turn-lifeline.is-running {
-	opacity: 1;
-}
-
-.turn-lifeline.is-running::after {
-	animation: lifeline-flow 2.2s linear infinite;
-}
-
-@keyframes lifeline-flow {
-	from {
-		top: -40%;
-	}
-	to {
-		top: 100%;
-	}
-}
-
-/* 回到底部：离开底部时浮现在对话区下缘居中，圆形按钮带阴影淡入 */
+/* 回到底部：与胶囊共用 .composer-capsules-inner 堆叠容器，位于胶囊上方。
+   自身不定位，由容器统一负责居中与上浮。 */
 .scroll-bottom-button {
-	position: absolute;
-	bottom: 14px;
-	left: 50%;
-	transform: translateX(-50%);
-	z-index: var(--z-sticky);
-	width: 34px;
-	height: 34px;
+	flex: none;
+	width: 30px;
+	height: 30px;
 	display: grid;
 	place-items: center;
 	border: 1px solid var(--line-strong);
-	border-radius: var(--r-pill);
-	background: var(--surface-raised);
-	box-shadow: var(--shadow);
+	border-radius: 999px;
+	background: color-mix(in srgb, var(--surface-raised) 82%, transparent);
+	backdrop-filter: blur(14px) saturate(160%);
+	-webkit-backdrop-filter: blur(14px) saturate(160%);
+	box-shadow:
+		0 1px 0 rgba(255, 255, 255, 0.16) inset,
+		0 2px 6px rgba(0, 0, 0, 0.1),
+		0 10px 28px var(--shadow-soft);
 	color: var(--text-secondary);
 	cursor: pointer;
 	animation: scroll-bottom-in var(--duration-normal) var(--ease-out);
 	transition:
 		background var(--duration-fast) var(--ease-standard),
-		color var(--duration-fast) var(--ease-standard);
+		color var(--duration-fast) var(--ease-standard),
+		border-color var(--duration-fast) var(--ease-standard);
 }
 
 .scroll-bottom-button:hover {
 	background: var(--accent-soft);
 	color: var(--text-primary);
+	border-color: color-mix(in srgb, var(--text-secondary) 45%, var(--line-strong));
 }
 
 @keyframes scroll-bottom-in {
 	from {
 		opacity: 0;
-		transform: translate(-50%, 6px);
+		transform: translateY(6px) scale(0.9);
 	}
 	to {
 		opacity: 1;
-		transform: translate(-50%, 0);
+		transform: translateY(0) scale(1);
 	}
 }
 
 /* 页面切换动画统一由 pages.css 的页面根规则（.chat-page 等）管理，
    此处不再对 .main > * 重复绑定，避免同一元素链上淡入被播放两次。 */
 
+/* 底部留白比顶部多一些：给「输入框上方的渐隐区」留出净空，停在底部时最后一行不会被淡掉 */
 .transcript {
 	width: calc(100% - 48px);
 	max-width: var(--content-max);
 	margin: 0 auto;
-	padding: 20px 0;
+	padding: 20px 0 28px;
 	font-size: var(--text-body);
 	user-select: text;
 	flex: 1;
 	display: flex;
 	flex-direction: column;
+}
+
+/* 更早回合的加载入口：对话区默认只渲染最近 N 轮，滚到顶自动加载，按钮作为备用入口 */
+.load-earlier {
+	display: flex;
+	justify-content: center;
+	padding: 2px 0 18px;
 }
 
 .turns {
@@ -917,6 +920,10 @@ html.is-resizing-sidebar .sidebar > * {
 	flex-direction: column;
 	gap: 14px;
 	animation: turn-in var(--duration-normal) var(--ease-out);
+	/* 长会话滚动优化：视口外的回合跳过布局与绘制，只保留估算高度。
+	   auto 关键字让渲染过的回合沿用实测高度，回滚时高度稳定。 */
+	content-visibility: auto;
+	contain-intrinsic-size: auto 320px;
 }
 
 .bubble {

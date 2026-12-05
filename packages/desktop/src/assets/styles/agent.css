@@ -1,30 +1,60 @@
+/* ---------- 折叠容器与展开箭头：对话内所有展开/收起共用 ---------- */
+
+.collapse {
+	display: grid;
+	grid-template-rows: 0fr;
+	transition: grid-template-rows var(--duration-normal) var(--ease-standard);
+}
+
+.collapse.is-open {
+	grid-template-rows: 1fr;
+}
+
+.collapse-inner {
+	min-height: 0;
+	overflow: hidden;
+	opacity: 0;
+	transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.collapse.is-open > .collapse-inner {
+	opacity: 1;
+}
+
+/* 右向箭头旋转 90° 表示展开，不再切换图标 */
+.disclosure-chevron {
+	flex: none;
+	transition: transform var(--duration-normal) var(--ease-standard);
+}
+
+.disclosure-chevron.is-open {
+	transform: rotate(90deg);
+}
+
 /* ---------- 推理 / 工具 / 计划 ---------- */
 
 .thinking {
 	margin: 2px 0 8px;
 }
 
-.thinking summary {
+.thinking-head {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
-	padding: 3px 0;
+	gap: 7px;
+	padding: 3px 0 3px 7px;
+	border-radius: var(--r-sm);
 	color: var(--text-faint);
 	font-size: var(--text-small);
 	cursor: pointer;
-	list-style: none;
+	transition: color var(--duration-fast) var(--ease-standard);
 }
 
-.thinking summary::-webkit-details-marker {
-	display: none;
-}
-
-.thinking[open] summary svg:last-child {
-	transform: rotate(180deg);
+.thinking-head:hover {
+	color: var(--text-secondary);
 }
 
 .thinking-text {
-	margin: 6px 0 2px 2px;
+	margin: 6px 0 2px 9px;
 	padding-left: 12px;
 	border-left: 2px solid var(--line);
 	color: var(--text-secondary);
@@ -81,7 +111,8 @@
 	font-size: var(--text-small);
 }
 
-.tool-group-head:hover {
+.tool-group-head:hover,
+.tool-group.is-open .tool-group-head {
 	background: var(--fill-hover);
 	color: var(--text-primary);
 }
@@ -117,7 +148,7 @@
 	display: grid;
 	grid-template-rows: 0fr;
 	overflow: hidden;
-	transition: grid-template-rows var(--duration-fast) var(--ease-standard);
+	transition: grid-template-rows var(--duration-normal) var(--ease-standard);
 }
 
 .tool-detail-wrap.is-open {
@@ -133,11 +164,7 @@
 	border-radius: var(--r-sm);
 }
 
-/* 工具完成瞬间给一次轻微反馈；running 态无动画，状态切换时才触发 */
-.tool-row.status-ok {
-	animation: tool-success-flash var(--duration-normal) var(--ease-out);
-}
-
+/* 只保留失败抖动；成功不再闪底色——展开折叠会让工具行重新挂载，动画会重播成一次莫名变绿 */
 .tool-row.status-error {
 	animation: tool-error-shake var(--duration-slow) var(--ease-standard);
 }
@@ -158,7 +185,12 @@
 }
 
 .tool-row-main:hover {
-	background: var(--fill-hover);
+	background: var(--tool-row-hover, var(--fill-hover));
+	color: var(--text-primary);
+}
+
+.tool-row.is-open .tool-row-main {
+	background: var(--tool-row-open, var(--fill-hover));
 	color: var(--text-primary);
 }
 
@@ -172,9 +204,6 @@
 	font-weight: 500;
 	color: var(--text-primary);
 	white-space: nowrap;
-	/* 工作步骤标题与图标同排时墨迹视觉偏上；统一光学补偿。 */
-	position: relative;
-	top: var(--optical-offset);
 }
 
 .tool-detail {
@@ -243,11 +272,12 @@
 /* 视觉样式放在内层：折叠直接子元素 .tool-detail-panel 不能带 padding/border/margin，
    否则 grid 0fr 无法把它压到 0，收起时仍露出边框和留白 */
 .tool-detail-panel-inner {
-	margin: 3px 0 6px 29px;
+	/* 与工具名左对齐：行内边距 7px + 图标 14px + 间距 7px。 */
+	margin: 3px 0 6px 28px;
 	padding: 9px 11px;
 	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
-	background: var(--code-bg);
+	background: var(--tool-detail-bg, var(--code-bg));
 }
 
 .tool-detail-panel pre,
@@ -340,7 +370,6 @@ pre.is-error {
 }
 
 .inline-notice.notice-error {
-	background: var(--danger-soft);
 	color: var(--danger);
 }
 
@@ -357,7 +386,7 @@ pre.is-error {
 	display: flex;
 	align-items: center;
 	gap: 10px;
-	margin: 6px 0;
+	margin: 16px 0 6px;
 	color: var(--text-faint);
 	font-size: var(--text-caption);
 	white-space: nowrap;
@@ -539,14 +568,6 @@ pre.is-error {
 	position: relative;
 }
 
-.queue-bar {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 10px;
-	font-size: var(--text-caption);
-}
-
 .composer:focus-within {
 	border-color: var(--text-faint);
 }
@@ -624,7 +645,7 @@ pre.is-error {
 	border: 1px dashed var(--text-faint);
 	border-radius: 18px;
 	background: var(--surface-chrome);
-	color: var(--text-secondary);
+	color: var(--text-help);
 	font-size: var(--text-ui);
 	pointer-events: none;
 	animation: overlay-in var(--duration-fast) var(--ease-out);
@@ -659,7 +680,8 @@ pre.is-error {
 		color var(--duration-fast) var(--ease-standard);
 }
 
-.turn-trail-head:hover:not(:disabled) {
+.turn-trail-head:hover:not(:disabled),
+.turn-trail.is-open .turn-trail-head {
 	background: var(--fill-strong);
 	color: var(--text-secondary);
 }
@@ -682,11 +704,20 @@ pre.is-error {
 	padding-left: 6px;
 }
 
+/* 过程正文与工具行/推理行对齐：这些行都有 7px 左内边距，正文补同样的缩进。 */
+.turn-trail-body > .prose,
+.assistant-column > .prose {
+	padding-left: 7px;
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.approval-slot,
 	.tool-state > *,
 	.tool-rows,
-	.tool-detail-wrap {
+	.tool-detail-wrap,
+	.collapse,
+	.collapse-inner,
+	.disclosure-chevron {
 		transition: none;
 		animation: none;
 	}

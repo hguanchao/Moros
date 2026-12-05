@@ -60,6 +60,21 @@ describe("buildTimeline 推理块净化", () => {
 });
 
 describe("buildTimeline 基础时间线与 live 叠加", () => {
+	it("live 增量只替换最后一轮，已完成回合保持引用（memo 回合跳过重渲染）", () => {
+		const events: EventRecord[] = [
+			{ seq: 1, ts: "2026-11-21T16:10:00.000Z", type: "user.input", payload: { text: "第一轮" } },
+			{ ...response(undefined, "第一轮完成"), seq: 2 },
+			{ seq: 3, ts: "2026-11-21T16:11:00.000Z", type: "user.input", payload: { text: "第二轮" } },
+		];
+		const base = buildTimelineBase(events);
+		const firstLive = applyLiveState(base, { ...emptyLive, running: true, text: "流" }, {});
+		const secondLive = applyLiveState(base, { ...emptyLive, running: true, text: "流式" }, {});
+
+		expect(firstLive[0]).toBe(base[0]);
+		expect(secondLive[0]).toBe(base[0]);
+		expect(secondLive[1]).not.toBe(firstLive[1]);
+	});
+
 	it("叠加 live 与一次性构建等价，且不修改基础时间线", () => {
 		const events: EventRecord[] = [
 			{ seq: 1, ts: "2026-11-21T16:10:00.000Z", type: "user.input", payload: { text: "任务" } },
@@ -104,6 +119,7 @@ describe("buildTimeline 回合并时长", () => {
 			{ ...response(undefined, "完成"), seq: 2, ts: "2026-11-21T16:11:59.000Z" },
 		];
 		const turns = buildTimeline(events, emptyLive, {});
+		expect(turns[0]?.inputSeq).toBe(1);
 		expect(turns[0]?.durationMs).toBe(119_000);
 	});
 

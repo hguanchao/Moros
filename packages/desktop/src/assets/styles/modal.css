@@ -138,7 +138,7 @@
 
 .trust-card p {
 	margin: 0 0 16px;
-	color: var(--text-secondary);
+	color: var(--text-help);
 	font-size: var(--text-ui);
 }
 
