@@ -551,9 +551,9 @@ export class ToolPipeline {
 					command: typeof summary.command === "string" ? summary.command : undefined,
 				},
 			});
-		} else {
-			await this.#options.events.append({ type: "error", corr, payload: { kind, message, recoverable: true } });
 		}
+		// 只发 tool.result(isError)：前端工具行已展示失败原因，再发 error 事件会让同一条
+		// 错误在对话流里重复出现一次。error 事件留给非工具级错误（如压缩失败）。
 		await this.#options.events.append({
 			type: "tool.result",
 			corr,
