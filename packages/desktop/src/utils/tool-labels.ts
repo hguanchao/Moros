@@ -63,6 +63,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * - bash/powershell：命令
  * - web_fetch：URL
  * - task：子任务说明；todo：条目数与说明；skill：技能名；plan：提交计划
+ * - ask_user：各问题的 header（问题标题）
  * @param name 工具名。
  * @param args 工具入参（原始值）。
  * @param fallback 无法提取核心信息时的兜底文案（一般是紧凑 JSON）。
@@ -107,6 +108,15 @@ export function describeToolArgs(name: string, args: unknown, fallback: string):
 		}
 		case "plan":
 			return t("提交计划");
+		case "ask_user": {
+			const questions = record?.["questions"];
+			if (!Array.isArray(questions)) return oneLine(fallback, 100);
+			const headers = questions
+				.map((question) => stringArg(asRecord(question), "header"))
+				.filter((header): header is string => header !== undefined);
+			if (headers.length === 0) return oneLine(fallback, 100);
+			return oneLine(headers.join("、"), 100);
+		}
 		default:
 			return path ?? oneLine(fallback, 100);
 	}
