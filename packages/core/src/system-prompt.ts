@@ -35,7 +35,7 @@ const STATIC_BODY = [ROLE, DESCRIPTION, WORKING].join("\n\n");
 
 /** 计划模式段（条件）：仅计划模式追加；不改静态主体的任何字节。 */
 const PLAN_MODE = `## Plan mode
-Plan mode is active. This turn is read-only: inspect the workspace, but do not edit files or run mutating commands. Submit the complete plan with the plan tool, covering the goal, steps, files, risks, and how you will verify.`;
+Plan mode is active. This turn is read-only: inspect the workspace, but do not edit files or run mutating commands. Shell commands are blocked in this mode — do not try bash or powershell. Explore with the read, glob, and grep tools instead. Submit the complete plan with the plan tool, covering the goal, steps, files, risks, and how you will verify.`;
 
 // 技能正文在工作区外，模型用 read 工具会被路径沙箱拒绝；指引它改调 skill 工具按名加载。
 const SKILLS_HEADER =
