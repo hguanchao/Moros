@@ -45,13 +45,21 @@ import {
 	type SettingsPatch,
 	type SettingsSnapshot,
 } from "./config/settings.ts";
-import { createBuiltinTools, createPlanTool, createSkillTool, detectEnvironment } from "./tools/index.ts";
+import {
+	createAskUserTool,
+	createBuiltinTools,
+	createPlanTool,
+	createSkillTool,
+	detectEnvironment,
+} from "./tools/index.ts";
 import { ToolPipeline } from "./harness/pipeline.ts";
 import { createPolicy } from "./harness/policy.ts";
 import type {
 	ApprovalDecision,
 	ApprovalRequest,
 	Mode,
+	QuestionRequest,
+	QuestionResult,
 	ReviewRequest,
 	ReviewVerdict,
 	ToolContext,
@@ -126,6 +134,15 @@ export interface CoreOptions {
 		sessionId: string,
 		signal?: AbortSignal,
 	) => Promise<ApprovalDecision>;
+	/**
+	 * 结构化提问回调；只有宿主提供时才向模型装配 ask_user 工具。
+	 * 无 UI 环境（CI / 无 TTY CLI）不提供该回调，工具不进工具面。
+	 */
+	readonly requestUserInput?: (
+		request: QuestionRequest,
+		sessionId: string,
+		signal?: AbortSignal,
+	) => Promise<QuestionResult>;
 	readonly now?: () => Date;
 	readonly monotonicNow?: () => number;
 	readonly random?: () => number;
@@ -1444,6 +1461,7 @@ export class Core {
 			snapshots: this.#snapshots,
 			tools,
 			...(this.#options.requestApproval ? { requestApproval: this.#options.requestApproval } : {}),
+			...(this.#options.requestUserInput ? { requestUserInput: this.#options.requestUserInput } : {}),
 			...(reviewCommand === undefined ? {} : { reviewCommand }),
 			spillThreshold: effective.limits.spillThreshold,
 			spillDirectory: SPILL_DIRECTORY,
@@ -1755,8 +1773,11 @@ export class Core {
 			// 有技能才装配 skill 工具：模型按清单里的名字加载正文，绕开工作区外的路径沙箱。
 			...(skills.length > 0 ? [createSkillTool(skills)] : []),
 			...(plan ? [createPlanTool()] : []),
+			// 提问工具只在宿主提供回调时装配：无 UI 环境不让它调用后失败
+			...(this.#options.requestUserInput ? [createAskUserTool()] : []),
 		];
-		const tools = [...localTools, ...mcpTools];
+		// 子代理不允许向用户提问：它是一次性收敛任务，提问会阻塞整条主会话。
+		const tools = [...localTools.filter((tool) => tool.name !== "ask_user" || !options.subagent), ...mcpTools];
 		const pipeline = await this.createPipeline({
 			session,
 			projectRoot,
@@ -2851,6 +2872,10 @@ function auditSummary(event: EventRecord): Record<string, unknown> {
 				reason: event.payload.reason,
 				...(event.payload.model ? { model: event.payload.model } : {}),
 			};
+		case "question.asked":
+			return { id: event.payload.id, toolCallId: event.payload.toolCallId, questions: event.payload.questions.length };
+		case "question.answered":
+			return { id: event.payload.id, outcome: event.payload.outcome, durationMs: event.payload.durationMs };
 		case "file.changed":
 			return { path: event.payload.path, op: event.payload.op, snapshotId: event.payload.snapshotId };
 		case "rollback.done":

@@ -195,6 +195,7 @@ export class ToolPipeline {
 					this.#options.onToolOutput?.(callId, chunk);
 					await collector.write(chunk);
 				},
+				...(this.#options.requestUserInput ? { requestUserInput: this.#options.requestUserInput } : {}),
 			});
 		} catch (error) {
 			result = { content: errorText(error), isError: true };

@@ -161,6 +161,36 @@ export const EventSchema = z.discriminatedUnion("type", [
 		}),
 	}),
 	EventBaseSchema.extend({
+		type: z.literal("question.asked"),
+		payload: z.object({
+			id: z.string(),
+			toolCallId: z.string(),
+			questions: z.array(
+				z.object({
+					header: z.string(),
+					question: z.string(),
+					options: z.array(z.object({ label: z.string(), description: z.string().optional() })),
+					multiSelect: z.boolean(),
+				}),
+			),
+		}),
+	}),
+	EventBaseSchema.extend({
+		type: z.literal("question.answered"),
+		payload: z.object({
+			id: z.string(),
+			outcome: z.enum(["answered", "declined", "timeout", "no_ui"]),
+			answers: z.array(
+				z.object({
+					question: z.string(),
+					selected: z.array(z.string()),
+					custom: z.string().optional(),
+				}),
+			),
+			durationMs: z.number().nonnegative(),
+		}),
+	}),
+	EventBaseSchema.extend({
 		type: z.literal("file.changed"),
 		payload: z.object({
 			path: z.string(),
@@ -246,6 +276,8 @@ export const EVENT_TYPES = [
 	"approval.granted",
 	"approval.denied",
 	"approval.reviewed",
+	"question.asked",
+	"question.answered",
 	"file.changed",
 	"rollback.done",
 	"breakpoint.paused",

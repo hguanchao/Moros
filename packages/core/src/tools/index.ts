@@ -1,4 +1,5 @@
 export * from "./builtin.ts";
+export * from "./builtins/ask-user.ts";
 export * from "./builtins/bash.ts";
 export * from "./builtins/edit.ts";
 export * from "./builtins/glob.ts";

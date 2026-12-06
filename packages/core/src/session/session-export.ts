@@ -157,6 +157,10 @@ function eventLabel(event: EventRecord): string {
 			return `Approval denied: ${event.payload.tool}`;
 		case "approval.reviewed":
 			return `Review ${event.payload.decision}: ${event.payload.tool}`;
+		case "question.asked":
+			return `Question asked: ${event.payload.questions.map((q) => q.header).join(", ")}`;
+		case "question.answered":
+			return `Question answered: ${event.payload.outcome}`;
 		case "file.changed":
 			return `File change: ${event.payload.op} ${event.payload.path}`;
 		case "rollback.done":
@@ -221,6 +225,14 @@ function eventText(event: EventRecord): string {
 			return "Denied";
 		case "approval.reviewed":
 			return `${event.payload.decision}: ${event.payload.reason}${event.payload.model ? ` (${event.payload.model})` : ""}`;
+		case "question.asked":
+			return event.payload.questions.map((q) => `${q.header}: ${q.question}`).join("\n");
+		case "question.answered":
+			return (
+				event.payload.answers
+					.map((a) => `${a.question}: ${[...a.selected, ...(a.custom ? [a.custom] : [])].join(", ")}`)
+					.join("\n") || event.payload.outcome
+			);
 		case "file.changed":
 			return `${event.payload.op} ${event.payload.path}`;
 		case "rollback.done":

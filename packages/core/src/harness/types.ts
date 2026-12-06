@@ -8,6 +8,41 @@ import type { RiskAssessment, RiskLevel } from "./risk.ts";
 export type Mode = "standard" | "creator";
 export type Resource = "read" | "write" | "shell";
 
+/** 模型向用户提出的结构化问题；选项由模型给，Other 由宿主运行时追加。 */
+export interface QuestionOption {
+	readonly label: string;
+	readonly description?: string;
+}
+
+export interface QuestionItem {
+	/** 短标题，作为卡片上的小标签。 */
+	readonly header: string;
+	readonly question: string;
+	readonly options: readonly QuestionOption[];
+	readonly multiSelect: boolean;
+}
+
+export interface QuestionRequest {
+	readonly id: string;
+	readonly toolCallId: string;
+	readonly questions: readonly QuestionItem[];
+}
+
+/** 单题答案：选中的选项 label，以及 Other 的自由文本。 */
+export interface QuestionAnswer {
+	readonly question: string;
+	readonly selected: readonly string[];
+	readonly custom?: string;
+}
+
+export type QuestionOutcome = "answered" | "declined" | "timeout" | "no_ui";
+
+export interface QuestionResult {
+	readonly id: string;
+	readonly outcome: QuestionOutcome;
+	readonly answers: readonly QuestionAnswer[];
+}
+
 export interface ToolContext {
 	readonly toolCallId?: string;
 	readonly sessionId: string;
@@ -15,6 +50,12 @@ export interface ToolContext {
 	readonly policy: PolicyProfile;
 	readonly signal?: AbortSignal;
 	readonly writeOutput?: (chunk: string) => Promise<void>;
+	/** 向宿主提问；宿主未提供时工具不装配，调用时返回 no_ui。 */
+	readonly requestUserInput?: (
+		request: QuestionRequest,
+		sessionId: string,
+		signal?: AbortSignal,
+	) => Promise<QuestionResult>;
 }
 
 export interface ToolDefinition {
@@ -113,4 +154,10 @@ export interface PipelineOptions {
 	readonly plan?: boolean;
 	/** 工具执行中的实时输出块；不落盘，仅供界面展示。 */
 	readonly onToolOutput?: (toolCallId: string, chunk: string) => void;
+	/** 宿主提问回调；签名与工具上下文一致，由管线补事件落盘。 */
+	readonly requestUserInput?: (
+		request: QuestionRequest,
+		sessionId: string,
+		signal?: AbortSignal,
+	) => Promise<QuestionResult>;
 }
