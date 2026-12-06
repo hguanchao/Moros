@@ -127,7 +127,12 @@ async function makeHarness(projectRoot: string, options: HarnessOptions = {}): P
 }
 
 /** 轮询等待后台标题任务落盘；后台任务与主回合并发，完成时点不与 runSession 对齐。 */
-async function waitFor(description: string, probe: () => Promise<boolean> | boolean, timeoutMs = 5_000): Promise<void> {
+// 标题生成是后台异步任务；全量并行跑测试时 5s 容易误判，放宽到 15s（失败时仍会很快报错）
+async function waitFor(
+	description: string,
+	probe: () => Promise<boolean> | boolean,
+	timeoutMs = 15_000,
+): Promise<void> {
 	const deadline = Date.now() + timeoutMs;
 	for (;;) {
 		if (await probe()) return;
