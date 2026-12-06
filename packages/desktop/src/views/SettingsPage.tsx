@@ -161,9 +161,9 @@ function ensureCapabilities(values: readonly string[]): ModelCapability[] {
 
 /** 额外输入类型的图标与提示文本；文本为固有能力不在此列。 */
 function inputTypeIcon(type: ModelInputType): { icon: JSX.Element; label: string } | undefined {
-	if (type === "image") return { icon: <ImageIcon size={14} />, label: tr("支持图片") };
-	if (type === "video") return { icon: <VideoIcon size={14} />, label: tr("支持视频") };
-	if (type === "pdf") return { icon: <FileTextIcon size={14} />, label: tr("支持 PDF") };
+	if (type === "image") return { icon: <ImageIcon size={16} />, label: tr("支持图片") };
+	if (type === "video") return { icon: <VideoIcon size={16} />, label: tr("支持视频") };
+	if (type === "pdf") return { icon: <FileTextIcon size={16} />, label: tr("支持 PDF") };
 	return undefined;
 }
 
@@ -1176,20 +1176,26 @@ export function ProvidersTab({
 													{/* 单行紧凑展示：模型 ID、名称、上下文窗口、额外输入能力图标 */}
 													<div className="prov-model-title">
 														<TruncatedText text={model.id} strong />
-														{model.name.trim().length > 0 ? (
-															<TruncatedText text={model.name} className="prov-model-name" />
-														) : null}
+														{/* 名称列始终占位：空名称也不能让后续列错位 */}
+														<TruncatedText text={model.name.trim()} className="prov-model-name" />
 														<span className="prov-model-context" data-tooltip={t("上下文窗口")}>
 															{formatCompactCount(model.contextWindow)}
 														</span>
-														{extraInputs.map((type) => {
-															const info = inputTypeIcon(type);
-															return info === undefined ? null : (
-																<span className="prov-model-input-icon" key={type} data-tooltip={info.label}>
-																	{info.icon}
-																</span>
-															);
-														})}
+														{/* 输入类型列定宽：图标数量不同的行也占同样宽度，保证后续列不被挤动 */}
+														<span className="prov-model-inputs">
+															{extraInputs.map((type) => {
+																const info = inputTypeIcon(type);
+																return info === undefined ? null : (
+																	<span
+																		className={`prov-model-input-icon is-${type}`}
+																		key={type}
+																		data-tooltip={info.label}
+																	>
+																		{info.icon}
+																	</span>
+																);
+															})}
+														</span>
 													</div>
 												</div>
 												<div className="prov-model-actions">

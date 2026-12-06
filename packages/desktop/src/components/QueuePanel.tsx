@@ -4,6 +4,7 @@ import type { PreparedImage, QueueImageEditReference, QueuedImagePreview, Queued
 import { call, errorMessage } from "../api/api.ts";
 import { useT } from "../i18n/index.tsx";
 import { ArrowUpIcon, ImageIcon, PencilIcon, TrashIcon, XIcon } from "./Icons.tsx";
+import { parseUserPrompt } from "../utils/user-prompt.ts";
 
 interface EditableImage {
 	readonly key: string;
@@ -77,7 +78,8 @@ export function QueuePanel({
 			const content = await call(window.moros.chatQueueItemGet(sessionId, id));
 			setEditing({
 				id: content.id,
-				text: content.text,
+				// 编辑框只回填用户正文：引用属于元数据，塞进 textarea 只会变成一串协议文本
+				text: parseUserPrompt(content.text).text,
 				images: content.images.map((preview) => ({
 					key: preview.id,
 					reference: { type: "existing", id: preview.id },
@@ -220,7 +222,19 @@ export function QueuePanel({
 							{item.text.length === 0 ? (
 								<span className="queue-item-empty">{t("仅图片消息")}</span>
 							) : (
-								<p>{item.text}</p>
+								(() => {
+									const prompt = parseUserPrompt(item.text);
+									return (
+										<>
+											{prompt.quotes.map((quote, index) => (
+												<p className="queue-item-quote" key={`${index}-${quote.slice(0, 8)}`}>
+													{quote}
+												</p>
+											))}
+											{prompt.text.length > 0 ? <p>{prompt.text}</p> : null}
+										</>
+									);
+								})()
 							)}
 							{item.images.map((image) => (
 								<span className="queue-item-image" key={image.id}>

@@ -111,9 +111,9 @@
 	color: var(--text-primary);
 }
 
-/* 浅色主题下选中项使用固定的中性灰，深色主题沿用 --row-selected */
+/* 浅色主题下选中项用 N2 中性灰，深色主题沿用 --row-selected */
 :root[data-theme="light"] .prov-sidebar .provider-card.prov-item.is-active {
-	background: #f7f7f7;
+	background: var(--n-2);
 }
 
 .prov-sidebar .provider-card.prov-item > svg {
@@ -1333,8 +1333,9 @@
 
 .prov-model-title {
 	display: flex;
-	align-items: baseline;
-	gap: 8px;
+	/* 五列统一垂直居中，不再按文字基线对齐 */
+	align-items: center;
+	gap: 6px;
 	min-width: 0;
 }
 
@@ -1352,8 +1353,8 @@
 }
 
 .prov-model-title > .prov-model-name {
-	flex: 0 1 150px;
-	max-width: 150px;
+	flex: 0 1 130px;
+	max-width: 130px;
 	font-size: var(--text-caption);
 	color: var(--text-faint);
 	overflow: hidden;
@@ -1361,11 +1362,14 @@
 	white-space: nowrap;
 }
 
-/* 标题行内的紧凑信息：上下文窗口徽章（默认底色）与图片能力标记 */
+/* 标题行内的紧凑信息：上下文窗口徽章（默认底色）与图片能力标记。
+   固定宽度让「1M / 1.0M / 500K」这类不同长度的徽章也能成列对齐。 */
 .prov-model-title > .prov-model-context {
 	flex: none;
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
+	width: 46px;
 	min-height: 18px;
 	padding: 0 6px;
 	border-radius: var(--r-pill);
@@ -1377,12 +1381,33 @@
 	overflow: visible;
 }
 
+/* 输入类型列：固定 52px（三枚 16px 图标 + 2px 间距）保证成列对齐 */
+.prov-model-inputs {
+	flex: none;
+	width: 52px;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
 .prov-model-input-icon {
 	flex: none;
 	display: inline-flex;
 	align-items: center;
-	align-self: center;
 	color: var(--text-dim);
+}
+
+/* 输入类型按能力着色，扫一眼能区分图片 / 视频 / PDF */
+.prov-model-input-icon.is-image {
+	color: var(--input-image);
+}
+
+.prov-model-input-icon.is-video {
+	color: var(--input-video);
+}
+
+.prov-model-input-icon.is-pdf {
+	color: var(--input-pdf);
 }
 
 /* 测试按钮：测试后图标变为成功/失败并着色，具体信息由 title 悬停展示 */
@@ -1397,14 +1422,14 @@
 .prov-model-actions {
 	display: flex;
 	align-items: center;
-	gap: 4px;
+	gap: 2px;
 	flex: none;
 }
 
-/* 三个行内操作按钮的命中区放大到 32px：删除与编辑只差 4px 时容易误点。 */
+/* 行内操作按钮用 28px 紧凑尺寸，和全局图标按钮一致；间距收到 2px */
 .prov-model-actions .icon-button {
-	width: 32px;
-	height: 32px;
+	width: 28px;
+	height: 28px;
 }
 
 /* 获取模型弹窗：宽度与容器样式统一在 modal.css，这里仅保留内容区样式。 */

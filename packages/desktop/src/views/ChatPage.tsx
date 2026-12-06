@@ -20,6 +20,7 @@ import { displayPath, fileName } from "../utils/format.ts";
 import { approvalReasonText, displaySessionTitle, riskText } from "../utils/labels.ts";
 import { resolveFeedbacks } from "../utils/message-actions.ts";
 import { prepareUserMessageImages, type HistoricalUserMessage } from "../utils/user-message-edit.ts";
+import { parseUserPrompt } from "../utils/user-prompt.ts";
 import { useExitingItems } from "../hooks/use-exiting.ts";
 import {
 	ArrowDownIcon,
@@ -35,6 +36,7 @@ import { Markdown } from "../components/Markdown.tsx";
 import { ConversationPanel } from "../components/ConversationPanel.tsx";
 import { ConversationSearch } from "../components/ConversationSearch.tsx";
 import { canEditUserMessages, useApp, type Action } from "../store/state.tsx";
+import type { DraftQuote } from "../store/draft.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
 import {
 	applyLiveState,
@@ -410,7 +412,14 @@ export function ChatPage(): JSX.Element {
 		try {
 			const images =
 				input.images.length === 0 ? [] : await prepareUserMessageImages(window.moros, source.sessionId, input.images);
-			dispatch({ type: "message-edit-ready", text: input.text, images, generation });
+			// 引用在历史里是协议文本，回填时还原成 chip，保证编辑框和当初输入时一致
+			const prompt = parseUserPrompt(input.text);
+			const quotes: DraftQuote[] = prompt.quotes.map((text) => ({
+				id: crypto.randomUUID(),
+				text,
+				display: t("引用：{text}", { text: text.replace(/\s+/g, " ").trim().slice(0, 10) }),
+			}));
+			dispatch({ type: "message-edit-ready", text: prompt.text, images, quotes, generation });
 		} catch (error) {
 			dispatch({ type: "message-edit-cancel", generation, error: errorMessage(error) });
 		}

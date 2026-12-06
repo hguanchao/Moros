@@ -689,14 +689,34 @@ describe("Composer 历史消息编辑", () => {
 	const cancel: Action = { type: "message-edit-cancel", generation: loading.draftGeneration };
 	const edited = reducer(loading, ready);
 	const sent: Action = { type: "message-edit-sent", generation: edited.draftGeneration };
+	const readyWithQuote: Action = {
+		type: "message-edit-ready",
+		generation: loading.draftGeneration,
+		text: "Historical message",
+		images: [],
+		quotes: [{ id: "quote-1", text: "货车司机", display: "引用：货车司机" }],
+	};
 
 	it("只回填目标文字和图片，取消恢复未发送草稿的全部内容", () => {
 		expect(edited.current).toBe(ordinary.current);
-		expect(edited.draft).toEqual({ ...initialState.draft, text: ready.text, images: ready.images });
+		expect(edited.draft).toEqual({
+			...initialState.draft,
+			text: ready.text,
+			images: ready.images,
+			quotes: [],
+			chipsFirst: true,
+		});
 		const restored = reducer(reducer(edited, { type: "draft-text", text: "Edited" }), cancel);
 		expect(restored.messageEdit).toBeUndefined();
 		expect(restored.current).toBe(ordinary.current);
 		expect(restored.draft).toBe(ordinary.draft);
+	});
+
+	it("历史消息里的引用回填为 chip，并排在正文前", () => {
+		const withQuote = reducer(loading, readyWithQuote);
+		expect(withQuote.draft.quotes).toEqual([{ id: "quote-1", text: "货车司机", display: "引用：货车司机" }]);
+		expect(withQuote.draft.chipsFirst).toBe(true);
+		expect(withQuote.draft.text).toBe("Historical message");
 	});
 
 	it("图片读取期间取消后，不接收迟到的回填、图片或编辑器更新", () => {

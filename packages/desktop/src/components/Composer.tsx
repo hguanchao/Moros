@@ -97,7 +97,7 @@ export function Composer(): JSX.Element {
 	const actions = useDesktopActions();
 	const current = state.current;
 	const project = state.project;
-	const { text, images, quotes, mentions, commands } = state.draft;
+	const { text, images, quotes, mentions, commands, chipsFirst } = state.draft;
 	const { draftGeneration, isSending, messageEdit } = state;
 	const editingMessage = messageEdit !== undefined;
 	const editDescription =
@@ -124,8 +124,9 @@ export function Composer(): JSX.Element {
 			quotes: quotes.map((q) => ({ id: q.id, kind: "quote" as const, value: q.text, label: q.display })),
 			mentions: mentions.map((m) => ({ id: m.id, kind: m.kind, value: m.value, label: m.display })),
 			commands: commands.map((c) => ({ id: c.id, kind: "command" as const, value: c.value, label: c.display })),
+			chipsFirst: chipsFirst === true,
 		}),
-		[text, quotes, mentions, commands],
+		[text, quotes, mentions, commands, chipsFirst],
 	);
 	const handleEditorChange = useCallback(
 		(next: {
@@ -641,20 +642,29 @@ export function Composer(): JSX.Element {
 		if (!disabled && event.dataTransfer.files.length > 0) void addFiles(event.dataTransfer.files);
 	};
 
-	/** 直接粘贴剪贴板图片：仅纯图片时拦截，文本 / 文件引用等仍交 Lexical 正常处理。 */
+	/**
+	 * 粘贴：图片走附件；文本一律按纯文本插入。
+	 *
+	 * 编辑器的富文本粘贴会按来源的 text/html 还原加粗、链接、引用块等格式，
+	 * 这些格式对模型输入没有意义，还会让输入框看起来忽大忽小，因此这里统一降级为纯文本。
+	 */
 	const handlePaste = (event: ReactClipboardEvent<HTMLElement>): void => {
 		if (disabled) return;
 		const clipboard = event.clipboardData;
 		const images = Array.from(clipboard.files).filter((file) => file.type.startsWith("image/"));
-		if (images.length === 0) return;
-		// 同时含文本时不拦截，避免吞掉用户复制的文字；图片仍可作为附件加入。
-		if (clipboard.getData("text/plain").length > 0) {
-			void addFiles(images);
+		const text = clipboard.getData("text/plain");
+		if (images.length > 0) void addFiles(images);
+		if (text.length === 0) {
+			// 纯图片剪贴板：拦下，避免把图片自带的 HTML/文件名粘进正文
+			if (images.length > 0) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
 			return;
 		}
 		event.preventDefault();
 		event.stopPropagation();
-		void addFiles(images);
+		editorRef.current?.insertPlainText(text);
 	};
 
 	/** 最后一次会话设置提交完成后才能启动下一轮，避免重发抢在档位切换之前。 */

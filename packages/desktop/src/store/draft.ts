@@ -50,6 +50,8 @@ export interface TaskDraft {
 	readonly mentions: readonly DraftMention[];
 	/** / 命令 chip：发送时才执行命令。 */
 	readonly commands: readonly DraftCommand[];
+	/** 重建编辑器时 chip 是否排在正文前（编辑历史消息回显用）。 */
+	readonly chipsFirst?: boolean;
 	readonly project: ProjectRef | null;
 	/** 首次发送前切换到的本地分支；仅在选择 Git 项目并选择分支后存在。 */
 	readonly branch: string | undefined;

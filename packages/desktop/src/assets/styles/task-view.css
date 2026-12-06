@@ -23,13 +23,13 @@
 	transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
-/* 悬停高亮：浅色主题用 #e3e3e3，深色主题用等效的淡白。仅视觉反馈，不可点击。 */
+/* 悬停高亮：浅色主题用 N5，深色主题用 N12 的 9% 透明叠加。仅视觉反馈，不可点击。 */
 .todo-item:hover {
-	background-color: #e3e3e3;
+	background-color: var(--n-5);
 }
 
 :root[data-theme="dark"] .todo-item:hover {
-	background-color: rgba(255, 255, 255, 0.09);
+	background-color: color-mix(in srgb, var(--n-12) 9%, transparent);
 }
 
 .todo-item-icon {

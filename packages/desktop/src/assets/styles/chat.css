@@ -679,7 +679,7 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	flex-direction: column;
 	gap: 2px;
 	/* 内容区浅灰背景，标题区保持卡片原背景不变；深色主题用代码底色，避免亮块 */
-	background: #f5f5f5;
+	background: var(--code-bg);
 	padding: 5px 8px;
 	border-radius: 0 0 var(--r-md) var(--r-md);
 }

@@ -38,6 +38,8 @@ export interface ComposerEditorHandle {
 	deleteTriggerToken: (length: number) => void;
 	/** 当前纯正文（不含 chip 显示文字）。 */
 	getText: () => string;
+	/** 按纯文本插入（粘贴用）：换行/制表符转成节点，丢弃来源 HTML 格式。 */
+	insertPlainText: (text: string) => void;
 	focus: () => void;
 }
 
@@ -109,6 +111,19 @@ function EditorBridge({
 				});
 			},
 			getText: () => serializeEditor(editor.getEditorState()).text,
+			insertPlainText: (text) => {
+				editor.update(() => {
+					const selection = $getSelection();
+					if ($isRangeSelection(selection)) {
+						selection.insertRawText(text);
+						return;
+					}
+					// 没有选区时落到文末，避免粘贴丢字
+					$getRoot().selectEnd();
+					const next = $getSelection();
+					if ($isRangeSelection(next)) next.insertRawText(text);
+				});
+			},
 			focus: () => editor.focus(),
 		};
 		return () => {
@@ -169,6 +184,7 @@ function EditorBridge({
 
 	// 外部 draft 变化（signature 不同）→ 重建编辑器内容。
 	useEffect(() => {
+		// chipsFirst 不进签名：它只影响重建顺序，不应让「首次输入」触发一次重建把光标弹到末尾
 		const signature = `${draft.text}\u0000${draft.quotes.map((q) => q.id).join(",")}\u0000${draft.mentions.map((m) => m.id).join(",")}\u0000${draft.commands.map((c) => c.id).join(",")}`;
 		if (signature === lastSerialized.current) return;
 		applyingExternal.current = true;
@@ -194,6 +210,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 			insertChip: (chip) => handleRef.current?.insertChip(chip),
 			deleteTriggerToken: (length) => handleRef.current?.deleteTriggerToken(length),
 			getText: () => handleRef.current?.getText() ?? "",
+			insertPlainText: (text) => handleRef.current?.insertPlainText(text),
 			focus: () => handleRef.current?.focus(),
 		}),
 		[],

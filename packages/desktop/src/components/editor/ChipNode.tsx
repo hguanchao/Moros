@@ -91,7 +91,7 @@ export class ChipNode extends DecoratorNode<JSX.Element> {
 	}
 
 	decorate(): JSX.Element {
-		return <ChipDecoration kind={this.__chipKind} label={this.__chipLabel} />;
+		return <ChipBadge kind={this.__chipKind} label={this.__chipLabel} />;
 	}
 
 	static importDOM(): DOMConversionMap | null {
@@ -110,7 +110,7 @@ export function $isChipNode(node: LexicalNode | null | undefined): node is ChipN
 
 /** 装饰组件：图标 + 文本 + ×，× 删除整块 chip。 */
 /** 装饰组件：图标 + 文本；chip 为原子节点，用退格整体删除。 */
-function ChipDecoration({ kind, label }: { readonly kind: ChipKind; readonly label: string }): JSX.Element {
+export function ChipBadge({ kind, label }: { readonly kind: ChipKind; readonly label: string }): JSX.Element {
 	const Icon = CHIP_ICONS[kind];
 	return (
 		<span className={`editor-chip editor-chip-${kind}`}>

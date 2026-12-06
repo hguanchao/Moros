@@ -335,12 +335,12 @@
 
 .caption-close:hover {
 	background: var(--close-hover);
-	color: #ffffff;
+	color: var(--on-overlay);
 }
 
 .caption-close:active {
 	background: var(--close-press);
-	color: #ffffff;
+	color: var(--on-overlay);
 }
 
 /* ---------- 侧栏 ---------- */
@@ -809,7 +809,7 @@ html.is-resizing-sidebar .sidebar > * {
 	padding: 0 8px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-lg);
-	background: #d4d4d4;
+	background: var(--n-6);
 }
 
 .batch-select-all {
@@ -1180,4 +1180,9 @@ html.is-resizing-sidebar .sidebar > * {
 	line-height: 1.6;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+/* 气泡里的引用 chip：用主表面色，避免和气泡底色糊在一起 */
+.bubble .editor-chip {
+	background: var(--surface-main);
 }

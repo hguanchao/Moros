@@ -160,6 +160,8 @@ export type Action =
 			readonly generation: number;
 			readonly text: string;
 			readonly images: readonly PreparedImage[];
+			/** 历史消息里的引用，回显成 chip；没有时为空。 */
+			readonly quotes?: readonly DraftQuote[];
 	  }
 	| { readonly type: "message-edit-cancel"; readonly generation: number; readonly error?: string }
 	| { readonly type: "message-edit-sent"; readonly generation: number }
@@ -363,7 +365,13 @@ export function reducer(state: AppState, action: Action): AppState {
 			return {
 				...state,
 				messageEdit: { ...state.messageEdit, loading: false },
-				draft: { ...state.draft, text: action.text, images: action.images },
+				draft: {
+					...state.draft,
+					text: action.text,
+					images: action.images,
+					quotes: action.quotes ?? [],
+					chipsFirst: true,
+				},
 			};
 		case "message-edit-cancel": {
 			if (state.messageEdit === undefined || state.draftGeneration !== action.generation) return state;
@@ -393,6 +401,8 @@ export function reducer(state: AppState, action: Action): AppState {
 					quotes: action.quotes,
 					mentions: action.mentions,
 					commands: action.commands,
+					// 用户开始编辑后回到默认顺序（正文在前、chip 在后）
+					chipsFirst: false,
 				},
 				draftRevision: state.draftRevision + 1,
 			};

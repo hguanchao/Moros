@@ -683,7 +683,7 @@ try {
 		modelRow.context !== "8K" ||
 		JSON.stringify(modelRow.inputIcons) !== JSON.stringify(["支持图片", "支持视频", "支持 PDF"]) ||
 		modelRow.buttons.length !== 3 ||
-		modelRow.buttons.some((button) => button.width !== 32 || button.height !== 32 || button.iconWidth !== "14")
+		modelRow.buttons.some((button) => button.width !== 28 || button.height !== 28 || button.iconWidth !== "14")
 	) {
 		throw new Error(`provider model row: ${JSON.stringify(modelRow)}`);
 	}

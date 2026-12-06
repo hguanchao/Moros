@@ -23,6 +23,8 @@ export interface EditorDraft {
 	readonly quotes: readonly ChipData[];
 	readonly mentions: readonly ChipData[];
 	readonly commands: readonly ChipData[];
+	/** chip 是否排在正文前：编辑历史消息回显时保持「引用在前、正文在后」。 */
+	readonly chipsFirst?: boolean;
 }
 
 /** 从 EditorState 提取纯正文 + chip 列表。 */
@@ -78,10 +80,18 @@ export function rebuildEditorFromDraft(draft: EditorDraft): void {
 		paragraph.selectEnd();
 		return;
 	}
-	// 简化：chip 追加在正文之后（外部同步路径，如划词引用/示例，通常 chip 在末尾）。
-	if (draft.text.length > 0) paragraph.append($createTextNode(draft.text));
-	for (const chip of chips) {
-		paragraph.append($createChipNode(chip.id, chip.kind, chip.value, chip.label));
+	if (draft.chipsFirst === true) {
+		// 编辑历史消息：引用在前、正文在后，和原输入顺序一致
+		for (const chip of chips) {
+			paragraph.append($createChipNode(chip.id, chip.kind, chip.value, chip.label));
+		}
+		if (draft.text.length > 0) paragraph.append($createTextNode(draft.text));
+	} else {
+		// 外部同步路径（划词引用/示例）：chip 追加在正文之后
+		if (draft.text.length > 0) paragraph.append($createTextNode(draft.text));
+		for (const chip of chips) {
+			paragraph.append($createChipNode(chip.id, chip.kind, chip.value, chip.label));
+		}
 	}
 	root.append(paragraph);
 	// 全量重建会丢掉原 selection，必须显式把光标放回末尾（最后一个 chip 之后），

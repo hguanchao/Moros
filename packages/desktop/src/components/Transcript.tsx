@@ -43,6 +43,8 @@ import {
 import { EmptyBrand } from "./EmptyBrand.tsx";
 import { Collapse, DisclosureChevron } from "./Collapse.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { parseUserPrompt, userPromptText } from "../utils/user-prompt.ts";
+import { ChipBadge } from "./editor/ChipNode.tsx";
 import { MessageActions } from "./MessageActions.tsx";
 import { TodoCard } from "./TodoCard.tsx";
 import { SubagentGroupView } from "./SubagentGroupView.tsx";
@@ -1461,6 +1463,8 @@ function UserMessage({
 	readonly canEdit: boolean;
 }): JSX.Element {
 	const inputSeq = turn.inputSeq;
+	// 正文里可能带 <conversation_quote> 协议块：展示时还原成引用块 + 用户原文
+	const prompt = parseUserPrompt(turn.prompt);
 	return (
 		<div className="user-message">
 			<div className="bubble">
@@ -1469,10 +1473,17 @@ function UserMessage({
 				) : turn.images > 0 ? (
 					<span className="image-count">{tr("{count} 张图片", { count: turn.images })}</span>
 				) : null}
-				{turn.prompt}
+				{prompt.quotes.map((quote, index) => (
+					<ChipBadge
+						key={`${index}-${quote.slice(0, 8)}`}
+						kind="quote"
+						label={tr("引用：{text}", { text: quote.replace(/\s+/g, " ").trim().slice(0, 10) })}
+					/>
+				))}
+				{prompt.text}
 			</div>
 			<UserMessageActions
-				text={turn.prompt}
+				text={userPromptText(turn.prompt)}
 				onEdit={
 					!canEdit ||
 					onEdit === undefined ||
@@ -1481,7 +1492,8 @@ function UserMessage({
 					// 旧事件的图片只有数量、没有附件元数据，编辑会静默丢图；不提供入口。
 					(turn.images > 0 && turn.imageAttachments === undefined)
 						? undefined
-						: () => onEdit({ inputSeq, text: turn.prompt, images: turn.imageAttachments ?? [] })
+						: // 传原始正文：ChatPage 会把引用协议解析回 chip，编辑框里不会出现协议文本
+							() => onEdit({ inputSeq, text: turn.prompt, images: turn.imageAttachments ?? [] })
 				}
 			/>
 		</div>

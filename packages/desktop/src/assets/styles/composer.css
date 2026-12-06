@@ -578,7 +578,7 @@
 	border: none;
 	border-radius: 50%;
 	background: rgba(0, 0, 0, 0.62);
-	color: #fff;
+	color: var(--on-overlay);
 }
 
 .url-attach {
@@ -711,6 +711,17 @@
 	white-space: pre-wrap;
 	word-break: break-word;
 	line-height: 1.45;
+}
+
+/* 排队消息里的引用：单行省略，避免长引用把列表撑高 */
+.queue-item-content p.queue-item-quote {
+	margin-bottom: 3px;
+	padding-left: 8px;
+	border-left: 2px solid var(--line-strong);
+	color: var(--text-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .queue-item-empty,
