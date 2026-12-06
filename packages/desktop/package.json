@@ -9,7 +9,8 @@
 		"build": "electron-vite build",
 		"package": "electron-vite build && electron-builder",
 		"smoke": "electron-vite build && node scripts/desktop-smoke.mjs",
-		"audit:colors": "node scripts/color-audit.mjs"
+		"audit:colors": "node scripts/color-audit.mjs",
+		"test-cards": "node scripts/test-cards.mjs"
 	},
 	"dependencies": {
 		"@fontsource/noto-sans-sc": "^5.3.1",

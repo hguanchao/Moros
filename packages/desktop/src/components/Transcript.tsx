@@ -27,18 +27,24 @@ import {
 	BrainIcon,
 	CheckIcon,
 	CircleAlertIcon,
+	ArrowRightIcon,
 	CircleCheckIcon,
+	CircleQuestionIcon,
 	CircleXIcon,
 	ClockIcon,
 	CopyIcon,
 	FileIcon,
-	FolderOpenIcon,
 	GlobeIcon,
 	InfoIcon,
+	LightbulbIcon,
+	ListChecksIcon,
 	ListTreeIcon,
 	PencilIcon,
+	PuzzleIcon,
+	SearchIcon,
 	SparklesIcon,
 	TerminalIcon,
+	XIcon,
 } from "./Icons.tsx";
 import { EmptyBrand } from "./EmptyBrand.tsx";
 import { Collapse, DisclosureChevron } from "./Collapse.tsx";
@@ -1325,23 +1331,42 @@ function PlanCard({
 	const heading = hasHeading ? (lines[headingIndex] ?? "").replace(/^#\s+/, "").trim() : tr("实施计划");
 	const body = hasHeading ? lines.slice(headingIndex + 1).join("\n") : plan;
 	return (
-		<div className="plan-card">
-			<div className="plan-head">
-				<SparklesIcon size={15} />
-				<span className="plan-title">{heading}</span>
-				{planning ? <span className="pill">{tr("计划模式")}</span> : null}
+		<div className="decision-card plan-card">
+			<div className="card-head">
+				<div className="card-title">{heading}</div>
+				<button className="card-close" aria-label={tr("拒绝计划")} onClick={onRevise}>
+					<XIcon size={14} />
+				</button>
 			</div>
-			<Markdown text={body.trim()} />
-			{planning ? (
-				<div className="plan-actions">
-					<button className="primary-button" disabled={running} onClick={() => onApprove(plan)}>
-						{tr("批准并实施")}
-					</button>
-					<button className="ghost-button" onClick={onRevise}>
-						{tr("继续修改")}
-					</button>
+			<div className="card-body">
+				<div className="plan-steps">
+					<Markdown text={body.trim()} />
 				</div>
-			) : null}
+				{planning ? (
+					<div className="plan-verify">
+						<CircleCheckIcon size={14} />
+						<span>{tr("批准后按此计划执行；步骤可在对话中继续修改。")}</span>
+					</div>
+				) : null}
+				{planning ? (
+					<>
+						<button className="opt-row is-selected" disabled={running} onClick={() => onApprove(plan)}>
+							<span className="opt-num">1.</span>
+							<span className="opt-label">{tr("批准并实施")}</span>
+							<span className="opt-desc" title={tr("按此计划开始执行")}>
+								{tr("按此计划开始执行")}
+							</span>
+						</button>
+						<button className="opt-row" onClick={onRevise}>
+							<span className="opt-num">2.</span>
+							<span className="opt-label">{tr("继续修改计划")}</span>
+							<span className="opt-desc" title={tr("回到输入框补充说明")}>
+								{tr("回到输入框补充说明")}
+							</span>
+						</button>
+					</>
+				) : null}
+			</div>
 		</div>
 	);
 }
@@ -1350,14 +1375,16 @@ function BranchMeta(): JSX.Element {
 	return <span className="branch-meta">{tr("子代理")}</span>;
 }
 
+/** 工具名 -> 语义图标；未知工具（含 MCP）用拼图表示「扩展能力」。 */
 function iconForTool(name: string): JSX.Element {
 	if (name === "bash" || name === "powershell") return <TerminalIcon size={14} />;
-	if (name === "read" || name === "write" || name === "edit" || name === "glob" || name === "grep") {
-		return <FileIcon size={14} />;
-	}
-	if (name === "task") return <SparklesIcon size={14} />;
+	if (name === "read" || name === "write" || name === "edit") return <FileIcon size={14} />;
+	if (name === "glob" || name === "grep") return <SearchIcon size={14} />;
+	if (name === "ask_user") return <CircleQuestionIcon size={14} />;
+	if (name === "plan" || name === "todo") return <ListChecksIcon size={14} />;
+	if (name === "skill" || name === "task") return <SparklesIcon size={14} />;
 	if (name === "web_fetch") return <GlobeIcon size={14} />;
-	return <FolderOpenIcon size={14} />;
+	return <PuzzleIcon size={14} />;
 }
 
 function describeTool(block: ToolBlock): string {

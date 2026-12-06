@@ -10,7 +10,7 @@ import {
 	type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH, type ApprovalCard } from "../shared/contract.ts";
+import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH, type ApprovalCard, type QuestionCard } from "../shared/contract.ts";
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { Composer } from "../components/Composer.tsx";
@@ -24,11 +24,17 @@ import { parseUserPrompt } from "../utils/user-prompt.ts";
 import { useExitingItems } from "../hooks/use-exiting.ts";
 import {
 	ArrowDownIcon,
+	ArrowRightIcon,
+	ArrowUpIcon,
 	CircleAlertIcon,
 	CircleQuestionIcon,
 	ChevronDownIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
+	InfoIcon,
 	PanelRightIcon,
 	SearchIcon,
+	ShieldCheckIcon,
 	SparklesIcon,
 	XIcon,
 } from "../components/Icons.tsx";
@@ -189,6 +195,11 @@ export function ChatPage(): JSX.Element {
 		...state.approvals.map((card) => ({ card, leaving: false })),
 		...exitingApprovals.map((card) => ({ card, leaving: true })),
 	];
+	const exitingQuestions = useExitingItems(state.questions, questionKey);
+	const questionSlots = [
+		...state.questions.map((card) => ({ card, leaving: false })),
+		...exitingQuestions.map((card) => ({ card, leaving: true })),
+	];
 	const isDraftPrepared =
 		state.draftWorkspace !== undefined &&
 		workspaceTargetsMatch(state.draftWorkspace, workspaceTarget(state.draft.project), state.app?.platform ?? "win32");
@@ -235,7 +246,9 @@ export function ChatPage(): JSX.Element {
 		// 但那不代表用户离开了底部。只有滚动位置确实比上次贴底时更靠上，才判定为用户在翻历史。
 		if (element.scrollTop < pinnedTop.current - STICK_THRESHOLD_PX) {
 			stickToBottom.current = false;
-			setShowScrollBottom(true);
+			// 内容变矮（卡片折叠等）也会让 scrollTop 被浏览器压小、显得像上翻；
+			// 只有内容确实溢出视口时「回到底部」才有意义。
+			if (element.scrollHeight > element.clientHeight + 1) setShowScrollBottom(true);
 			return undefined;
 		}
 		const frame = requestAnimationFrame(() => {
@@ -298,10 +311,12 @@ export function ChatPage(): JSX.Element {
 	}, [turnWindow, oldestEventSeq]);
 
 	// 窗口没填满视口时滚不到顶：先放窗口，窗口已全开则继续向后端取更早事件。
+	// 内容变化导致不再溢出时同步收起「回到底部」按钮，避免内容变矮后按钮残留。
 	useEffect(() => {
 		const element = scrollRef.current;
 		if (element === null) return;
 		if (element.scrollHeight > element.clientHeight + 1) return;
+		setShowScrollBottom(false);
 		if (hasEarlierTurns) expandTurnWindow();
 		else loadOlder();
 	}, [hasEarlierTurns, turns.length, turnWindow, expandTurnWindow, loadOlder]);
@@ -321,7 +336,9 @@ export function ChatPage(): JSX.Element {
 			// 按钮会在动画第一帧重新冒出来、滚到底又消失，表现为闪烁。
 			const scrolledUp = element.scrollTop < lastScrollTop.current;
 			lastScrollTop.current = element.scrollTop;
-			if (atBottom) setShowScrollBottom(false);
+			// 内容没溢出时没有「底部」可回：内容变矮引发的 scrollTop 变化不应让按钮冒出来。
+			const scrollable = element.scrollHeight > element.clientHeight + 1;
+			if (atBottom || !scrollable) setShowScrollBottom(false);
 			else if (scrolledUp) setShowScrollBottom(true);
 			// 只在用户向上滚动到顶部附近时自动放量；平滑滚到底部（scrollTop 增大）不触发。
 			if (scrolledUp && element.scrollTop < LOAD_EARLIER_THRESHOLD_PX) {
@@ -432,9 +449,8 @@ export function ChatPage(): JSX.Element {
 
 	const dock = (
 		<div className="composer-dock">
-			{approvalSlots.map((slot) => (
-				<ApprovalSlot key={slot.card.id} card={slot.card} leaving={slot.leaving} currentSessionId={current?.meta.id} />
-			))}
+			{/* 胶囊锚点始终排在卡片与输入框之前：其负边距负责抵消 dock 的 28px 上留白，
+			    放后面会让卡片比输入框低 8px。 */}
 			<div className="composer-capsules">
 				<div className="composer-capsules-inner">
 					<SubagentCapsule group={currentSubagent} running={current?.running === true} />
@@ -451,6 +467,13 @@ export function ChatPage(): JSX.Element {
 					) : null}
 				</div>
 			</div>
+			{approvalSlots.map((slot) => (
+				<ApprovalSlot key={slot.card.id} card={slot.card} leaving={slot.leaving} currentSessionId={current?.meta.id} />
+			))}
+			{questionSlots.map((slot) => (
+				<QuestionSlot key={slot.card.id} card={slot.card} leaving={slot.leaving} />
+			))}
+			{/* 输入框常驻：卡片绝对定位覆盖其上，出现/消失都不影响输入框存在。 */}
 			<Composer key={state.draftGeneration} />
 			{state.review !== undefined ? <ReviewModal /> : null}
 		</div>
@@ -605,8 +628,9 @@ export function ChatPage(): JSX.Element {
 }
 
 const approvalKey = (card: ApprovalCard): string => card.id;
+const questionKey = (card: QuestionCard): string => card.id;
 
-/** 审批卡槽位：入场/离场用 grid-rows 折叠过渡，卡片出现与消失时 dock 内容不跳变。 */
+/** 审批卡槽位：入场先渲染折叠态，下一帧切展开触发高度过渡；离场反向收起。 */
 function ApprovalSlot({
 	card,
 	leaving,
@@ -659,38 +683,259 @@ function ApprovalPanel({
 		}
 	};
 	return (
-		<div className={`approval-card risk-${card.risk}`}>
-			<div className="approval-head">
-				<CircleQuestionIcon size={16} />
-				<span className="approval-title">{t("需要审批 · {tool}", { tool: card.tool })}</span>
-				<span className={`risk-badge risk-${card.risk}`}>{riskText(card.risk)}</span>
-				{card.sessionId !== currentSessionId ? <span className="pill">{t("来自另一个会话")}</span> : null}
+		<div className="decision-card approval-card">
+			<div className="card-head">
+				<div className="card-title">
+					{t("需要审批 · {tool}", { tool: card.tool })}
+					<small>{reason}</small>
+				</div>
+				<button className="card-close" aria-label={t("拒绝")} onClick={() => void respond("deny")}>
+					<XIcon size={14} />
+				</button>
 			</div>
-			<div className="approval-reason">{reason}</div>
-			<div className="approval-summary">{card.summary}</div>
-			<button className="approval-expand" onClick={() => setExpanded(!expanded)}>
-				{expanded ? t("收起参数") : t("查看参数")}
-				<ChevronDownIcon size={13} />
-			</button>
-			{expanded ? <pre className="approval-preview">{card.preview}</pre> : null}
-			<div className="approval-actions">
-				<button className="primary-button" disabled={busy} onClick={() => void respond("allow")}>
+			<div className="card-body approval-body">
+				<pre className="cmd-block">{card.summary}</pre>
+				{expanded ? <pre className="cmd-block">{card.preview}</pre> : null}
+				<button className="cmd-toggle" onClick={() => setExpanded(!expanded)}>
+					{expanded ? t("收起参数") : t("查看参数")}
+					<ChevronDownIcon size={12} />
+				</button>
+			</div>
+			<div className="card-actions">
+				<button className="act primary" disabled={busy} onClick={() => void respond("allow")}>
 					{t("允许一次")}
 				</button>
 				{card.saveShort !== undefined ? (
-					<button
-						className="ghost-button"
-						disabled={busy}
-						data-tooltip={t("本会话允许 {label}", { label: card.saveShort })}
-						onClick={() => void respond("allow-session")}
-					>
+					<button className="act" disabled={busy} onClick={() => void respond("allow-session")}>
 						{t("本会话允许")}
 					</button>
 				) : null}
-				<button className="danger-button" disabled={busy} onClick={() => void respond("deny")}>
-					<XIcon size={14} />
+				<button className="act danger" disabled={busy} onClick={() => void respond("deny")}>
 					{t("拒绝")}
 				</button>
+			</div>
+		</div>
+	);
+}
+
+/** 单题的作答状态：选项 label 集合 + Other 自由文本。 */
+interface QuestionDraft {
+	readonly selected: readonly string[];
+	readonly custom: string;
+}
+
+/**
+ * 提问卡槽位：入场先渲染折叠态，下一帧切展开触发高度过渡；离场反向收起。
+ * 用户回答后通过 RPC 回灌 Core，等待工具结果，不作为 user.input 落盘。
+ */
+function QuestionSlot({ card, leaving }: { readonly card: QuestionCard; readonly leaving: boolean }): JSX.Element {
+	const [entered, setEntered] = useState(false);
+	useEffect(() => {
+		const frame = requestAnimationFrame(() => setEntered(true));
+		return () => cancelAnimationFrame(frame);
+	}, []);
+	return (
+		<div className={`approval-slot ${leaving ? "is-leaving" : entered ? "" : "is-entering"}`}>
+			<div className="approval-slot-inner">
+				<QuestionPanel card={card} />
+			</div>
+		</div>
+	);
+}
+
+function QuestionPanel({ card }: { readonly card: QuestionCard }): JSX.Element {
+	const t = useT();
+	const [drafts, setDrafts] = useState<readonly QuestionDraft[]>(() =>
+		card.questions.map(() => ({ selected: [], custom: "" })),
+	);
+	const [busy, setBusy] = useState(false);
+	const [page, setPage] = useState(0);
+
+	const toggle = (questionIndex: number, label: string, multiSelect: boolean): void => {
+		setDrafts((current) =>
+			current.map((draft, index) => {
+				if (index !== questionIndex) return draft;
+				if (!multiSelect) return { ...draft, selected: draft.selected.includes(label) ? [] : [label] };
+				return {
+					...draft,
+					selected: draft.selected.includes(label)
+						? draft.selected.filter((entry) => entry !== label)
+						: [...draft.selected, label],
+				};
+			}),
+		);
+	};
+
+	const submit = async (): Promise<void> => {
+		if (busy) return;
+		setBusy(true);
+		try {
+			const answers = card.questions
+				.map((question, index) => {
+					const draft = drafts[index];
+					if (draft === undefined) return undefined;
+					const selected = [...draft.selected, ...(draft.custom.trim().length > 0 ? [t("其他")] : [])];
+					return {
+						question: question.question,
+						selected,
+						...(draft.custom.trim().length > 0 ? { custom: draft.custom.trim() } : {}),
+					};
+				})
+				.filter((answer) => answer !== undefined);
+			await call(window.moros.userQuestionRespond(card.id, answers));
+		} catch (error) {
+			console.error(`[moros] ${errorMessage(error)}`);
+			setBusy(false);
+		}
+	};
+
+	// 单选题点一次即提交；多选题等用户点「完成」后走 submit。
+	const quickSubmit = async (questionIndex: number, label: string): Promise<void> => {
+		const question = card.questions[questionIndex];
+		if (question === undefined || question.multiSelect || busy) return;
+		const nextDrafts = drafts.map((draft, i) => (i === questionIndex ? { ...draft, selected: [label] } : draft));
+		setDrafts(nextDrafts);
+		setBusy(true);
+		try {
+			const answers = card.questions
+				.map((q, index) => {
+					const draft = nextDrafts[index];
+					if (draft === undefined) return undefined;
+					const selected = [...draft.selected, ...(draft.custom.trim().length > 0 ? [t("其他")] : [])];
+					return {
+						question: q.question,
+						selected,
+						...(draft.custom.trim().length > 0 ? { custom: draft.custom.trim() } : {}),
+					};
+				})
+				.filter((answer) => answer !== undefined);
+			await call(window.moros.userQuestionRespond(card.id, answers));
+		} catch (error) {
+			console.error(`[moros] ${errorMessage(error)}`);
+			setBusy(false);
+		}
+	};
+
+	const decline = async (): Promise<void> => {
+		if (busy) return;
+		setBusy(true);
+		try {
+			await call(window.moros.userQuestionDecline(card.id));
+		} catch (error) {
+			console.error(`[moros] ${errorMessage(error)}`);
+			setBusy(false);
+		}
+	};
+
+	return (
+		<div className="decision-card question-card">
+			<div className="card-head">
+				<div className="card-title">{card.questions[page]?.question ?? t("请选择以下问题的答案")}</div>
+				{card.questions.length > 1 ? (
+					<div className="card-nav">
+						<button
+							disabled={page === 0}
+							aria-label={t("上一题")}
+							onClick={() => setPage((current) => Math.max(0, current - 1))}
+						>
+							<ChevronLeftIcon size={14} />
+						</button>
+						<span>
+							{page + 1}/{card.questions.length}
+						</span>
+						<button
+							disabled={page === card.questions.length - 1}
+							aria-label={t("下一题")}
+							onClick={() => setPage((current) => Math.min(card.questions.length - 1, current + 1))}
+						>
+							<ChevronRightIcon size={14} />
+						</button>
+					</div>
+				) : null}
+				<button className="card-close" aria-label={t("跳过")} onClick={() => void decline()}>
+					<XIcon size={14} />
+				</button>
+			</div>
+			<div className="card-body">
+				{(() => {
+					const question = card.questions[page];
+					const draft = drafts[page];
+					if (question === undefined || draft === undefined) return null;
+					return question.options.map((option, index) => {
+						const checked = draft.selected.includes(option.label);
+						return (
+							<button
+								className={`opt-row ${checked ? "is-selected" : ""}`}
+								key={option.label}
+								disabled={busy}
+								onClick={() => {
+									// 多选题只记录、等发送按钮；单选题逐题翻页，到最后一题点选即提交整份问卷。
+									if (question.multiSelect) {
+										toggle(page, option.label, true);
+										return;
+									}
+									if (page < card.questions.length - 1) {
+										toggle(page, option.label, false);
+										setPage((current) => current + 1);
+										return;
+									}
+									void quickSubmit(page, option.label);
+								}}
+							>
+								<span className="opt-num">{index + 1}.</span>
+								<span className="opt-label">{option.label}</span>
+								{option.description === undefined ? null : (
+									<span className="opt-desc" title={option.description}>
+										{option.description}
+									</span>
+								)}
+							</button>
+						);
+					});
+				})()}
+				{(() => {
+					const question = card.questions[page];
+					const draft = drafts[page];
+					if (question === undefined || draft === undefined) return null;
+					return (
+						<div className="other-row">
+							<span className="opt-num">{question.options.length + 1}.</span>
+							<textarea
+								className="custom-input"
+								value={draft.custom}
+								disabled={busy}
+								rows={1}
+								placeholder={t("其他补充…")}
+								onChange={(event) =>
+									setDrafts((current) =>
+										current.map((entry, i) => (i === page ? { ...entry, custom: event.target.value } : entry)),
+									)
+								}
+								onKeyDown={(event) => {
+									// 与主输入框一致：Enter 提交，Shift+Enter 换行；输入法合成期间不拦截。
+									if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+									event.preventDefault();
+									void submit();
+								}}
+							/>
+						</div>
+					);
+				})()}
+				{card.questions.length > 1 || card.questions.some((question) => question.multiSelect) ? (
+					<div className="card-actions">
+						<button
+							className="send-button is-ready"
+							data-tooltip={t("发送")}
+							aria-label={t("发送")}
+							disabled={busy}
+							onClick={() => void submit()}
+						>
+							<span className="send-glyph">
+								<ArrowUpIcon size={19} />
+							</span>
+						</button>
+					</div>
+				) : null}
 			</div>
 		</div>
 	);

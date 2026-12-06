@@ -29,6 +29,13 @@ export function App(): JSX.Element {
 		let cancelled = false;
 		const off = window.moros.onPush((message) => {
 			dispatch({ type: "push", message });
+			// 宿主删除当前会话后主动激活下一条：reducer 只设置了 current，
+			// 事件流尚未加载，必须在这里 hydrate，否则对话区显示空态。
+			if (message.type === "session-activated") {
+				void actions.hydrate(message.view).catch((error: unknown) => {
+					if (!cancelled) console.warn(`[moros] 无法加载切换后的会话：${errorMessage(error)}`);
+				});
+			}
 			if (
 				message.type !== "event" ||
 				message.event.type !== "user.input" ||

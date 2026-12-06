@@ -67,6 +67,8 @@ const bridge: DesktopBridge = {
 	chatQueueReorder: (sessionId, ids) => invoke(IPC.chatQueueReorder, sessionId, ids),
 	chatQueueSendNow: (sessionId, id) => invoke(IPC.chatQueueSendNow, sessionId, id),
 	approvalRespond: (id, decision) => invoke(IPC.approvalRespond, id, decision),
+	userQuestionRespond: (id, answers) => invoke(IPC.userQuestionRespond, id, answers),
+	userQuestionDecline: (id) => invoke(IPC.userQuestionDecline, id),
 
 	workspaceList: (path, includeHidden) => invoke(IPC.workspaceList, path, includeHidden),
 	workspaceRead: (path) => invoke(IPC.workspaceRead, path),

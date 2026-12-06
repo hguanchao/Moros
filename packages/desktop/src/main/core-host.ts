@@ -12,6 +12,7 @@ import {
 	approvalScope,
 	assertWorkspaceRoot,
 	createApprovalBroker,
+	createQuestionBroker,
 	formatImageBytes,
 	listDirectory,
 	watchWorkspace,
@@ -28,6 +29,9 @@ import {
 	type McpStatus,
 	type ModelCatalog,
 	type ProviderDraft,
+	type QuestionAnswer,
+	type QuestionRequest,
+	type QuestionResult,
 	type ReasoningEffort,
 	type Session,
 	type SessionExportResult,
@@ -179,6 +183,8 @@ export class DesktopHost {
 	// 桌面端是交互式界面：审批卡等待用户决定，不设自动拒绝超时（0 = 关闭）；
 	// 放弃等待的出口是「停止回合」——中止信号会让挂起的审批按取消收尾。
 	readonly #broker: ApprovalBroker = createApprovalBroker({ timeoutMs: 0 });
+	// 提问卡：桌面端由用户回答，不自动超时；「停止回合」走中止信号收尾。
+	readonly #questionBroker = createQuestionBroker({ timeoutMs: 0 });
 	#workspaceOperation: Promise<void> = Promise.resolve();
 
 	#core: Core | undefined;
@@ -1205,6 +1211,14 @@ export class DesktopHost {
 
 	respondApproval(id: string, decision: ApprovalDecision): void {
 		this.#broker.respond(id, decision);
+	}
+
+	respondUserQuestion(id: string, answers: readonly QuestionAnswer[]): void {
+		this.#questionBroker.respond(id, answers);
+	}
+
+	declineUserQuestion(id: string): void {
+		this.#questionBroker.decline(id);
 	}
 
 	workspaceRoot(): string {
@@ -2383,6 +2397,21 @@ export class DesktopHost {
 		});
 	}
 
+	#requestUserInput(request: QuestionRequest, sessionId: string, signal?: AbortSignal): Promise<QuestionResult> {
+		this.#push({
+			type: "question",
+			card: {
+				id: request.id,
+				sessionId,
+				questions: request.questions,
+				requestedAt: new Date().toISOString(),
+			},
+		});
+		return this.#questionBroker.request(request, signal, sessionId).finally(() => {
+			this.#push({ type: "question-cleared", id: request.id });
+		});
+	}
+
 	async #readTrust(): Promise<WorkspaceTrustView> {
 		const core = this.#requiredCore();
 		const root = this.#requiredProject();
@@ -2673,6 +2702,7 @@ export class DesktopHost {
 		if (this.#core !== undefined) return this.#core;
 		this.#core = new Core({
 			requestApproval: (request, sessionId, signal) => this.#requestApproval(request, sessionId, signal),
+			requestUserInput: (request, sessionId, signal) => this.#requestUserInput(request, sessionId, signal),
 			onWarning: (message) => {
 				this.#warnings = [...this.#warnings.slice(-(MAX_WARNINGS - 1)), message];
 				// 会话标题是后台装饰性任务，失败只留诊断，不打断对话；下回合会自动重试。

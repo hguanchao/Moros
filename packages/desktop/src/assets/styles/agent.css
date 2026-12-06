@@ -414,157 +414,355 @@ pre.is-error {
 	text-overflow: ellipsis;
 }
 
-.plan-card {
-	margin: 12px 0;
-	padding: 14px 16px;
-	border: 1px solid var(--line-strong);
-	border-radius: var(--r-2xl);
-	background: var(--surface-chrome);
-}
+/* 计划卡：可编辑产物，不是只读清单；标题栏 + 步骤 + 验证方式 + 单一主闸门 */
+/* ===========================================================
+   决策卡：提问 / 计划 / 审批
+   占据输入框位置，外壳与输入框一致：圆角 + 边框 + surface-chrome + 阴影。
+   =========================================================== */
 
-.plan-head {
-	display: flex;
-	align-items: center;
-	gap: 7px;
-	font-size: var(--text-ui);
-	color: var(--text-primary);
-	margin-bottom: 10px;
-}
-
-/* 计划标题来自正文首个 `#`，字号高于正文但不与页面标题同级。 */
-.plan-title {
-	font-size: var(--text-h5);
-	font-weight: var(--weight-semibold);
-	color: var(--text-primary);
-}
-
-.plan-actions {
-	display: flex;
-	gap: 8px;
-	margin-top: 14px;
-	padding-top: 12px;
-	border-top: 1px solid var(--line);
-}
-
-/* ---------- 审批 ---------- */
-
-/* 卡片槽位：入场 0fr→1fr 展开、离场收起，配合卡片的 approval-in 淡入 */
+/* 审批/提问槽位：绝对定位覆盖在常驻输入框之上，与输入框同宽、同底边对齐。
+   用 grid-template-rows 0fr↔1fr 做真正的高度动画（卡片随高度长出来，不是遮罩揭示）：
+   入场「从下往上展开」、离场「从上往下收起」，漂移 + 透明度同步。
+   进场用 --ease-out（快起缓收），离场用 --ease-in（缓起快收），时长 --duration-slow。 */
 .approval-slot {
+	position: absolute;
+	left: 0;
+	right: 0;
+	/* 留出底部空间容纳卡片阴影，避免被 inner 的 overflow 裁掉；
+	   视觉底边仍与输入框对齐（20px dock padding）。 */
+	bottom: 4px;
+	z-index: 5;
 	display: grid;
 	grid-template-rows: 1fr;
-	overflow: hidden;
-	transition:
-		grid-template-rows var(--duration-fast) var(--ease-standard),
-		opacity var(--duration-fast) var(--ease-standard);
+	transition: grid-template-rows var(--duration-slow) var(--ease-out);
 }
 
 .approval-slot.is-entering,
 .approval-slot.is-leaving {
 	grid-template-rows: 0fr;
-	opacity: 0;
+}
+
+.approval-slot.is-leaving {
+	pointer-events: none;
+	transition: grid-template-rows var(--duration-slow) var(--ease-in);
 }
 
 .approval-slot-inner {
 	min-height: 0;
 	overflow: hidden;
+	/* 底部留白承接卡片阴影；槽位 bottom 相应从 20px 减到 4px 抵消。 */
+	padding-bottom: 16px;
+	opacity: 1;
+	transform: translateY(0);
+	transition:
+		opacity var(--duration-slow) var(--ease-out),
+		transform var(--duration-slow) var(--ease-out);
 }
 
-.approval-card {
+.approval-slot.is-entering > .approval-slot-inner,
+.approval-slot.is-leaving > .approval-slot-inner {
+	opacity: 0;
+	transform: translateY(8px);
+}
+
+.approval-slot.is-leaving > .approval-slot-inner {
+	transition:
+		opacity var(--duration-slow) var(--ease-in),
+		transform var(--duration-slow) var(--ease-in);
+}
+
+.decision-card {
 	border: 1px solid var(--line-strong);
-	border-radius: var(--r-2xl);
+	border-radius: var(--r-surface);
 	background: var(--surface-chrome);
-	padding: 12px 14px;
-	box-shadow:
-		inset 3px 0 0 var(--warn),
-		var(--shadow);
-	animation: approval-in var(--duration-slow) var(--ease-out);
+	padding: 8px;
+	box-shadow: 0 4px 16px var(--shadow-soft);
+	width: 100%;
 }
 
-.approval-card.risk-high {
-	box-shadow:
-		inset 3px 0 0 var(--danger),
-		var(--shadow);
-}
-
-.approval-head {
+.card-head {
 	display: flex;
 	align-items: center;
-	gap: 7px;
-	font-size: var(--text-ui);
+	gap: 8px;
+	padding: 7px 6px;
 }
 
-.approval-title {
-	font-weight: 600;
+.card-title {
+	flex: 1;
+	min-width: 0;
+	font-size: var(--text-title);
+	font-weight: var(--weight-bold);
+	overflow-wrap: anywhere;
 }
 
-.risk-badge {
-	margin-left: auto;
-	height: 19px;
-	padding: 0 7px;
+.card-title small {
+	display: block;
+	color: var(--text-faint);
+	font-size: var(--text-small);
+	font-weight: var(--weight-regular);
+	line-height: 1.5;
+}
+
+.card-nav {
 	display: inline-flex;
 	align-items: center;
-	border-radius: var(--r-pill);
-	font-size: var(--text-micro);
-	text-transform: uppercase;
-	letter-spacing: 0.05em;
-	background: var(--fill-soft);
-	color: var(--warn);
-}
-
-.risk-badge.risk-high {
-	background: var(--danger-soft);
-	color: var(--danger);
-}
-
-.risk-badge.risk-low {
-	color: var(--ok);
-}
-
-.approval-reason {
-	margin-top: 6px;
-	font-size: var(--text-small);
-	color: var(--text-secondary);
-}
-
-.approval-summary {
-	margin-top: 4px;
-	font-size: var(--text-caption);
+	gap: 4px;
 	color: var(--text-faint);
+	font-size: var(--text-small);
+	font-variant-numeric: tabular-nums;
+}
+
+.card-nav button {
+	width: 24px;
+	height: 24px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	border-radius: var(--r-md);
+	background: transparent;
+	color: var(--text-faint);
+}
+
+.card-nav button:hover:not(:disabled) {
+	background: var(--fill-hover);
+	color: var(--text-primary);
+}
+
+.card-nav button:disabled {
+	opacity: 0.35;
+}
+
+.card-close {
+	flex: none;
+	width: 24px;
+	height: 24px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	border-radius: var(--r-md);
+	background: transparent;
+	color: var(--text-faint);
+}
+
+.card-close:hover {
+	background: var(--fill-hover);
+	color: var(--text-primary);
+}
+
+.card-body {
+	padding: 2px 4px 4px;
+}
+
+.opt-row {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	width: 100%;
+	min-height: 31px;
+	padding: 5px 8px;
+	border: none;
+	background: transparent;
+	color: var(--text-primary);
+	font-family: inherit;
+	font-size: var(--text-body);
+	text-align: left;
+}
+
+.opt-row.is-selected {
+	background: var(--fill-soft);
+	border-radius: var(--r-md);
+}
+
+.opt-row:hover:not(:disabled) {
+	background: var(--fill-hover);
+	border-radius: var(--r-md);
+}
+
+.opt-row:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.opt-num {
+	flex: none;
+	min-width: 16px;
+	color: var(--text-faint);
+	font-size: var(--text-body);
+	font-variant-numeric: tabular-nums;
+}
+
+.opt-row.is-selected .opt-num {
+	color: var(--text-primary);
+}
+
+.opt-label {
+	flex: 0 1 auto;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.approval-expand {
+.opt-desc {
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 55%;
+	color: var(--text-faint);
+	font-size: var(--text-small);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.other-row {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	padding: 7px 8px 2px;
+}
+
+.other-row > svg {
+	flex: none;
+	color: var(--text-secondary);
+}
+
+.custom-input {
+	flex: 1;
+	min-width: 0;
+	min-height: 22px;
+	max-height: 120px;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: var(--text-primary);
+	font-family: inherit;
+	font-size: var(--text-small);
+	line-height: 1.5;
+	outline: none;
+	resize: none;
+	overflow-y: auto;
+}
+
+.custom-input::placeholder {
+	color: var(--text-faint);
+}
+
+.card-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 4px 4px 4px;
+}
+
+.act {
+	height: 28px;
+	padding: 0 12px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-md);
+	background: var(--control-bg);
+	color: var(--text-secondary);
+	font-family: inherit;
+	font-size: var(--text-small);
+}
+
+/* 主按钮走项目统一的 hover 规范（只降透明度），排除在普通按钮的浅灰底规则之外，
+   否则这条选择器比 .act.primary 更具体，会把深色主按钮悬停时反成浅底深字。 */
+.act:hover:not(:disabled):not(.primary) {
+	background: var(--fill-hover);
+	color: var(--text-primary);
+}
+
+.act:disabled {
+	opacity: 0.55;
+}
+
+.act.primary {
+	background: var(--accent);
+	color: var(--accent-contrast);
+	border-color: transparent;
+}
+
+.act.primary:hover:not(:disabled) {
+	opacity: 0.88;
+}
+
+.act.danger {
+	color: var(--danger);
+}
+
+/* 审批卡：危险色内容区包住命令块 */
+.approval-body {
+	margin: 2px 4px;
+	padding: 10px;
+	border: 1px solid var(--danger);
+	border-radius: var(--r-lg);
+	background: var(--danger-soft);
+}
+
+.cmd-block {
+	margin: 0;
+	padding: 8px 10px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-md);
+	background: var(--code-bg);
+	color: var(--text-primary);
+	font-family: var(--font-code);
+	font-size: var(--code-font-size);
+	line-height: 1.55;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.cmd-toggle {
 	display: inline-flex;
 	align-items: center;
 	gap: 4px;
 	margin-top: 6px;
-	padding: 1px 0;
+	padding: 0;
 	border: none;
 	background: transparent;
 	color: var(--text-faint);
-	font-size: var(--text-caption);
+	font-family: inherit;
+	font-size: var(--text-small);
 }
 
-.approval-preview {
-	max-height: 220px;
-	overflow: auto;
-	margin: 6px 0 0;
-	padding: 9px 11px;
-	border: 1px solid var(--line);
+/* 计划卡：虚线框步骤 + 验证提示 */
+.plan-steps {
+	margin: 8px 4px 10px;
+	padding: 9px 12px 9px 30px;
+	border: 1px dashed var(--line-strong);
 	border-radius: var(--r-lg);
-	background: var(--code-bg);
-	font-size: var(--code-font-size);
-	line-height: 1.55;
-	white-space: pre-wrap;
+	color: var(--text-secondary);
+	font-size: var(--text-small);
 }
 
-.approval-actions {
+.plan-steps > div > :first-child {
+	margin-top: 0;
+}
+
+.plan-steps > div > :last-child {
+	margin-bottom: 0;
+}
+
+.plan-verify {
 	display: flex;
-	gap: 8px;
-	margin-top: 10px;
-	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 7px;
+	margin: 6px 4px 10px;
+	padding: 7px 9px;
+	border-radius: var(--r-md);
+	background: var(--fill-soft);
+	color: var(--text-faint);
+	font-size: var(--text-small);
+	line-height: 1.5;
+}
+
+.plan-verify > svg {
+	flex: none;
+	margin-top: 1px;
+	color: var(--ok);
 }
 
 /* ---------- 下拉菜单 ---------- */

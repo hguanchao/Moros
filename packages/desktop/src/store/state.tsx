@@ -8,6 +8,7 @@ import type { SessionMeta } from "@moros/core/session/session-manager.ts";
 import type {
 	AppSnapshot,
 	ApprovalCard,
+	QuestionCard,
 	LiveState,
 	PreparedImage,
 	ProjectConfigView,
@@ -117,6 +118,7 @@ export interface AppState {
 	readonly queue: Readonly<Record<string, readonly QueuedMessage[]>>;
 	readonly subagents: Readonly<Record<string, Readonly<Record<string, SubagentProgressView>>>>;
 	readonly approvals: readonly ApprovalCard[];
+	readonly questions: readonly QuestionCard[];
 	readonly inlineNotices: Readonly<Record<string, readonly InlineNotice[]>>;
 	readonly runStates: Readonly<Record<string, "running" | "paused" | "idle" | "error">>;
 	readonly settings: SettingsSnapshot | undefined;
@@ -272,6 +274,7 @@ export const initialState: AppState = {
 	queue: {},
 	subagents: {},
 	approvals: [],
+	questions: [],
 	inlineNotices: {},
 	runStates: {},
 	models: { providers: [] },
@@ -817,6 +820,12 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 		}
 		case "approval-cleared":
 			return { ...state, approvals: state.approvals.filter((card) => card.id !== message.id) };
+		case "question": {
+			if (state.questions.some((card) => card.id === message.card.id)) return state;
+			return { ...state, questions: [...state.questions, message.card] };
+		}
+		case "question-cleared":
+			return { ...state, questions: state.questions.filter((card) => card.id !== message.id) };
 		case "session-updated": {
 			const sessions = upsertMeta(state.sessions, message.meta);
 			return {
@@ -848,6 +857,7 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 				inlineNotices: withoutKey(state.inlineNotices, sessionId),
 				runStates: withoutKey(state.runStates, sessionId),
 				approvals: state.approvals.filter((card) => card.sessionId !== sessionId),
+				questions: state.questions.filter((card) => card.sessionId !== sessionId),
 			};
 			return state.current?.meta.id === sessionId
 				? { ...newTaskState(next, next.messageEdit !== undefined), ...resetHistory({ type: "new-task" }) }

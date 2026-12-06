@@ -15,6 +15,7 @@ import type {
 	SessionMetrics,
 } from "@moros/core/core.ts";
 import type { ConversationEventsPage } from "@moros/core";
+import type { QuestionAnswer, QuestionItem } from "@moros/core/harness/types.ts";
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import type { ReasoningEffort } from "@moros/core/llm/types.ts";
 import type { McpStatus } from "@moros/core/mcp/types.ts";
@@ -85,6 +86,8 @@ export const IPC = {
 	chatQueueReorder: "moros:chat-queue-reorder",
 	chatQueueSendNow: "moros:chat-queue-send-now",
 	approvalRespond: "moros:approval-respond",
+	userQuestionRespond: "moros:user-question-respond",
+	userQuestionDecline: "moros:user-question-decline",
 	workspaceList: "moros:workspace-list",
 	workspaceRead: "moros:workspace-read",
 	workspaceReadBinary: "moros:workspace-read-binary",
@@ -327,6 +330,14 @@ export interface ApprovalCard {
 	readonly requestedAt: string;
 }
 
+/** 模型向用户提问的问卷卡；questions 由 Core 事件给出，宿主不得自造字段。 */
+export interface QuestionCard {
+	readonly id: string;
+	readonly sessionId: string;
+	readonly questions: readonly QuestionItem[];
+	readonly requestedAt: string;
+}
+
 export interface QueuedImage {
 	readonly id: string;
 	readonly mediaType: PreparedImage["mediaType"];
@@ -546,6 +557,8 @@ export type PushMessage =
 	  }
 	| { readonly type: "approval"; readonly card: ApprovalCard }
 	| { readonly type: "approval-cleared"; readonly id: string }
+	| { readonly type: "question"; readonly card: QuestionCard }
+	| { readonly type: "question-cleared"; readonly id: string }
 	| { readonly type: "session-updated"; readonly meta: SessionMeta }
 	| { readonly type: "session-pins"; readonly ids: readonly string[] }
 	| { readonly type: "sidebar-width"; readonly width: number }
@@ -668,6 +681,8 @@ export interface DesktopBridge {
 	chatQueueReorder(sessionId: string, ids: readonly string[]): Promise<RpcResult<void>>;
 	chatQueueSendNow(sessionId: string, id: string): Promise<RpcResult<QueueSendNowResult>>;
 	approvalRespond(id: string, decision: "allow" | "deny" | "allow-session"): Promise<RpcResult<void>>;
+	userQuestionRespond(id: string, answers: readonly QuestionAnswer[]): Promise<RpcResult<void>>;
+	userQuestionDecline(id: string): Promise<RpcResult<void>>;
 
 	workspaceList(path: string, includeHidden?: boolean): Promise<RpcResult<readonly WorkspaceEntry[]>>;
 	workspaceRead(path: string): Promise<RpcResult<ReadTextFileResult>>;

@@ -4,6 +4,7 @@
    实际可见间距 = padding-top - 8，所以 28px → 20px 视觉留白 */
 .composer-dock {
 	flex: none;
+	position: relative;
 	width: calc(100% - 32px);
 	max-width: var(--content-max);
 	margin: 0 auto;

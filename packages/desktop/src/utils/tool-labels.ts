@@ -21,6 +21,7 @@ const TOOL_VERBS: Readonly<Record<string, string>> = {
 	web_fetch: "浏览网页",
 	skill: "加载技能",
 	plan: "提交计划",
+	ask_user: "询问用户",
 	todo: "更新待办",
 };
 

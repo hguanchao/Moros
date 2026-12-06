@@ -357,6 +357,30 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		},
 	);
 
+	const questionAnswerSchema = z.object({
+		question: z.string(),
+		selected: z.array(z.string()),
+		custom: z.string().optional(),
+	});
+	handle(
+		IPC.userQuestionRespond,
+		getWindow,
+		z.tuple([z.string().min(1).max(200), z.array(questionAnswerSchema)]),
+		([id, answers]) => {
+			host.respondUserQuestion(
+				id,
+				answers.map((answer) =>
+					answer.custom === undefined
+						? { question: answer.question, selected: answer.selected }
+						: { question: answer.question, selected: answer.selected, custom: answer.custom },
+				),
+			);
+		},
+	);
+	handle(IPC.userQuestionDecline, getWindow, z.tuple([z.string().min(1).max(200)]), ([id]) => {
+		host.declineUserQuestion(id);
+	});
+
 	handle(
 		IPC.workspaceList,
 		getWindow,
