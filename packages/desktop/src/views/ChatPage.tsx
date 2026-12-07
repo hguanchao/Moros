@@ -262,13 +262,20 @@ export function ChatPage(): JSX.Element {
 	useEffect(() => {
 		const element = scrollRef.current;
 		if (element === null) return undefined;
-		// 自己刚发出一条消息：无条件回到底部（哪怕正在翻历史），否则新内容会落在视口下方
+		// 自己刚发出一条消息：先把这条消息定位到视口顶部（作为当前回合锚点），
+		// 之后 stickToBottom 保持为真，回复增长时照常跟随到底部。
 		if (lastUserInputSeq !== undefined && forcedSeq.current !== lastUserInputSeq) {
 			forcedSeq.current = lastUserInputSeq;
 			stickToBottom.current = true;
 			setShowScrollBottom(false);
 			const frame = requestAnimationFrame(() => {
-				element.scrollTop = element.scrollHeight;
+				const target = document.getElementById(`turn-${lastUserInputSeq}`);
+				if (target === null) {
+					element.scrollTop = element.scrollHeight;
+				} else {
+					// 把新回合顶部对齐到容器顶部，保留一点呼吸空间。
+					element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - 12;
+				}
 				pinnedTop.current = element.scrollTop;
 			});
 			return () => cancelAnimationFrame(frame);
