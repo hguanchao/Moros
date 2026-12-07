@@ -63,6 +63,7 @@ export const IPC = {
 	sessionPin: "moros:session-pin",
 	sessionsFork: "moros:sessions-fork",
 	sessionsExport: "moros:sessions-export",
+	sessionsOpenWorkspace: "moros:sessions-open-workspace",
 	sessionsReplay: "moros:sessions-replay",
 	sessionsEvents: "moros:sessions-events",
 	messageFeedback: "moros:message-feedback",
@@ -654,6 +655,8 @@ export interface DesktopBridge {
 	sessionPin(id: string, pinned: boolean): Promise<RpcResult<readonly string[]>>;
 	sessionsFork(id: string, uptoSeq?: number): Promise<RpcResult<SessionView>>;
 	sessionsExport(id: string): Promise<RpcResult<SessionExportResult | null>>;
+	/** 在文件管理器中打开任务组会话的任务目录。 */
+	sessionsOpenWorkspace(id: string): Promise<RpcResult<void>>;
 	sessionsReplay(id: string): Promise<RpcResult<readonly EventRecord[]>>;
 	sessionsEvents(id: string, beforeSeq?: number, limit?: number): Promise<RpcResult<ConversationEventsPage>>;
 	/** 对某条 llm.response 事件点赞/点踩/撤销；写入会话事件流，跨重启保留。 */

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { basename, join } from "node:path";
+import { mkdir, rmdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 
 import { clipboard, Notification, dialog, shell, type BrowserWindow } from "electron";
 
@@ -158,6 +159,8 @@ const MAX_PREVIEW_CHARS = 24_000;
 
 export interface DesktopHostOptions {
 	readonly userDataDir: string;
+	/** 任务根所在的文档目录（Electron 的 app.getPath("documents")）。 */
+	readonly documentsDir: string;
 	readonly getWindow: () => BrowserWindow | undefined;
 	readonly push: (message: PushMessage) => void;
 	/** 测试注入；缺省使用真实 Core。 */
@@ -228,13 +231,13 @@ export class DesktopHost {
 
 	/**
 	 * 打开桌面本地状态并建立稳定任务根，不创建或恢复会话。
-	 * @param options userDataDir 必须是绝对路径；homeDir 仍只控制 Core 存储。
+	 * @param options userDataDir/documentsDir 必须是绝对路径；homeDir 仍只控制 Core 存储。
 	 * @returns 尚未初始化工作区的宿主；退出时必须 await dispose()。
 	 * @throws DesktopWorkspaceError 默认任务目录无法建立或校验时。
-	 * @example const host = await DesktopHost.create({ userDataDir, getWindow, push });
+	 * @example const host = await DesktopHost.create({ userDataDir, documentsDir, getWindow, push });
 	 */
 	static async create(options: DesktopHostOptions): Promise<DesktopHost> {
-		const taskRoot = await createTaskWorkspace(options.userDataDir);
+		const taskRoot = await createTaskWorkspace(options.documentsDir);
 		const store = await DesktopStore.open(options.userDataDir);
 		return new DesktopHost(store, taskRoot, options);
 	}
@@ -423,6 +426,17 @@ export class DesktopHost {
 		const projectRoot = await this.#knownProjectRoot(root);
 		const failure = await shell.openPath(projectRoot);
 		if (failure.length > 0) throw new DesktopWorkspaceError("open-folder-failed", "无法打开项目文件夹");
+	}
+
+	/** 在文件管理器中打开任务组会话自己的任务目录（仅任务会话有独立目录）。 */
+	async openSessionWorkspace(id: string): Promise<void> {
+		const session = await this.#sessionFor(id);
+		const workspace = session.meta.workspaceRoot;
+		if (workspace === undefined || normalizeProjectRoot(dirname(workspace)) !== normalizeProjectRoot(this.#taskRoot)) {
+			throw new DesktopWorkspaceError("open-folder-failed", "该会话没有独立任务目录");
+		}
+		const failure = await shell.openPath(workspace);
+		if (failure.length > 0) throw new DesktopWorkspaceError("open-folder-failed", "无法打开任务文件夹");
 	}
 
 	/** 在已登记项目根目录打开系统终端；子进程独立运行，不阻塞主进程。 */
@@ -1256,12 +1270,13 @@ export class DesktopHost {
 		this.#questionBroker.decline(id);
 	}
 
+	/** 文件面板与附件读取的根：任务会话用自己分配的任务目录，其它会话用视图工作区根。 */
 	workspaceRoot(): string {
-		return this.#requiredProject();
+		return this.#current?.meta.workspaceRoot ?? this.#requiredProject();
 	}
 
 	async workspaceList(path: string, includeHidden?: boolean): Promise<readonly WorkspaceEntry[]> {
-		const root = this.#requiredProject();
+		const root = this.workspaceRoot();
 		return listDirectory(root, path, includeHidden === undefined ? {} : { includeHidden });
 	}
 
@@ -1592,7 +1607,7 @@ export class DesktopHost {
 		if (result.canceled || result.filePaths.length === 0) return null;
 		const path = result.filePaths[0];
 		if (path === undefined) return null;
-		const image = await this.#requiredCore().prepareImage(this.#requiredProject(), path);
+		const image = await this.#requiredCore().prepareImage(this.workspaceRoot(), path);
 		return this.#rememberImage(image);
 	}
 
@@ -1963,11 +1978,20 @@ export class DesktopHost {
 
 	async #createSession(input: SessionCreateInput): Promise<SessionContext> {
 		const root = await this.#resolveTarget(input.target);
+		// 任务组：每个任务分配独立文件目录；projectRoot 仍是任务组容器（配置/分组/信任边界）。
+		const workspaceRoot = input.target.kind === "tasks" ? await this.#allocateTaskWorkspace() : undefined;
 		await this.#switchWorkspace(root);
 		await this.#rememberProject(root);
 		const core = this.#requiredCore();
 		const previous = this.#current;
-		const session = await core.createSession(root);
+		let session: Session;
+		try {
+			session = await core.createSession(root, workspaceRoot === undefined ? {} : { workspaceRoot });
+		} catch (error) {
+			// 会话没建出来时任务目录里不会有文件，直接回收空目录。
+			await this.#removeEmptyTaskWorkspace(workspaceRoot);
+			throw error;
+		}
 		const id = session.meta.id;
 		this.#createdSessionIds.add(id);
 		try {
@@ -2008,11 +2032,32 @@ export class DesktopHost {
 			} finally {
 				await core.releaseSessionLease(id);
 			}
+			await this.#removeEmptyTaskWorkspace(workspaceRoot);
 			await this.#refreshMetas().catch((refreshError: unknown) =>
 				console.warn(`[moros] Could not refresh sessions: ${messageOf(refreshError)}`),
 			);
 			throw error;
 		}
+	}
+
+	/** 分配一个任务文件目录：任务根下的 `<yyyymmdd-HHmmss>-<rand4>`，与会话记录一一对应。 */
+	async #allocateTaskWorkspace(): Promise<string> {
+		const now = new Date();
+		const pad = (value: number): string => String(value).padStart(2, "0");
+		const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+		const directory = join(this.#taskRoot, `${stamp}-${randomUUID().slice(0, 4)}`);
+		await mkdir(directory, { recursive: true });
+		return directory;
+	}
+
+	/**
+	 * 清理失败/空草稿任务的文件目录：只删任务根下的空目录，
+	 * 有文件时保留（用户数据不自动删除）。
+	 */
+	async #removeEmptyTaskWorkspace(directory: string | undefined): Promise<void> {
+		if (directory === undefined) return;
+		if (normalizeProjectRoot(dirname(directory)) !== normalizeProjectRoot(this.#taskRoot)) return;
+		await rmdir(directory).catch(() => undefined);
 	}
 
 	async #activateSession(id: string): Promise<SessionContext> {
@@ -2367,12 +2412,14 @@ export class DesktopHost {
 		const core = this.#core;
 		if (core === undefined) return;
 		try {
+			const workspaceRoot = this.#sessions.get(id)?.meta.workspaceRoot;
 			const removed = await core.discardEmptySession(id);
 			if (!removed) return;
 			this.#createdSessionIds.delete(id);
 			this.#sessions.delete(id);
 			this.#readOnlyIds.delete(id);
 			this.#dropSubscription(id);
+			await this.#removeEmptyTaskWorkspace(workspaceRoot);
 		} catch (error) {
 			console.warn(`[moros] Could not clean up an empty session: ${messageOf(error)}`);
 		}

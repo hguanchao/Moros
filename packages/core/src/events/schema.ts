@@ -29,6 +29,11 @@ export const EventSchema = z.discriminatedUnion("type", [
 		payload: z.object({
 			title: z.string(),
 			projectRoot: z.string(),
+			/**
+			 * 文件/沙箱根目录；缺省等于 projectRoot。任务组的会话用它指向每任务独立目录，
+			 * projectRoot 仍是配置、分组与信任的边界。
+			 */
+			workspaceRoot: z.string().optional(),
 			mode: modeSchema,
 			forkedFrom: z
 				.string()

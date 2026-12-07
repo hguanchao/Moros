@@ -445,10 +445,15 @@ export class Core {
 	/** 创建一个项目会话；ADR-14 起会话恒为 creator 档（缺省由 SessionManager 兜底），不再恢复项目模式偏好。 */
 	async createSession(
 		projectRoot: string,
-		options: { mode?: Mode; title?: string; id?: string } = {},
+		options: { mode?: Mode; title?: string; id?: string; workspaceRoot?: string } = {},
 	): Promise<Session> {
 		const root = resolve(projectRoot);
 		return this.#sessions.create(root, options);
+	}
+
+	/** 会话的文件/沙箱根：任务组会话有独立 workspaceRoot，其余回退到 projectRoot。 */
+	#workspaceRootOf(session: Session): string {
+		return resolve(session.meta.workspaceRoot ?? session.meta.projectRoot);
 	}
 
 	/**
@@ -896,7 +901,7 @@ export class Core {
 		return this.#withSessionLease(session, async () => {
 			const pipeline = await this.createPipeline({
 				session,
-				projectRoot: session.meta.projectRoot,
+				projectRoot: this.#workspaceRootOf(session),
 				mode: session.meta.mode,
 			});
 			await pipeline.rollbackStep();
@@ -911,7 +916,7 @@ export class Core {
 		return this.#withSessionLease(session, async () => {
 			const pipeline = await this.createPipeline({
 				session,
-				projectRoot: session.meta.projectRoot,
+				projectRoot: this.#workspaceRootOf(session),
 				mode: session.meta.mode,
 			});
 			await pipeline.rollbackTask();
@@ -947,7 +952,7 @@ export class Core {
 		return this.#withSessionLease(session, async () => {
 			const pipeline = await this.createPipeline({
 				session,
-				projectRoot: session.meta.projectRoot,
+				projectRoot: this.#workspaceRootOf(session),
 				mode: session.meta.mode,
 			});
 			return pipeline.restoreCheckpoint(id);
@@ -1736,6 +1741,8 @@ export class Core {
 			session,
 			options.signal,
 		);
+		// 文件与沙箱用会话自己的 workspaceRoot（任务组为每任务目录）；配置、指令与信任仍按 projectRoot。
+		const workspaceRoot = this.#workspaceRootOf(session);
 		const imageInputs = SessionImageInputSchema.array().parse(options.images ?? []);
 		if (imageInputs.length > 0 && !active.input.includes("image")) {
 			throw new Error(`Model ${active.name}/${active.modelId} does not accept image input`);
@@ -1780,7 +1787,7 @@ export class Core {
 		const tools = [...localTools.filter((tool) => tool.name !== "ask_user" || !options.subagent), ...mcpTools];
 		const pipeline = await this.createPipeline({
 			session,
-			projectRoot,
+			projectRoot: workspaceRoot,
 			mode: session.meta.mode,
 			approval: config.approval,
 			tools,
@@ -1809,7 +1816,7 @@ export class Core {
 			mcpTools,
 			constraintSection: formatConstraintSection(instructions),
 			skillsSection: formatSkillsSection(skills),
-			workingDirectory: options.internalWorkspace === true ? undefined : projectRoot,
+			workingDirectory: options.internalWorkspace === true ? undefined : workspaceRoot,
 			plan,
 		});
 		const loop = new AgentLoop({
@@ -2274,7 +2281,7 @@ export class Core {
 		const path =
 			options.allowOutsideSandbox === true && target !== undefined && isAbsolute(target)
 				? resolve(target)
-				: await resolveSandboxPath(session.meta.projectRoot, filename, { allowMissingLeaf: true });
+				: await resolveSandboxPath(this.#workspaceRootOf(session), filename, { allowMissingLeaf: true });
 		const extension = extname(path).toLowerCase();
 		const format: SessionExportFormat =
 			extension === ".json" ? "json" : extension === ".html" || extension === ".htm" ? "html" : "markdown";

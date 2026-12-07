@@ -58,6 +58,7 @@ async function bootstrap(): Promise<void> {
 
 	host = await DesktopHost.create({
 		userDataDir: app.getPath("userData"),
+		documentsDir: app.getPath("documents"),
 		getWindow: () => mainWindow,
 		...(process.env.MOROS_HOME === undefined ? {} : { homeDir: process.env.MOROS_HOME }),
 		push: (message) => {

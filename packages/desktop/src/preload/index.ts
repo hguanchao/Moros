@@ -42,6 +42,7 @@ const bridge: DesktopBridge = {
 	sessionPin: (id, pinned) => invoke(IPC.sessionPin, id, pinned),
 	sessionsFork: (id, uptoSeq) => invoke(IPC.sessionsFork, id, uptoSeq),
 	sessionsExport: (id) => invoke(IPC.sessionsExport, id),
+	sessionsOpenWorkspace: (id) => invoke(IPC.sessionsOpenWorkspace, id),
 	sessionsReplay: (id) => invoke(IPC.sessionsReplay, id),
 	sessionsEvents: (id, beforeSeq, limit) => invoke(IPC.sessionsEvents, id, beforeSeq, limit),
 	messageFeedback: (sessionId, targetSeq, rating) => invoke(IPC.messageFeedback, sessionId, targetSeq, rating),

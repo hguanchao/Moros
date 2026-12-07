@@ -273,6 +273,9 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		([id, uptoSeq]) => host.forkSession(id, uptoSeq),
 	);
 	handle(IPC.sessionsExport, getWindow, z.tuple([z.string().min(1).max(200)]), ([id]) => host.exportSession(id));
+	handle(IPC.sessionsOpenWorkspace, getWindow, z.tuple([z.string().min(1).max(200)]), ([id]) =>
+		host.openSessionWorkspace(id),
+	);
 	handle(IPC.sessionsReplay, getWindow, z.tuple([z.string().min(1).max(200)]), ([id]) => host.replaySession(id));
 	handle(
 		IPC.sessionsEvents,

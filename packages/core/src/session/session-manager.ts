@@ -27,6 +27,8 @@ const SessionMetaSchema = z.object({
 	id: z.string().regex(SESSION_ID_PATTERN),
 	title: z.string(),
 	projectRoot: z.string(),
+	/** 文件/沙箱根目录；缺省等于 projectRoot（任务组会话指向每任务独立目录）。 */
+	workspaceRoot: z.string().optional(),
 	createdAt: z.string().datetime({ offset: true }),
 	/** 最后活动时间：事件流末条事件的 ts，列表排序与会话菜单的时间列都用它。 */
 	updatedAt: z.string().datetime({ offset: true }),
@@ -125,9 +127,17 @@ export class SessionManager {
 	/** 创建项目目录下的新会话目录并追加 session.created 事件。 */
 	async create(
 		projectRoot: string,
-		options: { mode?: "standard" | "creator"; title?: string; id?: string; forkedFrom?: string } = {},
+		options: {
+			mode?: "standard" | "creator";
+			title?: string;
+			id?: string;
+			forkedFrom?: string;
+			/** 文件/沙箱根目录；缺省等于 projectRoot。 */
+			workspaceRoot?: string;
+		} = {},
 	): Promise<Session> {
 		const resolvedRoot = resolve(projectRoot);
+		const resolvedWorkspace = options.workspaceRoot === undefined ? undefined : resolve(options.workspaceRoot);
 		const projectDirectory = join(this.#root, "sessions", projectDirName(resolvedRoot));
 		const id = await this.#reserveSessionDirectory(
 			projectDirectory,
@@ -139,6 +149,7 @@ export class SessionManager {
 			id,
 			title: options.title ?? DEFAULT_SESSION_TITLE,
 			projectRoot: resolvedRoot,
+			...(resolvedWorkspace === undefined ? {} : { workspaceRoot: resolvedWorkspace }),
 			createdAt: now.toISOString(),
 			updatedAt: now.toISOString(),
 			mode: options.mode ?? "creator",
@@ -151,6 +162,7 @@ export class SessionManager {
 			payload: {
 				title: meta.title,
 				projectRoot: resolvedRoot,
+				...(meta.workspaceRoot === undefined ? {} : { workspaceRoot: meta.workspaceRoot }),
 				mode: meta.mode,
 				...(meta.forkedFrom === undefined ? {} : { forkedFrom: meta.forkedFrom }),
 			},
@@ -352,6 +364,8 @@ export class SessionManager {
 			mode: source.meta.mode,
 			title: `Fork of ${source.meta.title}`,
 			forkedFrom: source.meta.id,
+			// 分叉沿用源会话的文件目录：同一任务内的多条会话共享文件。
+			...(source.meta.workspaceRoot === undefined ? {} : { workspaceRoot: source.meta.workspaceRoot }),
 		});
 		for (const event of toCopy) {
 			// type 与 payload 来自同一条已通过 EventSchema 校验的记录，这里只是原样重新配对
@@ -447,6 +461,7 @@ export class SessionManager {
 				id,
 				title: state.title ?? resolveSessionTitle(event.payload.title, firstUserTextFromLines(lines)),
 				projectRoot: event.payload.projectRoot,
+				...(event.payload.workspaceRoot === undefined ? {} : { workspaceRoot: event.payload.workspaceRoot }),
 				createdAt: event.ts,
 				updatedAt: updatedAt ?? event.ts,
 				mode: event.payload.mode,
@@ -506,6 +521,7 @@ function deriveSessionMeta(id: string, events: readonly EventRecord[]): SessionM
 		id,
 		title,
 		projectRoot: created.payload.projectRoot,
+		...(created.payload.workspaceRoot === undefined ? {} : { workspaceRoot: created.payload.workspaceRoot }),
 		createdAt: created.ts,
 		updatedAt: events.at(-1)?.ts ?? created.ts,
 		mode,

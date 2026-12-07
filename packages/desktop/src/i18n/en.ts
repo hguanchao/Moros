@@ -59,6 +59,7 @@ export const EN: Readonly<Record<string, string>> = {
 	"{title} 操作": "{title} actions",
 	操作: "Actions",
 	重命名: "Rename",
+	打开任务文件夹: "Open task folder",
 	取消置顶: "Unpin",
 	置顶: "Pin",
 	取消归档: "Unarchive",

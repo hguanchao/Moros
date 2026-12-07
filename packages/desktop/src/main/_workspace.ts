@@ -5,7 +5,8 @@ import { isExists } from "@moros/core/fs-error.ts";
 import { normalizeProjectRoot } from "@moros/core/session/project-dir.ts";
 import { assertWorkspaceRoot } from "@moros/core/workspace/files.ts";
 
-const TASK_WORKSPACE_DIRECTORY = "tasks-workspace";
+/** 任务根在用户文档目录下的文件夹名；任务会话的每个任务在它下面各占一个子目录。 */
+const TASK_WORKSPACE_DIRECTORY = "Moros";
 const MAX_PROJECT_NAME_LENGTH = 255;
 const INVALID_PROJECT_NAME_CHARACTERS = /[<>:"/\\|?*\p{Cc}]/u;
 const WINDOWS_RESERVED_PROJECT_NAMES = /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu;
@@ -39,17 +40,17 @@ export class DesktopWorkspaceError extends Error {
 
 /**
  * 创建并 canonicalize 稳定任务根；不会回退到 cwd/home，也不改变 Core 的配置目录。
- * @param userDataDir Electron 的绝对 userData 目录。
+ * @param documentsDir Electron 的文档目录（app.getPath("documents")）。
  * @returns 可访问任务目录的 realpath。
  * @throws DesktopWorkspaceError 目录不是绝对路径或无法创建/读取时。
- * @example const root = await createTaskWorkspace(app.getPath("userData"));
+ * @example const root = await createTaskWorkspace(app.getPath("documents"));
  */
-export async function createTaskWorkspace(userDataDir: string): Promise<string> {
-	if (!isAbsolute(userDataDir)) {
+export async function createTaskWorkspace(documentsDir: string): Promise<string> {
+	if (!isAbsolute(documentsDir)) {
 		throw new DesktopWorkspaceError("task-workspace-error", "Desktop user data directory must be absolute");
 	}
 	try {
-		const root = join(userDataDir, TASK_WORKSPACE_DIRECTORY);
+		const root = join(documentsDir, TASK_WORKSPACE_DIRECTORY);
 		await mkdir(root, { recursive: true });
 		return await assertWorkspaceRoot(root);
 	} catch (error) {

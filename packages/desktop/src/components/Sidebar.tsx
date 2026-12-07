@@ -281,6 +281,17 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 								setRenaming({ meta, target: rowTarget.target, title: meta.title });
 							}}
 						/>
+						{/* 任务组会话有独立任务目录；项目会话的文件就是项目本身，不重复入口。 */}
+						{meta.workspaceRoot === undefined ? null : (
+							<MenuItem
+								icon={<FolderOpenIcon size={14} />}
+								label={t("打开任务文件夹")}
+								onClick={() => {
+									setOpenMenu(undefined);
+									void mutate(() => call(window.moros.sessionsOpenWorkspace(meta.id)));
+								}}
+							/>
+						)}
 						<MenuItem
 							icon={isPinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />}
 							label={isPinned ? t("取消置顶") : t("置顶")}

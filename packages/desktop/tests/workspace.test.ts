@@ -24,23 +24,23 @@ afterEach(async () => {
 });
 
 describe("desktop workspace directories", () => {
-	it("任务根稳定建立在 userData 下并返回 canonical root", async () => {
+	it("任务根稳定建立在文档目录下并返回 canonical root", async () => {
 		const directory = await tempDirectory();
 		const userData = join(directory, "desktop");
 		const root = await createTaskWorkspace(userData);
 
-		expect(root).toBe(await realpath(join(userData, "tasks-workspace")));
+		expect(root).toBe(await realpath(join(userData, "Moros")));
 		expect(await createTaskWorkspace(userData)).toBe(root);
 		expect(await readdir(root)).toEqual([]);
 	});
 
-	it.each(["", "relative-user-data"])("userData 非绝对路径 %j 不回退 cwd/home", async (input) => {
+	it.each(["", "relative-documents"])("文档目录非绝对路径 %j 不回退 cwd/home", async (input) => {
 		await expect(createTaskWorkspace(input)).rejects.toMatchObject({ code: "task-workspace-error" });
 	});
 
 	it("任务根已是文件时返回结构化错误，不覆盖文件", async () => {
 		const directory = await tempDirectory();
-		const path = join(directory, "tasks-workspace");
+		const path = join(directory, "Moros");
 		await writeFile(path, "keep me");
 
 		await expect(createTaskWorkspace(directory)).rejects.toMatchObject({ code: "task-workspace-error" });

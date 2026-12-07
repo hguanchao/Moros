@@ -1,6 +1,6 @@
 import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { BrowserWindow, IpcMainInvokeEvent } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +52,7 @@ interface HostFixture {
 	readonly directory: string;
 	readonly homeDir: string;
 	readonly userDataDir: string;
+	readonly documentsDir: string;
 	readonly core: Core;
 }
 
@@ -66,18 +67,21 @@ async function fixture(): Promise<HostFixture> {
 	directories.push(directory);
 	const homeDir = join(directory, "home");
 	const userDataDir = join(directory, "desktop");
+	const documentsDir = join(directory, "documents");
 	await mkdir(homeDir);
 	await mkdir(userDataDir);
+	await mkdir(documentsDir);
 	let timestamp = Date.UTC(2020, 0, 1);
 	const core = new Core({ homeDir, now: () => new Date((timestamp += 1_000)) });
 	cores.push(core);
-	return { directory, homeDir, userDataDir, core };
+	return { directory, homeDir, userDataDir, documentsDir, core };
 }
 
 async function openHost(input: HostFixture): Promise<{ host: DesktopHost; messages: PushMessage[] }> {
 	const messages: PushMessage[] = [];
 	const host = await DesktopHost.create({
 		userDataDir: input.userDataDir,
+		documentsDir: input.documentsDir,
 		homeDir: input.homeDir,
 		getWindow: () => undefined,
 		push: (message) => messages.push(message),
@@ -143,7 +147,7 @@ describe("DesktopHost initialization", () => {
 		const create = vi.spyOn(Core.prototype, "createSession");
 		const snapshot = await host.initialize();
 
-		expect(snapshot.taskRoot).toBe(await realpath(join(input.userDataDir, "tasks-workspace")));
+		expect(snapshot.taskRoot).toBe(await realpath(join(input.documentsDir, "Moros")));
 		expect(snapshot.project).toMatchObject({ root: snapshot.taskRoot, target: { kind: "tasks" }, recentProjects: [] });
 		expect(snapshot.project?.session).toBeUndefined();
 		expect(snapshot.recentProjects).toEqual([]);
@@ -274,7 +278,7 @@ describe("DesktopHost initialization", () => {
 
 	it("默认任务目录为文件时创建宿主失败，不回退其他根", async () => {
 		const input = await fixture();
-		const path = join(input.userDataDir, "tasks-workspace");
+		const path = join(input.documentsDir, "Moros");
 		await writeFile(path, "keep me");
 
 		await expect(openHost(input)).rejects.toMatchObject({ code: "task-workspace-error" });
@@ -1111,6 +1115,65 @@ describe("DesktopHost run error bar and retry", () => {
 		await vi.waitFor(() => expect(host.liveState(sessionId).live.running).toBe(false));
 		const page = await host.eventsPage(sessionId);
 		expect(page.events.filter((event) => event.type === "user.input")).toHaveLength(1);
+	});
+});
+
+describe("DesktopHost task workspaces", () => {
+	it("任务会话各自分配独立目录，projectRoot 仍是任务根", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		const initial = await host.initialize();
+		const first = await host.createSession({ target: { kind: "tasks" } });
+		const firstWorkspace = first.session.meta.workspaceRoot;
+		if (firstWorkspace === undefined) throw new Error("missing workspace root");
+		expect(dirname(firstWorkspace)).toBe(initial.taskRoot);
+		await expect(access(firstWorkspace)).resolves.toBeUndefined();
+
+		const second = await host.createSession({ target: { kind: "tasks" } });
+		const secondWorkspace = second.session.meta.workspaceRoot;
+		expect(secondWorkspace).toBeDefined();
+		expect(secondWorkspace).not.toBe(firstWorkspace);
+		expect(first.session.meta.projectRoot).toBe(initial.taskRoot);
+		expect(second.session.meta.projectRoot).toBe(initial.taskRoot);
+		// 文件面板根跟随当前会话的任务目录。
+		expect(host.workspaceRoot()).toBe(secondWorkspace);
+	});
+
+	it("空草稿会话被替换时清理其空任务目录", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		await host.initialize();
+		const first = await host.createSession({ target: { kind: "tasks" } });
+		const firstWorkspace = first.session.meta.workspaceRoot;
+		if (firstWorkspace === undefined) throw new Error("missing workspace root");
+		await expect(access(firstWorkspace)).resolves.toBeUndefined();
+
+		await host.createSession({ target: { kind: "tasks" } });
+
+		await expect(access(firstWorkspace)).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("打开任务文件夹调用系统文件管理器并校验目录归属", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		await host.initialize();
+		const created = await host.createSession({ target: { kind: "tasks" } });
+		const workspace = created.session.meta.workspaceRoot;
+		if (workspace === undefined) throw new Error("missing workspace root");
+		const client = ipcClient(host);
+
+		await expect(client.request(IPC.sessionsOpenWorkspace, created.session.meta.id)).resolves.toMatchObject({
+			ok: true,
+		});
+		expect(electronMock.openPath).toHaveBeenCalledWith(workspace);
+
+		// 项目会话没有独立任务目录，不能走后门打开任意路径。
+		const projectRoot = await projectDirectory(input, "project");
+		const projectSession = await savedSession(input.core, projectRoot, "project task");
+		await host.activateSession(projectSession.meta.id);
+		await expect(client.request(IPC.sessionsOpenWorkspace, projectSession.meta.id)).resolves.toMatchObject({
+			ok: false,
+		});
 	});
 });
 
