@@ -90,6 +90,8 @@ export function ChatPage(): JSX.Element {
 	const pinnedTop = useRef(0);
 	/** 已经为用户发送而强制贴过底的事件 seq，避免同一事件在增量重渲染里反复强制。 */
 	const forcedSeq = useRef<number | undefined>(undefined);
+	/** 发送后等待首个回复内容：期间不自动跟随，让新消息稳定停在视口顶部。 */
+	const awaitFirstContent = useRef(false);
 	/** 滚动事件的 rAF 合并句柄；每帧最多处理一次。 */
 	const scrollFrame = useRef<number | undefined>(undefined);
 	/** 用户向上滚动离开底部时显示「回到底部」按钮。 */
@@ -253,6 +255,7 @@ export function ChatPage(): JSX.Element {
 		stickToBottom.current = true;
 		pinnedTop.current = 0;
 		forcedSeq.current = undefined;
+		awaitFirstContent.current = false;
 		pendingWindow.current = undefined;
 		lastScrollTop.current = 0;
 		setShowScrollBottom(false);
@@ -267,6 +270,7 @@ export function ChatPage(): JSX.Element {
 		if (lastUserInputSeq !== undefined && forcedSeq.current !== lastUserInputSeq) {
 			forcedSeq.current = lastUserInputSeq;
 			stickToBottom.current = true;
+			awaitFirstContent.current = true;
 			setShowScrollBottom(false);
 			const frame = requestAnimationFrame(() => {
 				const target = document.getElementById(`turn-${lastUserInputSeq}`);
@@ -281,6 +285,13 @@ export function ChatPage(): JSX.Element {
 			return () => cancelAnimationFrame(frame);
 		}
 		if (!stickToBottom.current) return undefined;
+		// 刚发出消息、首个回复内容还没到时保持顶部锚点：llm.request 这类事件
+		// 不应立刻把视图拉到底部，否则新消息刚置顶就被顶走。
+		if (awaitFirstContent.current) {
+			const hasReply = (live?.text?.length ?? 0) > 0 || (live?.reasoning?.length ?? 0) > 0;
+			if (!hasReply) return undefined;
+			awaitFirstContent.current = false;
+		}
 		// 标记可能过期：内容变高（展开工具详情、代码块、图片解码）也会让「离底部距离」变大，
 		// 但那不代表用户离开了底部。只有滚动位置确实比上次贴底时更靠上，才判定为用户在翻历史。
 		if (element.scrollTop < pinnedTop.current - STICK_THRESHOLD_PX) {
