@@ -1022,10 +1022,11 @@ html.is-resizing-sidebar .sidebar > * {
 	min-width: 0;
 }
 
+/* 顶栏标题定宽：短标题保持稳定位置，溢出时悬停跑马灯（复用 .session-title 的轨道与遮罩）。 */
 .conversation-title {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	flex: none;
+	width: 320px;
+	max-width: 45vw;
 	font-size: var(--text-title);
 	font-weight: 500;
 	/* 与对话正文同色，避免标题单独偏暗/偏亮 */

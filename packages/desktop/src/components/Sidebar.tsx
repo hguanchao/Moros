@@ -27,6 +27,7 @@ import {
 	XIcon,
 } from "./Icons.tsx";
 import { useConfirm } from "./ConfirmDialog.tsx";
+import { MarqueeTitle } from "./MarqueeTitle.tsx";
 import { useApp } from "../store/state.tsx";
 import { useT } from "../i18n/index.tsx";
 import { groupByTarget, type BatchEntry } from "../utils/batch.ts";
@@ -564,63 +565,6 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 				/>
 			) : null}
 		</aside>
-	);
-}
-
-/**
- * 任务标题：空间足够时静态显示；溢出时鼠标悬停向左滚动，展示完整标题。
- * 只有溢出时渲染第二份文本用于无缝循环，短标题没有动画开销。
- */
-function MarqueeTitle({ title }: { readonly title: string }): JSX.Element {
-	const containerRef = useRef<HTMLSpanElement>(null);
-	const [overflowing, setOverflowing] = useState(false);
-	const [scrolling, setScrolling] = useState(false);
-	const timer = useRef<number | undefined>(undefined);
-
-	useEffect(() => {
-		const container = containerRef.current;
-		const text = container?.querySelector<HTMLElement>(".session-title-text");
-		if (container === null || text === undefined || text === null) return;
-		// 内层文本自适应内容宽度，用它的宽度与可见容器比较判断是否溢出。
-		const measure = (): void => setOverflowing(text.scrollWidth > container.clientWidth + 1);
-		measure();
-		const observer = new ResizeObserver(measure);
-		observer.observe(container);
-		return () => observer.disconnect();
-	}, [title]);
-
-	// 悬停 0.5 秒后开始滚动；移出立即停止。
-	const onEnter = (): void => {
-		if (!overflowing) return;
-		timer.current = window.setTimeout(() => setScrolling(true), 500);
-	};
-	const onLeave = (): void => {
-		if (timer.current !== undefined) window.clearTimeout(timer.current);
-		setScrolling(false);
-	};
-	useEffect(
-		() => () => {
-			if (timer.current !== undefined) window.clearTimeout(timer.current);
-		},
-		[],
-	);
-
-	return (
-		<span
-			ref={containerRef}
-			className={`session-title ${overflowing ? "is-marquee" : ""} ${scrolling ? "is-scrolling" : ""}`}
-			onMouseEnter={onEnter}
-			onMouseLeave={onLeave}
-		>
-			<span className="session-title-track">
-				<span className="session-title-text">{title}</span>
-				{overflowing ? (
-					<span className="session-title-text" aria-hidden="true">
-						{title}
-					</span>
-				) : null}
-			</span>
-		</span>
 	);
 }
 

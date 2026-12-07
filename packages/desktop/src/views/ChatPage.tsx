@@ -15,6 +15,7 @@ import type { EventRecord } from "@moros/core/events/schema.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { Composer } from "../components/Composer.tsx";
 import { EmptyBrand } from "../components/EmptyBrand.tsx";
+import { MarqueeTitle } from "../components/MarqueeTitle.tsx";
 import { NoticeBar } from "../components/NoticeBar.tsx";
 import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
 import { displayPath, fileName } from "../utils/format.ts";
@@ -532,7 +533,7 @@ export function ChatPage(): JSX.Element {
 						<header className="main-bar">
 							<div className="main-bar-inner">
 								<div className="main-bar-left">
-									<span className="conversation-title">{displaySessionTitle(current.meta.title)}</span>
+									<MarqueeTitle title={displaySessionTitle(current.meta.title)} className="conversation-title" />
 									{current.readOnly === true ? <span className="pill warn">{t("只读")}</span> : null}
 									{current.metrics.contextUsed > 0 ? (
 										<span
