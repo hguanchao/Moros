@@ -63,18 +63,15 @@ function categorize(facts: RunErrorFacts): RunErrorCategory {
 }
 
 /**
- * 错误条按钮：模型绑定类只给切模型；瞬时类给重试 + 切模型；未知错误只给重试。
+ * 错误条按钮：重试始终可用——用户可能已在外部充值、修好密钥或恢复网络，
+ * 重试原消息比重新输入更省事；切换模型只在与模型绑定的错误上才有意义。
  */
 export function classifyRunError(facts: RunErrorFacts): RunErrorActions {
-	switch (categorize(facts)) {
-		case "rate":
-		case "transient":
-			return { retry: true, switchModel: true };
-		case "unknown":
-			return { retry: true, switchModel: false };
-		default:
-			return { retry: false, switchModel: true };
-	}
+	const category = categorize(facts);
+	return {
+		retry: true,
+		switchModel: category !== "unknown" || facts.status !== undefined,
+	};
 }
 
 /** 错误条/对话流的一句话标题：发生了什么 + 建议动作（中文源文案，由界面层翻译）。 */

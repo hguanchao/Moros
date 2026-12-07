@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { classifyRunError, runErrorHeadline } from "../src/shared/run-error.ts";
 
 describe("运行错误分类：状态码优先", () => {
-	it("402 额度不足、401/403 鉴权、404 不存在：只给切换模型", () => {
+	it("402 额度不足、401/403 鉴权、404 不存在：重试仍可用，并给切换模型", () => {
 		for (const status of [402, 401, 403, 404]) {
 			expect(classifyRunError({ message: "provider says no", status })).toEqual({
-				retry: false,
+				retry: true,
 				switchModel: true,
 			});
 		}
@@ -21,9 +21,9 @@ describe("运行错误分类：状态码优先", () => {
 		}
 	});
 
-	it("其他 4xx（如 400）按请求被拒处理：只给切换模型", () => {
+	it("其他 4xx（如 400）：重试仍可用，并给切换模型", () => {
 		expect(classifyRunError({ message: "bad payload", status: 400 })).toEqual({
-			retry: false,
+			retry: true,
 			switchModel: true,
 		});
 	});
@@ -31,7 +31,7 @@ describe("运行错误分类：状态码优先", () => {
 	it("状态码优先于消息特征", () => {
 		// 消息看起来像网络错误，但状态码表明是额度问题。
 		expect(classifyRunError({ message: "fetch failed", status: 402 })).toEqual({
-			retry: false,
+			retry: true,
 			switchModel: true,
 		});
 	});
@@ -40,11 +40,11 @@ describe("运行错误分类：状态码优先", () => {
 describe("运行错误分类：无状态码时按错误类型、再按消息", () => {
 	it("上游 error.type 可识别", () => {
 		expect(classifyRunError({ message: "failed", errorType: "insufficient_quota" })).toEqual({
-			retry: false,
+			retry: true,
 			switchModel: true,
 		});
 		expect(classifyRunError({ message: "failed", errorType: "context_length_exceeded" })).toEqual({
-			retry: false,
+			retry: true,
 			switchModel: true,
 		});
 		expect(classifyRunError({ message: "failed", errorType: "rate_limit_exceeded" })).toEqual({

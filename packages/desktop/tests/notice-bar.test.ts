@@ -53,15 +53,15 @@ describe("输入框上方错误条", () => {
 			source: "llm",
 			status: 402,
 			type: "insufficient_quota",
-			retry: false,
+			retry: true,
 			switchModel: true,
 		});
 		expect(html).toContain("模型服务额度不足，请充值或切换模型");
 		expect(html).toContain("：HappyCoding: Insufficient credits. Add more using https://example.ai");
 		// 错误类型不在消息条上展示，只在详情弹窗里。
 		expect(html).not.toContain("insufficient_quota");
+		expect(html).toContain("重试");
 		expect(html).toContain("切换模型");
-		expect(html).not.toContain(">重试<");
 	});
 
 	it("运行类错误标题就是可行动消息，没有重复详情", () => {
