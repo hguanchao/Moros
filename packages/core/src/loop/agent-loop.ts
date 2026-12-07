@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { EventStore } from "../session/event-store.ts";
 import type { LlmClient } from "../llm/client.ts";
+import { ProviderError } from "../llm/retry.ts";
 import type { CanonicalMessage, ModelRequest, ModelResponse } from "../llm/types.ts";
 import type { UserInputImage } from "../events/schema.ts";
 import type { SessionImageInput } from "../session/image-file.ts";
@@ -79,6 +80,12 @@ export interface LoopResult {
 	readonly paused: boolean;
 	/** 模型请求最终失败时的原因；中止、暂停与正常结束不设置。 */
 	readonly error?: string;
+	/** 模型请求失败的结构化信息：上游状态码与错误类型，供界面选择文案与详情展示。 */
+	readonly errorInfo?: {
+		readonly message: string;
+		readonly status?: number;
+		readonly errorType?: string;
+	};
 }
 
 /**
@@ -280,8 +287,30 @@ export class AgentLoop {
 				this.#requestInFlight = false;
 				if (this.#abort.signal.aborted) break;
 				const message = error instanceof Error ? error.message : "Unknown LLM error";
-				await events.append({ type: "error", corr, payload: { kind: "llm", message, recoverable: true } });
-				return { messages: this.#messages, turns: this.#turns, paused: false, error: message };
+				const status = error instanceof ProviderError ? error.status : undefined;
+				const errorType = error instanceof ProviderError ? error.errorType : undefined;
+				await events.append({
+					type: "error",
+					corr,
+					payload: {
+						kind: "llm",
+						message,
+						recoverable: true,
+						...(status === undefined ? {} : { status }),
+						...(errorType === undefined ? {} : { errorType }),
+					},
+				});
+				return {
+					messages: this.#messages,
+					turns: this.#turns,
+					paused: false,
+					error: message,
+					errorInfo: {
+						message,
+						...(status === undefined ? {} : { status }),
+						...(errorType === undefined ? {} : { errorType }),
+					},
+				};
 			}
 
 			this.#requestInFlight = false;

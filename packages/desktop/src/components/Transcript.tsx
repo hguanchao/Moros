@@ -56,6 +56,7 @@ import { TodoCard } from "./TodoCard.tsx";
 import { SubagentGroupView } from "./SubagentGroupView.tsx";
 import { TurnChangesCard } from "./TurnChangesCard.tsx";
 import type { InlineNotice, RunError, SubagentProgressView } from "../store/state.tsx";
+import { runErrorHeadline } from "../shared/run-error.ts";
 import { t as tr, useI18n, type Translate } from "../i18n/index.tsx";
 
 export interface ToolBlock {
@@ -438,7 +439,13 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 					ensureCurrent().blocks.push({
 						kind: "notice",
 						tone: "error",
-						text: translate("模型请求失败，请重试或切换模型"),
+						text: translate(
+							runErrorHeadline({
+								message: event.payload.message,
+								...(event.payload.status === undefined ? {} : { status: event.payload.status }),
+								...(event.payload.errorType === undefined ? {} : { errorType: event.payload.errorType }),
+							}),
+						),
 					});
 					break;
 				}

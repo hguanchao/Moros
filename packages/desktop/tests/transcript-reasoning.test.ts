@@ -149,6 +149,26 @@ describe("buildTimeline 错误块始终可见", () => {
 		expect(blocks).toContainEqual({ kind: "notice", tone: "error", text: "模型请求失败，请重试或切换模型" });
 	});
 
+	it("llm 错误摘要按上游状态码分类", () => {
+		const events: EventRecord[] = [
+			userInput("2026-11-21T16:10:00.000Z"),
+			{
+				seq: 2,
+				ts: "2026-11-21T16:10:01.000Z",
+				type: "error",
+				payload: {
+					kind: "llm",
+					message: "HappyCoding: Insufficient credits",
+					recoverable: true,
+					status: 402,
+					errorType: "insufficient_quota",
+				},
+			},
+		];
+		const blocks = buildTimeline(events, emptyLive, {}).flatMap((turn) => turn.blocks);
+		expect(blocks).toContainEqual({ kind: "notice", tone: "error", text: "模型服务额度不足，请充值或切换模型" });
+	});
+
 	it("非模型类错误保留具体原因", () => {
 		const events: EventRecord[] = [
 			userInput("2026-11-21T16:10:00.000Z"),

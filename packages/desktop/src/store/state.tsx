@@ -52,6 +52,10 @@ export interface RunError {
 	readonly text: string;
 	/** 来源：llm 已有 error 事件在对话流留摘要；run 需在流内补一行摘要。 */
 	readonly source: "llm" | "run";
+	/** 上游 HTTP 状态码；错误条据此选择文案，详情弹窗展示。 */
+	readonly status?: number;
+	/** 上游 error.type / error.code；详情弹窗展示。 */
+	readonly type?: string;
 	/** 展示重试按钮（瞬时错误）。 */
 	readonly retry: boolean;
 	/** 展示切换模型按钮（与模型绑定的错误）。 */
@@ -828,6 +832,8 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 									[message.sessionId]: {
 										text: message.error,
 										source: message.errorSource ?? "run",
+										...(message.errorStatus === undefined ? {} : { status: message.errorStatus }),
+										...(message.errorType === undefined ? {} : { type: message.errorType }),
 										retry: message.errorActions?.retry ?? false,
 										switchModel: message.errorActions?.switchModel ?? false,
 									},

@@ -8,6 +8,12 @@ describe("用户可见错误文案", () => {
 		expect(describeUserError(raw)).toBe(raw);
 	});
 
+	it("额度不足的供应商错误保留原文，不套「操作失败」前缀", () => {
+		const raw =
+			'HappyCoding: Insufficient credits. Add more using https://example.ai ({"limit_source":"openrouter_credits"}) (out of its allowance: not asked again before 16:00)';
+		expect(describeUserError(raw)).toBe(raw);
+	});
+
 	it("常见技术错误翻译成可行动的中文", () => {
 		expect(describeUserError("Session is busy")).toBe("会话正忙，请稍后重试");
 		expect(describeUserError("A turn is already running")).toBe("当前回合仍在运行，请等待完成后再试");

@@ -92,7 +92,13 @@ export const anthropicMessagesAdapter: ProtocolAdapter = {
 			if (event.event === "message_stop") completed = true;
 			if (event.event === "error") {
 				const error = objectAt(data, "error");
-				throw new ProviderError(stringAt(error, "message") ?? "Anthropic stream error");
+				throw new ProviderError(
+					stringAt(error, "message") ?? "Anthropic stream error",
+					undefined,
+					undefined,
+					undefined,
+					stringAt(error, "type"),
+				);
 			}
 		}
 		// 连接被正常关闭但流没有 message_stop：按可重试的截断处理，不能把半截回答当成功。

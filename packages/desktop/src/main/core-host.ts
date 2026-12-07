@@ -89,6 +89,7 @@ import {
 	type WorkspaceTarget,
 	type WorkspaceTrustView,
 } from "../shared/contract.ts";
+import { ProviderError } from "@moros/core/llm/retry.ts";
 import { describeUserError } from "../shared/errors.ts";
 import { classifyRunError, type RunErrorActions } from "../shared/run-error.ts";
 import { checkoutGitBranch, listGitBranches } from "./_git.ts";
@@ -1002,11 +1003,11 @@ export class DesktopHost {
 		});
 	}
 
-	/** 运行以 error 收尾：推送错误条消息与可执行动作（重试/切换模型按类型显隐）。 */
+	/** 运行以 error 收尾：推送错误条消息、结构化失败信息与可执行动作。 */
 	#pushRunError(
 		sessionId: string,
 		runId: string,
-		error: unknown,
+		failure: { readonly error: unknown; readonly status?: number; readonly errorType?: string },
 		actions: RunErrorActions,
 		source: "llm" | "run",
 	): void {
@@ -1015,7 +1016,9 @@ export class DesktopHost {
 			sessionId,
 			runId,
 			state: "error",
-			error: describeUserError(error, this.#errorLocale()),
+			error: describeUserError(failure.error, this.#errorLocale()),
+			...(failure.status === undefined ? {} : { errorStatus: failure.status }),
+			...(failure.errorType === undefined ? {} : { errorType: failure.errorType }),
 			errorSource: source,
 			errorActions: actions,
 		});
@@ -2310,7 +2313,22 @@ export class DesktopHost {
 			// 这里补齐运行状态与错误条，前端才能显示重试/切换模型入口。
 			if (result.error !== undefined) {
 				outcome = "error";
-				this.#pushRunError(sessionId, runId, result.error, classifyRunError(result.error), "llm");
+				const info = result.errorInfo;
+				this.#pushRunError(
+					sessionId,
+					runId,
+					{
+						error: result.error,
+						...(info?.status === undefined ? {} : { status: info.status }),
+						...(info?.errorType === undefined ? {} : { errorType: info.errorType }),
+					},
+					classifyRunError({
+						message: result.error,
+						...(info?.status === undefined ? {} : { status: info.status }),
+						...(info?.errorType === undefined ? {} : { errorType: info.errorType }),
+					}),
+					"llm",
+				);
 			}
 		} catch (error) {
 			const aborted = controller.signal.aborted || isAbortError(error);
@@ -2324,10 +2342,16 @@ export class DesktopHost {
 				outcome = "error";
 				// 抛出的错误多发生在 user.input 落盘前（配置/模型/租约），重试无法补回
 				// 原消息，只保留关闭入口；重试条目或已替换落盘的运行上下文都在事件流里，可以重试。
+				const status = error instanceof ProviderError ? error.status : undefined;
+				const errorType = error instanceof ProviderError ? error.errorType : undefined;
 				this.#pushRunError(
 					sessionId,
 					runId,
-					error,
+					{
+						error,
+						...(status === undefined ? {} : { status }),
+						...(errorType === undefined ? {} : { errorType }),
+					},
 					{
 						retry: entry.retry === true || committed,
 						switchModel: false,

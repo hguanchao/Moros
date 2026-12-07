@@ -261,7 +261,15 @@ export const EventSchema = z.discriminatedUnion("type", [
 	}),
 	EventBaseSchema.extend({
 		type: z.literal("error"),
-		payload: z.object({ kind: z.string(), message: z.string(), recoverable: z.boolean() }),
+		payload: z.object({
+			kind: z.string(),
+			message: z.string(),
+			recoverable: z.boolean(),
+			/** 上游 HTTP 状态码；非 HTTP 错误不设置。 */
+			status: z.number().int().optional(),
+			/** 上游 error.type / error.code；用于按错误类型选择文案。 */
+			errorType: z.string().optional(),
+		}),
 	}),
 ]);
 

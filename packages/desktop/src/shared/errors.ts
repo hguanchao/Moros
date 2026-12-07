@@ -105,7 +105,7 @@ const MESSAGE_RULES: readonly MessageRule[] = [
 
 /** 模型/供应商/网络错误保留原文；这些信息对排查有价值。 */
 const RAW_ERROR =
-	/(?:HTTP \d{3}|invalid_request_error|rate limit|context length|insufficient_quota|fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|socket hang up)/i;
+	/(?:HTTP \d{3}|invalid_request_error|rate limit|context length|insufficient[ _]?(?:credits?|quota|balance)|out of (?:its )?allowance|billing|quota|fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|socket hang up)/i;
 
 export function describeUserError(errorOrMessage: unknown, locale: ErrorLocale = "zh-CN"): string {
 	const raw = errorOrMessage instanceof Error ? errorOrMessage.message : String(errorOrMessage);

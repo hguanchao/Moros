@@ -6,13 +6,16 @@ export class ProviderError extends Error {
 	readonly status: number | undefined;
 	readonly headers: Headers | undefined;
 	readonly retryable: boolean | undefined;
+	/** 上游 error.type / error.code（如 insufficient_quota、rate_limit_exceeded）。 */
+	readonly errorType: string | undefined;
 
-	constructor(message: string, status?: number, headers?: Headers, retryable?: boolean) {
+	constructor(message: string, status?: number, headers?: Headers, retryable?: boolean, errorType?: string) {
 		super(message);
 		this.name = "ProviderError";
 		this.status = status;
 		this.headers = headers;
 		this.retryable = retryable;
+		this.errorType = errorType;
 	}
 }
 

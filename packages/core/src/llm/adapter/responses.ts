@@ -109,7 +109,13 @@ export const responsesAdapter: ProtocolAdapter = {
 				});
 			} else if (type === "response.failed" || type === "error") {
 				const error = objectAt(data, "error");
-				throw new ProviderError(stringAt(error, "message") ?? stringAt(data, "message") ?? "Responses stream error");
+				throw new ProviderError(
+					stringAt(error, "message") ?? stringAt(data, "message") ?? "Responses stream error",
+					undefined,
+					undefined,
+					undefined,
+					stringAt(error, "code") ?? stringAt(error, "type"),
+				);
 			}
 		}
 		// 与 Anthropic 同理：没有终态事件说明流被截断，按可重试错误处理。

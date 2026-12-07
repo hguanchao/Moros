@@ -557,6 +557,10 @@ export type PushMessage =
 			readonly runId: string;
 			readonly state: "running" | "paused" | "idle" | "error";
 			readonly error?: string;
+			/** 上游 HTTP 状态码；错误条按它选择文案，详情弹窗展示。 */
+			readonly errorStatus?: number;
+			/** 上游 error.type / error.code；详情弹窗展示，缺省时退回 error 消息。 */
+			readonly errorType?: string;
 			/** 错误来源：llm 已有 error 事件在对话流留摘要，run 只有错误条、需在流内补一行。 */
 			readonly errorSource?: "llm" | "run";
 			/** 按错误类型给出的可行动作；仅 error 状态携带。 */

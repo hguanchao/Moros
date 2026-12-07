@@ -69,10 +69,13 @@ export class HttpTransport {
 			const response = await fetchImpl(url, init);
 			if (!response.ok) {
 				const raw = await response.text();
+				const failure = providerFailure(raw);
 				throw new ProviderError(
-					errorMessage(raw),
+					failure.message,
 					response.status,
 					new Headers(Object.fromEntries(response.headers.entries())),
+					undefined,
+					failure.errorType,
 				);
 			}
 			if (!response.body) throw new ProviderError("Provider response has no body", undefined, undefined, true);
@@ -89,20 +92,34 @@ export class HttpTransport {
 	}
 }
 
-function errorMessage(raw: string): string {
+/**
+ * 从上游错误响应体提取用户可读消息与错误类型。
+ * 优先 `error.type` / `error.code`（OpenAI 风格）或顶层 `type` / `code`；
+ * 消息缺失时退回错误类型，非 JSON 响应只保留字节数。
+ */
+function providerFailure(raw: string): { message: string; errorType?: string } {
 	try {
 		const value: unknown = JSON.parse(raw);
 		if (value && typeof value === "object" && !Array.isArray(value)) {
 			const record = value as Record<string, unknown>;
 			const nested = record.error;
-			if (nested && typeof nested === "object" && !Array.isArray(nested)) {
-				const message = (nested as Record<string, unknown>).message;
-				if (typeof message === "string") return message.slice(0, 1000);
+			const source =
+				nested && typeof nested === "object" && !Array.isArray(nested) ? (nested as Record<string, unknown>) : record;
+			const errorType = stringValue(source.type) ?? stringValue(source.code);
+			const message = stringValue(source.message) ?? errorType;
+			if (message !== undefined) {
+				return {
+					message: message.slice(0, 1000),
+					...(errorType === undefined ? {} : { errorType: errorType.slice(0, 200) }),
+				};
 			}
-			if (typeof record.message === "string") return record.message.slice(0, 1000);
 		}
 	} catch {
-		return `Provider request failed (${raw.length} bytes)`;
+		return { message: `Provider request failed (${raw.length} bytes)` };
 	}
-	return `Provider request failed (${raw.length} bytes)`;
+	return { message: `Provider request failed (${raw.length} bytes)` };
+}
+
+function stringValue(value: unknown): string | undefined {
+	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
