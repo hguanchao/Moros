@@ -33,7 +33,7 @@ describe("会话内联提示", () => {
 });
 
 describe("运行错误条", () => {
-	const errorPush = (actions: { retry: boolean; switchModel: boolean }) => ({
+	const errorPush = (actions: { retry: boolean; switchModel: boolean }, source?: "llm" | "run") => ({
 		type: "push" as const,
 		message: {
 			type: "run" as const,
@@ -41,6 +41,7 @@ describe("运行错误条", () => {
 			runId: "r1",
 			state: "error" as const,
 			error: "HTTP 429 rate limit exceeded",
+			...(source === undefined ? {} : { errorSource: source }),
 			errorActions: actions,
 		},
 	});
@@ -49,11 +50,17 @@ describe("运行错误条", () => {
 		const next = reducer(initialState, errorPush({ retry: true, switchModel: true }));
 		expect(next.runErrors["s1"]).toEqual({
 			text: "HTTP 429 rate limit exceeded",
+			source: "run",
 			retry: true,
 			switchModel: true,
 		});
 		expect(next.inlineNotices["s1"]).toBeUndefined();
 		expect(next.runStates["s1"]).toBe("error");
+	});
+
+	it("保留 LLM 来源标记：对话流已有 error 事件摘要，不重复补行", () => {
+		const next = reducer(initialState, errorPush({ retry: true, switchModel: true }, "llm"));
+		expect(next.runErrors["s1"]?.source).toBe("llm");
 	});
 
 	it("新一轮运行开始时清除旧错误条", () => {

@@ -50,6 +50,8 @@ export interface InlineNotice {
 /** 输入框上方的运行错误条：实时态，下一次运行开始、用户关闭或重试后消失。 */
 export interface RunError {
 	readonly text: string;
+	/** 来源：llm 已有 error 事件在对话流留摘要；run 需在流内补一行摘要。 */
+	readonly source: "llm" | "run";
 	/** 展示重试按钮（瞬时错误）。 */
 	readonly retry: boolean;
 	/** 展示切换模型按钮（与模型绑定的错误）。 */
@@ -825,6 +827,7 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 									...state.runErrors,
 									[message.sessionId]: {
 										text: message.error,
+										source: message.errorSource ?? "run",
 										retry: message.errorActions?.retry ?? false,
 										switchModel: message.errorActions?.switchModel ?? false,
 									},

@@ -1003,13 +1003,20 @@ export class DesktopHost {
 	}
 
 	/** 运行以 error 收尾：推送错误条消息与可执行动作（重试/切换模型按类型显隐）。 */
-	#pushRunError(sessionId: string, runId: string, error: unknown, actions: RunErrorActions): void {
+	#pushRunError(
+		sessionId: string,
+		runId: string,
+		error: unknown,
+		actions: RunErrorActions,
+		source: "llm" | "run",
+	): void {
 		this.#push({
 			type: "run",
 			sessionId,
 			runId,
 			state: "error",
 			error: describeUserError(error, this.#errorLocale()),
+			errorSource: source,
 			errorActions: actions,
 		});
 	}
@@ -2303,7 +2310,7 @@ export class DesktopHost {
 			// 这里补齐运行状态与错误条，前端才能显示重试/切换模型入口。
 			if (result.error !== undefined) {
 				outcome = "error";
-				this.#pushRunError(sessionId, runId, result.error, classifyRunError(result.error));
+				this.#pushRunError(sessionId, runId, result.error, classifyRunError(result.error), "llm");
 			}
 		} catch (error) {
 			const aborted = controller.signal.aborted || isAbortError(error);
@@ -2317,10 +2324,16 @@ export class DesktopHost {
 				outcome = "error";
 				// 抛出的错误多发生在 user.input 落盘前（配置/模型/租约），重试无法补回
 				// 原消息，只保留关闭入口；重试条目或已替换落盘的运行上下文都在事件流里，可以重试。
-				this.#pushRunError(sessionId, runId, error, {
-					retry: entry.retry === true || committed,
-					switchModel: false,
-				});
+				this.#pushRunError(
+					sessionId,
+					runId,
+					error,
+					{
+						retry: entry.retry === true || committed,
+						switchModel: false,
+					},
+					"run",
+				);
 			}
 		} finally {
 			this.#flushSessionStreams(sessionId);

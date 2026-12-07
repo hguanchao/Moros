@@ -557,6 +557,8 @@ export type PushMessage =
 			readonly runId: string;
 			readonly state: "running" | "paused" | "idle" | "error";
 			readonly error?: string;
+			/** 错误来源：llm 已有 error 事件在对话流留摘要，run 只有错误条、需在流内补一行。 */
+			readonly errorSource?: "llm" | "run";
 			/** 按错误类型给出的可行动作；仅 error 状态携带。 */
 			readonly errorActions?: RunErrorActions;
 	  }

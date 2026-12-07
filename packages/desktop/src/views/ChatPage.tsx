@@ -620,6 +620,8 @@ export function ChatPage(): JSX.Element {
 										<Transcript
 											turns={visibleTurns}
 											sessionId={current.meta.id}
+											notices={inlineNotices}
+											runError={runError}
 											planning={current.plan === true}
 											running={current.running === true}
 											approvalPending={state.approvals.some((card) => card.sessionId === current.meta.id)}

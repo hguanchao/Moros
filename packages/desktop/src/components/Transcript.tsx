@@ -55,7 +55,7 @@ import { MessageActions } from "./MessageActions.tsx";
 import { TodoCard } from "./TodoCard.tsx";
 import { SubagentGroupView } from "./SubagentGroupView.tsx";
 import { TurnChangesCard } from "./TurnChangesCard.tsx";
-import type { SubagentProgressView } from "../store/state.tsx";
+import type { InlineNotice, RunError, SubagentProgressView } from "../store/state.tsx";
 import { t as tr, useI18n, type Translate } from "../i18n/index.tsx";
 
 export interface ToolBlock {
@@ -619,6 +619,10 @@ export interface TranscriptProps {
 	readonly onEditUserMessage?: ((input: HistoricalUserMessage) => void) | undefined;
 	/** 当前是否允许编辑历史输入（会话空闲且无排队消息）；false 时不显示编辑入口。 */
 	readonly canEditUserMessage?: boolean;
+	/** 会话级提示（警告/无按钮错误），与消息条同源，在对话流末尾留一行摘要。 */
+	readonly notices?: readonly InlineNotice[];
+	/** 运行错误条；仅非 LLM 来源在流内补摘要（LLM 失败已有 error 事件摘要）。 */
+	readonly runError?: RunError | undefined;
 }
 
 /** 工作步骤设置的默认值，与 core 的 ConfigSchema.ui 默认值一致。 */
@@ -712,7 +716,14 @@ export function Transcript({
 	onRevisePlan,
 	onEditUserMessage,
 	canEditUserMessage = true,
+	notices = [],
+	runError,
 }: TranscriptProps): JSX.Element {
+	// 消息条的提示在对话流末尾也留一行：消息条会随会话切换/重启消失，流程里保留摘要。
+	const flowNotices: readonly InlineNotice[] = [
+		...notices,
+		...(runError === undefined || runError.source !== "run" ? [] : [{ tone: "error" as const, text: runError.text }]),
+	];
 	if (turns.length === 0) {
 		return (
 			<div className="chat-empty">
@@ -745,6 +756,16 @@ export function Transcript({
 					/>
 				);
 			})}
+			{flowNotices.length === 0 ? null : (
+				<div className="chat-notices">
+					{flowNotices.map((notice, index) => (
+						<div className={`inline-notice notice-${notice.tone}`} key={`chat-notice-${index}`}>
+							{notice.tone === "error" ? <CircleAlertIcon size={13} /> : <ClockIcon size={13} />}
+							<span>{notice.text}</span>
+						</div>
+					))}
+				</div>
+			)}
 		</div>
 	);
 }

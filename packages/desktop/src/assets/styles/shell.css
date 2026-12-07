@@ -1156,6 +1156,13 @@ html.is-resizing-sidebar .sidebar > * {
 	gap: 26px;
 }
 
+/* 消息条同源的提示在对话流末尾留一行摘要：消息条随会话切换消失后仍可回看。 */
+.chat-notices {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
 .turn {
 	display: flex;
 	flex-direction: column;
