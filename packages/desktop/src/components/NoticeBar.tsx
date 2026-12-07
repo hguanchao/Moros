@@ -39,8 +39,8 @@ export function NoticeBar({
 						}),
 					)
 				: error.text;
-	// 上游给了 error.type/code 时优先展示类型，只有类型缺失才退回消息。
-	const detail = error === undefined || error.source !== "llm" ? undefined : (error.type ?? error.text);
+	// 标题后接上游错误消息（冒号分隔）；错误类型只放进详情弹窗。
+	const detail = error === undefined || error.source !== "llm" ? undefined : error.text;
 	return (
 		<div className="notice-bar">
 			{notices.map((notice, index) => (
@@ -54,7 +54,7 @@ export function NoticeBar({
 					<CircleAlertIcon size={13} />
 					<span className="notice-bar-text">
 						<span className="notice-bar-headline">{headline}</span>
-						{detail === undefined ? null : <span className="notice-bar-detail">{detail}</span>}
+						{detail === undefined ? null : <span className="notice-bar-detail">：{detail}</span>}
 					</span>
 					<div className="notice-bar-actions">
 						{error.retry ? (

@@ -45,7 +45,7 @@ describe("输入框上方错误条", () => {
 		expect(html).toContain("详情");
 	});
 
-	it("上游给了错误类型时优先展示类型，消息留在弹窗详情", () => {
+	it("标题后接上游错误消息，错误类型只进详情弹窗", () => {
 		const html = render({
 			text: "HappyCoding: Insufficient credits. Add more using https://example.ai",
 			source: "llm",
@@ -55,8 +55,9 @@ describe("输入框上方错误条", () => {
 			switchModel: true,
 		});
 		expect(html).toContain("模型服务额度不足，请充值或切换模型");
-		expect(html).toContain("insufficient_quota");
-		expect(html).not.toContain("Add more using");
+		expect(html).toContain("：HappyCoding: Insufficient credits. Add more using https://example.ai");
+		// 错误类型不在消息条上展示，只在详情弹窗里。
+		expect(html).not.toContain("insufficient_quota");
 		expect(html).toContain("切换模型");
 		expect(html).not.toContain(">重试<");
 	});
