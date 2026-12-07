@@ -466,6 +466,9 @@ export const EN: Readonly<Record<string, string>> = {
 	支持: "Supported",
 	不支持: "Not supported",
 	"已选 {count} 条": "{count} selected",
+	当前: "Current",
+	"上游列表未返回该模型；取消勾选会在保存时移除":
+		"Not returned by the upstream model list; unchecking removes it on save",
 	工作区信任: "Workspace trust",
 	"已信任：项目配置、项目技能与 AGENTS.md 生效": "Trusted: project config, project skills, and AGENTS.md are active",
 	"已拒绝：项目配置与项目技能不生效": "Denied: project config and project skills are inactive",

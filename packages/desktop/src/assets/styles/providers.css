@@ -1570,7 +1570,28 @@
 }
 
 .discover-item-name {
+	display: flex;
+	align-items: center;
+	gap: 6px;
 	color: var(--text-secondary);
+}
+
+.discover-item-name-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* 当前列表有、上游未返回的模型：标记出来，避免用户误以为它会随保存丢失。 */
+.discover-current-tag {
+	flex: none;
+	padding: 0 5px;
+	border-radius: 999px;
+	background: var(--fill-soft);
+	color: var(--text-faint);
+	font-size: 11px;
+	line-height: 16px;
 }
 
 .discover-num {

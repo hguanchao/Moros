@@ -125,13 +125,35 @@ interface DiscoveredRow {
 	readonly input: readonly ModelInputType[];
 	/** 该模型原本已在列表中，用于打开弹窗时的默认勾选。 */
 	readonly added: boolean;
+	/** 来自上游 `/models`；false 表示当前列表有、上游未返回的模型（仍可勾选保留或取消移除）。 */
+	readonly fromUpstream: boolean;
+}
+
+/** 当前列表里有、但上游不再返回的模型：补成一行并默认勾选，保证弹窗能表达它的取舍。 */
+function currentModelRow(model: ModelForm): DiscoveredRow {
+	const contextWindow = model.contextWindow.trim().length === 0 ? undefined : Number(model.contextWindow);
+	const maxTokens = model.maxTokens.trim().length === 0 ? undefined : Number(model.maxTokens);
+	return {
+		id: model.id.trim(),
+		name: model.name.trim(),
+		...(contextWindow === undefined || !Number.isFinite(contextWindow) ? {} : { contextWindow }),
+		...(maxTokens === undefined || !Number.isFinite(maxTokens) ? {} : { maxTokens }),
+		reasoning: model.reasoningEfforts.length > 0,
+		reasoningEfforts: model.reasoningEfforts,
+		input: ensureInputTypes(model.input),
+		added: true,
+		fromUpstream: false,
+	};
 }
 
 /**
  * 合并上游 `/models` 与 models.dev 快照：上游字段优先，缺失才用快照补。
  * reasoning 只要任一来源声明支持即为支持；档位与输入类型按上游优先取。
  */
-function mergeDiscoveredModel(model: DiscoveredModel, fallback: ModelMetadata | null): Omit<DiscoveredRow, "added"> {
+function mergeDiscoveredModel(
+	model: DiscoveredModel,
+	fallback: ModelMetadata | null,
+): Omit<DiscoveredRow, "added" | "fromUpstream"> {
 	const id = model.id.trim();
 	const name = model.name?.trim() || fallback?.name?.trim() || "";
 	const reasoning = model.reasoning === true || (fallback?.reasoningEfforts?.length ?? 0) > 0;
@@ -722,13 +744,26 @@ export function ProvidersTab({
 			const fallbacks = await Promise.all(needFallback.map((model) => lookupMetadata(model.id.trim())));
 			const fallbackById = new Map(needFallback.map((model, index) => [model.id.trim(), fallbacks[index]]));
 			if (epoch !== discoveryEpoch.current) return;
-			const rows = models.map((model) => ({
+			const rows = models.map((model): DiscoveredRow => ({
 				...mergeDiscoveredModel(model, fallbackById.get(model.id.trim()) ?? null),
 				added: existing.has(model.id.trim()),
+				fromUpstream: true,
 			}));
-			setFetchedModels(rows);
+			// 当前列表里有、上游不再返回的模型也补成行：否则弹窗既无法展示它们，
+			// 「已选 N 条」也与模型列表的条数对不上。
+			const discoveredIds = new Set(rows.map((row) => row.id));
+			const seen = new Set<string>();
+			const currentOnly: DiscoveredRow[] = [];
+			for (const model of draft.models) {
+				const id = model.id.trim();
+				if (id.length === 0 || discoveredIds.has(id) || seen.has(id)) continue;
+				seen.add(id);
+				currentOnly.push(currentModelRow(model));
+			}
+			const allRows = [...currentOnly, ...rows];
+			setFetchedModels(allRows);
 			// 默认按当前列表勾选，用户可自由调整后保存同步。
-			setSelectedModelIds(new Set(rows.filter((row) => row.added).map((row) => row.id)));
+			setSelectedModelIds(new Set(allRows.filter((row) => row.added).map((row) => row.id)));
 			setDiscoverState("ready");
 		} catch (error) {
 			if (epoch !== discoveryEpoch.current) return;
@@ -776,15 +811,13 @@ export function ProvidersTab({
 	};
 
 	/**
-	 * 按勾选状态同步供应商模型列表：勾选的写入/更新，取消勾选的移除。
-	 * 不在本次上游列表中的旧模型保持原样（弹窗里无法表达其取舍）。
+	 * 按勾选状态同步供应商模型列表：勾选的保留/更新，取消勾选的移除。
+	 * 弹窗列出的行包含「当前有、上游未返回」的模型，因此取消勾选也能移除它们。
 	 */
 	const saveDiscoveredModels = async (): Promise<void> => {
-		const upstreamIds = new Set(fetchedModels.map((model) => model.id));
-		// 保留与本次发现无关的模型（上游未返回，弹窗中不可见）。
-		const untouched = draft.models.filter((model) => !upstreamIds.has(model.id.trim()));
 		const chosen = fetchedModels.filter((model) => selectedModelIds.has(model.id));
 		const chosenIds = new Set(chosen.map((model) => model.id));
+		const draftIds = new Set(draft.models.map((model) => model.id.trim()));
 		const toModelForm = (model: DiscoveredRow): ModelForm => ({
 			...emptyModel(),
 			id: model.id,
@@ -794,11 +827,11 @@ export function ProvidersTab({
 			input: ensureInputTypes(model.input),
 			reasoningEfforts: model.reasoning ? [...model.reasoningEfforts] : [],
 		});
-		// 已存在的勾选模型沿用原条目（保留用户自定义修正），仅新增的用上游数据构造。
-		const discoveredById = new Map(chosen.map((model) => [model.id, model]));
+		// 勾选的既有模型沿用原条目（保留用户自定义修正），仅新增的用发现数据构造。
+		const discoveredById = new Map(chosen.filter((model) => model.fromUpstream).map((model) => [model.id, model]));
 		let hasCorrection = false;
-		const existingForms = draft.models
-			.filter((model) => chosenIds.has(model.id.trim()) && upstreamIds.has(model.id.trim()))
+		const keptForms = draft.models
+			.filter((model) => chosenIds.has(model.id.trim()))
 			.map((form) => {
 				// 旧版本把 max_input_tokens 误当作输出上限，表现为它恰好等于上下文大小。
 				// 命中该特征且上游给出不同输出上限时，修正为真实的 max_output_tokens。
@@ -813,10 +846,8 @@ export function ProvidersTab({
 				}
 				return form;
 			});
-		const newForms = chosen
-			.filter((model) => !existingForms.some((form) => form.id.trim() === model.id))
-			.map(toModelForm);
-		const nextModels = [...untouched, ...existingForms, ...newForms];
+		const newForms = chosen.filter((model) => !draftIds.has(model.id)).map(toModelForm);
+		const nextModels = [...keptForms, ...newForms];
 		const changed =
 			hasCorrection ||
 			nextModels.length !== draft.models.length ||
@@ -1325,7 +1356,15 @@ export function ProvidersTab({
 															{model.id}
 														</span>
 														<span className="discover-item-name" data-tooltip={model.name}>
-															{model.name || "—"}
+															<span className="discover-item-name-text">{model.name || "—"}</span>
+															{model.fromUpstream ? null : (
+																<span
+																	className="discover-current-tag"
+																	data-tooltip={t("上游列表未返回该模型；取消勾选会在保存时移除")}
+																>
+																	{t("当前")}
+																</span>
+															)}
 														</span>
 														<span className="discover-num">
 															{model.contextWindow === undefined ? "—" : model.contextWindow.toLocaleString()}
