@@ -815,7 +815,8 @@ pre.is-error {
 
 .turn-trail-body {
 	margin: 8px 0 2px;
-	padding-left: 6px;
+	/* 不再额外缩进：让过程里的工具行图标与最终正文落在同一竖线。 */
+	padding-left: 0;
 }
 
 /* 过程正文与工具行/推理行对齐：这些行都有 7px 左内边距，正文补同样的缩进。 */
