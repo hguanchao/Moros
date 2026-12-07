@@ -661,7 +661,7 @@ export const EN: Readonly<Record<string, string>> = {
 	任务已暂停: "Task paused",
 	任务已继续: "Task resumed",
 	请求被策略拦截: "Request blocked by policy",
-	模型请求失败: "Model request failed",
+	"模型请求失败，请重试或切换模型": "Model request failed. Retry or switch models.",
 	上下文压缩失败: "Context compaction failed",
 	运行失败: "Run failed",
 	"{label}：{message}": "{label}: {message}",

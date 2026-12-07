@@ -134,7 +134,7 @@ describe("buildTimeline 错误块始终可见", () => {
 		return { seq: 1, ts, type: "user.input", payload: { text: "任务" } };
 	}
 
-	it("error 事件生成 error 色调的 notice 块", () => {
+	it("llm 错误在对话流里只留可行动摘要，原始错误交给错误条", () => {
 		const events: EventRecord[] = [
 			userInput("2026-11-21T16:10:00.000Z"),
 			{
@@ -146,7 +146,21 @@ describe("buildTimeline 错误块始终可见", () => {
 			{ ...response(undefined, "完成"), seq: 3, ts: "2026-11-21T16:10:02.000Z" },
 		];
 		const blocks = buildTimeline(events, emptyLive, {}).flatMap((turn) => turn.blocks);
-		expect(blocks).toContainEqual({ kind: "notice", tone: "error", text: "模型请求失败：请求失败" });
+		expect(blocks).toContainEqual({ kind: "notice", tone: "error", text: "模型请求失败，请重试或切换模型" });
+	});
+
+	it("非模型类错误保留具体原因", () => {
+		const events: EventRecord[] = [
+			userInput("2026-11-21T16:10:00.000Z"),
+			{
+				seq: 2,
+				ts: "2026-11-21T16:10:01.000Z",
+				type: "error",
+				payload: { kind: "compaction", message: "摘要失败", recoverable: true },
+			},
+		];
+		const blocks = buildTimeline(events, emptyLive, {}).flatMap((turn) => turn.blocks);
+		expect(blocks).toContainEqual({ kind: "notice", tone: "error", text: "上下文压缩失败：摘要失败" });
 	});
 
 	it("limit.blocked 事件生成 error 色调的 notice 块", () => {

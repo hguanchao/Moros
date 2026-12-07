@@ -432,12 +432,17 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 				break;
 			}
 			case "error": {
-				const label =
-					event.payload.kind === "llm"
-						? translate("模型请求失败")
-						: event.payload.kind === "compaction"
-							? translate("上下文压缩失败")
-							: translate("运行失败");
+				// 模型请求失败的原始错误已由输入框上方的错误条展示（含重试/切换模型入口）；
+				// 对话流里只留一句可行动的摘要，避免同一段错误出现两次。
+				if (event.payload.kind === "llm") {
+					ensureCurrent().blocks.push({
+						kind: "notice",
+						tone: "error",
+						text: translate("模型请求失败，请重试或切换模型"),
+					});
+					break;
+				}
+				const label = event.payload.kind === "compaction" ? translate("上下文压缩失败") : translate("运行失败");
 				ensureCurrent().blocks.push({
 					kind: "notice",
 					tone: "error",
