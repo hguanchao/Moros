@@ -26,15 +26,13 @@
 	margin: 0;
 }
 
-/* 消息条主文案：「标题：上游错误消息」，最多两行，避免把输入框挤出视口。 */
+/* 消息条主文案：单行「标题：上游错误消息」，超出省略；完整内容见详情弹窗。 */
 .notice-bar-text {
 	flex: 1;
 	min-width: 0;
-	display: -webkit-box;
-	-webkit-line-clamp: 2;
-	-webkit-box-orient: vertical;
 	overflow: hidden;
-	word-break: break-word;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .notice-bar-headline {
