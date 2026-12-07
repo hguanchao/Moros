@@ -674,7 +674,7 @@ export const EN: Readonly<Record<string, string>> = {
 	详情: "Details",
 	错误详情: "Error details",
 	状态码: "Status code",
-	错误类型: "Error type",
+	请求地址: "Endpoint",
 	错误信息: "Error message",
 	上下文压缩失败: "Context compaction failed",
 	运行失败: "Run failed",

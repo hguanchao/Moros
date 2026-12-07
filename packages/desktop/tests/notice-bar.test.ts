@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { NoticeBar } from "../src/components/NoticeBar.tsx";
+import { NoticeBar, ErrorDetailsBody } from "../src/components/NoticeBar.tsx";
 
 const noop = (): void => undefined;
 
@@ -17,11 +17,13 @@ function render(
 				switchModel: boolean;
 		  }
 		| undefined,
+	request?: { provider?: string; model?: string; endpoint?: string },
 ): string {
 	return renderToStaticMarkup(
 		createElement(NoticeBar, {
 			error,
 			notices: [],
+			request,
 			onRetry: noop,
 			onSwitchModel: noop,
 			onDismissError: noop,
@@ -79,5 +81,49 @@ describe("输入框上方错误条", () => {
 
 	it("无错误也无警告时不渲染", () => {
 		expect(render(undefined)).toBe("");
+	});
+});
+
+describe("错误详情弹窗内容", () => {
+	function renderDetails(
+		error: {
+			text: string;
+			source: "llm" | "run";
+			status?: number;
+			type?: string;
+			retry: boolean;
+			switchModel: boolean;
+		},
+		request?: { provider?: string; model?: string; endpoint?: string },
+	): string {
+		return renderToStaticMarkup(createElement(ErrorDetailsBody, { error, request }));
+	}
+
+	it("展示状态码、请求路由与完整消息，不展示错误类型", () => {
+		const html = renderDetails(
+			{
+				text: "HappyCoding: Insufficient credits",
+				source: "llm",
+				status: 402,
+				type: "insufficient_quota",
+				retry: false,
+				switchModel: true,
+			},
+			{ provider: "Magpie", model: "happycoding/glm-5.3", endpoint: "http://127.0.0.1:3425/v1" },
+		);
+		expect(html).toContain("402");
+		expect(html).toContain("Magpie");
+		expect(html).toContain("happycoding/glm-5.3");
+		expect(html).toContain("http://127.0.0.1:3425/v1");
+		expect(html).toContain("HappyCoding: Insufficient credits");
+		// 错误类型已从详情里移除。
+		expect(html).not.toContain("insufficient_quota");
+	});
+
+	it("缺少路由信息时只展示已有字段", () => {
+		const html = renderDetails({ text: "boom", source: "run", retry: false, switchModel: false });
+		expect(html).toContain("boom");
+		expect(html).not.toContain("供应商");
+		expect(html).not.toContain("请求地址");
 	});
 });

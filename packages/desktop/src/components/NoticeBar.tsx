@@ -9,17 +9,26 @@ import type { InlineNotice, RunError } from "../store/state.tsx";
 /**
  * 输入框上方的提示区：会话警告 + 最近一次运行错误条。
  * 运行错误按「状态码 → 上游错误类型 → 消息特征」给出一句话标题，
- * 详情按钮打开弹窗展示状态码、错误类型与完整消息。
+ * 详情按钮打开弹窗展示状态码、请求路由（供应商/模型/地址）与完整消息。
  */
 export function NoticeBar({
 	error,
 	notices,
+	request,
 	onRetry,
 	onSwitchModel,
 	onDismissError,
 }: {
 	readonly error: RunError | undefined;
 	readonly notices: readonly InlineNotice[];
+	/** 失败请求的路由信息，来自最近一条 llm.request 事件。 */
+	readonly request?:
+		| {
+				readonly provider?: string;
+				readonly model?: string;
+				readonly endpoint?: string;
+		  }
+		| undefined;
 	readonly onRetry: () => void;
 	readonly onSwitchModel: () => void;
 	readonly onDismissError: () => void;
@@ -97,24 +106,7 @@ export function NoticeBar({
 										<XIcon size={16} />
 									</button>
 								</div>
-								<div className="error-details-body">
-									{error.status === undefined ? null : (
-										<div className="error-detail-row">
-											<span>{t("状态码")}</span>
-											<code>{error.status}</code>
-										</div>
-									)}
-									{error.type === undefined ? null : (
-										<div className="error-detail-row">
-											<span>{t("错误类型")}</span>
-											<code>{error.type}</code>
-										</div>
-									)}
-									<div className="error-detail-row is-block">
-										<span>{t("错误信息")}</span>
-										<pre>{error.text}</pre>
-									</div>
-								</div>
+								<ErrorDetailsBody error={error} request={request} />
 								<div className="modal-actions">
 									<button type="button" className="ghost-button" onClick={() => setDetailsOpen(false)}>
 										{t("关闭")}
@@ -125,6 +117,49 @@ export function NoticeBar({
 						document.body,
 					)
 				: null}
+		</div>
+	);
+}
+
+/** 错误详情主体：状态码、失败请求的路由、完整错误消息；便于用户定位是哪一次请求出的问题。 */
+export function ErrorDetailsBody({
+	error,
+	request,
+}: {
+	readonly error: RunError;
+	readonly request?: { readonly provider?: string; readonly model?: string; readonly endpoint?: string } | undefined;
+}): JSX.Element {
+	const t = useT();
+	return (
+		<div className="error-details-body">
+			{error.status === undefined ? null : (
+				<div className="error-detail-row">
+					<span>{t("状态码")}</span>
+					<code>{error.status}</code>
+				</div>
+			)}
+			{request?.provider === undefined ? null : (
+				<div className="error-detail-row">
+					<span>{t("供应商")}</span>
+					<code>{request.provider}</code>
+				</div>
+			)}
+			{request?.model === undefined ? null : (
+				<div className="error-detail-row">
+					<span>{t("模型")}</span>
+					<code>{request.model}</code>
+				</div>
+			)}
+			{request?.endpoint === undefined ? null : (
+				<div className="error-detail-row">
+					<span>{t("请求地址")}</span>
+					<code>{request.endpoint}</code>
+				</div>
+			)}
+			<div className="error-detail-row is-block">
+				<span>{t("错误信息")}</span>
+				<pre>{error.text}</pre>
+			</div>
 		</div>
 	);
 }

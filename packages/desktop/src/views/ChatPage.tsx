@@ -138,6 +138,19 @@ export function ChatPage(): JSX.Element {
 	const subagents = current === undefined ? {} : (state.subagents[current.meta.id] ?? {});
 	const inlineNotices = current === undefined ? [] : (state.inlineNotices[current.meta.id] ?? []);
 	const runError = current === undefined ? undefined : state.runErrors[current.meta.id];
+	// 错误详情展示失败请求的路由信息：取最近一条 llm.request，和实际发出的请求一致。
+	const lastRequest = useMemo(() => {
+		for (let index = events.length - 1; index >= 0; index -= 1) {
+			const event = events[index];
+			if (event?.type !== "llm.request") continue;
+			return {
+				model: event.payload.model,
+				endpoint: event.payload.endpoint,
+				...(event.payload.provider === undefined ? {} : { provider: event.payload.provider }),
+			};
+		}
+		return undefined;
+	}, [events]);
 	// 工作步骤展示设置来自全局 ui 配置；缺省值由 Transcript 的 DEFAULT_WORK_STEPS 兜底。
 	// 必须 memo：对象每次新建会让 memo 化的回合在无关重渲染时全部失效。
 	const uiConfig = state.settings?.config.ui;
@@ -496,6 +509,7 @@ export function ChatPage(): JSX.Element {
 			<NoticeBar
 				error={runError}
 				notices={inlineNotices}
+				request={lastRequest}
 				onRetry={handleRetryRun}
 				onSwitchModel={handleSwitchModel}
 				onDismissError={handleDismissRunError}
