@@ -1130,9 +1130,7 @@ html.is-resizing-sidebar .sidebar > * {
 /* 页面切换动画统一由 pages.css 的页面根规则（.chat-page 等）管理，
    此处不再对 .main > * 重复绑定，避免同一元素链上淡入被播放两次。 */
 
-/* 底部留白比顶部多一些：给「输入框上方的渐隐区」留出净空，停在底部时最后一行不会被淡掉。
-   TUI 式吸顶：额外留一屏高度（仅内容超一屏时），让最后一条用户消息能滚到视口顶部；
-   用户消息本身 sticky 钉在视口顶部，回复在下方展开，历史在更上方仍可上翻。 */
+/* 底部留白比顶部多一些：给「输入框上方的渐隐区」留出净空，停在底部时最后一行不会被淡掉 */
 .transcript {
 	width: calc(100% - 48px);
 	max-width: var(--content-max);
@@ -1144,11 +1142,6 @@ html.is-resizing-sidebar .sidebar > * {
 	flex: 1;
 	display: flex;
 	flex-direction: column;
-}
-
-/* 高度由 JS 按视口实测设置：内容超过一屏时补一屏，让最后一条提示能停在视口顶部。 */
-.transcript-pin-space {
-	flex: none;
 }
 
 /* 更早回合的加载入口：对话区默认只渲染最近 N 轮，滚到顶自动加载，按钮作为备用入口 */

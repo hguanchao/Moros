@@ -413,16 +413,6 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	justify-content: flex-end;
 }
 
-/* TUI 式吸顶：用户消息滚动时钉在对话区顶部，回复在其下方展开，历史在更上方可上翻。
-   sticky 限定在 .turn 内——下一轮用户消息出现时自动把上一轮的钉住块让出来。 */
-.chat-stage .turn > .user-message {
-	position: sticky;
-	top: 0;
-	z-index: 2;
-	/* 遮住从钉住消息下方滚过的历史内容；与对话区底色一致。 */
-	background: var(--surface-main);
-}
-
 /* 错误提示铺满助手栏；为绝对定位的用户操作按钮预留高度，避免覆盖提示。 */
 .user-message:has(+ .assistant-column .notice-error) {
 	margin-bottom: 20px;

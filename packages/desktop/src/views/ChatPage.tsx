@@ -90,12 +90,12 @@ export function ChatPage(): JSX.Element {
 	const pinnedTop = useRef(0);
 	/** 已经为用户发送而强制贴过底的事件 seq，避免同一事件在增量重渲染里反复强制。 */
 	const forcedSeq = useRef<number | undefined>(undefined);
+	/** 发送后等待首个回复内容：期间不自动跟随，让新消息稳定停在视口顶部。 */
+	const awaitFirstContent = useRef(false);
 	/** 滚动事件的 rAF 合并句柄；每帧最多处理一次。 */
 	const scrollFrame = useRef<number | undefined>(undefined);
 	/** 用户向上滚动离开底部时显示「回到底部」按钮。 */
 	const [showScrollBottom, setShowScrollBottom] = useState(false);
-	/** 底部吸顶留白高度：内容超一屏时补一屏，让最后一条用户消息能停在视口顶部。 */
-	const [pinSpace, setPinSpace] = useState(0);
 	/** 当前渲染的回合窗口大小：只渲染最近 N 轮，向上滚动时分批放量。 */
 	const [turnWindow, setTurnWindow] = useState(TURN_WINDOW_INITIAL);
 	/** 窗口提交后要做的一次性动作：恢复视口锚点，或跳转到搜索目标。 */
@@ -177,20 +177,6 @@ export function ChatPage(): JSX.Element {
 	// 向上滚到顶或点按钮时按 TURN_WINDOW_STEP 放量，并保持视口位置。
 	const visibleTurns = useMemo(() => windowTurns(turns, turnWindow), [turns, turnWindow]);
 	const hasEarlierTurns = visibleTurns.length < turns.length;
-
-	// TUI 式吸顶：内容超过一屏时，底部补一屏高度，让最后一条用户消息滚到视口顶部后
-	// 后面还有一屏空间给回复展开；内容不足一屏不补，避免滚进空白。
-	useLayoutEffect(() => {
-		const element = scrollRef.current;
-		if (element === null || visibleTurns.length === 0) {
-			setPinSpace(0);
-			return;
-		}
-		const spacer = element.querySelector<HTMLElement>(".transcript-pin-space");
-		const natural = element.scrollHeight - (spacer?.offsetHeight ?? 0);
-		const next = natural > element.clientHeight + 1 ? element.clientHeight : 0;
-		setPinSpace(next);
-	}, [visibleTurns.length, lastEventSeq, current?.meta.id]);
 	// 当前未收尾任务列表（底部常驻面板）；已收尾的由 TodoCard 落入对话流。
 	const currentTodo = useMemo(() => currentTodoView(turns), [turns]);
 	// 当前轮仍在运行的子代理组（胶囊显示）；已收尾的由对话流 SubagentGroupView 接手。
@@ -269,6 +255,7 @@ export function ChatPage(): JSX.Element {
 		stickToBottom.current = true;
 		pinnedTop.current = 0;
 		forcedSeq.current = undefined;
+		awaitFirstContent.current = false;
 		pendingWindow.current = undefined;
 		lastScrollTop.current = 0;
 		setShowScrollBottom(false);
@@ -278,19 +265,33 @@ export function ChatPage(): JSX.Element {
 	useEffect(() => {
 		const element = scrollRef.current;
 		if (element === null) return undefined;
-		// 自己刚发出一条消息：无条件回到底部（哪怕正在翻历史），否则新内容会落在视口下方。
-		// 用户消息本身的 sticky + 底部一屏留白会让它停在视口顶部，这里不需要额外定位。
+		// 自己刚发出一条消息：先把这条消息定位到视口顶部（作为当前回合锚点），
+		// 之后 stickToBottom 保持为真，回复增长时照常跟随到底部。
 		if (lastUserInputSeq !== undefined && forcedSeq.current !== lastUserInputSeq) {
 			forcedSeq.current = lastUserInputSeq;
 			stickToBottom.current = true;
+			awaitFirstContent.current = true;
 			setShowScrollBottom(false);
 			const frame = requestAnimationFrame(() => {
-				element.scrollTop = element.scrollHeight;
+				const target = document.getElementById(`turn-${lastUserInputSeq}`);
+				if (target === null) {
+					element.scrollTop = element.scrollHeight;
+				} else {
+					// 把新回合顶部对齐到容器顶部，保留一点呼吸空间。
+					element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - 12;
+				}
 				pinnedTop.current = element.scrollTop;
 			});
 			return () => cancelAnimationFrame(frame);
 		}
 		if (!stickToBottom.current) return undefined;
+		// 刚发出消息、首个回复内容还没到时保持顶部锚点：llm.request 这类事件
+		// 不应立刻把视图拉到底部，否则新消息刚置顶就被顶走。
+		if (awaitFirstContent.current) {
+			const hasReply = (live?.text?.length ?? 0) > 0 || (live?.reasoning?.length ?? 0) > 0;
+			if (!hasReply) return undefined;
+			awaitFirstContent.current = false;
+		}
 		// 标记可能过期：内容变高（展开工具详情、代码块、图片解码）也会让「离底部距离」变大，
 		// 但那不代表用户离开了底部。只有滚动位置确实比上次贴底时更靠上，才判定为用户在翻历史。
 		if (element.scrollTop < pinnedTop.current - STICK_THRESHOLD_PX) {
@@ -665,8 +666,6 @@ export function ChatPage(): JSX.Element {
 											onEditUserMessage={handleEditUserMessage}
 											canEditUserMessage={canEditUserMessage}
 										/>
-										{/* TUI 式吸顶：内容超一屏时补一屏留白，让最后一条用户消息能停在视口顶部。 */}
-										<div className="transcript-pin-space" style={{ height: pinSpace }} aria-hidden="true" />
 									</div>
 								</SelectionQuote>
 							</div>
