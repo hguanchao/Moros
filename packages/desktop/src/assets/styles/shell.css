@@ -1136,7 +1136,8 @@ html.is-resizing-sidebar .sidebar > * {
 .transcript {
 	width: calc(100% - 48px);
 	max-width: var(--content-max);
-	margin: 0 auto;
+	/* 正文贴左：内容列不再随窗口居中，保留左右各 24px 边距。 */
+	margin: 0 24px 0 24px;
 	padding: 20px 0 28px;
 	font-size: var(--text-body);
 	user-select: text;
