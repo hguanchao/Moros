@@ -267,9 +267,12 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 				break;
 			}
 			case "llm.response": {
+				const turn = ensureCurrent();
+				// 有了响应说明上次失败已被后续尝试覆盖，摘要不再展示。
+				turn.pendingLlmError = undefined;
 				const reasoning = hasReasoningText(event.payload.reasoning) ? event.payload.reasoning : undefined;
 				if (event.payload.text.length > 0 || reasoning !== undefined) {
-					ensureCurrent().blocks.push({
+					turn.blocks.push({
 						kind: "assistant",
 						text: event.payload.text,
 						...(reasoning === undefined ? {} : { reasoning }),
@@ -434,19 +437,15 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 			}
 			case "error": {
 				// 模型请求失败的原始错误已由输入框上方的错误条展示（含重试/切换模型入口）；
-				// 对话流里只留一句可行动的摘要，避免同一段错误出现两次。
+				// 对话流里只留一句可行动的摘要，且只保留最后一次尝试（重试成功或再次失败都会覆盖）。
 				if (event.payload.kind === "llm") {
-					ensureCurrent().blocks.push({
-						kind: "notice",
-						tone: "error",
-						text: translate(
-							runErrorHeadline({
-								message: event.payload.message,
-								...(event.payload.status === undefined ? {} : { status: event.payload.status }),
-								...(event.payload.errorType === undefined ? {} : { errorType: event.payload.errorType }),
-							}),
-						),
-					});
+					ensureCurrent().pendingLlmError = translate(
+						runErrorHeadline({
+							message: event.payload.message,
+							...(event.payload.status === undefined ? {} : { status: event.payload.status }),
+							...(event.payload.errorType === undefined ? {} : { errorType: event.payload.errorType }),
+						}),
+					);
 					break;
 				}
 				const label = event.payload.kind === "compaction" ? translate("上下文压缩失败") : translate("运行失败");
@@ -491,7 +490,12 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 
 	return turns.map((turn) => {
 		const durationMs = turnDuration(turn);
-		return { ...turn, blocks: [...turn.blocks], ...(durationMs === undefined ? {} : { durationMs }) };
+		const blocks = [...turn.blocks];
+		// 该轮最后一次尝试失败：把摘要追加到回合末尾（同轮多次失败只留最新一条）。
+		if (turn.pendingLlmError !== undefined) {
+			blocks.push({ kind: "notice", tone: "error", text: turn.pendingLlmError });
+		}
+		return { ...turn, blocks, ...(durationMs === undefined ? {} : { durationMs }) };
 	});
 }
 
@@ -592,6 +596,11 @@ interface MutableTurn {
 	readonly imageAttachments?: readonly UserInputImage[];
 	readonly blocks: Block[];
 	compacting?: boolean;
+	/**
+	 * 最近一次 LLM 失败摘要：只保留最后一次尝试——重试成功后清空，
+	 * 多次失败覆盖为一条，避免同一轮堆出多条红色提示。
+	 */
+	pendingLlmError?: string | undefined;
 	/** 事件时间戳字符串，末事件减首事件得到回合时长。 */
 	startedTs?: string;
 	endedTs?: string;

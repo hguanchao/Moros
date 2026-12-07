@@ -143,10 +143,29 @@ describe("buildTimeline 错误块始终可见", () => {
 				type: "error",
 				payload: { kind: "llm", message: "请求失败", recoverable: true },
 			},
-			{ ...response(undefined, "完成"), seq: 3, ts: "2026-11-21T16:10:02.000Z" },
 		];
 		const blocks = buildTimeline(events, emptyLive, {}).flatMap((turn) => turn.blocks);
 		expect(blocks).toContainEqual({ kind: "notice", tone: "error", text: "模型请求失败，请重试或切换模型" });
+	});
+
+	it("同一轮重试多次失败只保留一条摘要；重试成功后摘要消失", () => {
+		const failed: EventRecord = {
+			seq: 2,
+			ts: "2026-11-21T16:10:01.000Z",
+			type: "error",
+			payload: { kind: "llm", message: "请求失败", recoverable: true },
+		};
+		const twice = [userInput("2026-11-21T16:10:00.000Z"), failed, { ...failed, seq: 3 }];
+		const notices = buildTimeline(twice, emptyLive, {})
+			.flatMap((turn) => turn.blocks)
+			.filter((block) => block.kind === "notice");
+		expect(notices).toHaveLength(1);
+
+		const recovered = [...twice, { ...response(undefined, "完成"), seq: 4, ts: "2026-11-21T16:10:03.000Z" }];
+		const recoveredNotices = buildTimeline(recovered, emptyLive, {})
+			.flatMap((turn) => turn.blocks)
+			.filter((block) => block.kind === "notice");
+		expect(recoveredNotices).toHaveLength(0);
 	});
 
 	it("llm 错误摘要按上游状态码分类", () => {
