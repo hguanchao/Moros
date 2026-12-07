@@ -1047,6 +1047,73 @@ describe("DesktopHost historical message replacement", () => {
 	});
 });
 
+describe("DesktopHost run error bar and retry", () => {
+	it("模型请求失败推送带动作分类的错误条，运行状态回到 error", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		await host.initialize();
+		const context = await host.createSession({ target: { kind: "tasks" } });
+		const sessionId = context.session.meta.id;
+		const run = vi.spyOn(Core.prototype, "runSession").mockResolvedValue({
+			messages: [],
+			turns: 0,
+			paused: false,
+			error: "HTTP 429 rate limit exceeded",
+		});
+		await host.send({ sessionId, text: "hello" });
+		await vi.waitFor(() =>
+			expect(messages).toContainEqual(
+				expect.objectContaining({
+					type: "run",
+					sessionId,
+					state: "error",
+					error: "HTTP 429 rate limit exceeded",
+					errorActions: { retry: true, switchModel: true },
+				}),
+			),
+		);
+		await vi.waitFor(() => expect(host.liveState(sessionId).live.running).toBe(false));
+		expect(run).toHaveBeenCalledTimes(1);
+	});
+
+	it("输入落盘前的抛错不给重试入口：重试无法补回原消息", async () => {
+		const input = await fixture();
+		const { host, messages } = await openHost(input);
+		await host.initialize();
+		const context = await host.createSession({ target: { kind: "tasks" } });
+		const sessionId = context.session.meta.id;
+		vi.spyOn(Core.prototype, "runSession").mockRejectedValue(new Error("model missing/model is not available"));
+		await host.send({ sessionId, text: "hello" });
+		await vi.waitFor(() =>
+			expect(messages).toContainEqual(
+				expect.objectContaining({
+					type: "run",
+					sessionId,
+					state: "error",
+					errorActions: { retry: false, switchModel: false },
+				}),
+			),
+		);
+	});
+
+	it("重试不追加 user.input：以空文本恢复上下文重发", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		const { taskRoot } = await host.initialize();
+		const session = await savedSession(input.core, taskRoot, "hello");
+		const sessionId = session.meta.id;
+		await host.activateSession(sessionId);
+		const run = vi.spyOn(Core.prototype, "runSession").mockResolvedValue(RUN_RESULT);
+		await host.retry();
+		await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+		expect(run.mock.calls[0]?.[0].meta.id).toBe(sessionId);
+		expect(run.mock.calls[0]?.[1]).toBe("");
+		await vi.waitFor(() => expect(host.liveState(sessionId).live.running).toBe(false));
+		const page = await host.eventsPage(sessionId);
+		expect(page.events.filter((event) => event.type === "user.input")).toHaveLength(1);
+	});
+});
+
 describe("DesktopHost running drafts and prepared images", () => {
 	it("跨根准备不再阻塞运行；picker 不打断运行，同根新会话不会被误清理", async () => {
 		const input = await fixture();

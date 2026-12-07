@@ -14,6 +14,36 @@
 	gap: 8px;
 }
 
+/* 输入框上方的警告/错误消息条：错误条右侧放重试、切换模型等下一步操作。 */
+.notice-bar {
+	display: flex;
+	flex-direction: column;
+	flex: none;
+	gap: 6px;
+}
+
+.notice-bar .inline-notice {
+	margin: 0;
+}
+
+/* 错误原文可能很长：最多两行，避免把输入框挤出视口。 */
+.notice-bar-text {
+	flex: 1;
+	min-width: 0;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	word-break: break-word;
+}
+
+.notice-bar-actions {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+}
+
 /* 输入框上方胶囊的统一锚点：自身不占空间，胶囊浮在其上方。
    待办与子任务胶囊共用，纵向堆叠、整体水平居中。 */
 .composer-capsules {

@@ -16,6 +16,7 @@ export const EN: Readonly<Record<string, string>> = {
 	复制: "Copy",
 	已复制: "Copied",
 	重试: "Retry",
+	切换模型: "Switch model",
 	刷新: "Refresh",
 	加载更多: "Load more",
 	加载更早的对话: "Load earlier messages",

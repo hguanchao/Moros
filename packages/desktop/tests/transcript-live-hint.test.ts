@@ -57,7 +57,6 @@ function render(
 		createElement(Transcript, {
 			turns,
 			sessionId: "s1",
-			inlineNotices: [],
 			planning: props.planning === true,
 			running: true,
 			approvalPending: props.approvalPending === true,

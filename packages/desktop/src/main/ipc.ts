@@ -317,6 +317,7 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		}),
 	);
 	handle(IPC.chatAbort, getWindow, z.tuple([]), () => host.abort());
+	handle(IPC.chatRetry, getWindow, z.tuple([]), () => host.retry());
 	handle(IPC.chatPause, getWindow, z.tuple([]), () => host.pause());
 	handle(IPC.chatResume, getWindow, z.tuple([]), () => host.resume());
 	handle(IPC.chatLive, getWindow, z.tuple([z.string().min(1).max(200).optional()]), ([sessionId]) =>

@@ -406,13 +406,7 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	font-size: var(--text-small);
 }
 
-/* 会话级警告/错误：显示在对话流顶部，与回合内容留出间距 */
-.inline-notices {
-	display: flex;
-	flex-direction: column;
-	margin-bottom: 12px;
-}
-
+/* 会话级警告/错误已迁移到输入框上方的 .notice-bar（见 composer.css）。 */
 .user-message {
 	position: relative;
 	display: flex;

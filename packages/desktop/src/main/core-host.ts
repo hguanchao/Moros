@@ -89,6 +89,7 @@ import {
 	type WorkspaceTrustView,
 } from "../shared/contract.ts";
 import { describeUserError } from "../shared/errors.ts";
+import { classifyRunError, type RunErrorActions } from "../shared/run-error.ts";
 import { checkoutGitBranch, listGitBranches } from "./_git.ts";
 import {
 	DesktopWorkspaceError,
@@ -119,6 +120,8 @@ interface QueuedEntry {
 	readonly text: string;
 	readonly images: readonly QueuedAttachment[];
 	readonly state: "queued" | "sending";
+	/** 重试条目：不落 user.input，上下文已在事件流里，失败后仍可继续重试。 */
+	readonly retry?: true;
 }
 
 interface ReplacementCommit {
@@ -963,6 +966,38 @@ export class DesktopHost {
 
 	async send(input: ChatSendInput): Promise<ChatSendResult> {
 		return this.#withWorkspace(() => this.#send(input));
+	}
+
+	/**
+	 * 重试最近一次失败的运行：不追加用户输入，由事件流恢复上下文后重新请求模型。
+	 * 错误条上的「重试」走这里；与发送一样受会话状态与信任校验约束。
+	 */
+	retry(): Promise<void> {
+		return this.#withWorkspace(async () => {
+			const session = this.#requireCurrent();
+			const sessionId = session.meta.id;
+			if (this.#hasPendingWork(sessionId)) throw new Error("Session is running or has queued messages");
+			if (this.#reviewing) throw new Error("A review is running; wait for it to finish");
+			if (this.#readOnlyIds.has(sessionId)) throw new Error("Session is read-only: it is open in another window");
+			const trust = await this.#readTrust();
+			if (trust.required && trust.decision === null) {
+				throw new Error("Workspace trust is required before sending a message");
+			}
+			// 空文本 entry：AgentLoop 不落 user.input，直接恢复上下文重发请求。
+			await this.#startRun({ id: randomUUID(), sessionId, text: "", images: [], state: "queued", retry: true });
+		});
+	}
+
+	/** 运行以 error 收尾：推送错误条消息与可执行动作（重试/切换模型按类型显隐）。 */
+	#pushRunError(sessionId: string, runId: string, error: unknown, actions: RunErrorActions): void {
+		this.#push({
+			type: "run",
+			sessionId,
+			runId,
+			state: "error",
+			error: describeUserError(error, this.#errorLocale()),
+			errorActions: actions,
+		});
 	}
 
 	replaceUserMessage(input: ChatReplaceUserMessageInput): Promise<void> {
@@ -2155,7 +2190,7 @@ export class DesktopHost {
 		let outcome: "ok" | "aborted" | "error" | "rejected" = "ok";
 		let committed = false;
 		try {
-			await core.runSession(session, entry.text, {
+			const result = await core.runSession(session, entry.text, {
 				signal: controller.signal,
 				...(isTaskSession ? { internalWorkspace: true } : {}),
 				...(entry.images.length > 0 ? { images: entry.images.map(({ image }) => image) } : {}),
@@ -2219,6 +2254,12 @@ export class DesktopHost {
 				},
 			});
 			if (replacement !== undefined && !committed) throw new Error("The edited message was not saved");
+			// LLM 请求失败由 AgentLoop 写入 error 事件并随 LoopResult 返回，不抛异常：
+			// 这里补齐运行状态与错误条，前端才能显示重试/切换模型入口。
+			if (result.error !== undefined) {
+				outcome = "error";
+				this.#pushRunError(sessionId, runId, result.error, classifyRunError(result.error));
+			}
 		} catch (error) {
 			const aborted = controller.signal.aborted || isAbortError(error);
 			if (replacement !== undefined && !committed) {
@@ -2229,13 +2270,11 @@ export class DesktopHost {
 				outcome = "aborted";
 			} else {
 				outcome = "error";
-				// run 错误由 state 的 run 分支写入对话内联提示，不再弹浮动提示。
-				this.#push({
-					type: "run",
-					sessionId,
-					runId,
-					state: "error",
-					error: describeUserError(error, this.#errorLocale()),
+				// 抛出的错误多发生在 user.input 落盘前（配置/模型/租约），重试无法补回
+				// 原消息，只保留关闭入口；重试条目或已替换落盘的运行上下文都在事件流里，可以重试。
+				this.#pushRunError(sessionId, runId, error, {
+					retry: entry.retry === true || committed,
+					switchModel: false,
 				});
 			}
 		} finally {

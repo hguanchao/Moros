@@ -55,7 +55,7 @@ import { MessageActions } from "./MessageActions.tsx";
 import { TodoCard } from "./TodoCard.tsx";
 import { SubagentGroupView } from "./SubagentGroupView.tsx";
 import { TurnChangesCard } from "./TurnChangesCard.tsx";
-import type { InlineNotice, SubagentProgressView } from "../store/state.tsx";
+import type { SubagentProgressView } from "../store/state.tsx";
 import { t as tr, useI18n, type Translate } from "../i18n/index.tsx";
 
 export interface ToolBlock {
@@ -597,8 +597,6 @@ export interface TranscriptProps {
 	readonly turns: readonly TurnView[];
 	/** 当前会话 id，用于按需读取历史图片附件。 */
 	readonly sessionId?: string;
-	/** 会话级警告/错误，直接显示在对话流顶部。 */
-	readonly inlineNotices: readonly InlineNotice[];
 	readonly planning: boolean;
 	readonly running: boolean;
 	/** 当前会话是否有待处理的审批卡：运行状态行据此显示「等待批准」而不是「正在调用工具」。 */
@@ -698,7 +696,6 @@ const Turn = memo(function Turn({
 export function Transcript({
 	turns,
 	sessionId,
-	inlineNotices,
 	planning,
 	running,
 	approvalPending = false,
@@ -711,28 +708,15 @@ export function Transcript({
 	onEditUserMessage,
 	canEditUserMessage = true,
 }: TranscriptProps): JSX.Element {
-	const noticeBlocks =
-		inlineNotices.length === 0 ? null : (
-			<div className="inline-notices">
-				{inlineNotices.map((notice, index) => (
-					<div className={`inline-notice notice-${notice.tone}`} key={`inline-${index}`}>
-						<CircleAlertIcon size={13} />
-						<span>{notice.text}</span>
-					</div>
-				))}
-			</div>
-		);
 	if (turns.length === 0) {
 		return (
 			<div className="chat-empty">
-				{noticeBlocks}
 				<EmptyBrand />
 			</div>
 		);
 	}
 	return (
 		<div className="turns">
-			{noticeBlocks}
 			{turns.map((turn, index) => {
 				const active = running && index === turns.length - 1;
 				return (

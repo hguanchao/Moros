@@ -57,6 +57,7 @@ const bridge: DesktopBridge = {
 	chatSend: (input) => invoke(IPC.chatSend, input),
 	chatReplaceUserMessage: (input) => invoke(IPC.chatReplaceUserMessage, input),
 	chatAbort: () => invoke(IPC.chatAbort),
+	chatRetry: () => invoke(IPC.chatRetry),
 	chatPause: () => invoke(IPC.chatPause),
 	chatResume: () => invoke(IPC.chatResume),
 	chatLive: (sessionId) => invoke(IPC.chatLive, sessionId),

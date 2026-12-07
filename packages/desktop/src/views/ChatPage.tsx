@@ -15,6 +15,7 @@ import type { EventRecord } from "@moros/core/events/schema.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { Composer } from "../components/Composer.tsx";
 import { EmptyBrand } from "../components/EmptyBrand.tsx";
+import { NoticeBar } from "../components/NoticeBar.tsx";
 import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
 import { displayPath, fileName } from "../utils/format.ts";
 import { approvalReasonText, displaySessionTitle, riskText } from "../utils/labels.ts";
@@ -135,6 +136,7 @@ export function ChatPage(): JSX.Element {
 	const live = current === undefined ? undefined : (state.live[current.meta.id] ?? current.live);
 	const subagents = current === undefined ? {} : (state.subagents[current.meta.id] ?? {});
 	const inlineNotices = current === undefined ? [] : (state.inlineNotices[current.meta.id] ?? []);
+	const runError = current === undefined ? undefined : state.runErrors[current.meta.id];
 	// 工作步骤展示设置来自全局 ui 配置；缺省值由 Transcript 的 DEFAULT_WORK_STEPS 兜底。
 	// 必须 memo：对象每次新建会让 memo 化的回合在无关重渲染时全部失效。
 	const uiConfig = state.settings?.config.ui;
@@ -189,6 +191,22 @@ export function ChatPage(): JSX.Element {
 		void call(window.moros.messageFeedback(current.meta.id, seq, rating)).catch((error: unknown) =>
 			console.error(errorMessage(error)),
 		);
+	});
+	/** 错误条重试：不追加用户输入，由主进程恢复上下文重发请求。 */
+	const handleRetryRun = useStableCallback((): void => {
+		if (current === undefined) return;
+		const sessionId = current.meta.id;
+		void call(window.moros.chatRetry()).catch((error: unknown) => {
+			dispatch({ type: "inline-notice", sessionId, tone: "error", text: errorMessage(error) });
+		});
+	});
+	const handleDismissRunError = useStableCallback((): void => {
+		if (current === undefined) return;
+		dispatch({ type: "run-error-dismiss", sessionId: current.meta.id });
+	});
+	/** 复用输入栏的模型菜单：错误条不维护第二份模型选择状态。 */
+	const handleSwitchModel = useStableCallback((): void => {
+		document.querySelector<HTMLButtonElement>(".composer .model-picker .dropdown-trigger")?.click();
 	});
 	const exitingApprovals = useExitingItems(state.approvals, approvalKey);
 	const approvalSlots = [
@@ -473,6 +491,14 @@ export function ChatPage(): JSX.Element {
 			{questionSlots.map((slot) => (
 				<QuestionSlot key={slot.card.id} card={slot.card} leaving={slot.leaving} />
 			))}
+			{/* 警告/错误消息条固定贴在输入框上方：运行失败的下一步操作就在视线焦点处。 */}
+			<NoticeBar
+				error={runError}
+				notices={inlineNotices}
+				onRetry={handleRetryRun}
+				onSwitchModel={handleSwitchModel}
+				onDismissError={handleDismissRunError}
+			/>
 			{/* 输入框常驻：卡片绝对定位覆盖其上，出现/消失都不影响输入框存在。 */}
 			<Composer key={state.draftGeneration} />
 			{state.review !== undefined ? <ReviewModal /> : null}
@@ -593,7 +619,6 @@ export function ChatPage(): JSX.Element {
 										<Transcript
 											turns={visibleTurns}
 											sessionId={current.meta.id}
-											inlineNotices={inlineNotices}
 											planning={current.plan === true}
 											running={current.running === true}
 											approvalPending={state.approvals.some((card) => card.sessionId === current.meta.id)}

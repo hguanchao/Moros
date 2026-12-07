@@ -23,6 +23,7 @@ import type { SessionMeta } from "@moros/core/session/session-manager.ts";
 import type { SessionExportResult } from "@moros/core/session/session-export.ts";
 import type { SkillSummary } from "@moros/core/skills.ts";
 import type { WorkspaceEntry, ReadTextFileResult } from "@moros/core/workspace/files.ts";
+import type { RunErrorActions } from "./run-error.ts";
 
 /** 主进程推送统一走这一个 channel；消息按 type 判别。 */
 export const PUSH_CHANNEL = "moros:push";
@@ -76,6 +77,7 @@ export const IPC = {
 	chatSend: "moros:chat-send",
 	chatReplaceUserMessage: "moros:chat-replace-user-message",
 	chatAbort: "moros:chat-abort",
+	chatRetry: "moros:chat-retry",
 	chatPause: "moros:chat-pause",
 	chatResume: "moros:chat-resume",
 	chatLive: "moros:chat-live",
@@ -554,6 +556,8 @@ export type PushMessage =
 			readonly runId: string;
 			readonly state: "running" | "paused" | "idle" | "error";
 			readonly error?: string;
+			/** 按错误类型给出的可行动作；仅 error 状态携带。 */
+			readonly errorActions?: RunErrorActions;
 	  }
 	| { readonly type: "approval"; readonly card: ApprovalCard }
 	| { readonly type: "approval-cleared"; readonly id: string }
@@ -671,6 +675,8 @@ export interface DesktopBridge {
 	/** 原位置替换历史消息；替换事件落盘后返回，不等待新回复。 */
 	chatReplaceUserMessage(input: ChatReplaceUserMessageInput): Promise<RpcResult<void>>;
 	chatAbort(): Promise<RpcResult<void>>;
+	/** 重发当前上下文，不追加新的用户输入。 */
+	chatRetry(): Promise<RpcResult<void>>;
 	chatPause(): Promise<RpcResult<void>>;
 	chatResume(): Promise<RpcResult<void>>;
 	chatLive(sessionId?: string): Promise<RpcResult<ChatLiveResult>>;

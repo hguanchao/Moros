@@ -41,10 +41,19 @@ export type HistoryEntry = { readonly type: "new-task" } | { readonly type: "ses
 export type ThemeChoice = "auto" | "light" | "dark";
 export type ResolvedTheme = "light" | "dark";
 
-/** 会话级内联提示：警告/错误直接显示在对应会话的对话流顶部。 */
+/** 会话级内联提示：警告直接显示在对应会话的输入框上方。 */
 export interface InlineNotice {
 	readonly tone: "warn" | "error";
 	readonly text: string;
+}
+
+/** 输入框上方的运行错误条：实时态，下一次运行开始、用户关闭或重试后消失。 */
+export interface RunError {
+	readonly text: string;
+	/** 展示重试按钮（瞬时错误）。 */
+	readonly retry: boolean;
+	/** 展示切换模型按钮（与模型绑定的错误）。 */
+	readonly switchModel: boolean;
 }
 
 /** 单条会话最多保留的内联提示条数，避免长期积累拖慢渲染。 */
@@ -120,6 +129,8 @@ export interface AppState {
 	readonly approvals: readonly ApprovalCard[];
 	readonly questions: readonly QuestionCard[];
 	readonly inlineNotices: Readonly<Record<string, readonly InlineNotice[]>>;
+	/** 每个会话最近一次运行失败的错误条；运行开始或关闭后清除。 */
+	readonly runErrors: Readonly<Record<string, RunError | undefined>>;
 	readonly runStates: Readonly<Record<string, "running" | "paused" | "idle" | "error">>;
 	readonly settings: SettingsSnapshot | undefined;
 	/** 进入设置页时待定位的分组 key；由 SettingsApp 消费后清空。 */
@@ -231,6 +242,7 @@ export type Action =
 			readonly tone: InlineNotice["tone"];
 			readonly text: string;
 	  }
+	| { readonly type: "run-error-dismiss"; readonly sessionId: string }
 	| { readonly type: "clear-review" }
 	| { readonly type: "error"; readonly message: string };
 
@@ -276,6 +288,7 @@ export const initialState: AppState = {
 	approvals: [],
 	questions: [],
 	inlineNotices: {},
+	runErrors: {},
 	runStates: {},
 	models: { providers: [] },
 	theme: "auto",
@@ -674,6 +687,8 @@ export function reducer(state: AppState, action: Action): AppState {
 				...state,
 				inlineNotices: appendInlineNotice(state.inlineNotices, action.sessionId, action.tone, action.text),
 			};
+		case "run-error-dismiss":
+			return { ...state, runErrors: withoutKey(state.runErrors, action.sessionId) };
 		case "clear-review":
 			return { ...state, review: undefined };
 		case "error":
@@ -729,6 +744,7 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 					? {}
 					: {
 							inlineNotices: { ...state.inlineNotices, [sessionId]: [] },
+							runErrors: withoutKey(state.runErrors, sessionId),
 							subagents: { ...state.subagents, [sessionId]: {} },
 						}),
 				...(nextLive === undefined ? {} : { live: { ...state.live, [sessionId]: nextLive } }),
@@ -800,6 +816,20 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 				...state,
 				runStates: { ...state.runStates, [message.sessionId]: message.state },
 				live: { ...state.live, [message.sessionId]: nextLive },
+				// 新一轮开始即清除旧错误条；运行失败时写入带动作分类的新条目。
+				runErrors:
+					message.state === "running"
+						? withoutKey(state.runErrors, message.sessionId)
+						: message.state === "error" && message.error !== undefined
+							? {
+									...state.runErrors,
+									[message.sessionId]: {
+										text: message.error,
+										retry: message.errorActions?.retry ?? false,
+										switchModel: message.errorActions?.switchModel ?? false,
+									},
+								}
+							: state.runErrors,
 				...(state.current?.meta.id === message.sessionId
 					? {
 							current: {
@@ -808,9 +838,6 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 								live: nextLive,
 							},
 						}
-					: {}),
-				...(message.state === "error" && message.error !== undefined
-					? { inlineNotices: appendInlineNotice(state.inlineNotices, message.sessionId, "error", message.error) }
 					: {}),
 			};
 		}
@@ -855,6 +882,7 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 				queue: withoutKey(state.queue, sessionId),
 				subagents: withoutKey(state.subagents, sessionId),
 				inlineNotices: withoutKey(state.inlineNotices, sessionId),
+				runErrors: withoutKey(state.runErrors, sessionId),
 				runStates: withoutKey(state.runStates, sessionId),
 				approvals: state.approvals.filter((card) => card.sessionId !== sessionId),
 				questions: state.questions.filter((card) => card.sessionId !== sessionId),
