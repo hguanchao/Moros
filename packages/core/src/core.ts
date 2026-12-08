@@ -1901,20 +1901,38 @@ export class Core {
 	 * 写回前复查 auto-titleable，与用户手动改名做 CAS。
 	 */
 	#scheduleDerivedTitle(session: Session, text: string): void {
-		const sessionId = session.meta.id;
-		if (this.#disposed || this.#titleTasks.has(sessionId)) return;
-		const task = (async () => {
-			if (this.#disposed || !(await this.#sessions.isAutoTitleable(session))) return;
+		this.#scheduleTitleTask(session, "Session title derivation failed", async () => {
+			if (!(await this.#sessions.isAutoTitleable(session))) return;
 			const title = resolveSessionTitle(DEFAULT_SESSION_TITLE, text);
 			if (this.#disposed) return;
 			await this.#withSessionLease(session, async () => {
 				if (!(await this.#sessions.isAutoTitleable(session))) return;
 				await this.#sessions.rename(session, title);
 			});
+		});
+	}
+
+	/**
+	 * 串行调度一次会话标题任务（fire-and-forget）。
+	 *
+	 * 同一会话同时只跑一个标题任务：前任还在飞时排队等它 settle，而不是直接丢弃。旧实现
+	 * 直接丢弃，一旦上一次生成失败、用户紧接着发下一条消息，重试也会被这个窗口吞掉，
+	 * 标题要再等一回合才可能生成。排队后仍由 `attempt` 内部的 `isAutoTitleable` 复查
+	 * 决定是否真写回，所以不会覆盖用户已手动命名的会话。
+	 */
+	#scheduleTitleTask(session: Session, failureLabel: string, attempt: () => Promise<void>): void {
+		const sessionId = session.meta.id;
+		const previous = this.#titleTasks.get(sessionId);
+		const task = (async () => {
+			// 前任任务已结束但 finally 可能还没清掉条目，等它 settle 再判断能否接管。
+			if (previous !== undefined) await previous.catch(() => undefined);
+			if (this.#disposed) return;
+			await attempt();
 		})()
 			.catch((error: unknown) => {
+				// 生成器内部错误已走 onWarning；这里兜底的是租约忙（跨进程）等周边错误
 				const message = error instanceof Error ? error.message : String(error);
-				this.#options.onWarning?.(`Session title derivation failed: ${message}`);
+				this.#options.onWarning?.(`${failureLabel}: ${message}`);
 			})
 			.finally(() => {
 				if (this.#titleTasks.get(sessionId) === task) this.#titleTasks.delete(sessionId);
@@ -1927,8 +1945,8 @@ export class Core {
 	 *
 	 * 仅当会话仍无显式命名（`isAutoTitleable`）时接管；生成与写回全部后台完成，
 	 * 失败只经 onWarning 留诊断痕迹，绝不影响主回合。写回前在租约内复查接管条件——
-	 * 用户在生成期间手动改名则放弃写入，等价于对改名竞态的 CAS。在飞按会话去重；
-	 * 任务 settle 后移除条目，会话仍未命名时下回合自然重试。
+	 * 用户在生成期间手动改名则放弃写入，等价于对改名竞态的 CAS。
+	 * 在飞任务按会话串行（见 `#scheduleTitleTask`），失败后下回合自然重试。
 	 */
 	#scheduleTitleGeneration(
 		session: Session,
@@ -1936,14 +1954,12 @@ export class Core {
 		request: Omit<ModelRequest, "messages">,
 		text: string,
 	): void {
-		const sessionId = session.meta.id;
-		if (this.#disposed || this.#titleTasks.has(sessionId)) return;
 		const generateTitle = createTitleGenerator({
 			llm,
 			request,
 			...(this.#options.onWarning === undefined ? {} : { onWarning: this.#options.onWarning }),
 		});
-		const task = (async () => {
+		this.#scheduleTitleTask(session, "Session title generation failed", async () => {
 			if (!(await this.#sessions.isAutoTitleable(session))) return;
 			const title = await generateTitle(text);
 			// dispose 已释放全部租约后才恢复的后台任务不能再取租约，否则会留下无人释放的锁。
@@ -1952,16 +1968,7 @@ export class Core {
 				if (!(await this.#sessions.isAutoTitleable(session))) return;
 				await this.#sessions.rename(session, title);
 			});
-		})()
-			.catch((error) => {
-				// 生成器内部错误已走 onWarning；这里兜底的是租约忙（跨进程）等周边错误
-				const message = error instanceof Error ? error.message : String(error);
-				this.#options.onWarning?.(`Session title generation failed: ${message}`);
-			})
-			.finally(() => {
-				if (this.#titleTasks.get(sessionId) === task) this.#titleTasks.delete(sessionId);
-			});
-		this.#titleTasks.set(sessionId, task);
+		});
 	}
 
 	/**
