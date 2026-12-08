@@ -1,5 +1,4 @@
 import { watch, type FSWatcher } from "node:fs";
-import { relative } from "node:path";
 
 import { IGNORED_DIRECTORIES, toPosixPath } from "./files.ts";
 
@@ -83,9 +82,4 @@ export function watchWorkspace(
 /** 路径任一分段命中忽略集即忽略。 */
 function isIgnored(posixPath: string): boolean {
 	return posixPath.split("/").some((segment) => IGNORED_DIRECTORIES.has(segment));
-}
-
-/** 把监听回调返回的绝对路径转成项目相对路径，供需要绝对路径的调用方复用。 */
-export function relativeToWorkspace(projectRoot: string, absolutePath: string): string {
-	return toPosixPath(relative(projectRoot, absolutePath));
 }

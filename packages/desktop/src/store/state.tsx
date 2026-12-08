@@ -1156,10 +1156,6 @@ function mergeEvents(existing: readonly EventRecord[], incoming: readonly EventR
 	return [...bySeq.values()].sort((left, right) => left.seq - right.seq);
 }
 
-export function trustOf(project: ProjectSnapshot | undefined): WorkspaceTrustView | undefined {
-	return project?.trust;
-}
-
 interface AppContextValue {
 	readonly state: AppState;
 	readonly dispatch: Dispatch<Action>;
