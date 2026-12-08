@@ -271,15 +271,6 @@ export interface SubagentProgress {
 	readonly elapsedMs: number;
 }
 
-/** task 工具回传给界面的结构化统计；随 tool.result 事件进入主会话事件流。 */
-export interface SubagentRunStats {
-	readonly steps: number;
-	readonly totalTokens: number;
-	readonly durationMs: number;
-	/** 子代理请求步数上限；达到时子代理被暂停而非自然结束。 */
-	readonly paused: boolean;
-}
-
 const SessionImageInputSchema = z
 	.object({
 		mediaType: z.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]),
@@ -2005,16 +1996,21 @@ export class Core {
 		};
 		await parent.append({ type: "subagent.started", payload: { toolCallId, task: task.slice(0, 2_000) } }).catch(warn);
 		const signal = context.signal;
+		// 进度按增量累加：每 500ms 全量扫一遍事件流会让长跑子代理的 CPU 随步数线性增长。
+		const progress = { steps: 0, totalTokens: 0 };
+		const unsubscribeProgress = session.events.subscribe((event) => {
+			if (event.type !== "llm.response") return;
+			progress.steps += 1;
+			progress.totalTokens += event.payload.usage.inputTokens + event.payload.usage.outputTokens;
+		});
 		let progressTimer: NodeJS.Timeout | undefined;
 		if (runOptions.onSubagent !== undefined) {
 			progressTimer = setInterval(() => {
-				void this.#subagentStats(session, Date.now() - startedAt).then((stats) => {
-					runOptions.onSubagent?.({
-						toolCallId,
-						steps: stats.steps,
-						totalTokens: stats.totalTokens,
-						elapsedMs: Date.now() - startedAt,
-					});
+				runOptions.onSubagent?.({
+					toolCallId,
+					steps: progress.steps,
+					totalTokens: progress.totalTokens,
+					elapsedMs: Date.now() - startedAt,
 				});
 			}, 500);
 			progressTimer.unref();
@@ -2026,7 +2022,12 @@ export class Core {
 				...(signal ? { signal } : {}),
 			});
 			const finalText = lastAssistantText(result.messages);
-			const stats = await this.#subagentStats(session, Date.now() - startedAt, result.paused);
+			const stats = {
+				steps: progress.steps,
+				totalTokens: progress.totalTokens,
+				durationMs: Date.now() - startedAt,
+				paused: result.paused === true,
+			};
 			// abort 的语义由外层回合统一描述；模型失败要让主模型知道任务没有完成。
 			const aborted = signal?.aborted ?? false;
 			const failed = result.error !== undefined;
@@ -2075,31 +2076,11 @@ export class Core {
 			return { content: `Subagent failed: ${message}`, isError: true };
 		} finally {
 			if (progressTimer) clearInterval(progressTimer);
+			unsubscribeProgress();
 			// 子会话只留审计痕迹：结果已经回传主对话，事件流不再有消费方
 			this.#sessionApprovedScopes.delete(session.meta.id);
 			await this.#sessions.delete(session.meta.id).catch(() => undefined);
 		}
-	}
-
-	/** 汇总子会话事件流里的请求步数与 token 用量；事件读不出来时按 0 处理。 */
-	async #subagentStats(session: Session, durationMs: number, paused = false): Promise<SubagentRunStats> {
-		let steps = 0;
-		let totalTokens = 0;
-		try {
-			for (const event of await session.events.read()) {
-				if (event.type !== "llm.response") continue;
-				steps += 1;
-				const usage = event.payload.usage;
-				if (typeof usage === "object" && usage !== null) {
-					const input = typeof usage.inputTokens === "number" ? usage.inputTokens : 0;
-					const output = typeof usage.outputTokens === "number" ? usage.outputTokens : 0;
-					totalTokens += input + output;
-				}
-			}
-		} catch {
-			// 审计失败不阻断结果回传
-		}
-		return { steps, totalTokens, durationMs, paused };
 	}
 
 	/** 在当前模型或工具步骤结束后暂停指定会话。 */
@@ -2323,7 +2304,7 @@ export class Core {
 	 * @returns 可直接交给页脚显示的指标；无用量事件时各项为 0。
 	 */
 	async getSessionMetrics(session: Session): Promise<SessionMetrics> {
-		const events = await session.events.read();
+		const events = await session.events.snapshot();
 		let inputTokens = 0;
 		let outputTokens = 0;
 		let cacheReadTokens = 0;

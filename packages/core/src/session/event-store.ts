@@ -137,6 +137,17 @@ export class EventStore {
 		return () => this.#listeners.delete(listener);
 	}
 
+	/**
+	 * 只读快照：不拷贝，直接给出内部序列，供一次性聚合（用量、审计、导出）使用。
+	 *
+	 * 与 `read()` 的区别只在拷贝：`read()` 每次都 `filter` 出一份新数组，聚合类调用因此
+	 * 多付一次全量拷贝。这里返回的数组会随追加增长，不要长期持有后当作稳定快照遍历。
+	 */
+	async snapshot(): Promise<readonly EventRecord[]> {
+		await this.load();
+		return this.#events;
+	}
+
 	async read(options: { fromSeq?: number; toSeq?: number } = {}): Promise<readonly EventRecord[]> {
 		await this.load();
 		return this.#events.filter(
@@ -174,8 +185,9 @@ export class EventStore {
 	async readPage(options: { beforeSeq?: number; limit?: number } = {}): Promise<readonly EventRecord[]> {
 		await this.load();
 		const limit = Math.min(Math.max(options.limit ?? 200, 1), 500);
-		const end = options.beforeSeq ?? this.lastSeq + 1;
-		const eligible = this.#events.filter((event) => event.seq < end);
-		return eligible.slice(Math.max(0, eligible.length - limit));
+		// seq 从 1 起连续（load 时已校验），因此 seq 与下标一一对应：直接按下标截取，
+		// 不必先 filter 出一份全量拷贝。
+		const endIndex = Math.min(this.#events.length, Math.max(0, (options.beforeSeq ?? this.lastSeq + 1) - 1));
+		return this.#events.slice(Math.max(0, endIndex - limit), endIndex);
 	}
 }
