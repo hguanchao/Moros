@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { access, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 import type { AppConfig } from "./config/schema.ts";
@@ -22,15 +22,27 @@ export interface WorkspaceTrustResources {
 	readonly agentsFile?: string;
 }
 
+/** 只看存在性，不读内容；走异步 access，避免每回合在事件循环上做同步 stat。 */
+async function exists(path: string): Promise<boolean> {
+	try {
+		await access(path);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /** 列出项目的信任需求资源（只看存在性，不读内容）。 */
-export function workspaceTrustResources(projectRoot: string): WorkspaceTrustResources {
+export async function workspaceTrustResources(projectRoot: string): Promise<WorkspaceTrustResources> {
 	const configDir = join(resolve(projectRoot), ".moros");
 	const projectConfig = join(configDir, "project.toml");
 	const skillsDirectory = join(configDir, "skills");
 	const agentsFile = join(resolve(projectRoot), "AGENTS.md");
-	const hasConfig = existsSync(projectConfig);
-	const hasSkills = existsSync(skillsDirectory);
-	const hasAgents = existsSync(agentsFile);
+	const [hasConfig, hasSkills, hasAgents] = await Promise.all([
+		exists(projectConfig),
+		exists(skillsDirectory),
+		exists(agentsFile),
+	]);
 	return {
 		...(hasConfig ? { projectConfig } : {}),
 		...(hasSkills ? { skillsDirectory } : {}),
@@ -39,8 +51,8 @@ export function workspaceTrustResources(projectRoot: string): WorkspaceTrustReso
 }
 
 /** 是否需要信任才加载项目层：存在 project.toml、skills 目录或 AGENTS.md（工作区指令，ADR-16）。 */
-export function requiresWorkspaceTrust(projectRoot: string): boolean {
-	const resources = workspaceTrustResources(projectRoot);
+export async function requiresWorkspaceTrust(projectRoot: string): Promise<boolean> {
+	const resources = await workspaceTrustResources(projectRoot);
 	return (
 		resources.projectConfig !== undefined ||
 		resources.skillsDirectory !== undefined ||
@@ -76,30 +88,31 @@ export function storedTrustDecision(config: AppConfig, projectRoot: string): boo
  * @param sessionTrusted 本进程内的一次性信任路径集合（已归一化）。
  * @returns true 已信任；false 已拒绝；null 尚未决定（端侧应询问）。
  */
-export function resolveWorkspaceTrust(
+export async function resolveWorkspaceTrust(
 	config: AppConfig,
 	projectRoot: string,
 	sessionTrusted?: ReadonlySet<string>,
-): boolean | null {
+): Promise<boolean | null> {
 	if (sessionTrusted?.has(normalizeProjectRoot(projectRoot))) return true;
 	const stored = storedTrustDecision(config, projectRoot);
 	if (stored !== undefined) return stored;
-	if (!requiresWorkspaceTrust(projectRoot)) return true;
+	if (!(await requiresWorkspaceTrust(projectRoot))) return true;
 	return null;
 }
 
 /** 信任页要展示的 SKILL.md 清单：项目 skills 目录下含 SKILL.md 的技能（不递归进技能内部）。 */
-export function trustPromptSkillFiles(skillsDirectory: string): readonly string[] {
+export async function trustPromptSkillFiles(skillsDirectory: string): Promise<readonly string[]> {
 	let entries: string[];
 	try {
-		entries = readdirSync(skillsDirectory);
+		entries = await readdir(skillsDirectory);
 	} catch {
 		return [];
 	}
-	const files: string[] = [];
-	for (const entry of entries) {
-		const skillFile = join(skillsDirectory, entry, "SKILL.md");
-		if (existsSync(skillFile)) files.push(skillFile);
-	}
-	return files.sort();
+	const checks = await Promise.all(
+		entries.map(async (entry) => {
+			const skillFile = join(skillsDirectory, entry, "SKILL.md");
+			return (await exists(skillFile)) ? skillFile : undefined;
+		}),
+	);
+	return checks.filter((file): file is string => file !== undefined).sort();
 }

@@ -2492,15 +2492,17 @@ export class Core {
 		readonly skillDirectories: readonly string[];
 	}> {
 		const global = await this.#getConfig("");
-		const resources = workspaceTrustResources(projectRoot);
+		const resources = await workspaceTrustResources(projectRoot);
+		const skillFiles =
+			resources.skillsDirectory === undefined ? [] : await trustPromptSkillFiles(resources.skillsDirectory);
 		const files = [
 			...(resources.projectConfig === undefined ? [] : [resources.projectConfig]),
 			...(resources.agentsFile === undefined ? [] : [resources.agentsFile]),
-			...(resources.skillsDirectory === undefined ? [] : trustPromptSkillFiles(resources.skillsDirectory)),
+			...skillFiles,
 		];
 		return {
-			required: requiresWorkspaceTrust(projectRoot),
-			decision: resolveWorkspaceTrust(global.config, projectRoot, this.#sessionTrust),
+			required: await requiresWorkspaceTrust(projectRoot),
+			decision: await resolveWorkspaceTrust(global.config, projectRoot, this.#sessionTrust),
 			files,
 			skillDirectories: resources.skillsDirectory === undefined ? [] : [resources.skillsDirectory],
 		};
@@ -2536,7 +2538,7 @@ export class Core {
 		const trusted =
 			projectRoot === undefined
 				? false
-				: resolveWorkspaceTrust((await this.#getConfig("")).config, projectRoot, this.#sessionTrust) === true;
+				: (await resolveWorkspaceTrust((await this.#getConfig("")).config, projectRoot, this.#sessionTrust)) === true;
 		return collectSkills({
 			homeDir: this.#homeDir,
 			...(projectRoot === undefined ? {} : { projectRoot }),
@@ -2600,9 +2602,9 @@ export class Core {
 
 	/** 运行路径是否被信任门控（doctor 等诊断直读不走这里）。 */
 	async #isTrustGated(projectRoot: string): Promise<boolean> {
-		if (!requiresWorkspaceTrust(projectRoot)) return false;
+		if (!(await requiresWorkspaceTrust(projectRoot))) return false;
 		const global = await this.#getConfig("");
-		return resolveWorkspaceTrust(global.config, projectRoot, this.#sessionTrust) !== true;
+		return (await resolveWorkspaceTrust(global.config, projectRoot, this.#sessionTrust)) !== true;
 	}
 
 	/**
