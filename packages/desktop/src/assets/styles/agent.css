@@ -819,8 +819,10 @@ pre.is-error {
 	padding-left: 0;
 }
 
-/* 过程正文与工具行/推理行对齐：这些行都有 7px 左内边距，正文补同样的缩进。 */
+/* 过程正文与工具行/推理行对齐：这些行都有 7px 左内边距，正文补同样的缩进。
+   最终答案正文外面包了 .answer-block，需一并覆盖，否则直接子选择器匹配不到。 */
 .turn-trail-body > .prose,
+.answer-block > .prose,
 .assistant-column > .prose {
 	padding-left: 7px;
 }
