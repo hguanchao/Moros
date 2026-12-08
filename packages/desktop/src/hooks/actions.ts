@@ -10,6 +10,7 @@ import type {
 } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { useApp, type Page } from "../store/state.tsx";
+import { seedLiveText } from "../store/live.ts";
 import { workspaceTargetsMatch } from "../utils/workspace.ts";
 import { t } from "../i18n/index.tsx";
 
@@ -61,6 +62,8 @@ export function useDesktopActions(): DesktopActions {
 				if (epoch !== navigationEpoch) return;
 				dispatch({ type: "events", sessionId: view.meta.id, page });
 				dispatch({ type: "live-snapshot", sessionId: view.meta.id, live: live.live, queued: live.queued });
+				// 正文走独立存储：宿主快照里的正文要同步过去，否则切回运行中的会话会看不到已生成内容
+				seedLiveText(view.meta.id, live.live.text, live.live.reasoning, live.live.toolOutputs);
 			} catch (error) {
 				if (epoch === navigationEpoch) throw error;
 			}

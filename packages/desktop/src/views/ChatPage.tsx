@@ -40,6 +40,7 @@ import { Markdown } from "../components/Markdown.tsx";
 import { ConversationPanel } from "../components/ConversationPanel.tsx";
 import { ConversationSearch } from "../components/ConversationSearch.tsx";
 import { canEditUserMessages, useApp, type Action } from "../store/state.tsx";
+import { useLiveText } from "../store/live.ts";
 import type { DraftQuote } from "../store/draft.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
 import {
@@ -134,7 +135,13 @@ export function ChatPage(): JSX.Element {
 	const lastEventSeq = events.at(-1)?.seq;
 	/** 最近一条用户输入：发出新消息时据此强制回到底部。 */
 	const lastUserInputSeq = lastUserInputSeqOf(events);
-	const live = current === undefined ? undefined : (state.live[current.meta.id] ?? current.live);
+	// 正文来自独立存储（每 40ms 更新），运行状态/队列仍走全局 state；合并后交给时间线。
+	const liveText = useLiveText(current?.meta.id);
+	const live = useMemo(() => {
+		if (current === undefined) return undefined;
+		const base = state.live[current.meta.id] ?? current.live;
+		return { ...base, text: liveText.text, reasoning: liveText.reasoning, toolOutputs: liveText.toolOutputs };
+	}, [current, state.live, liveText]);
 	const subagents = current === undefined ? {} : (state.subagents[current.meta.id] ?? {});
 	const inlineNotices = current === undefined ? [] : (state.inlineNotices[current.meta.id] ?? []);
 	const runError = current === undefined ? undefined : state.runErrors[current.meta.id];

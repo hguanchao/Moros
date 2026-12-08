@@ -759,38 +759,6 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 					: {}),
 			};
 		}
-		case "stream": {
-			const live = state.live[message.sessionId] ?? EMPTY_LIVE;
-			const key = message.kind === "text" ? "text" : "reasoning";
-			return {
-				...state,
-				live: {
-					...state.live,
-					[message.sessionId]: { ...live, running: true, [key]: live[key] + message.delta },
-				},
-				runStates: { ...state.runStates, [message.sessionId]: "running" },
-				...(state.current?.meta.id === message.sessionId
-					? {
-							current: {
-								...state.current,
-								running: true,
-								live: { ...live, running: true, [key]: live[key] + message.delta },
-							},
-						}
-					: {}),
-			};
-		}
-		case "tool-output": {
-			const live = state.live[message.sessionId] ?? EMPTY_LIVE;
-			const nextLive: LiveState = {
-				...live,
-				toolOutputs: {
-					...live.toolOutputs,
-					[message.toolCallId]: (live.toolOutputs[message.toolCallId] ?? "") + message.delta,
-				},
-			};
-			return { ...state, live: { ...state.live, [message.sessionId]: nextLive } };
-		}
 		case "retry": {
 			const live = state.live[message.sessionId] ?? EMPTY_LIVE;
 			return { ...state, live: { ...state.live, [message.sessionId]: { ...live, text: "", reasoning: "" } } };
@@ -964,6 +932,9 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 			return { ...state, windowMaximized: message.state.maximized };
 		case "settings":
 			return applySettingsSnapshot(state, message.settings);
+		// stream / tool-output 由 store/live.ts 消费，不经过 reducer（见 App 的推送入口）
+		default:
+			return state;
 	}
 }
 
