@@ -4,18 +4,14 @@ import { createPortal } from "react-dom";
 import { applyModelMetadata, type ModelMetadata } from "@moros/core/config/model-catalog/fill.ts";
 import type { DiscoveredModel } from "@moros/core/config/model-discovery.ts";
 import type { ModelCapability, ModelInputType } from "@moros/core/config/schema.ts";
-import type { SettingsPatch, SettingsSnapshot, ProviderDraft, ProviderView } from "@moros/core/config/settings.ts";
+import type { SettingsSnapshot, ProviderDraft, ProviderView } from "@moros/core/config/settings.ts";
 import type { ReasoningEffort } from "@moros/core/llm/types.ts";
-import type { ConfigSummary } from "../shared/contract.ts";
-import { call, errorMessage } from "../api/api.ts";
-import { Dropdown } from "../components/Dropdown.tsx";
-import { MultiSelect, type MultiSelectOption } from "../components/MultiSelect.tsx";
-import { TruncatedText } from "../components/TruncatedText.tsx";
+import { call, errorMessage } from "../../api/api.ts";
+import { Dropdown } from "../../components/Dropdown.tsx";
+import { MultiSelect, type MultiSelectOption } from "../../components/MultiSelect.tsx";
+import { TruncatedText } from "../../components/TruncatedText.tsx";
 import {
-	CheckIcon,
-	CircleAlertIcon,
 	CircleCheckIcon,
-	CircleQuestionIcon,
 	CircleXIcon,
 	EyeIcon,
 	EyeOffIcon,
@@ -32,10 +28,9 @@ import {
 	TrashIcon,
 	VideoIcon,
 	XIcon,
-} from "../components/Icons.tsx";
-import { useConfirm } from "../components/ConfirmDialog.tsx";
-import { useApp } from "../store/state.tsx";
-import { useT, t as tr, type Translate } from "../i18n/index.tsx";
+} from "../../components/Icons.tsx";
+import { useConfirm } from "../../components/ConfirmDialog.tsx";
+import { useT, t as tr, type Translate } from "../../i18n/index.tsx";
 
 const API_OPTIONS: ReadonlyArray<readonly [ProviderView["api"], string]> = [
 	["anthropic-messages", "Anthropic Messages (/v1/messages)"],
@@ -1406,137 +1401,6 @@ export function ProvidersTab({
 						document.body,
 					)
 				: null}
-		</div>
-	);
-}
-
-export function WorkspaceTab({
-	settings,
-	summary,
-	onUpdate,
-	onTrust,
-	onDeny,
-}: {
-	readonly settings: SettingsSnapshot | undefined;
-	readonly summary: ConfigSummary | undefined;
-	readonly onUpdate: (patch: SettingsPatch, message?: string) => Promise<SettingsSnapshot | undefined>;
-	readonly onTrust: (remember: boolean) => Promise<void>;
-	readonly onDeny: () => Promise<void>;
-}): JSX.Element {
-	const { state } = useApp();
-	const t = useT();
-	const project = state.project;
-	const [shellPath, setShellPath] = useState(settings?.config.shellPath ?? "");
-	const [httpProxy, setHttpProxy] = useState(settings?.config.httpProxy ?? "");
-	const [maxTurns, setMaxTurns] = useState(String(settings?.config.limits.maxTurns ?? 0));
-
-	useEffect(() => {
-		setShellPath(settings?.config.shellPath ?? "");
-		setHttpProxy(settings?.config.httpProxy ?? "");
-		setMaxTurns(String(settings?.config.limits.maxTurns ?? 0));
-	}, [settings]);
-
-	if (project === undefined) return <></>;
-	const trust = project.trust;
-	return (
-		<div className="settings-section">
-			<h3>{t("工作区信任")}</h3>
-			{trust.decision === true ? (
-				<div className="inline-notice notice-ok">
-					<CheckIcon size={14} /> {t("已信任：项目配置、项目技能与 AGENTS.md 生效")}
-				</div>
-			) : trust.decision === false ? (
-				<div className="inline-notice notice-warn">
-					<CircleAlertIcon size={14} /> {t("已拒绝：项目配置与项目技能不生效")}
-				</div>
-			) : (
-				<div className="inline-notice notice-warn">
-					<CircleQuestionIcon size={14} /> {t("尚未决定；聊天发送会被阻止")}
-				</div>
-			)}
-			<div className="button-row">
-				<button className="primary-button" onClick={() => void onTrust(true)}>
-					{t("信任并记住")}
-				</button>
-				<button className="ghost-button" onClick={() => void onTrust(false)}>
-					{t("仅本次信任")}
-				</button>
-				<button className="danger-button" onClick={() => void onDeny()}>
-					{t("不信任")}
-				</button>
-			</div>
-			{trust.files.length > 0 ? (
-				<ul className="trust-files">
-					{trust.files.map((file) => (
-						<li key={file}>{file}</li>
-					))}
-				</ul>
-			) : null}
-
-			<h3>{t("运行环境")}</h3>
-			<div className="field-grid">
-				<label className="field wide">
-					<span>{t("Shell 路径")}</span>
-					<input
-						value={shellPath}
-						placeholder={t("留空使用系统默认")}
-						onChange={(event) => setShellPath(event.target.value)}
-					/>
-				</label>
-				<label className="field wide">
-					<span>{t("HTTP 代理")}</span>
-					<input
-						value={httpProxy}
-						placeholder="http://127.0.0.1:7890"
-						onChange={(event) => setHttpProxy(event.target.value)}
-					/>
-				</label>
-				<label className="field">
-					<span>{t("最大步数")}</span>
-					<input value={maxTurns} onChange={(event) => setMaxTurns(event.target.value)} />
-				</label>
-			</div>
-			<div className="button-row">
-				<button
-					className="primary-button"
-					onClick={() => {
-						void onUpdate(
-							{
-								shellPath: shellPath.trim().length === 0 ? null : shellPath.trim(),
-								httpProxy: httpProxy.trim().length === 0 ? null : httpProxy.trim(),
-								limits: { maxTurns: Number(maxTurns) },
-							},
-							t("运行环境已保存"),
-						);
-					}}
-				>
-					{t("保存")}
-				</button>
-				<button
-					className="ghost-button"
-					onClick={() => {
-						void call(window.moros.configSummary())
-							.then((value) => console.info(JSON.stringify(value, null, 2)))
-							.catch((error: unknown) => console.error(`[moros] ${errorMessage(error)}`));
-					}}
-				>
-					{t("查看诊断")}
-				</button>
-			</div>
-
-			{summary !== undefined ? (
-				<div className="config-summary">
-					<div>{t("配置：{path}", { path: settings?.configPath ?? "" })}</div>
-					<div>{t("供应商：{path}", { path: settings?.providersPath ?? "" })}</div>
-					{summary.skipped.length > 0 ? (
-						<div className="inline-notice notice-warn">
-							{t("跳过条目：{items}", {
-								items: summary.skipped.map((item) => `${item.path}（${item.reason}）`).join("；"),
-							})}
-						</div>
-					) : null}
-				</div>
-			) : null}
 		</div>
 	);
 }

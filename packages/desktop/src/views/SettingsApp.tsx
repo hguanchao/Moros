@@ -44,7 +44,7 @@ import {
 	TrashIcon,
 	UserCogIcon,
 } from "../components/Icons.tsx";
-import { ProvidersTab } from "./SettingsPage.tsx";
+import { ProvidersTab } from "./settings/ProvidersTab.tsx";
 import { useApp } from "../store/state.tsx";
 import { useT, t as tr, type Translate } from "../i18n/index.tsx";
 
