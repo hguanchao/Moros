@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -68,5 +68,43 @@ describe("事件流落盘", () => {
 
 		const store = new EventStore(path);
 		await expect(store.read()).rejects.toThrow(/expected 2, received 3/);
+	});
+
+	it("关闭写句柄后仍可继续追加，seq 保持连续", async () => {
+		const { store, path } = await makeStore();
+		await store.append({ type: "user.input", payload: { text: "第一条" } });
+		await store.close();
+		const second = await store.append({ type: "user.input", payload: { text: "第二条" } });
+		await store.close();
+
+		expect(second.seq).toBe(2);
+		expect((await readFile(path, "utf8")).trim().split("\n")).toHaveLength(2);
+	});
+
+	it("句柄空闲超时后自动关闭，之后追加会重新打开", async () => {
+		const root = await mkdtemp(join(tmpdir(), "moros-events-"));
+		roots.push(root);
+		const path = join(root, "stream.jsonl");
+		const store = new EventStore(path, { handleIdleMs: 20 });
+
+		await store.append({ type: "user.input", payload: { text: "第一条" } });
+		await new Promise((resolve) => setTimeout(resolve, 60));
+		const second = await store.append({ type: "user.input", payload: { text: "第二条" } });
+		await store.close();
+
+		expect(second.seq).toBe(2);
+	});
+
+	it("句柄打开期间遇到残行，reload 会先关句柄再截断", async () => {
+		const { store, path } = await makeStore();
+		await store.append({ type: "user.input", payload: { text: "第一条" } });
+		// 模拟另一个写入者/崩溃留下的半截行
+		await appendFile(path, '{"type":"user.input","seq":2');
+
+		const events = await store.reload();
+		expect(events).toHaveLength(1);
+		const appended = await store.append({ type: "user.input", payload: { text: "截断后继续" } });
+		await store.close();
+		expect(appended.seq).toBe(2);
 	});
 });

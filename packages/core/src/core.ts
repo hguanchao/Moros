@@ -639,7 +639,12 @@ export class Core {
 		await Promise.allSettled([...this.#mcpManagers.values()].map((manager) => manager.close()));
 		this.#mcpManagers.clear();
 		// 退出前把各会话的事件刷盘，避免最后一次合并窗口内的事件随进程一起丢。
-		await Promise.allSettled([...this.#sessionLeaseSessions.values()].map((session) => session.events.flushDurable()));
+		await Promise.allSettled(
+			[...this.#sessionLeaseSessions.values()].map(async (session) => {
+				await session.events.flushDurable();
+				await session.events.close();
+			}),
+		);
 		await Promise.allSettled([...this.#sessionLeases.keys()].map((id) => this.releaseSessionLease(id)));
 	}
 
@@ -861,6 +866,7 @@ export class Core {
 				await this.#withSessionManagement(
 					id,
 					async () => {
+						await this.#closeSessionEvents(id);
 						await this.#sessions.delete(id);
 						this.#sessionApprovedScopes.delete(id);
 					},
@@ -898,6 +904,7 @@ export class Core {
 	 */
 	async deleteSession(sessionId: string): Promise<void> {
 		await this.#withSessionManagement(sessionId, async () => {
+			await this.#closeSessionEvents(sessionId);
 			await this.#sessions.delete(sessionId);
 			this.#sessionApprovedScopes.delete(sessionId);
 		});
@@ -2087,6 +2094,8 @@ export class Core {
 			unsubscribeProgress();
 			// 子会话只留审计痕迹：结果已经回传主对话，事件流不再有消费方
 			this.#sessionApprovedScopes.delete(session.meta.id);
+			// Windows 上句柄未关时删目录会留下「删不掉的会话」；先关再删
+			await session.events.close().catch(() => undefined);
 			await this.#sessions.delete(session.meta.id).catch(() => undefined);
 		}
 	}
@@ -2205,6 +2214,8 @@ export class Core {
 			};
 		} finally {
 			this.#sessionApprovedScopes.delete(session.meta.id);
+			// Windows 上句柄未关时删目录会留下「删不掉的会话」；先关再删
+			await session.events.close().catch(() => undefined);
 			await this.#sessions.delete(session.meta.id).catch(() => undefined);
 		}
 	}
@@ -2577,6 +2588,14 @@ export class Core {
 			return this.#loadRawConfig();
 		}
 		return this.#loadRawConfig(projectRoot || undefined);
+	}
+
+	/** 删除会话前关闭它的事件写句柄；未持有租约时无操作。 */
+	async #closeSessionEvents(sessionId: string): Promise<void> {
+		await this.#sessionLeaseSessions
+			.get(sessionId)
+			?.events.close()
+			.catch(() => undefined);
 	}
 
 	/** 运行路径是否被信任门控（doctor 等诊断直读不走这里）。 */

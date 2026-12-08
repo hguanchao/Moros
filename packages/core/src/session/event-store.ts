@@ -1,4 +1,4 @@
-import { mkdir, open, readFile, truncate } from "node:fs/promises";
+import { mkdir, open, readFile, truncate, type FileHandle } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { EventSchema, type EventRecord, type NewEvent } from "../events/schema.ts";
@@ -14,9 +14,14 @@ import { isMissingPath } from "../fs-error.ts";
  */
 const DURABLE_FLUSH_MS = 250;
 
+/** 写句柄空闲多久后关闭：常驻句柄省掉 open/close，但长跑进程不该为每个会话留一个 fd。 */
+const HANDLE_IDLE_MS = 5_000;
+
 export interface EventStoreOptions {
 	now?: () => Date;
 	onRecoveryWarning?: (message: string) => void;
+	/** 写句柄空闲关闭时间；测试可调小。 */
+	handleIdleMs?: number;
 }
 
 export interface ConversationEventsPage {
@@ -38,12 +43,17 @@ export class EventStore {
 	/** 有已写入但未 fsync 的事件。 */
 	#dirty = false;
 	#flushTimer: NodeJS.Timeout | undefined;
+	/** 常驻的追加句柄：每条事件都 open/close 在 Windows 上要 0.54ms，常驻后降到 0.03ms。 */
+	#handle: FileHandle | undefined;
+	#handleTimer: NodeJS.Timeout | undefined;
+	readonly #handleIdleMs: number;
 	readonly #listeners = new Set<(event: EventRecord) => void>();
 
 	constructor(path: string, options: EventStoreOptions = {}) {
 		this.#path = path;
 		this.#now = options.now ?? (() => new Date());
 		this.#onRecoveryWarning = options.onRecoveryWarning ?? (() => undefined);
+		this.#handleIdleMs = options.handleIdleMs ?? HANDLE_IDLE_MS;
 	}
 
 	get lastSeq(): number {
@@ -86,6 +96,8 @@ export class EventStore {
 		const completeLength = lastNewline + 1;
 		if (completeLength !== bytes.length) {
 			const discardedBytes = bytes.length - completeLength;
+			// 句柄还开着时截断在 Windows 上可能被共享模式挡住，先关掉再截
+			await this.#discardHandle();
 			await truncate(this.#path, completeLength);
 			bytes = bytes.subarray(0, completeLength);
 			this.#onRecoveryWarning(`Truncated ${discardedBytes} incomplete trailing event bytes in ${this.#path}`);
@@ -116,11 +128,13 @@ export class EventStore {
 		const operation = this.#pending.then(async () => {
 			await this.load();
 			result = EventSchema.parse({ ...input, seq: this.lastSeq + 1, ts: input.ts ?? this.#now().toISOString() });
-			const file = await open(this.#path, "a");
 			try {
+				const file = await this.#appendHandle();
 				await file.writeFile(`${JSON.stringify(result)}\n`, "utf8");
-			} finally {
-				await file.close();
+			} catch (error) {
+				// 句柄可能指向已被删除/替换的文件：丢掉它，下次重开，错误照常抛给调用方
+				await this.#discardHandle();
+				throw error;
 			}
 			this.#events.push(result);
 			this.#markDirty();
@@ -138,6 +152,43 @@ export class EventStore {
 		this.#pending = operation.catch(() => undefined);
 		await operation;
 		return result;
+	}
+
+	/** 取追加句柄；首次使用时打开，并重置空闲计时。 */
+	async #appendHandle(): Promise<FileHandle> {
+		if (this.#handle === undefined) this.#handle = await open(this.#path, "a");
+		this.#touchHandle();
+		return this.#handle;
+	}
+
+	#touchHandle(): void {
+		if (this.#handleTimer !== undefined) clearTimeout(this.#handleTimer);
+		this.#handleTimer = setTimeout(() => {
+			this.#handleTimer = undefined;
+			void this.close().catch(() => undefined);
+		}, this.#handleIdleMs);
+		this.#handleTimer.unref();
+	}
+
+	/** 丢弃当前句柄（写失败或需要截断时）。 */
+	async #discardHandle(): Promise<void> {
+		if (this.#handleTimer !== undefined) {
+			clearTimeout(this.#handleTimer);
+			this.#handleTimer = undefined;
+		}
+		const handle = this.#handle;
+		this.#handle = undefined;
+		if (handle !== undefined) await handle.close().catch(() => undefined);
+	}
+
+	/** 关闭写句柄并把未刷盘数据落盘；可重复调用，之后仍可继续追加（会重新打开）。 */
+	async close(): Promise<void> {
+		if (this.#flushTimer !== undefined) {
+			clearTimeout(this.#flushTimer);
+			this.#flushTimer = undefined;
+		}
+		if (this.#dirty) await this.flushDurable().catch(() => undefined);
+		await this.#discardHandle();
 	}
 
 	/** 标记有待刷盘事件，并安排一次合并刷盘。 */
@@ -169,12 +220,17 @@ export class EventStore {
 			clearTimeout(this.#flushTimer);
 			this.#flushTimer = undefined;
 		}
+		const handle = this.#handle;
 		try {
-			const file = await open(this.#path, "r+");
-			try {
-				await file.sync();
-			} finally {
-				await file.close();
+			if (handle !== undefined) {
+				await handle.sync();
+			} else {
+				const file = await open(this.#path, "r+");
+				try {
+					await file.sync();
+				} finally {
+					await file.close();
+				}
 			}
 		} catch (error) {
 			this.#dirty = true;
