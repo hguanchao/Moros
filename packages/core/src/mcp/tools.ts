@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { ToolDefinition, ToolResult } from "../harness/types.ts";
-import { isRecord } from "./json-rpc.ts";
+import { isRecord } from "../guards.ts";
 import type { McpCallResult, McpToolInfo } from "./types.ts";
 
 export interface McpToolOptions {

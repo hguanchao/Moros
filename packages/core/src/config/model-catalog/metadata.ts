@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { atomicWriteFile } from "../../atomic-file.ts";
 import type { ModelInputType } from "../schema.ts";
 import type { ModelCatalog, ModelMetadata, ReasoningEffortLevel } from "./fill.ts";
+import { isRecord } from "../../guards.ts";
 
 export { applyModelMetadata } from "./fill.ts";
 export type { MetadataFillable, ModelCatalog, ModelMetadata, ReasoningEffortLevel } from "./fill.ts";
@@ -14,10 +15,6 @@ const DEFAULT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 
 const INPUT_PRIORITY: readonly ModelInputType[] = ["text", "image", "video", "pdf"];
 const EFFORT_PRIORITY: readonly ReasoningEffortLevel[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return !!value && typeof value === "object" && !Array.isArray(value);
-}
 
 /** 把 models.dev 的模态值（如 text / image/png / pdf）映射到本地输入类型枚举。 */
 function toInputType(value: string): ModelInputType | undefined {

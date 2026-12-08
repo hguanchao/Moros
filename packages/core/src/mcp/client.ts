@@ -1,5 +1,4 @@
 import {
-	isRecord,
 	isJsonRpcId,
 	type JsonRpcId,
 	type JsonRpcMessage,
@@ -12,6 +11,7 @@ import {
 	JSON_RPC_ERROR_CODES,
 	toError,
 } from "./json-rpc.ts";
+import { isRecord } from "../guards.ts";
 import { normalizeMcpInputSchema } from "./input-schema.ts";
 import type { McpTransport } from "./transport.ts";
 import type { McpCallResult, McpToolInfo } from "./types.ts";

@@ -6,6 +6,8 @@
  * 放行，后面会在某个字段上炸出更难定位的错误。
  */
 
+import { isRecord } from "../guards.ts";
+
 export type JsonRpcId = string | number;
 
 export interface JsonRpcRequest {
@@ -88,10 +90,6 @@ export class McpAbortError extends Error {
 		super(message);
 		this.name = "AbortError";
 	}
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function isJsonRpcId(value: unknown): value is JsonRpcId {

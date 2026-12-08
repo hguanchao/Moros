@@ -7,6 +7,8 @@
  */
 
 /** TODO 条目状态；与 core 的 todo 工具 schema 保持一致（4 态）。 */
+import { isRecord } from "@moros/core/guards.ts";
+
 import { t } from "../i18n/index.tsx";
 
 export type TodoStatus = "pending" | "in_progress" | "completed" | "failed";
@@ -52,10 +54,6 @@ export interface SubagentGroup {
 
 /** 条目超过此数量时任务卡默认折叠（与终端 TODO_EXPAND_MAX_ITEMS 一致）。 */
 const TODO_EXPAND_MAX_ITEMS = 5;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function isTodoStatus(value: unknown): value is TodoStatus {
 	return value === "pending" || value === "in_progress" || value === "completed" || value === "failed";

@@ -1,6 +1,7 @@
 import type { ReasoningEffort } from "../llm/types.ts";
 import type { ModelInputType, ProviderConfig } from "./schema.ts";
 import { resolveSecret } from "./secrets.ts";
+import { isRecord } from "../guards.ts";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_ERROR_DETAIL = 300;
@@ -247,6 +248,3 @@ function truncate(value: string): string {
 	return value.length <= MAX_ERROR_DETAIL ? value : `${value.slice(0, MAX_ERROR_DETAIL - 1)}…`;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return !!value && typeof value === "object" && !Array.isArray(value);
-}

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { parseMcpServers } from "../mcp/config.ts";
 import type { McpServerConfig } from "../mcp/types.ts";
+import { isRecord } from "../guards.ts";
 
 const SecretValueSchema = z.string();
 
@@ -169,10 +170,6 @@ function firstIssueReason(error: z.ZodError): string {
 	if (!issue) return "invalid entry";
 	const path = issue.path.length > 0 ? ` at ${issue.path.join(".")}` : "";
 	return `${issue.message}${path}`;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 /**

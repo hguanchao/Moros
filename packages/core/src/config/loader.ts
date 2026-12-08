@@ -6,6 +6,7 @@ import { parse as parseToml } from "smol-toml";
 import { normalizeConfigKeys } from "./keys.ts";
 import { parseConfig, parseProvidersFile, type AppConfig, type ConfigSkip, type ProvidersFile } from "./schema.ts";
 import { isMissingPath } from "../fs-error.ts";
+import { isRecord } from "../guards.ts";
 
 export interface ConfigLoaderOptions {
 	homeDir: string;
@@ -107,6 +108,3 @@ function deepMerge(base: Record<string, unknown>, override: Record<string, unkno
 	return result;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return !!value && typeof value === "object" && !Array.isArray(value);
-}

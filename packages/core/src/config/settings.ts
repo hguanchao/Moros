@@ -15,6 +15,7 @@ import {
 	type ProviderConfig,
 } from "./schema.ts";
 import { updateGlobalConfig, updateGlobalSettings } from "./writer.ts";
+import { isRecord } from "../guards.ts";
 
 /** 密钥来源：空、环境变量、`!command` 或明文。 */
 export type SecretSource = "empty" | "env" | "command" | "literal";
@@ -286,6 +287,3 @@ function stripUndefined<T extends Record<string, unknown>>(value: T): Partial<T>
 	return Object.fromEntries(Object.entries(value).filter(([, child]) => child !== undefined)) as Partial<T>;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return !!value && typeof value === "object" && !Array.isArray(value);
-}

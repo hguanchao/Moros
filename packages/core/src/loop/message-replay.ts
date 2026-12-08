@@ -2,6 +2,7 @@ import type { EventRecord, UserInputImage } from "../events/schema.ts";
 import { imageOmittedPlaceholder } from "../llm/image-limits.ts";
 import type { CanonicalMessage, CanonicalPart } from "../llm/types.ts";
 import { planImageRetention } from "./image-budget.ts";
+import { isRecord } from "../guards.ts";
 
 /**
  * 从事件流重建模型上下文。
@@ -193,6 +194,3 @@ export function parseToolCalls(value: unknown): ToolInvocation[] {
 	return calls;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return !!value && typeof value === "object" && !Array.isArray(value);
-}
