@@ -66,6 +66,13 @@ const STATE_FILENAME = "session.state.json";
 const HEAD_WINDOW_BYTES = 16 * 1024;
 /** 尾部窗口：取末条事件的 ts 作为最后活动时间。 */
 const TAIL_WINDOW_BYTES = 8 * 1024;
+/**
+ * 列表时同时读取的会话目录数。
+ *
+ * 每个会话要开流、读头读尾、再读状态文件，串行做时耗时随会话数线性增长（实测 400 个
+ * 会话 164ms）；8 路并发把读盘延迟重叠起来，又不至于把机械盘或杀软扫盘压满。
+ */
+const LIST_CONCURRENCY = 8;
 
 /** 管理单个会话的元数据视图与事件追加入口。 */
 export class Session {
@@ -309,9 +316,10 @@ export class SessionManager {
 				this.#onRecoveryWarning(`Cannot read project session directory ${projectDirectory}: ${errorText(error)}`);
 				continue;
 			}
-			for (const child of children) {
-				if (!child.isDirectory()) continue;
-				const meta = await this.#tryReadMeta(join(projectDirectory, child.name), child.name);
+			const directories = children
+				.filter((child) => child.isDirectory())
+				.map((child) => ({ directory: join(projectDirectory, child.name), id: child.name }));
+			for (const meta of await this.#readMetas(directories)) {
 				if (!meta) continue;
 				// 哈希碰撞兜底：同目录可能混入其他项目的会话（概率可忽略），按明文路径过滤
 				if (normalized && normalizeProjectRoot(meta.projectRoot) !== normalized) continue;
@@ -430,6 +438,29 @@ export class SessionManager {
 	 * 尾行给出「最后活动时间」（排序键）。全程两次 read、不读全量事件流，也不依赖
 	 * 文件 mtime（复制/备份会篡改 mtime）。
 	 */
+	/**
+	 * 并发读取一批会话目录的元数据，返回顺序与入参一致。
+	 *
+	 * 单个目录失败由 `#tryReadMeta` 自己告警并返回 undefined，不会中断整批。
+	 */
+	async #readMetas(
+		directories: readonly { readonly directory: string; readonly id: string }[],
+	): Promise<(SessionMeta | undefined)[]> {
+		const results: (SessionMeta | undefined)[] = new Array(directories.length);
+		let cursor = 0;
+		const worker = async (): Promise<void> => {
+			for (;;) {
+				const index = cursor;
+				cursor += 1;
+				const entry = directories[index];
+				if (entry === undefined) return;
+				results[index] = await this.#tryReadMeta(entry.directory, entry.id);
+			}
+		};
+		await Promise.all(Array.from({ length: Math.min(LIST_CONCURRENCY, directories.length) }, worker));
+		return results;
+	}
+
 	async #tryReadMeta(directory: string, id: string): Promise<SessionMeta | undefined> {
 		let headText = "";
 		let updatedAt: string | undefined;
