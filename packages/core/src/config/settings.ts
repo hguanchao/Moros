@@ -286,4 +286,3 @@ function maskHeaders(headers: Readonly<Record<string, string>>): Record<string, 
 function stripUndefined<T extends Record<string, unknown>>(value: T): Partial<T> {
 	return Object.fromEntries(Object.entries(value).filter(([, child]) => child !== undefined)) as Partial<T>;
 }
-

@@ -193,4 +193,3 @@ export function parseToolCalls(value: unknown): ToolInvocation[] {
 	}
 	return calls;
 }
-

@@ -247,4 +247,3 @@ async function errorDetail(response: Response): Promise<string> {
 function truncate(value: string): string {
 	return value.length <= MAX_ERROR_DETAIL ? value : `${value.slice(0, MAX_ERROR_DETAIL - 1)}…`;
 }
-
