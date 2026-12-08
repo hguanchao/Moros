@@ -704,9 +704,9 @@ pre.is-error {
 .cmd-block {
 	margin: 0;
 	padding: 8px 10px;
-	border: 1px solid var(--line);
+	border: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
 	border-radius: var(--r-md);
-	background: var(--code-bg);
+	background: color-mix(in srgb, var(--danger) 6%, transparent);
 	color: var(--text-primary);
 	font-family: var(--font-code);
 	font-size: var(--code-font-size);
@@ -723,7 +723,7 @@ pre.is-error {
 	padding: 0;
 	border: none;
 	background: transparent;
-	color: var(--text-faint);
+	color: var(--danger);
 	font-family: inherit;
 	font-size: var(--text-small);
 }
