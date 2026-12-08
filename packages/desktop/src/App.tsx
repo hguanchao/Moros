@@ -11,7 +11,7 @@ import { Sidebar } from "./components/Sidebar.tsx";
 import { SidebarResizeHandle } from "./components/SidebarResizeHandle.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { TooltipHost } from "./components/Tooltip.tsx";
-import { applyStreamDelta, applyToolOutputDelta, resetLiveText } from "./store/live.ts";
+import { routeLivePush } from "./store/live.ts";
 import { useApp } from "./store/state.tsx";
 import { t as tr } from "./i18n/index.tsx";
 import { clampSidebarToViewport } from "./utils/layout.ts";
@@ -30,19 +30,7 @@ export function App(): JSX.Element {
 		let cancelled = false;
 		const off = window.moros.onPush((message) => {
 			// 流式增量只进正文存储：走 reducer 会让所有 useApp 消费者跟着 25Hz 重渲染
-			if (message.type === "stream") {
-				applyStreamDelta(message.sessionId, message.kind, message.delta);
-				return;
-			}
-			if (message.type === "tool-output") {
-				applyToolOutputDelta(message.sessionId, message.toolCallId, message.delta);
-				return;
-			}
-			if (message.type === "retry") resetLiveText(message.sessionId);
-			if (message.type === "run" && (message.state === "idle" || message.state === "error")) {
-				resetLiveText(message.sessionId);
-			}
-			if (message.type === "session-cleared") resetLiveText(message.sessionId);
+			if (routeLivePush(message)) return;
 			dispatch({ type: "push", message });
 			// 宿主删除当前会话后主动激活下一条：reducer 只设置了 current，
 			// 事件流尚未加载，必须在这里 hydrate，否则对话区显示空态。

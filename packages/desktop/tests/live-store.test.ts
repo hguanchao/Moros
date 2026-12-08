@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { PushMessage } from "../src/shared/contract.ts";
+
 import {
 	applyStreamDelta,
 	applyToolOutputDelta,
 	liveTextOf,
 	resetLiveText,
 	seedLiveText,
+	routeLivePush,
 	subscribeLiveText,
 } from "../src/store/live.ts";
 
@@ -94,5 +97,51 @@ describe("实时正文存储", () => {
 	it("没有数据的会话返回稳定空快照", () => {
 		const id = sessionId();
 		expect(liveTextOf(id)).toBe(liveTextOf(id));
+	});
+});
+
+describe("推送路由", () => {
+	it("stream 与 tool-output 被正文存储消费，不再进 reducer", () => {
+		const id = sessionId();
+		const stream = { type: "stream", sessionId: id, runId: "r", kind: "text", delta: "你" } as PushMessage;
+		const toolOutput = {
+			type: "tool-output",
+			sessionId: id,
+			runId: "r",
+			toolCallId: "call-1",
+			delta: "输出",
+		} as PushMessage;
+
+		expect(routeLivePush(stream)).toBe(true);
+		expect(routeLivePush(toolOutput)).toBe(true);
+		expect(liveTextOf(id)).toMatchObject({ text: "你", toolOutputs: { "call-1": "输出" } });
+	});
+
+	it("重试、回合结束、会话删除：清理正文但继续走 reducer", () => {
+		const id = sessionId();
+		applyStreamDelta(id, "text", "内容");
+		expect(routeLivePush({ type: "retry", sessionId: id, runId: "r" } as PushMessage)).toBe(false);
+		expect(liveTextOf(id).text).toBe("");
+
+		applyStreamDelta(id, "text", "又一段");
+		expect(routeLivePush({ type: "run", sessionId: id, runId: "r", state: "idle" } as PushMessage)).toBe(false);
+		expect(liveTextOf(id).text).toBe("");
+
+		applyStreamDelta(id, "text", "第三段");
+		expect(routeLivePush({ type: "session-cleared", sessionId: id } as PushMessage)).toBe(false);
+		expect(liveTextOf(id).text).toBe("");
+	});
+
+	it("运行中（running/paused）不清空正文，也不拦下 reducer", () => {
+		const id = sessionId();
+		applyStreamDelta(id, "text", "生成中");
+		expect(routeLivePush({ type: "run", sessionId: id, runId: "r", state: "running" } as PushMessage)).toBe(false);
+		expect(liveTextOf(id).text).toBe("生成中");
+	});
+
+	it("与正文无关的推送原样交给 reducer", () => {
+		const id = sessionId();
+		expect(routeLivePush({ type: "queue", sessionId: id, items: [] } as unknown as PushMessage)).toBe(false);
+		expect(liveTextOf(id).text).toBe("");
 	});
 });

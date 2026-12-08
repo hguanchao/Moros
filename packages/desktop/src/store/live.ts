@@ -1,5 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 
+import type { PushMessage } from "../shared/contract.ts";
+
 /**
  * 流式正文的独立存储。
  *
@@ -90,4 +92,32 @@ export function useLiveText(sessionId: string | undefined): LiveText {
 	);
 	const getSnapshot = useCallback(() => (sessionId === undefined ? EMPTY : liveTextOf(sessionId)), [sessionId]);
 	return useSyncExternalStore(subscribe, getSnapshot, () => EMPTY);
+}
+
+/**
+ * 把推送消息里与正文有关的部分写进存储。
+ *
+ * 返回 true 表示这条消息已被完全消费，调用方不要再 dispatch（否则又会让整棵树重渲染）；
+ * 返回 false 的消息仍要走 reducer，只是顺带清理了正文（重试、回合结束、会话删除）。
+ */
+export function routeLivePush(message: PushMessage): boolean {
+	switch (message.type) {
+		case "stream":
+			applyStreamDelta(message.sessionId, message.kind, message.delta);
+			return true;
+		case "tool-output":
+			applyToolOutputDelta(message.sessionId, message.toolCallId, message.delta);
+			return true;
+		case "retry":
+			resetLiveText(message.sessionId);
+			return false;
+		case "run":
+			if (message.state === "idle" || message.state === "error") resetLiveText(message.sessionId);
+			return false;
+		case "session-cleared":
+			resetLiveText(message.sessionId);
+			return false;
+		default:
+			return false;
+	}
 }
