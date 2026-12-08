@@ -14,6 +14,8 @@ export const SESSION_TITLE_LIMIT = 60;
 
 /** 控制字符会弄乱 TUI 面板，统一换成空格并去掉首尾空白。 */
 export function sanitizeSessionTitle(text: string): string {
+	// 这里正是要匹配控制字符：它们是清洗目标，不是笔误
+	// eslint-disable-next-line no-control-regex
 	return text.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
 }
 

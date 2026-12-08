@@ -16,9 +16,10 @@
 		"desktop:package": "pnpm --filter @moros/desktop package",
 		"desktop:smoke": "pnpm --filter @moros/desktop smoke",
 		"typecheck": "tsc --noEmit",
+		"lint": "eslint packages",
 		"format:check": "prettier --check .",
 		"test": "vitest run",
-		"check": "pnpm format:check && pnpm typecheck && pnpm test && pnpm desktop:build"
+		"check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm desktop:build"
 	},
 	"prettier": {
 		"semi": true,
@@ -29,12 +30,15 @@
 		"endOfLine": "lf"
 	},
 	"devDependencies": {
+		"@eslint/js": "^9.39.4",
 		"@moros/core": "workspace:*",
 		"@moros/desktop": "workspace:*",
 		"@moros/terminal": "workspace:*",
 		"@types/node": "^22.19.0",
+		"eslint": "^9.39.4",
 		"prettier": "^3.6.2",
 		"typescript": "~5.9.3",
+		"typescript-eslint": "^8.74.0",
 		"vitest": "^3.2.4"
 	}
 }

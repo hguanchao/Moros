@@ -779,7 +779,7 @@ function buildLineMeta(
 			diffBand = trimmed.startsWith("@@");
 			continue;
 		}
-		const diff = /^(\s*\d+ )([-+] |  )/.exec(plain);
+		const diff = /^(\s*\d+ )([-+] | {2})/.exec(plain);
 		if (diff !== null && (diffBand || line.includes(THEME.diffInsertBg) || line.includes(THEME.diffDeleteBg))) {
 			contentStart = (diff[1] ?? "").length + 2;
 			meta.push({ contentStart, softWrap: false });
@@ -787,7 +787,7 @@ function buildLineMeta(
 			diffBand = true;
 			continue;
 		}
-		const file = /^(\s*\d+  )/.exec(plain);
+		const file = /^(\s*\d+ {2})/.exec(plain);
 		if (file !== null) {
 			contentStart = (file[1] ?? "").length;
 			meta.push({ contentStart, softWrap: false });

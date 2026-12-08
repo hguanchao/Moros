@@ -14,7 +14,7 @@ import { syntaxColor } from "./syntax-style.ts";
  */
 
 /** 带行号的一行：`12 + text` / `12 - text` / `12   text`。 */
-const ROW = /^(\s*\d+ )([-+] |  )(.*)$/;
+const ROW = /^(\s*\d+ )([-+] | {2})(.*)$/;
 
 /** 只有增删行才改变行号颜色，上下文行沿用正文色。 */
 const MARKED_ROW = /^\s*\d+ ([-+]) /;
