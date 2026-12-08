@@ -19,24 +19,20 @@ import { MarqueeTitle } from "../components/MarqueeTitle.tsx";
 import { NoticeBar } from "../components/NoticeBar.tsx";
 import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
 import { displayPath, fileName } from "../utils/format.ts";
-import { approvalReasonText, displaySessionTitle, riskText } from "../utils/labels.ts";
+import { approvalReasonText, displaySessionTitle } from "../utils/labels.ts";
 import { resolveFeedbacks } from "../utils/message-actions.ts";
 import { prepareUserMessageImages, type HistoricalUserMessage } from "../utils/user-message-edit.ts";
 import { parseUserPrompt } from "../utils/user-prompt.ts";
 import { useExitingItems } from "../hooks/use-exiting.ts";
 import {
 	ArrowDownIcon,
-	ArrowRightIcon,
 	ArrowUpIcon,
 	CircleAlertIcon,
-	CircleQuestionIcon,
 	ChevronDownIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
-	InfoIcon,
 	PanelRightIcon,
 	SearchIcon,
-	ShieldCheckIcon,
 	SparklesIcon,
 	XIcon,
 } from "../components/Icons.tsx";

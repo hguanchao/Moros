@@ -5,8 +5,6 @@ import {
 	ArrowLeft,
 	ArrowRight,
 	ArrowUp,
-	Book,
-	Box,
 	Brain,
 	Check,
 	ChevronDown,
@@ -22,7 +20,6 @@ import {
 	Copy,
 	Database,
 	Diff,
-	Download,
 	Ellipsis,
 	Eye,
 	EyeOff,
@@ -32,24 +29,20 @@ import {
 	FolderOpen,
 	FolderPlus,
 	GitBranch,
-	GitFork,
 	Globe,
 	Image,
 	Info,
-	Keyboard,
 	Lightbulb,
 	Link,
 	ListChecks,
 	ListChevronsDownUp,
 	ListChevronsUpDown,
 	ListTree,
-	MessageCircle,
 	MessageCirclePlus,
 	Minus,
 	Monitor,
 	Moon,
 	Palette,
-	Paperclip,
 	PanelLeft,
 	PanelRight,
 	Pencil,
@@ -61,14 +54,10 @@ import {
 	Pointer,
 	Puzzle,
 	RefreshCw,
-	Route,
 	RotateCcw,
 	Search,
-	Send,
 	Server,
 	Settings,
-	Share2,
-	Shield,
 	ShieldAlert,
 	ShieldCheck,
 	SlidersHorizontal,
@@ -107,16 +96,13 @@ export const FolderOpenIcon = wrap(FolderOpen);
 export const FileIcon = wrap(File);
 export const FileTextIcon = wrap(FileText);
 export const SettingsIcon = wrap(Settings);
-export const SendIcon = wrap(Send);
 export const StopIcon = wrap(Square);
-export const PaperclipIcon = wrap(Paperclip);
 export const ChevronRightIcon = wrap(ChevronRight);
 export const ChevronDownIcon = wrap(ChevronDown);
 export const SparklesIcon = wrap(Sparkles);
 export const LightbulbIcon = wrap(Lightbulb);
 export const TerminalIcon = wrap(Terminal);
 export const BranchIcon = wrap(GitBranch);
-export const MessageIcon = wrap(MessageCircle);
 export const SearchIcon = wrap(Search);
 export const XIcon = wrap(X);
 export const RefreshIcon = wrap(RefreshCw);
@@ -135,9 +121,7 @@ export const ImageIcon = wrap(Image);
 export const VideoIcon = wrap(Video);
 export const SlidersIcon = wrap(SlidersHorizontal);
 export const ArchiveIcon = wrap(Archive);
-export const DownloadIcon = wrap(Download);
 export const TrashIcon = wrap(Trash2);
-export const ForkIcon = wrap(GitFork);
 export const EyeIcon = wrap(Eye);
 export const EyeOffIcon = wrap(EyeOff);
 export const SunIcon = wrap(Sun);
@@ -155,7 +139,6 @@ export const MinusIcon = wrap(Minus);
 export const MaximizeIcon = wrap(Square);
 export const RestoreIcon = wrap(Copy);
 export const ChevronLeftIcon = wrap(ChevronLeft);
-export const ShieldIcon = wrap(Shield);
 export const PointerIcon = wrap(Pointer);
 export const ShieldCheckIcon = wrap(ShieldCheck);
 export const ShieldAlertIcon = wrap(ShieldAlert);
@@ -167,16 +150,11 @@ export const MessagePlusIcon = wrap(MessageCirclePlus);
 export const SlidersHorizontalIcon = wrap(SlidersHorizontal);
 export const PaletteIcon = wrap(Palette);
 export const UserCogIcon = wrap(UserCog);
-export const KeyboardIcon = wrap(Keyboard);
 export const BrainIcon = wrap(Brain);
 export const PuzzleIcon = wrap(Puzzle);
 export const PlugIcon = wrap(Plug);
 export const MonitorIcon = wrap(Monitor);
 export const DatabaseIcon = wrap(Database);
-export const BookIcon = wrap(Book);
-export const RouteIcon = wrap(Route);
-export const ShareIcon = wrap(Share2);
-export const CubeIcon = wrap(Box);
 export const ServerIcon = wrap(Server);
 export const InfoIcon = wrap(Info);
 export const HelpCircleIcon = wrap(CircleHelp);
