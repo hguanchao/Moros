@@ -2332,7 +2332,6 @@ export class Core {
 		for (const event of events) {
 			if (event.type !== "llm.response") continue;
 			const usage = usageOf(event.payload.usage);
-			if (!usage) continue;
 			inputTokens += usage.inputTokens;
 			outputTokens += usage.outputTokens;
 			cacheReadTokens += usage.cacheReadTokens;
