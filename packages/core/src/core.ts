@@ -382,6 +382,8 @@ export class Core {
 	readonly #sessionPlans = new Map<string, boolean>();
 	/** 当前实例持有的会话租约；存 Promise 让同一实例的并发获取也串行。 */
 	readonly #sessionLeases = new Map<string, Promise<SessionLease>>();
+	/** 正在释放的租约：释放要先删内存条目、再删锁文件，中途抢租约会撞上自己的锁。 */
+	readonly #sessionLeaseReleases = new Map<string, Promise<void>>();
 	/** 心跳写失败过的会话：停止写入，直到会话重新打开/重新获得租约。 */
 	readonly #sessionLeaseFailures = new Set<string>();
 	/** 每个租约对应的事件流句柄；同一 Core 内写操作必须复用该实例。 */
@@ -542,6 +544,9 @@ export class Core {
 	 */
 	async acquireSessionLease(session: Session, options: { force?: boolean } = {}): Promise<void> {
 		const id = session.meta.id;
+		// 上一个租约正在释放：锁文件还没删掉，此时直接抢会撞上「自己占着自己」的锁，
+		// 同进程心跳又新鲜，isStale 判定为 busy，于是永远拿不到。先等释放收尾。
+		await this.#sessionLeaseReleases.get(id)?.catch(() => undefined);
 		const existing = this.#sessionLeases.get(id);
 		if (existing) {
 			await existing;
@@ -576,12 +581,24 @@ export class Core {
 	/** 释放会话租约；未持有时无操作，可重复调用。 */
 	async releaseSessionLease(sessionId: string): Promise<void> {
 		const pending = this.#sessionLeases.get(sessionId);
-		if (!pending) return;
+		if (!pending) {
+			// 另一次释放还在删锁文件：等它删完再返回，调用方才能立刻重新抢租约。
+			await this.#sessionLeaseReleases.get(sessionId)?.catch(() => undefined);
+			return;
+		}
 		this.#sessionLeases.delete(sessionId);
 		this.#sessionLeaseSessions.delete(sessionId);
 		this.#sessionLeaseFailures.delete(sessionId);
-		const lease = await pending.catch(() => undefined);
-		await lease?.release();
+		const releasing = (async () => {
+			const lease = await pending.catch(() => undefined);
+			await lease?.release();
+		})();
+		this.#sessionLeaseReleases.set(sessionId, releasing);
+		try {
+			await releasing;
+		} finally {
+			if (this.#sessionLeaseReleases.get(sessionId) === releasing) this.#sessionLeaseReleases.delete(sessionId);
+		}
 	}
 
 	/** Return the event-stream handle bound to a lease owned by this Core, if any. */

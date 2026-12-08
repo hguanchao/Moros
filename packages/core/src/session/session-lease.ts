@@ -70,6 +70,8 @@ export class SessionLease {
 	readonly #heartbeatMs: number;
 	#owner: SessionLeaseOwner;
 	#timer: NodeJS.Timeout | undefined;
+	/** 在飞的心跳写；释放前要等它落盘，否则可能在删锁之后把锁文件写回来。 */
+	#pendingWrite: Promise<void> | undefined;
 	#released = false;
 	readonly #onHeartbeatError: ((error: unknown) => void) | undefined;
 	#heartbeatErrorReported = false;
@@ -145,6 +147,9 @@ export class SessionLease {
 		this.#released = true;
 		if (this.#timer) clearInterval(this.#timer);
 		this.#timer = undefined;
+		// clearInterval 拦不住已经发出的写：等它结束，否则 unlink 之后锁文件会被重新写回来，
+		// 下一个租约申请会看到一个「心跳新鲜的同进程锁」而判定为 busy。
+		await this.#pendingWrite?.catch(() => undefined);
 		const current = await readOwner(this.#path);
 		if (current !== undefined && current.token !== this.#owner.token) return;
 		await unlink(this.#path).catch(() => undefined);
@@ -155,16 +160,21 @@ export class SessionLease {
 		this.#timer = setInterval(() => {
 			if (this.#released) return;
 			this.#owner = { ...this.#owner, heartbeatAt: new Date().toISOString() };
-			void writeFile(this.#path, `${JSON.stringify(this.#owner)}\n`, "utf8").then(
-				() => {
-					this.#heartbeatErrorReported = false;
-				},
-				(error: unknown) => {
-					if (this.#heartbeatErrorReported) return;
-					this.#heartbeatErrorReported = true;
-					this.#onHeartbeatError?.(error);
-				},
-			);
+			const write = writeFile(this.#path, `${JSON.stringify(this.#owner)}\n`, "utf8")
+				.then(
+					() => {
+						this.#heartbeatErrorReported = false;
+					},
+					(error: unknown) => {
+						if (this.#heartbeatErrorReported) return;
+						this.#heartbeatErrorReported = true;
+						this.#onHeartbeatError?.(error);
+					},
+				)
+				.finally(() => {
+					if (this.#pendingWrite === write) this.#pendingWrite = undefined;
+				});
+			this.#pendingWrite = write;
 		}, this.#heartbeatMs);
 		this.#timer.unref();
 	}
