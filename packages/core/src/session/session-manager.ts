@@ -433,12 +433,6 @@ export class SessionManager {
 	}
 
 	/**
-	 * 只读事件流头部与尾部各一小块派生列表元数据；文件缺失、损坏或首行不是
-	 * session.created 的会话被跳过。头部窗口同时给出首条 user.input（派生标题），
-	 * 尾行给出「最后活动时间」（排序键）。全程两次 read、不读全量事件流，也不依赖
-	 * 文件 mtime（复制/备份会篡改 mtime）。
-	 */
-	/**
 	 * 并发读取一批会话目录的元数据，返回顺序与入参一致。
 	 *
 	 * 单个目录失败由 `#tryReadMeta` 自己告警并返回 undefined，不会中断整批。
@@ -461,6 +455,12 @@ export class SessionManager {
 		return results;
 	}
 
+	/**
+	 * 只读事件流头部与尾部各一小块派生列表元数据；文件缺失、损坏或首行不是
+	 * session.created 的会话被跳过。头部窗口同时给出首条 user.input（派生标题），
+	 * 尾行给出「最后活动时间」（排序键）。全程两次 read、不读全量事件流，也不依赖
+	 * 文件 mtime（复制/备份会篡改 mtime）。
+	 */
 	async #tryReadMeta(directory: string, id: string): Promise<SessionMeta | undefined> {
 		let headText = "";
 		let updatedAt: string | undefined;
