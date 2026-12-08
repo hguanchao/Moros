@@ -68,6 +68,8 @@ const IMPLEMENTATION_SUFFIX = "\n\nRe-read the files you need before changing th
 const STICK_THRESHOLD_PX = 80;
 /** 滚动到距顶部多少像素内时自动加载更早的回合。 */
 const LOAD_EARLIER_THRESHOLD_PX = 240;
+/** 平滑回底动画的保护窗：期间不判定上翻、不干预滚动，避免逐 token 的跟随打断动画。 */
+const SMOOTH_SCROLL_MS = 500;
 
 /** 最近一条 user.input 的 seq：发送新消息时据此强制回到底部（事件可能成批到达）。 */
 function lastUserInputSeqOf(events: readonly EventRecord[]): number | undefined {
@@ -88,12 +90,12 @@ export function ChatPage(): JSX.Element {
 	const stickToBottom = useRef(true);
 	/** 上次贴底时的 scrollTop：用来区分「用户在往上翻」和「内容变高把底部推远了」。 */
 	const pinnedTop = useRef(0);
-	/** 已经为用户发送而强制贴过底的事件 seq，避免同一事件在增量重渲染里反复强制。 */
+	/** 已经为用户发送而强制回过底的事件 seq，避免同一事件在增量重渲染里反复回底。 */
 	const forcedSeq = useRef<number | undefined>(undefined);
-	/** 发送后等待首个回复内容：期间不自动跟随，让新消息稳定停在视口顶部。 */
-	const awaitFirstContent = useRef(false);
 	/** 滚动事件的 rAF 合并句柄；每帧最多处理一次。 */
 	const scrollFrame = useRef<number | undefined>(undefined);
+	/** 平滑回底动画的截止时间戳：期间跳过逐 token 的瞬时跟随，避免打断过渡。 */
+	const smoothUntil = useRef(0);
 	/** 用户向上滚动离开底部时显示「回到底部」按钮。 */
 	const [showScrollBottom, setShowScrollBottom] = useState(false);
 	/** 当前渲染的回合窗口大小：只渲染最近 N 轮，向上滚动时分批放量。 */
@@ -255,43 +257,33 @@ export function ChatPage(): JSX.Element {
 		stickToBottom.current = true;
 		pinnedTop.current = 0;
 		forcedSeq.current = undefined;
-		awaitFirstContent.current = false;
 		pendingWindow.current = undefined;
 		lastScrollTop.current = 0;
 		setShowScrollBottom(false);
 		setTurnWindow(TURN_WINDOW_INITIAL);
 	}, [current?.meta.id]);
 
+	// 发出新消息后回到底部：独立成只依赖 lastUserInputSeq 的 layout effect，
+	// 与逐 token 重跑的跟随 effect 解耦，避免回底动作被 token 更新的 cleanup 取消或覆盖。
+	useLayoutEffect(() => {
+		if (lastUserInputSeq === undefined || forcedSeq.current === lastUserInputSeq) return;
+		forcedSeq.current = lastUserInputSeq;
+		// 上翻历史会留下视口锚点，发消息时作废：异步加载更早消息完成后的 useLayoutEffect
+		// 会拿旧锚点把视图拉回历史位置。
+		pendingWindow.current = undefined;
+		// 走与点击「回到底部」相同的平滑滚动路径，过渡效果一致。
+		scrollToBottom();
+	}, [lastUserInputSeq, current?.meta.id]);
+
 	useEffect(() => {
 		const element = scrollRef.current;
 		if (element === null) return undefined;
-		// 自己刚发出一条消息：先把这条消息定位到视口顶部（作为当前回合锚点），
-		// 之后 stickToBottom 保持为真，回复增长时照常跟随到底部。
-		if (lastUserInputSeq !== undefined && forcedSeq.current !== lastUserInputSeq) {
-			forcedSeq.current = lastUserInputSeq;
-			stickToBottom.current = true;
-			awaitFirstContent.current = true;
-			setShowScrollBottom(false);
-			const frame = requestAnimationFrame(() => {
-				const target = document.getElementById(`turn-${lastUserInputSeq}`);
-				if (target === null) {
-					element.scrollTop = element.scrollHeight;
-				} else {
-					// 把新回合顶部对齐到容器顶部，保留一点呼吸空间。
-					element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - 12;
-				}
-				pinnedTop.current = element.scrollTop;
-			});
-			return () => cancelAnimationFrame(frame);
+		// 平滑回底动画期间不伸手干预：否则逐 token 的瞬时定位会把动画打断、变成直接跳。
+		if (Date.now() < smoothUntil.current) {
+			pinnedTop.current = element.scrollHeight;
+			return undefined;
 		}
 		if (!stickToBottom.current) return undefined;
-		// 刚发出消息、首个回复内容还没到时保持顶部锚点：llm.request 这类事件
-		// 不应立刻把视图拉到底部，否则新消息刚置顶就被顶走。
-		if (awaitFirstContent.current) {
-			const hasReply = (live?.text?.length ?? 0) > 0 || (live?.reasoning?.length ?? 0) > 0;
-			if (!hasReply) return undefined;
-			awaitFirstContent.current = false;
-		}
 		// 标记可能过期：内容变高（展开工具详情、代码块、图片解码）也会让「离底部距离」变大，
 		// 但那不代表用户离开了底部。只有滚动位置确实比上次贴底时更靠上，才判定为用户在翻历史。
 		if (element.scrollTop < pinnedTop.current - STICK_THRESHOLD_PX) {
@@ -306,7 +298,7 @@ export function ChatPage(): JSX.Element {
 			pinnedTop.current = element.scrollTop;
 		});
 		return () => cancelAnimationFrame(frame);
-	}, [lastEventSeq, lastUserInputSeq, live?.text, live?.reasoning, current?.meta.id]);
+	}, [lastEventSeq, live?.text, live?.reasoning, current?.meta.id]);
 
 	/** 扩窗：记录提交后要做的动作，渲染完成再统一恢复视口或定位搜索目标。 */
 	const growWindow = useCallback(
@@ -379,6 +371,11 @@ export function ChatPage(): JSX.Element {
 			scrollFrame.current = undefined;
 			const element = scrollRef.current;
 			if (element === null) return;
+			// 平滑回底动画期间：scrollTop 尚未到目标，别当成用户上翻去弹按钮或加载更早。
+			if (Date.now() < smoothUntil.current) {
+				lastScrollTop.current = element.scrollTop;
+				return;
+			}
 			const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD_PX;
 			stickToBottom.current = atBottom;
 			if (atBottom) pinnedTop.current = element.scrollTop;
@@ -411,7 +408,10 @@ export function ChatPage(): JSX.Element {
 	const scrollToBottom = (): void => {
 		const element = scrollRef.current;
 		if (element === null) return;
-		element.scrollTo({ top: element.scrollHeight, behavior: scrollBehavior() });
+		const behavior = scrollBehavior();
+		// reduce-motion 下是瞬时滚动，无需保护窗；平滑滚动期间冻结判定，防止后续 token 打断动画。
+		smoothUntil.current = behavior === "smooth" ? Date.now() + SMOOTH_SCROLL_MS : 0;
+		element.scrollTo({ top: element.scrollHeight, behavior });
 		// 贴底基准取当前位置：动画途中若有新内容到达，不会因为「离 pinnedTop 很远」被误判成用户上翻。
 		pinnedTop.current = element.scrollTop;
 		stickToBottom.current = true;
