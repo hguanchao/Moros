@@ -57,10 +57,15 @@ export function applyToolOutputDelta(sessionId: string, toolCallId: string, delt
 	});
 }
 
-/** 清空某会话的实时正文（重试、回合结束、会话删除）。 */
+/**
+ * 清空某会话的实时正文（重试、回合结束、会话删除）。
+ *
+ * 直接删条目而不是存一个空对象：删掉的会话不会在快照表里留下永久条目，
+ * 读者侧对缺失的会话本来就返回稳定空快照。
+ */
 export function resetLiveText(sessionId: string): void {
-	if (!snapshots.has(sessionId)) return;
-	publish(sessionId, EMPTY);
+	if (!snapshots.delete(sessionId)) return;
+	for (const listener of listeners.get(sessionId) ?? []) listener();
 }
 
 /** 用宿主快照回填（切会话/重启后恢复正在跑的回合）。 */

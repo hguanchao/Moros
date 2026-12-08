@@ -48,13 +48,21 @@ describe("实时正文存储", () => {
 		expect(liveTextOf(id)).toBe(after);
 	});
 
-	it("reset 清空正文、推理与工具输出", () => {
+	it("reset 清空正文、推理与工具输出，并让订阅者收到通知", () => {
 		const id = sessionId();
 		applyStreamDelta(id, "text", "内容");
 		applyToolOutputDelta(id, "call-1", "输出");
-		resetLiveText(id);
+		const listener = vi.fn();
+		const unsubscribe = subscribeLiveText(id, listener);
 
+		resetLiveText(id);
 		expect(liveTextOf(id)).toEqual({ text: "", reasoning: "", toolOutputs: {} });
+		expect(listener).toHaveBeenCalledTimes(1);
+
+		// 已空的会话再次 reset 是空操作，不再通知
+		resetLiveText(id);
+		expect(listener).toHaveBeenCalledTimes(1);
+		unsubscribe();
 	});
 
 	it("seed 用宿主快照回填；全空时等价于 reset", () => {
