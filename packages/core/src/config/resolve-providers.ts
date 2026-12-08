@@ -65,7 +65,7 @@ export async function resolveActiveProvider(
 	};
 }
 
-function isLocalEndpoint(baseUrl: string): boolean {
+export function isLocalEndpoint(baseUrl: string): boolean {
 	const hostname = new URL(baseUrl).hostname.toLowerCase();
 	return (
 		hostname === "localhost" ||
