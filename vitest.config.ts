@@ -9,7 +9,8 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
 	test: {
 		environment: "node",
-		include: ["packages/*/tests/**/*.test.ts"],
+		// .tsx 供需要 DOM 的组件测试使用（文件头用 @vitest-environment jsdom 切换环境）
+		include: ["packages/*/tests/**/*.test.ts", "packages/*/tests/**/*.test.tsx"],
 		testTimeout: 30_000,
 	},
 });
