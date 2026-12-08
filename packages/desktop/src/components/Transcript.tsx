@@ -508,14 +508,18 @@ export function applyLiveState(
 	subagents: Readonly<Record<string, SubagentProgressView>>,
 ): readonly TurnView[] {
 	const changed = new Map<number, TurnView>();
-	base.forEach((turn, index) => {
+	const lastIndex = base.length - 1;
+	// 实时输出只可能属于正在跑的那一轮：run 结束时 core 会清空 live.toolOutputs，历史轮次的
+	// 输出一律来自事件流。因此只扫最后一轮，不必每帧遍历整条时间线。
+	const lastTurn = base[lastIndex];
+	if (lastTurn !== undefined) {
 		let blocks: Block[] | undefined;
-		for (const [blockIndex, block] of turn.blocks.entries()) {
+		for (const [blockIndex, block] of lastTurn.blocks.entries()) {
 			if (block.kind !== "tool") continue;
 			const output = block.result === undefined ? live.toolOutputs[block.callId] : undefined;
 			const progress = block.subagent === undefined ? undefined : subagents[block.callId];
 			if (output === undefined && progress === undefined) continue;
-			blocks ??= [...turn.blocks];
+			blocks ??= [...lastTurn.blocks];
 			blocks[blockIndex] = {
 				...block,
 				...(output === undefined ? {} : { output }),
@@ -524,8 +528,8 @@ export function applyLiveState(
 					: { subagent: { ...block.subagent, steps: progress.steps, totalTokens: progress.totalTokens } }),
 			};
 		}
-		if (blocks !== undefined) changed.set(index, { ...turn, blocks });
-	});
+		if (blocks !== undefined) changed.set(lastIndex, { ...lastTurn, blocks });
+	}
 
 	if (live.text.length > 0 || hasReasoningText(live.reasoning)) {
 		const block: LiveBlock = {
@@ -536,7 +540,6 @@ export function applyLiveState(
 		if (base.length === 0) {
 			return [{ key: "turn-live", inputSeq: undefined, prompt: "", images: 0, blocks: [block] }];
 		}
-		const lastIndex = base.length - 1;
 		const last = changed.get(lastIndex) ?? base[lastIndex]!;
 		changed.set(lastIndex, { ...last, blocks: [...last.blocks, block] });
 	}

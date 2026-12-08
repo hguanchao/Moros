@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import type { SessionMeta } from "@moros/core/session/session-manager.ts";
@@ -64,11 +64,24 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 	const [selection, setSelection] = useState<ReadonlyMap<string, WorkspaceTarget>>(new Map());
 	const platform = state.app?.platform ?? "win32";
 	const taskRoot = state.app?.taskRoot;
-	const sessions = state.sessions.filter((meta) => !meta.archived);
+	// 侧栏在流式输出期间会随全局状态重渲染（约 25Hz），分组与排序结果只随会话/置顶/项目变化，
+	// 缓存下来避免每次重渲染都对每个项目重排一遍。
+	const sessions = useMemo(() => state.sessions.filter((meta) => !meta.archived), [state.sessions]);
 	const pinned = state.pinnedSessionIds;
-	const tasks = taskRoot === undefined ? [] : orderedForRoot(sessions, taskRoot, platform, pinned);
-	const projects = (state.app?.recentProjects ?? []).filter(
-		(project) => taskRoot === undefined || !workspaceRootsMatch(project.root, taskRoot, platform),
+	const tasks = useMemo(
+		() => (taskRoot === undefined ? [] : orderedForRoot(sessions, taskRoot, platform, pinned)),
+		[sessions, taskRoot, platform, pinned],
+	);
+	const projects = useMemo(
+		() =>
+			(state.app?.recentProjects ?? []).filter(
+				(project) => taskRoot === undefined || !workspaceRootsMatch(project.root, taskRoot, platform),
+			),
+		[state.app?.recentProjects, taskRoot, platform],
+	);
+	const grouped = useMemo(
+		() => new Map(projects.map((project) => [project.root, orderedForRoot(sessions, project.root, platform, pinned)])),
+		[projects, sessions, platform, pinned],
 	);
 	// 项目默认跟随当前活动项目展开；显式切换过的项目以 expanded 为准。
 	const isProjectExpanded = (root: string): boolean => {
@@ -91,7 +104,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 	}
 	for (const project of projects) {
 		const target: WorkspaceTarget = { kind: "project", root: project.root };
-		for (const meta of orderedForRoot(sessions, project.root, platform, pinned)) {
+		for (const meta of grouped.get(project.root) ?? []) {
 			visibleTargets.set(meta.id, target);
 		}
 	}
@@ -427,7 +440,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 					const target: WorkspaceTarget = { kind: "project", root: project.root };
 					const projectRef: ProjectRef = { root: project.root, name: project.name };
 					const isExpanded = isProjectExpanded(project.root);
-					const items = orderedForRoot(sessions, project.root, platform, pinned);
+					const items = grouped.get(project.root) ?? [];
 					const menuKey = `project:${project.root}`;
 					return (
 						<div key={project.root} className={`project-group ${isExpanded ? "is-expanded" : ""}`}>
