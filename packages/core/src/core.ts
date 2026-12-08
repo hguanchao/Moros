@@ -638,6 +638,8 @@ export class Core {
 		this.#sessionPipelines.clear();
 		await Promise.allSettled([...this.#mcpManagers.values()].map((manager) => manager.close()));
 		this.#mcpManagers.clear();
+		// 退出前把各会话的事件刷盘，避免最后一次合并窗口内的事件随进程一起丢。
+		await Promise.allSettled([...this.#sessionLeaseSessions.values()].map((session) => session.events.flushDurable()));
 		await Promise.allSettled([...this.#sessionLeases.keys()].map((id) => this.releaseSessionLease(id)));
 	}
 
@@ -1885,6 +1887,12 @@ export class Core {
 			signal?.removeEventListener("abort", abortLoop);
 			if (this.#sessionLoops.get(sessionId) === loop) this.#sessionLoops.delete(sessionId);
 			if (this.#sessionPipelines.get(sessionId) === pipeline) this.#sessionPipelines.delete(sessionId);
+			// 回合结束把事件刷到磁盘：崩溃时最多丢合并窗口内的最后几条，而不是整轮结论。
+			await session.events.flushDurable().catch((error: unknown) => {
+				this.#options.onWarning?.(
+					`Failed to flush session events: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			});
 		}
 	}
 

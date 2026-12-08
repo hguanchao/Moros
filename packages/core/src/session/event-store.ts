@@ -4,6 +4,16 @@ import { dirname } from "node:path";
 import { EventSchema, type EventRecord, type NewEvent } from "../events/schema.ts";
 import { isMissingPath } from "../fs-error.ts";
 
+/**
+ * 追加后多久把数据刷到磁盘。
+ *
+ * 每条事件都 fsync 的代价是 1.5ms/条（本机实测），一回合几十条就吃掉几十毫秒；而
+ * Codex（JSONL + 单写线程）、pi（appendFileSync）、Crush/OpenCode（SQLite WAL）都不在
+ * 每条记录上 fsync。这里用 250ms 的合并刷盘：崩溃最多丢这个窗口内的事件，残行由
+ * load 时的截断逻辑接住，不会写出坏 seq。
+ */
+const DURABLE_FLUSH_MS = 250;
+
 export interface EventStoreOptions {
 	now?: () => Date;
 	onRecoveryWarning?: (message: string) => void;
@@ -25,6 +35,9 @@ export class EventStore {
 	#events: EventRecord[] = [];
 	#loaded: Promise<void> | undefined;
 	#pending: Promise<void> = Promise.resolve();
+	/** 有已写入但未 fsync 的事件。 */
+	#dirty = false;
+	#flushTimer: NodeJS.Timeout | undefined;
 	readonly #listeners = new Set<(event: EventRecord) => void>();
 
 	constructor(path: string, options: EventStoreOptions = {}) {
@@ -106,11 +119,11 @@ export class EventStore {
 			const file = await open(this.#path, "a");
 			try {
 				await file.writeFile(`${JSON.stringify(result)}\n`, "utf8");
-				await file.sync();
 			} finally {
 				await file.close();
 			}
 			this.#events.push(result);
+			this.#markDirty();
 			for (const listener of [...this.#listeners]) {
 				// 订阅方（IPC 推送等）抛错不能让已落盘的 append 失败：调用方会误以为事件没写成。
 				try {
@@ -125,6 +138,48 @@ export class EventStore {
 		this.#pending = operation.catch(() => undefined);
 		await operation;
 		return result;
+	}
+
+	/** 标记有待刷盘事件，并安排一次合并刷盘。 */
+	#markDirty(): void {
+		this.#dirty = true;
+		if (this.#flushTimer !== undefined) return;
+		this.#flushTimer = setTimeout(() => {
+			this.#flushTimer = undefined;
+			void this.flushDurable().catch((error: unknown) => {
+				this.#onRecoveryWarning(
+					`Failed to flush ${this.#path}: ${error instanceof Error ? error.message : String(error)}`,
+				);
+			});
+		}, DURABLE_FLUSH_MS);
+		this.#flushTimer.unref();
+	}
+
+	/**
+	 * 立即把已写入的事件刷到磁盘。
+	 *
+	 * 定时刷盘之外，回合结束与进程退出前调用它，把「最近 250ms 可能丢失」的窗口收掉；
+	 * 可重复调用，没有待刷数据时是空操作。
+	 */
+	async flushDurable(): Promise<void> {
+		await this.#pending;
+		if (!this.#dirty) return;
+		this.#dirty = false;
+		if (this.#flushTimer !== undefined) {
+			clearTimeout(this.#flushTimer);
+			this.#flushTimer = undefined;
+		}
+		try {
+			const file = await open(this.#path, "r+");
+			try {
+				await file.sync();
+			} finally {
+				await file.close();
+			}
+		} catch (error) {
+			this.#dirty = true;
+			throw error;
+		}
 	}
 
 	/**
