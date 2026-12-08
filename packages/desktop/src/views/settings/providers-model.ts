@@ -124,7 +124,8 @@ export function formatCompactCount(value: string): string {
 	const count = Number(value);
 	if (!value.trim() || !Number.isFinite(count) || count <= 0) return "—";
 	if (count >= 1_000_000) {
-		const millions = count / 1_000_000;
+		// 先按一位小数取整再判断：1048576 是 1.048576M，直接 toFixed 会显示成 "1.0M"。
+		const millions = Math.round((count / 1_000_000) * 10) / 10;
 		return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
 	}
 	if (count >= 1_000) return `${Math.round(count / 1_000)}K`;

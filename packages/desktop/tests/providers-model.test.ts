@@ -30,7 +30,7 @@ function providerView(overrides: Partial<ProviderView> = {}): ProviderView {
 
 describe("供应商表单：上下文窗口显示", () => {
 	it("按百万/千分组压缩，非法与空值给占位符", () => {
-		expect(formatCompactCount("1048576")).toBe("1.0M");
+		expect(formatCompactCount("1048576")).toBe("1M");
 		expect(formatCompactCount("1500000")).toBe("1.5M");
 		expect(formatCompactCount("1200000")).toBe("1.2M");
 		expect(formatCompactCount("131072")).toBe("131K");
