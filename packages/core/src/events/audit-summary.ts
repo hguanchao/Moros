@@ -75,6 +75,8 @@ export function auditSummary(event: EventRecord): Record<string, unknown> {
 		case "breakpoint.paused":
 		case "breakpoint.resumed":
 			return { reason: event.payload.reason };
+		case "run.aborted":
+			return { ...(event.payload.reason === undefined ? {} : { reason: event.payload.reason }) };
 		case "compaction.start":
 			return { messageCount: event.payload.messageCount };
 		case "compaction.done":

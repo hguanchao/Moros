@@ -1143,6 +1143,13 @@ html.is-resizing-sidebar .sidebar > * {
 	flex-direction: column;
 }
 
+/* 最后一轮还没有助手内容时，用户消息下方的悬停操作按钮会落进底部渐隐区：
+   尾部留白把按钮完整托到渐隐上方（高度覆盖操作按钮一行）。 */
+.transcript-tail-spacer {
+	flex: none;
+	height: 24px;
+}
+
 /* 更早回合的加载入口：对话区默认只渲染最近 N 轮，滚到顶自动加载，按钮作为备用入口 */
 .load-earlier {
 	display: flex;
@@ -1176,6 +1183,13 @@ html.is-resizing-sidebar .sidebar > * {
 	   auto 关键字让渲染过的回合沿用实测高度，回滚时高度稳定。 */
 	content-visibility: auto;
 	contain-intrinsic-size: auto 320px;
+}
+
+/* 没有助手内容的回合（发送后停止/中断）：回合高度只到气泡下方 14px，
+   用户消息操作按钮绝对定位在气泡下方 28px 处，会被 paint containment 裁掉。
+   这类回合直接关闭 containment；不在 hover 时切换，避免开关 containment 引起布局跳动。 */
+.turn.is-unanswered {
+	content-visibility: visible;
 }
 
 .bubble {

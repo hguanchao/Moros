@@ -218,6 +218,13 @@ export const EventSchema = z.discriminatedUnion("type", [
 		payload: z.object({ reason: z.enum(["user", "circuit-break", "turn-limit"]) }),
 	}),
 	EventBaseSchema.extend({
+		type: z.literal("run.aborted"),
+		payload: z.object({
+			/** user=用户主动停止；session=会话关闭；external=宿主退出等其他外部中止。 */
+			reason: z.enum(["user", "session", "external"]).optional(),
+		}),
+	}),
+	EventBaseSchema.extend({
 		type: z.literal("compaction.start"),
 		payload: z.object({
 			/** 压缩前的消息条数，便于在轨迹里对照压缩掉了多少。 */
@@ -295,6 +302,7 @@ export const EVENT_TYPES = [
 	"rollback.done",
 	"breakpoint.paused",
 	"breakpoint.resumed",
+	"run.aborted",
 	"compaction.start",
 	"compaction.done",
 	"subagent.started",

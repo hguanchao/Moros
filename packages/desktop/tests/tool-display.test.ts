@@ -189,3 +189,54 @@ describe("子代理胶囊与对话流卡片", () => {
 		expect(currentSubagentGroup(turns)).toBeUndefined();
 	});
 });
+
+describe("中止提示", () => {
+	it("用户停止后 run.aborted 在对话流末尾留下可见提示", () => {
+		const aborted: EventRecord = {
+			seq: 2,
+			ts: "2026-12-04T00:00:02.000Z",
+			type: "run.aborted",
+			payload: { reason: "user" },
+		};
+		const turns = buildTimelineBase([userInput(1), aborted], (text: string) => text);
+		expect(turns[0]?.blocks).toEqual([{ kind: "divider", text: "已停止生成", retry: true }]);
+	});
+
+	it("中止时保留部分回答，并在其后显示停止提示", () => {
+		const partial: EventRecord = {
+			seq: 2,
+			ts: "2026-12-04T00:00:01.000Z",
+			type: "llm.response",
+			payload: {
+				text: "已经生成的部分",
+				toolCalls: [],
+				usage: { inputTokens: 0, outputTokens: 0 },
+				stopReason: "aborted",
+			},
+		};
+		const aborted: EventRecord = {
+			seq: 3,
+			ts: "2026-12-04T00:00:02.000Z",
+			type: "run.aborted",
+			payload: { reason: "user" },
+		};
+		const turns = buildTimelineBase([userInput(1), partial, aborted], (text: string) => text);
+		expect(turns[0]?.blocks[0]).toMatchObject({
+			kind: "assistant",
+			text: "已经生成的部分",
+			stopped: true,
+		});
+		expect(turns[0]?.blocks[1]).toEqual({ kind: "divider", text: "已停止生成", retry: true });
+	});
+
+	it("外部中止显示中断文案", () => {
+		const aborted: EventRecord = {
+			seq: 2,
+			ts: "2026-12-04T00:00:02.000Z",
+			type: "run.aborted",
+			payload: { reason: "external" },
+		};
+		const turns = buildTimelineBase([userInput(1), aborted], (text: string) => text);
+		expect(turns[0]?.blocks).toEqual([{ kind: "divider", text: "生成已中断", retry: true }]);
+	});
+});

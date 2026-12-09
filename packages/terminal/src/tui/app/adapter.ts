@@ -15,7 +15,9 @@ import {
 	type SessionMetrics,
 	type SkillSummary,
 } from "@moros/core";
-import { UNTITLED_SESSION } from "./copy/index.ts";
+import { UNTITLED_SESSION, cancelPhrase } from "./copy/index.ts";
+import type { AbortCause } from "./contract/events.ts";
+import type { TranscriptNote } from "./transcript/types.ts";
 import { describeError } from "./contract/describe-error.ts";
 import { createEventStreamState, mapCoreEvent, toLlmStopReason } from "./event-translation.ts";
 import { formatBytes } from "./contract/format.ts";
@@ -517,8 +519,12 @@ async function refreshSessions(state: AdapterState): Promise<void> {
 async function buildHistory(core: Core, session: Session, projectRoot: string): Promise<SessionHistory> {
 	const events = await core.readConversationEvents(session);
 	const messages: LlmMessage[] = [];
+	/** 第 N 个真实用户输入 → 该轮的中止原因；回放时据此在对应回合末尾补停止提示。 */
+	const aborts = new Map<number, "user" | "session" | "external">();
+	let userTurn = -1;
 	for (const event of events) {
 		if (event.type === "user.input") {
+			userTurn += 1;
 			const images = (event.payload.images ?? []).map((image) => ({
 				type: "image" as const,
 				name: `image-${image.attachmentId.slice(0, 8)}.${mediaExtension(image.mediaType)}`,
@@ -548,9 +554,21 @@ async function buildHistory(core: Core, session: Session, projectRoot: string): 
 				content: event.payload.result,
 				isError: event.payload.isError,
 			});
+		} else if (event.type === "run.aborted") {
+			// 中止事件不进模型上下文，但回放时要在对应回合末尾显示停止提示（与实时行为一致）。
+			aborts.set(userTurn, event.payload.reason ?? "user");
 		}
 	}
-	return buildTranscriptHistory(messages, projectRoot);
+	const history = buildTranscriptHistory(messages, projectRoot);
+	if (aborts.size === 0) return history;
+	const turns = history.turns.map((turn, index) => {
+		const reason = aborts.get(index);
+		if (reason === undefined) return turn;
+		const cause: AbortCause | undefined = reason === "user" ? "user" : reason === "session" ? "session" : undefined;
+		const note: TranscriptNote = { kind: "info", text: cancelPhrase(cause) };
+		return { ...turn, response: [...turn.response, note] };
+	});
+	return { ...history, turns };
 }
 
 /** 当前选中的模型条目；目录里没有对应项时返回 undefined。 */
@@ -658,12 +676,12 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 					onEvent({ type: "retrying", attempt: 1, maxAttempts: 3, reason: "Stream interrupted" });
 				},
 			});
-			if (signal.aborted) onEvent({ type: "aborted", cause: "user" });
+			if (signal.aborted) onEvent({ type: "aborted", cause: signal.reason === "session" ? "session" : "user" });
 			// 用本轮最后一次 llm.response 的真实结束原因，不再一律说成 "stop"
 			else onEvent({ type: "turn_end", stopReason: toLlmStopReason(stream.stopReason) });
 		} catch (error) {
 			if (signal.aborted) {
-				onEvent({ type: "aborted", cause: "user" });
+				onEvent({ type: "aborted", cause: signal.reason === "session" ? "session" : "user" });
 			} else {
 				onEvent({ type: "error", message: describeError(error) });
 				onEvent({ type: "turn_end", stopReason: "error" });

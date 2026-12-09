@@ -1100,12 +1100,14 @@ export class DesktopHost {
 		if (sessionId === undefined) return;
 		const run = this.#runs.get(sessionId);
 		if (run === undefined) return;
-		run.controller.abort(new Error("Stopped by user"));
+		// 先让 Core 以 user 原因中止：AgentLoop 只认首个中止原因，事件流据此区分
+		// 「用户停止」与「外部中断」。随后再中止宿主 signal，兜住 Core 已收尾的情况。
 		try {
 			this.#requiredCore().abortSession(sessionId, "user");
 		} catch {
-			// 外部 signal 已经能停掉这一轮；Loop 已收尾时没有可中止对象。
+			// Loop 已收尾时没有可中止对象；外部 signal 仍能停掉这一轮。
 		}
+		run.controller.abort("user");
 	}
 
 	pause(): void {

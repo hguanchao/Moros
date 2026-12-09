@@ -898,3 +898,7 @@ export const EN: Readonly<Record<string, string>> = {
 	继续修改计划: "Refine the plan",
 	回到输入框补充说明: "Back to the composer to add details",
 };
+	已停止生成: "Generation stopped",
+	生成已中断: "Generation interrupted",
+	"会话已关闭，生成已中断": "Generation interrupted because the session closed",
+	继续: "Continue",

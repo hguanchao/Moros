@@ -169,6 +169,8 @@ function eventLabel(event: EventRecord): string {
 			return "Paused";
 		case "breakpoint.resumed":
 			return "Resumed";
+		case "run.aborted":
+			return "Run aborted";
 		case "compaction.start":
 			return "Context compaction started";
 		case "compaction.done":
@@ -240,6 +242,8 @@ function eventText(event: EventRecord): string {
 		case "breakpoint.paused":
 		case "breakpoint.resumed":
 			return event.payload.reason;
+		case "run.aborted":
+			return event.payload.reason ?? "stopped";
 		case "compaction.start":
 			return `${event.payload.messageCount} messages`;
 		case "compaction.done":

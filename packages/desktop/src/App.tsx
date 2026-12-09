@@ -11,7 +11,7 @@ import { Sidebar } from "./components/Sidebar.tsx";
 import { SidebarResizeHandle } from "./components/SidebarResizeHandle.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { TooltipHost } from "./components/Tooltip.tsx";
-import { routeLivePush } from "./store/live.ts";
+import { resetLiveText, routeLivePush } from "./store/live.ts";
 import { useApp } from "./store/state.tsx";
 import { t as tr } from "./i18n/index.tsx";
 import { clampSidebarToViewport } from "./utils/layout.ts";
@@ -31,6 +31,14 @@ export function App(): JSX.Element {
 		const off = window.moros.onPush((message) => {
 			// 流式增量只进正文存储：走 reducer 会让所有 useApp 消费者跟着 25Hz 重渲染
 			if (routeLivePush(message)) return;
+			// 中止时的部分响应已经由事件流提供：清掉实时增量，避免同一段正文短暂出现两份。
+			if (
+				message.type === "event" &&
+				message.event.type === "llm.response" &&
+				message.event.payload.stopReason === "aborted"
+			) {
+				resetLiveText(message.sessionId);
+			}
 			dispatch({ type: "push", message });
 			// 宿主删除当前会话后主动激活下一条：reducer 只设置了 current，
 			// 事件流尚未加载，必须在这里 hydrate，否则对话区显示空态。

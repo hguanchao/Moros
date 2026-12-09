@@ -83,6 +83,8 @@ export interface AssistantBlock {
 	readonly seq?: number;
 	/** 来源事件时间：作为消息时间戳。 */
 	readonly ts?: string;
+	/** 中止时落下的部分响应：正文保留，但不再提供点赞/点踩。 */
+	readonly stopped?: boolean;
 }
 
 export interface LiveBlock {
@@ -101,6 +103,8 @@ export interface NoticeBlock {
 export interface DividerBlock {
 	readonly kind: "divider";
 	readonly text: string;
+	/** 中止分隔线：会话空闲时提供「继续」入口（仅最后一轮有效）。 */
+	readonly retry?: boolean;
 }
 
 export interface PlanBlock {
@@ -276,6 +280,8 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 						...(reasoning === undefined ? {} : { reasoning }),
 						seq: event.seq,
 						ts: event.ts,
+						// 中止时落下的部分响应：保留正文，但不把它当成可反馈的完整回答。
+						...(event.payload.stopReason === "aborted" ? { stopped: true } : {}),
 					});
 				}
 				break;
@@ -422,6 +428,21 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 					kind: "notice",
 					tone: "info",
 					text: event.type === "breakpoint.paused" ? translate("任务已暂停") : translate("任务已继续"),
+				});
+				break;
+			}
+			case "run.aborted": {
+				// 分隔线始终可见，不会被「已工作 X」过程摘要收进去。
+				ensureCurrent().blocks.push({
+					kind: "divider",
+					text: translate(
+						event.payload.reason === "session"
+							? "会话已关闭，生成已中断"
+							: event.payload.reason === "external"
+								? "生成已中断"
+								: "已停止生成",
+					),
+					retry: true,
 				});
 				break;
 			}
@@ -640,6 +661,8 @@ export interface TranscriptProps {
 	readonly notices?: readonly InlineNotice[];
 	/** 运行错误条；仅非 LLM 来源在流内补摘要（LLM 失败已有 error 事件摘要）。 */
 	readonly runError?: RunError | undefined;
+	/** 被停止回合的「继续」入口：由宿主恢复上下文重发请求，不追加新输入。 */
+	readonly onRetry?: () => void;
 }
 
 /** 工作步骤设置的默认值，与 core 的 ConfigSchema.ui 默认值一致。 */
@@ -654,6 +677,8 @@ interface TurnProps {
 	readonly sessionId: string | undefined;
 	/** 是否最后一个且会话运行中：过程平铺、状态行只在这一轮显示。 */
 	readonly active: boolean;
+	/** 是否最后一个回合：中止分隔线的「继续」入口只在最后一轮有效。 */
+	readonly last: boolean;
 	readonly running: boolean;
 	readonly planning: boolean;
 	readonly approvalPending: boolean;
@@ -665,6 +690,7 @@ interface TurnProps {
 	readonly onRevisePlan: () => void;
 	readonly onEditUserMessage: ((input: HistoricalUserMessage) => void) | undefined;
 	readonly canEditUserMessage: boolean;
+	readonly onRetry?: () => void;
 }
 
 /**
@@ -678,6 +704,7 @@ const Turn = memo(function Turn({
 	turn,
 	sessionId,
 	active,
+	last,
 	running,
 	planning,
 	approvalPending,
@@ -689,10 +716,11 @@ const Turn = memo(function Turn({
 	onRevisePlan,
 	onEditUserMessage,
 	canEditUserMessage,
+	onRetry,
 }: TurnProps): JSX.Element {
 	useI18n();
 	return (
-		<div className="turn" id={turn.key}>
+		<div className={`turn${turn.blocks.length === 0 ? " is-unanswered" : ""}`} id={turn.key}>
 			{turn.prompt.length > 0 || turn.images > 0 ? (
 				<UserMessage turn={turn} sessionId={sessionId} onEdit={onEditUserMessage} canEdit={canEditUserMessage} />
 			) : null}
@@ -709,6 +737,8 @@ const Turn = memo(function Turn({
 					{...(projectRoot === undefined ? {} : { projectRoot })}
 					isActive={active}
 					runningHint={active}
+					last={last}
+					onRetry={onRetry}
 					compacting={turn.compacting === true}
 					approvalPending={approvalPending}
 					onApprovePlan={onApprovePlan}
@@ -735,6 +765,7 @@ export function Transcript({
 	canEditUserMessage = true,
 	notices = [],
 	runError,
+	onRetry,
 }: TranscriptProps): JSX.Element {
 	// 消息条的提示在对话流末尾也留一行：消息条会随会话切换/重启消失，流程里保留摘要。
 	const flowNotices: readonly InlineNotice[] = [
@@ -748,42 +779,50 @@ export function Transcript({
 			</div>
 		);
 	}
+	// 最后一轮还没有助手内容时，用户消息下方的悬停操作按钮会落进底部渐隐区：
+	// 补一段尾部留白，让按钮完整显示在渐隐上方。
+	const tailSpacer = turns.at(-1)?.blocks.length === 0;
 	return (
-		<div className="turns">
-			{turns.map((turn, index) => {
-				const active = running && index === turns.length - 1;
-				return (
-					<Turn
-						key={turn.key}
-						turn={turn}
-						sessionId={sessionId}
-						active={active}
-						running={running}
-						planning={planning}
-						// 审批状态只影响活跃回合的运行状态行；否则审批卡出现会让所有历史回合重渲染。
-						approvalPending={active && approvalPending}
-						workSteps={workSteps}
-						feedbacks={feedbacks}
-						projectRoot={projectRoot}
-						onFeedback={onFeedback}
-						onApprovePlan={onApprovePlan}
-						onRevisePlan={onRevisePlan}
-						onEditUserMessage={onEditUserMessage}
-						canEditUserMessage={canEditUserMessage}
-					/>
-				);
-			})}
-			{flowNotices.length === 0 ? null : (
-				<div className="chat-notices">
-					{flowNotices.map((notice, index) => (
-						<div className={`inline-notice notice-${notice.tone}`} key={`chat-notice-${index}`}>
-							{notice.tone === "error" ? <CircleAlertIcon size={13} /> : <ClockIcon size={13} />}
-							<span>{notice.text}</span>
-						</div>
-					))}
-				</div>
-			)}
-		</div>
+		<>
+			<div className="turns">
+				{turns.map((turn, index) => {
+					const active = running && index === turns.length - 1;
+					return (
+						<Turn
+							key={turn.key}
+							turn={turn}
+							sessionId={sessionId}
+							active={active}
+							last={index === turns.length - 1}
+							running={running}
+							planning={planning}
+							// 审批状态只影响活跃回合的运行状态行；否则审批卡出现会让所有历史回合重渲染。
+							approvalPending={active && approvalPending}
+							workSteps={workSteps}
+							feedbacks={feedbacks}
+							projectRoot={projectRoot}
+							onFeedback={onFeedback}
+							onApprovePlan={onApprovePlan}
+							onRevisePlan={onRevisePlan}
+							onEditUserMessage={onEditUserMessage}
+							canEditUserMessage={canEditUserMessage}
+							onRetry={onRetry}
+						/>
+					);
+				})}
+				{flowNotices.length === 0 ? null : (
+					<div className="chat-notices">
+						{flowNotices.map((notice, index) => (
+							<div className={`inline-notice notice-${notice.tone}`} key={`chat-notice-${index}`}>
+								{notice.tone === "error" ? <CircleAlertIcon size={13} /> : <ClockIcon size={13} />}
+								<span>{notice.text}</span>
+							</div>
+						))}
+					</div>
+				)}
+			</div>
+			{tailSpacer ? <div className="transcript-tail-spacer" aria-hidden="true" /> : null}
+		</>
 	);
 }
 
@@ -799,6 +838,8 @@ function BlockList({
 	projectRoot,
 	isActive = false,
 	runningHint = false,
+	last = false,
+	onRetry,
 	compacting = false,
 	approvalPending = false,
 	onApprovePlan,
@@ -817,6 +858,10 @@ function BlockList({
 	readonly isActive?: boolean;
 	/** 仅最后一个回合显示：运行中且在等产出时给出「正在思考」等状态行。 */
 	readonly runningHint?: boolean;
+	/** 是否最后一个回合：中止分隔线的「继续」入口只在最后一轮有效。 */
+	readonly last?: boolean;
+	/** 被停止回合的「继续」入口：由宿主恢复上下文重发请求。 */
+	readonly onRetry?: () => void;
 	/** 本回合处于上下文压缩阶段。 */
 	readonly compacting?: boolean;
 	/** 当前会话有待处理的审批卡。 */
@@ -905,9 +950,14 @@ function BlockList({
 		trail.push(element);
 	};
 
-	/** 最终答案下方的操作栏；正文为空白时不渲染。 */
-	const renderAnswerActions = (text: string, seq: number | undefined, ts: string | undefined): JSX.Element | null => {
-		if (text.trim().length === 0) return null;
+	/** 最终答案下方的操作栏；正文为空白或已中止的部分回答不渲染。 */
+	const renderAnswerActions = (
+		text: string,
+		seq: number | undefined,
+		ts: string | undefined,
+		stopped: boolean,
+	): JSX.Element | null => {
+		if (stopped || text.trim().length === 0) return null;
 		return (
 			<MessageActions
 				text={text}
@@ -925,11 +975,16 @@ function BlockList({
 	 * 轮结束后的页脚：分割线 + 本轮改动（可展开收起）+ 消息操作栏。
 	 * 与 ZCode 一致——运行中不显示，轮结束后才出现。
 	 */
-	const renderTurnFooter = (text: string, seq: number | undefined, ts: string | undefined): JSX.Element | null => {
+	const renderTurnFooter = (
+		text: string,
+		seq: number | undefined,
+		ts: string | undefined,
+		stopped: boolean,
+	): JSX.Element | null => {
 		const turnFiles = blocks
 			.filter((block): block is FileBlock => block.kind === "file")
 			.map((block) => ({ path: block.path, op: block.op, seq: block.seq }));
-		const actions = renderAnswerActions(text, seq, ts);
+		const actions = renderAnswerActions(text, seq, ts, stopped);
 		if (turnFiles.length === 0 && actions === null) return null;
 		return (
 			<div className="turn-footer">
@@ -1023,6 +1078,12 @@ function BlockList({
 					<div className="inline-divider" key={`divider-${key++}`}>
 						<InfoIcon size={13} />
 						<span>{block.text}</span>
+						{/* 停止提示只在最后一轮、且后面没有新内容时提供「继续」：恢复上下文重发请求。 */}
+						{block.retry === true && last && !running && index === blocks.length - 1 && onRetry !== undefined ? (
+							<button type="button" className="ghost-button small" onClick={onRetry}>
+								{tr("继续")}
+							</button>
+						) : null}
 					</div>,
 				);
 				break;
@@ -1085,6 +1146,7 @@ function BlockList({
 				answer.text,
 				"seq" in answer ? answer.seq : undefined,
 				"ts" in answer ? answer.ts : startedTs,
+				answer.kind === "assistant" && answer.stopped === true,
 			);
 			if (footer !== null) rendered.push(footer);
 		}
