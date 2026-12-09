@@ -958,3 +958,25 @@ describe("session-view 运行状态", () => {
 		expect(state.history.at(-1)).toEqual({ type: "session", sessionId: "activated-session" });
 	});
 });
+
+describe("右侧面板定位请求", () => {
+	it("page action 写入 focus，focus-consumed 清空", () => {
+		const focus = { kind: "file" as const, path: "src/report.md" };
+		const withFocus = reducer(initialState, { type: "page", page: "files", focus });
+		expect(withFocus.page).toBe("files");
+		expect(withFocus.pendingFocus).toEqual(focus);
+
+		const consumed = reducer(withFocus, { type: "focus-consumed" });
+		expect(consumed.pendingFocus).toBeUndefined();
+	});
+
+	it("不带 focus 的 page action 会清掉旧请求", () => {
+		const withFocus = reducer(initialState, {
+			type: "page",
+			page: "changes",
+			focus: { kind: "git", group: "staged", path: "src/app.ts" },
+		});
+		const moved = reducer(withFocus, { type: "page", page: "chat" });
+		expect(moved.pendingFocus).toBeUndefined();
+	});
+});

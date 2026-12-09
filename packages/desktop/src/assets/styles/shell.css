@@ -412,7 +412,8 @@ html.is-resizing-sidebar .sidebar > * {
 	align-items: center;
 	gap: 8px;
 	height: 38px;
-	padding: 0 8px;
+	/* 与 .side-menu 的 8px 外边距 + .row-menu-item 的 9px 内边距对齐。 */
+	padding: 0 8px 0 17px;
 	margin: 10px 0 12px;
 	flex: none;
 }
@@ -1022,11 +1023,12 @@ html.is-resizing-sidebar .sidebar > * {
 	min-width: 0;
 }
 
-/* 顶栏标题定宽：短标题保持稳定位置，溢出时悬停跑马灯（复用 .session-title 的轨道与遮罩）。 */
+/* 顶栏标题宽度随内容自适应，超过上限后沿用悬停跑马灯。 */
 .conversation-title {
-	flex: none;
-	width: 320px;
-	max-width: 45vw;
+	flex: 0 1 auto;
+	min-width: 0;
+	width: auto;
+	max-width: min(320px, 45vw);
 	font-size: var(--text-title);
 	font-weight: 500;
 	/* 与对话正文同色，避免标题单独偏暗/偏亮 */
@@ -1041,14 +1043,6 @@ html.is-resizing-sidebar .sidebar > * {
 	scrollbar-gutter: stable;
 	display: flex;
 	flex-direction: column;
-}
-
-/* 搜索命中回合的短暂高亮：过渡写在下方 .turn 主规则里 */
-
-.turn.is-search-hit {
-	background: var(--accent-soft);
-	box-shadow: inset 0 0 0 1px var(--accent-ring);
-	border-radius: var(--r-lg);
 }
 
 /* 会话视口外壳：对话区与右侧面板的定位容器 */

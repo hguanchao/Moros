@@ -27,8 +27,6 @@ import {
 	ImageIcon,
 	LightbulbIcon,
 	LinkIcon,
-	PauseIcon,
-	PlayIcon,
 	PlugIcon,
 	PlusIcon,
 	PointerIcon,
@@ -187,8 +185,7 @@ export function Composer(): JSX.Element {
 		current?.running === true || (current !== undefined && state.runStates[current.meta.id] === "running");
 	// 回合挂起在审批断点上也必须能停止：此时合并按钮切到停止态，作为「放弃等待」的出口
 	const awaitingApproval = current !== undefined && state.approvals.some((card) => card.sessionId === current.meta.id);
-	const paused = current !== undefined && state.runStates[current.meta.id] === "paused" && !awaitingApproval;
-	const stoppable = running || paused || awaitingApproval;
+	const stoppable = running || awaitingApproval;
 	const disabled =
 		!state.ready ||
 		state.isNavigating ||
@@ -957,33 +954,10 @@ export function Composer(): JSX.Element {
 						<ModelEffortPicker
 							model={model}
 							effort={effort}
-							isDraft={current === undefined}
 							disabled={disabled || isSending}
 							onModelChange={changeModel}
 							onEffortChange={(value) => void changeEffort(value)}
 						/>
-						{running && !awaitingApproval ? (
-							<button
-								className="icon-button"
-								data-tooltip={t("暂停当前回合")}
-								aria-label={t("暂停当前回合")}
-								disabled={disabled}
-								onClick={() => void call(window.moros.chatPause()).catch(report)}
-							>
-								<PauseIcon size={16} />
-							</button>
-						) : null}
-						{paused ? (
-							<button
-								className="icon-button"
-								data-tooltip={t("继续当前回合")}
-								aria-label={t("继续当前回合")}
-								disabled={disabled}
-								onClick={() => void call(window.moros.chatResume()).catch(report)}
-							>
-								<PlayIcon size={16} />
-							</button>
-						) : null}
 						<button
 							className={`send-button ${stoppable ? "is-stop" : canSend ? "is-ready" : ""}`}
 							data-tooltip={stoppable ? t("停止当前回合") : t("发送")}
@@ -1092,6 +1066,25 @@ function YoloConfirmModal({
 
 const EFFORT_VALUES: readonly SessionView["effort"][] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+function effortDescription(effort: SessionView["effort"], t: (source: string) => string): string {
+	switch (effort) {
+		case "off":
+			return t("关闭推理，速度最快");
+		case "minimal":
+			return t("少量推理，响应更快");
+		case "low":
+			return t("较少推理，节省额度");
+		case "medium":
+			return t("平衡速度与推理深度");
+		case "high":
+			return t("更多推理，适合复杂任务");
+		case "xhigh":
+			return t("深度推理，耗时更长");
+		case "max":
+			return t("使用额度消耗更快");
+	}
+}
+
 /**
  * 模型与推理强度合并菜单：两级。第一级选供应商，第二级选模型与推理强度。
  * 已选模型时默认直接落在它的供应商上（模型列表 + 强度），切换供应商才需要多走一级；
@@ -1100,14 +1093,12 @@ const EFFORT_VALUES: readonly SessionView["effort"][] = ["off", "minimal", "low"
 function ModelEffortPicker({
 	model,
 	effort,
-	isDraft,
 	disabled,
 	onModelChange,
 	onEffortChange,
 }: {
 	readonly model: SessionView["model"];
 	readonly effort: SessionView["effort"];
-	readonly isDraft: boolean;
 	readonly disabled: boolean;
 	readonly onModelChange: (value: string) => Promise<void>;
 	readonly onEffortChange: (value: SessionView["effort"]) => void;
@@ -1125,14 +1116,11 @@ function ModelEffortPicker({
 		model === undefined
 			? undefined
 			: providers.find((item) => item.name === model.provider)?.models.find((entry) => entry.id === model.model);
-	// 触发器显示模型名称（无名称回退 ID）；下拉列表里才显示 ID，ID 是供应商间的唯一标识。
+	// 触发按钮显示模型名称（无名称回退 ID）；悬停提示才展示供应商 + 模型 ID + 推理强度。
 	const modelLabel = model === undefined ? t("选择模型") : (selectedEntry?.name ?? model.model);
-	const title =
-		providers.length === 0
-			? t("暂无可用供应商，请先在设置中添加")
-			: isDraft
-				? t("模型与推理强度（选择后写回默认，之后的新任务沿用）")
-				: t("切换当前会话的模型与推理强度，同时写回默认供新任务使用");
+	const tooltipLabel =
+		model === undefined ? t("模型与推理强度") : `[${model.provider}] ${model.model} · ${effortLabel(effort)}`;
+	const title = providers.length === 0 ? t("暂无可用供应商，请先在设置中添加") : tooltipLabel;
 
 	useEffect(() => {
 		if (providerName === undefined) return;
@@ -1177,7 +1165,9 @@ function ModelEffortPicker({
 	const effortOptions: DropdownOption[] = effortValues.map((value) => ({
 		value,
 		label: effortLabel(value),
+		description: effortDescription(value, t),
 		group: t("推理强度"),
+		layout: "slider",
 		selected: value === effort,
 	}));
 
@@ -1189,6 +1179,7 @@ function ModelEffortPicker({
 			tooltip={title}
 			value={provider === undefined ? (model?.provider ?? "") : selectedValue}
 			options={provider === undefined ? providerOptions : [...modelOptions, ...effortOptions]}
+			scrollableGroup={provider === undefined ? t("供应商") : t("模型")}
 			emptyState={
 				providers.length === 0 ? (
 					<div className="dropdown-empty">

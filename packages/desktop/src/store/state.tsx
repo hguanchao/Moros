@@ -9,6 +9,7 @@ import type {
 	AppSnapshot,
 	ApprovalCard,
 	QuestionCard,
+	GitChangeGroup,
 	LiveState,
 	PreparedImage,
 	ProjectConfigView,
@@ -35,6 +36,12 @@ import {
 import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
 
 export type Page = "chat" | "files" | "changes" | "trace" | "settings";
+
+/** 右侧面板触发的跨页定位请求；由 FilesPage / ChangesPage 消费后清空。 */
+export type PanelFocus =
+	| { readonly kind: "file"; readonly path: string }
+	| { readonly kind: "snapshot"; readonly path: string }
+	| { readonly kind: "git"; readonly group: GitChangeGroup; readonly path: string };
 
 /** 顶栏前进/后退记录：只保存可恢复的会话或新建任务视图。 */
 export type HistoryEntry = { readonly type: "new-task" } | { readonly type: "session"; readonly sessionId: string };
@@ -141,6 +148,8 @@ export interface AppState {
 	readonly settings: SettingsSnapshot | undefined;
 	/** 进入设置页时待定位的分组 key；由 SettingsApp 消费后清空。 */
 	readonly pendingSettingsSection: string | undefined;
+	/** 右侧面板触发的跨页定位；由目标页面消费后清空。 */
+	readonly pendingFocus: PanelFocus | undefined;
 	readonly models: ModelCatalog;
 	readonly theme: ThemeChoice;
 	readonly uiFontSize: number;
@@ -231,8 +240,9 @@ export type Action =
 			readonly queued: readonly QueuedMessage[];
 	  }
 	| { readonly type: "push"; readonly message: PushMessage }
-	| { readonly type: "page"; readonly page: Page; readonly settingsSection?: string }
+	| { readonly type: "page"; readonly page: Page; readonly settingsSection?: string; readonly focus?: PanelFocus }
 	| { readonly type: "settings-section-consumed" }
+	| { readonly type: "focus-consumed" }
 	| { readonly type: "sidebar"; readonly open: boolean }
 	| { readonly type: "sidebar-width"; readonly width: number }
 	| { readonly type: "panel-width"; readonly width: number }
@@ -278,6 +288,7 @@ export const initialState: AppState = {
 	current: undefined,
 	settings: undefined,
 	pendingSettingsSection: undefined,
+	pendingFocus: undefined,
 	review: undefined,
 	page: "chat",
 	sidebarOpen: true,
@@ -660,9 +671,12 @@ export function reducer(state: AppState, action: Action): AppState {
 				...state,
 				page: action.page,
 				...(action.settingsSection === undefined ? {} : { pendingSettingsSection: action.settingsSection }),
+				pendingFocus: action.focus,
 			};
 		case "settings-section-consumed":
 			return { ...state, pendingSettingsSection: undefined };
+		case "focus-consumed":
+			return state.pendingFocus === undefined ? state : { ...state, pendingFocus: undefined };
 		case "sidebar":
 			return { ...state, sidebarOpen: action.open };
 		case "sidebar-width":

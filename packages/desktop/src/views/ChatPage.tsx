@@ -31,7 +31,8 @@ import {
 	ChevronDownIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
-	PanelRightIcon,
+	PanelRightCloseIcon,
+	PanelRightOpenIcon,
 	SearchIcon,
 	SparklesIcon,
 	XIcon,
@@ -105,8 +106,56 @@ export function ChatPage(): JSX.Element {
 	const lastScrollTop = useRef(0);
 	/** 标题栏：对话搜索与右侧面板的开合状态。 */
 	const [searchOpen, setSearchOpen] = useState(false);
+	const [searchClosing, setSearchClosing] = useState(false);
 	const [searchQuery, setSearchQuery] = useState("");
+	const [searchActiveIndex, setSearchActiveIndex] = useState(-1);
+	const [searchMatchTurnKeys, setSearchMatchTurnKeys] = useState<readonly string[]>([]);
 	const [panelOpen, setPanelOpen] = useState(false);
+	const searchCloseTimer = useRef<number | null>(null);
+	const handleSearchActiveIndexChange = useCallback((index: number): void => setSearchActiveIndex(index), []);
+
+	const openSearch = useCallback((): void => {
+		if (searchCloseTimer.current !== null) {
+			window.clearTimeout(searchCloseTimer.current);
+			searchCloseTimer.current = null;
+		}
+		setSearchClosing(false);
+		setSearchOpen(true);
+		setPanelOpen(false);
+	}, []);
+	const closeSearch = useCallback((): void => {
+		if (!searchOpen) return;
+		setSearchClosing(true);
+		searchCloseTimer.current = window.setTimeout(() => {
+			searchCloseTimer.current = null;
+			setSearchClosing(false);
+			setSearchOpen(false);
+		}, 120);
+	}, [searchOpen]);
+
+	useEffect(
+		() => () => {
+			if (searchCloseTimer.current !== null) window.clearTimeout(searchCloseTimer.current);
+		},
+		[],
+	);
+
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent): void => {
+			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+				event.preventDefault();
+				openSearch();
+				document.querySelector<HTMLInputElement>(".conv-search-box input")?.focus();
+				return;
+			}
+			if (event.key === "Escape" && searchOpen) {
+				event.preventDefault();
+				closeSearch();
+			}
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [searchOpen, openSearch, closeSearch]);
 
 	// 窗口收窄时自动收窄右侧面板，与侧栏一起为对话区保底；放大不自动放宽。
 	useEffect(() => {
@@ -181,6 +230,69 @@ export function ChatPage(): JSX.Element {
 	// 只渲染最近 N 轮：长会话的 DOM/React 工作量不随历史线性增长；
 	// 向上滚到顶或点按钮时按 TURN_WINDOW_STEP 放量，并保持视口位置。
 	const visibleTurns = useMemo(() => windowTurns(turns, turnWindow), [turns, turnWindow]);
+	// 用 CSS Custom Highlight 直接在对话流文本节点上标记匹配，不改动 Markdown 渲染结果。
+	// 计数和跳转也以这里实际可见的匹配为准，避免和事件层统计不一致。
+	useEffect(() => {
+		setSearchMatchTurnKeys([]);
+		if (typeof CSS === "undefined") return;
+		const registry = (CSS as typeof CSS & { highlights?: Map<string, unknown> }).highlights;
+		const HighlightCtor = (window as Window & { Highlight?: new (...ranges: Range[]) => unknown }).Highlight;
+		if (registry === undefined || HighlightCtor === undefined) return;
+		const key = "moros-search";
+		const activeKey = "moros-search-active";
+		registry.delete(key);
+		registry.delete(activeKey);
+		const needle = searchQuery.trim().toLowerCase();
+		const root = document.querySelector<HTMLElement>(".conversation");
+		if (!searchOpen || needle.length === 0 || root === null) return;
+
+		const matches: Range[] = [];
+		const turnKeys: string[] = [];
+		const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+		let node = walker.nextNode();
+		while (node !== null) {
+			const parent = node.parentElement;
+			if (parent === null || parent.offsetParent === null) {
+				node = walker.nextNode();
+				continue;
+			}
+			const turn = parent.closest<HTMLElement>('[id^="turn-"]');
+			const text = node.textContent ?? "";
+			const lower = text.toLowerCase();
+			let from = 0;
+			while (from < text.length) {
+				const index = lower.indexOf(needle, from);
+				if (index === -1) break;
+				if (turn !== null) {
+					const range = document.createRange();
+					range.setStart(node, index);
+					range.setEnd(node, index + needle.length);
+					matches.push(range);
+					turnKeys.push(turn.id);
+				}
+				from = index + needle.length;
+			}
+			node = walker.nextNode();
+		}
+		setSearchMatchTurnKeys(turnKeys);
+		if (matches.length > 0) {
+			registry.set(key, new HighlightCtor(...matches));
+			const active = matches[searchActiveIndex];
+			if (active !== undefined) {
+				registry.set(activeKey, new HighlightCtor(active));
+				const rect = active.getBoundingClientRect();
+				const containerRect = root.getBoundingClientRect();
+				if (rect.height > 0) {
+					const top = rect.top - containerRect.top + root.scrollTop - (containerRect.height - rect.height) / 2;
+					root.scrollTo({ top, behavior: scrollBehavior() });
+				}
+			}
+		}
+		return () => {
+			registry.delete(key);
+			registry.delete(activeKey);
+		};
+	}, [searchOpen, searchQuery, searchActiveIndex, visibleTurns]);
 	const hasEarlierTurns = visibleTurns.length < turns.length;
 	// 当前未收尾任务列表（底部常驻面板）；已收尾的由 TodoCard 落入对话流。
 	const currentTodo = useMemo(() => currentTodoView(turns), [turns]);
@@ -421,25 +533,19 @@ export function ChatPage(): JSX.Element {
 		setShowScrollBottom(false);
 	};
 
-	/** 滚动到指定回合并短暂高亮。 */
+	/** 滚动到指定回合。 */
 	const scrollToTurn = (turnKey: string): void => {
 		const target = document.getElementById(turnKey);
 		if (target === null) return;
 		target.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
-		target.classList.add("is-search-hit");
-		window.setTimeout(() => target.classList.remove("is-search-hit"), 1600);
 	};
 
-	/** 搜索结果定位：目标在窗口外时先放量渲染，再滚动过去。 */
-	const jumpToTurn = (turnKey: string): void => {
+	/** 搜索定位：目标在窗口外时只放量渲染，精确滚动交给当前匹配高亮处理。 */
+	const revealTurnWindow = (turnKey: string): void => {
 		const index = turns.findIndex((turn) => turn.key === turnKey);
 		if (index < 0) return;
 		const required = windowSizeForTurn(turns.length, index, turnWindow);
-		if (required > turnWindow) {
-			growWindow(required, turnKey);
-			return;
-		}
-		scrollToTurn(turnKey);
+		if (required > turnWindow) growWindow(required, turnKey);
 	};
 
 	const report = (error: unknown): void => {
@@ -591,8 +697,8 @@ export function ChatPage(): JSX.Element {
 										aria-label={t("搜索对话")}
 										data-tooltip={t("搜索对话")}
 										onClick={() => {
-											setSearchOpen((open) => !open);
-											setPanelOpen(false);
+											if (searchOpen) closeSearch();
+											else openSearch();
 										}}
 									>
 										<SearchIcon size={16} />
@@ -603,26 +709,28 @@ export function ChatPage(): JSX.Element {
 										data-tooltip={t("会话面板")}
 										onClick={() => {
 											setPanelOpen((open) => !open);
-											setSearchOpen(false);
+											closeSearch();
 										}}
 									>
-										<PanelRightIcon size={16} />
+										{panelOpen ? <PanelRightCloseIcon size={16} /> : <PanelRightOpenIcon size={16} />}
 									</button>
-									{searchOpen ? (
-										<div className="conversation-search-popover">
-											<ConversationSearch
-												events={events}
-												query={searchQuery}
-												onQueryChange={setSearchQuery}
-												onJump={jumpToTurn}
-												onClose={() => setSearchOpen(false)}
-											/>
-										</div>
-									) : null}
 								</div>
 							</div>
 						</header>
 						<div className="conversation-shell">
+							{searchOpen ? (
+								<div className={`conversation-search-slot ${searchClosing ? "is-closing" : ""}`}>
+									<ConversationSearch
+										matchTurnKeys={searchMatchTurnKeys}
+										query={searchQuery}
+
+										onQueryChange={setSearchQuery}
+										onJump={revealTurnWindow}
+										onClose={closeSearch}
+										onActiveIndexChange={handleSearchActiveIndexChange}
+									/>
+								</div>
+							) : null}
 							<div
 								className="conversation"
 								ref={scrollRef}
@@ -677,7 +785,14 @@ export function ChatPage(): JSX.Element {
 						{dock}
 					</div>
 					{panelOpen ? <PanelResizeHandle width={state.panelWidth} dispatch={dispatch} /> : null}
-					<ConversationPanel current={current} events={events} open={panelOpen} onClose={() => setPanelOpen(false)} />
+					<ConversationPanel
+						current={current}
+						events={events}
+						open={panelOpen}
+						todo={currentTodo}
+						subagent={currentSubagent}
+						runError={runError}
+					/>
 				</div>
 			)}
 

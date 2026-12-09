@@ -4,13 +4,16 @@ import { useEffect, type JSX, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SessionMeta } from "@moros/core/session/session-manager.ts";
-import type { AppSnapshot, DesktopBridge, ProjectSnapshot } from "../src/shared/contract.ts";
+import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { AppSnapshot, DesktopBridge, ProjectSnapshot, SessionView } from "../src/shared/contract.ts";
 import { useApp, AppProvider, type Action } from "../src/store/state.tsx";
 import { ConfirmProvider } from "../src/components/ConfirmDialog.tsx";
+import { Dropdown } from "../src/components/Dropdown.tsx";
 import { Sidebar } from "../src/components/Sidebar.tsx";
 import { ConversationPanel } from "../src/components/ConversationPanel.tsx";
 import { Composer } from "../src/components/Composer.tsx";
 import { ChangesPage } from "../src/views/ChangesPage.tsx";
+import { FilesPage } from "../src/views/FilesPage.tsx";
 
 afterEach(() => {
 	cleanup();
@@ -23,6 +26,11 @@ function Seed({ actions }: { readonly actions: readonly Action[] }): null {
 		for (const action of actions) dispatch(action);
 	}, [dispatch, actions]);
 	return null;
+}
+
+function StateProbe(): JSX.Element {
+	const { state } = useApp();
+	return <div data-testid="state-probe">{JSON.stringify({ page: state.page, focus: state.pendingFocus })}</div>;
 }
 
 function Providers({
@@ -38,13 +46,6 @@ function Providers({
 			<ConfirmProvider>{children}</ConfirmProvider>
 		</AppProvider>
 	);
-}
-
-function withCodeWorkspace(enabled: boolean): Action {
-	return {
-		type: "settings",
-		settings: { config: { ui: { codeWorkspace: enabled } } } as never,
-	};
 }
 
 const app = {
@@ -80,36 +81,67 @@ const sessionMeta = {
 	effort: "off",
 } as unknown as SessionMeta;
 
+const panelCurrent = {
+	meta: sessionMeta,
+	readOnly: false,
+	running: false,
+	effort: "off",
+	approval: "ask",
+	plan: false,
+	metrics: { contextUsed: 1200, inputTokens: 2000, outputTokens: 400, cacheHitRate: 0.5 },
+	live: { running: false, paused: false, text: "", reasoning: "", toolOutputs: {} },
+	queued: 0,
+} as unknown as SessionView;
+
+const panelEvents = [
+	{ seq: 1, ts: "2026-12-09T00:00:01.000Z", type: "user.input", payload: { text: "写报告" } },
+	{
+		seq: 2,
+		ts: "2026-12-09T00:00:02.000Z",
+		type: "llm.request",
+		payload: { model: "test", endpoint: "chat", messageCount: 1 },
+	},
+	{
+		seq: 3,
+		ts: "2026-12-09T00:00:03.000Z",
+		type: "tool.call",
+		payload: { tool: "write", args: "{}", toolCallId: "call-1" },
+	},
+	{
+		seq: 4,
+		ts: "2026-12-09T00:00:04.000Z",
+		type: "tool.result",
+		payload: { toolCallId: "call-1", result: "ok" },
+	},
+	{
+		seq: 5,
+		ts: "2026-12-09T00:00:05.000Z",
+		type: "file.changed",
+		payload: { path: "docs/report.md", op: "create", before: null, after: "hash", snapshotId: "snap-1" },
+	},
+] as unknown as readonly EventRecord[];
+
 describe("代码工作视图", () => {
-	it("设置开启时侧栏显示文件、变更与轨迹入口", () => {
-		const { container } = render(
-			<Providers actions={[withCodeWorkspace(true)]}>
-				<Sidebar open />
-			</Providers>,
-		);
-		expect(screen.getByText("文件树")).toBeTruthy();
-		expect(screen.getByText("执行轨迹")).toBeTruthy();
-		expect(container.querySelector(".workspace-nav")).not.toBeNull();
-	});
-
-	it("设置关闭时不显示代码工作视图导航", () => {
-		const { container } = render(
-			<Providers actions={[withCodeWorkspace(false)]}>
-				<Sidebar open />
-			</Providers>,
-		);
-		expect(container.querySelector(".workspace-nav")).toBeNull();
-	});
-
 	it("工作台不再展示假的标签与浏览器入口", () => {
 		render(
 			<Providers>
-				<ConversationPanel current={{} as never} events={[]} open onClose={() => undefined} />
+				<ConversationPanel
+					current={panelCurrent}
+					events={[]}
+					open
+					todo={undefined}
+					subagent={undefined}
+					runError={undefined}
+				/>
 			</Providers>,
 		);
-		expect(screen.queryByText("新建标签页")).toBeNull();
 		expect(screen.queryByText("打开浏览器")).toBeNull();
-		expect(screen.getByText("查看文件")).toBeTruthy();
+		expect(screen.queryByText("查看文件")).toBeNull();
+		expect(screen.queryByText("查看文件夹")).toBeNull();
+		expect(screen.queryByText("查看变更")).toBeNull();
+		expect(screen.queryByText("打开终端")).toBeNull();
+		expect(screen.queryByRole("button", { name: "关闭面板" })).toBeNull();
+		expect(screen.getByRole("tab", { name: /新标签页/ })).toBeTruthy();
 	});
 });
 
@@ -134,7 +166,7 @@ describe("Git 工作区变更", () => {
 });
 
 describe("运行控制", () => {
-	it("运行中显示暂停，暂停后显示继续，并调用对应接口", async () => {
+	it("运行中只显示停止按钮，不再提供暂停和继续", async () => {
 		vi.stubGlobal(
 			"ResizeObserver",
 			class {
@@ -143,12 +175,9 @@ describe("运行控制", () => {
 				disconnect(): void {}
 			},
 		);
-		const pause = vi.fn().mockResolvedValue({ ok: true, value: undefined });
-		const resume = vi.fn().mockResolvedValue({ ok: true, value: undefined });
+		const abort = vi.fn().mockResolvedValue({ ok: true, value: undefined });
 		vi.stubGlobal("moros", {
-			chatPause: pause,
-			chatResume: resume,
-			chatAbort: vi.fn(),
+			chatAbort: abort,
 			chatSend: vi.fn(),
 			chatLive: vi.fn().mockResolvedValue({ ok: true, value: { sessionId: "session-1", live: false, queued: [] } }),
 			workspaceDefaults: vi.fn(),
@@ -179,27 +208,195 @@ describe("运行控制", () => {
 			{ type: "init", app: { ...app, project: runningProject } },
 			{ type: "push", message: { type: "run", sessionId: "session-1", runId: "run-1", state: "running" } },
 		];
-		const view = render(
+		render(
 			<Providers actions={actions}>
 				<Composer />
 			</Providers>,
 		);
-		const pauseButton = await screen.findByRole("button", { name: "暂停当前回合" });
-		fireEvent.click(pauseButton);
-		await waitFor(() => expect(pause).toHaveBeenCalled());
+		const stopButton = await screen.findByRole("button", { name: "停止当前回合" });
+		fireEvent.click(stopButton);
+		await waitFor(() => expect(abort).toHaveBeenCalled());
+		expect(screen.queryByRole("button", { name: "暂停当前回合" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "继续当前回合" })).toBeNull();
+	});
+});
 
-		const pausedActions: Action[] = [
-			{ type: "init", app: { ...app, project: runningProject } },
-			{ type: "push", message: { type: "run", sessionId: "session-1", runId: "run-1", state: "paused" } },
-		];
-		view.rerender(
-			<Providers actions={pausedActions}>
-				<Composer />
+describe("对话右侧审阅台", () => {
+	it("连续新建的标签页都有独立 ID，可逐个关闭", () => {
+		render(
+			<Providers>
+				<ConversationPanel
+					current={panelCurrent}
+					events={[]}
+					open
+					todo={undefined}
+					subagent={undefined}
+					runError={undefined}
+				/>
 			</Providers>,
 		);
-		const resumeButton = await screen.findByRole("button", { name: "继续当前回合" });
-		fireEvent.click(resumeButton);
-		await waitFor(() => expect(resume).toHaveBeenCalled());
+
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		expect(screen.getAllByRole("tab")).toHaveLength(3);
+
+		const closeButtons = screen.getAllByRole("button", { name: /关闭新标签页/ });
+		fireEvent.click(closeButtons[0]!);
+		expect(screen.getAllByRole("tab")).toHaveLength(2);
+
+		fireEvent.click(screen.getAllByRole("button", { name: /关闭新标签页/ })[0]!);
+		expect(screen.getAllByRole("tab")).toHaveLength(1);
+	});
+
+	it("右键标签页显示操作菜单，可关闭其他标签", () => {
+		render(
+			<Providers>
+				<ConversationPanel
+					current={panelCurrent}
+					events={[]}
+					open
+					todo={undefined}
+					subagent={undefined}
+					runError={undefined}
+				/>
+			</Providers>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		const tabs = screen.getAllByRole("tab");
+		fireEvent.contextMenu(tabs[1]!);
+
+		expect(screen.queryByRole("menuitem", { name: "新建标签页" })).toBeNull();
+		expect(screen.getByRole("menuitem", { name: "关闭标签" })).toBeTruthy();
+		expect(screen.getByRole("menuitem", { name: "关闭其他标签" })).toBeTruthy();
+		expect(screen.getByRole("menuitem", { name: "关闭所有标签" })).toBeTruthy();
+		expect(screen.queryByRole("menuitem", { name: "关闭右侧标签" })).toBeNull();
+
+		fireEvent.click(screen.getByRole("menuitem", { name: "关闭其他标签" }));
+		expect(screen.getAllByRole("tab")).toHaveLength(1);
+
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		fireEvent.contextMenu(screen.getAllByRole("tab")[0]!);
+		fireEvent.click(screen.getByRole("menuitem", { name: "关闭所有标签" }));
+		expect(screen.getAllByRole("tab")).toHaveLength(1);
+	});
+
+	it("四个页签可切换，变更页请求现有接口，产物点击携带定位路径", async () => {
+		const sessionsChanges = vi.fn().mockResolvedValue({ ok: true, value: [] });
+		const sessionsChangeStats = vi.fn().mockResolvedValue({ ok: true, value: { files: 0, added: 0, removed: 0 } });
+		const gitWorkspaceStatus = vi
+			.fn()
+			.mockResolvedValue({ ok: true, value: { staged: [], unstaged: [], untracked: [] } });
+		const copyText = vi.fn().mockResolvedValue({ ok: true, value: undefined });
+		const revealWorkspaceFile = vi.fn().mockResolvedValue({ ok: true, value: undefined });
+		vi.stubGlobal("moros", {
+			gitBranches: vi.fn().mockResolvedValue({ ok: true, value: { branches: ["main"], current: "main" } }),
+			gitWorkspaceStatus,
+			sessionsChanges,
+			sessionsChangeStats,
+			copyText,
+			revealWorkspaceFile,
+		} as unknown as DesktopBridge);
+
+		render(
+			<Providers actions={[{ type: "init", app: { ...app, project: { ...project, session: panelCurrent } } }]}>
+				<ConversationPanel
+					current={panelCurrent}
+					events={panelEvents}
+					open
+					todo={undefined}
+					subagent={undefined}
+					runError={undefined}
+				/>
+				<StateProbe />
+			</Providers>,
+		);
+
+		expect(screen.getAllByRole("tab")).toHaveLength(1);
+		expect(screen.getByRole("tab", { name: /新标签页/ }).getAttribute("aria-selected")).toBe("true");
+		expect(screen.getByRole("button", { name: "打开概览" })).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: "打开概览" }));
+		expect(screen.getAllByRole("tab")).toHaveLength(2);
+		expect(screen.getByRole("tab", { name: "概览" }).getAttribute("aria-selected")).toBe("true");
+		expect(screen.getByText("会话信息")).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		fireEvent.click(screen.getByRole("button", { name: "打开变更" }));
+		await waitFor(() => expect(sessionsChanges).toHaveBeenCalledWith("session-1"));
+		expect(sessionsChangeStats).toHaveBeenCalledWith("session-1");
+		expect(gitWorkspaceStatus).toHaveBeenCalledWith("C:/project");
+
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		fireEvent.click(screen.getByRole("button", { name: "打开产物" }));
+		fireEvent.click(screen.getByRole("button", { name: "docs/report.md" }));
+		await waitFor(() => {
+			const probe = screen.getByTestId("state-probe").textContent ?? "";
+			expect(probe).toContain('"page":"files"');
+			expect(probe).toContain('"path":"docs/report.md"');
+		});
+
+		fireEvent.click(screen.getByRole("button", { name: "复制路径" }));
+		await waitFor(() => expect(copyText).toHaveBeenCalledWith("docs/report.md"));
+		fireEvent.click(screen.getByRole("button", { name: "在文件管理器中显示" }));
+		await waitFor(() => expect(revealWorkspaceFile).toHaveBeenCalledWith("docs/report.md"));
+
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		fireEvent.click(screen.getByRole("button", { name: "打开轨迹" }));
+		expect(screen.getByText("轨迹摘要")).toBeTruthy();
+		expect(screen.getByText("打开执行轨迹")).toBeTruthy();
+
+		fireEvent.click(screen.getByRole("button", { name: "关闭概览" }));
+		expect(screen.queryByRole("tab", { name: "概览" })).toBeNull();
+		const beforeAdd = screen.getAllByRole("tab").length;
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		expect(screen.getAllByRole("tab")).toHaveLength(beforeAdd + 1);
+		const selected = screen.getAllByRole("tab").filter((item) => item.getAttribute("aria-selected") === "true");
+		expect(selected[0]?.textContent).toContain("新标签页");
+
+		const closeNewTabButtons = screen.getAllByRole("button", { name: /关闭新标签页/ });
+		fireEvent.click(closeNewTabButtons[0]!);
+		expect(screen.getAllByRole("tab")).toHaveLength(beforeAdd);
+	});
+});
+
+describe("文件定位", () => {
+	it("消费 file focus 后展开目录树并选中文件", async () => {
+		const workspaceList = vi.fn().mockImplementation((path: string) =>
+			Promise.resolve({
+				ok: true,
+				value:
+					path === ""
+						? [{ name: "docs", path: "docs", kind: "directory" }]
+						: [{ name: "report.md", path: "docs/report.md", kind: "file", bytes: 24 }],
+			}),
+		);
+		const workspaceRead = vi.fn().mockResolvedValue({
+			ok: true,
+			value: { path: "docs/report.md", bytes: 24, mtimeMs: 0, text: "report content", binary: false, truncated: false },
+		});
+		vi.stubGlobal("moros", {
+			workspaceList,
+			workspaceRead,
+		} as unknown as DesktopBridge);
+
+		render(
+			<Providers
+				actions={[
+					{ type: "init", app: { ...app, project } },
+					{ type: "page", page: "files", focus: { kind: "file", path: "docs/report.md" } },
+				]}
+			>
+				<FilesPage />
+				<StateProbe />
+			</Providers>,
+		);
+
+		await waitFor(() => expect(workspaceRead).toHaveBeenCalledWith("docs/report.md"));
+		expect(screen.getByText("docs/report.md")).toBeTruthy();
+		await waitFor(() => expect(workspaceList).toHaveBeenCalledWith("docs"));
 	});
 });
 
@@ -238,5 +435,124 @@ describe("会话菜单操作", () => {
 		fireEvent.click(menuButton as Element);
 		fireEvent.click(screen.getByText("导出会话"));
 		await waitFor(() => expect(exportSession).toHaveBeenCalledWith("session-1"));
+	});
+});
+
+describe("模型下拉菜单", () => {
+	it("供应商标题固定在滚动区外，滚动条不会穿过标题", () => {
+		const { container } = render(
+			<Dropdown
+				className="model-picker"
+				value="m1"
+				options={[
+					{ value: "m1", label: "Model 1", group: "模型" },
+					{ value: "m2", label: "Model 2", group: "模型" },
+				]}
+				onChange={() => undefined}
+				menuHeader={<div className="dropdown-menu-header">供应商标题</div>}
+				scrollableGroup="模型"
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button"));
+		const menu = container.querySelector(".model-picker .dropdown-menu");
+		const header = container.querySelector(".dropdown-menu-header");
+		const scroll = container.querySelector(".model-picker .dropdown-menu-scroll");
+		expect(menu).not.toBeNull();
+		expect(header?.parentElement).toBe(menu);
+		expect(scroll?.contains(header as Node)).toBe(false);
+		expect(scroll?.querySelectorAll('[role="option"]')).toHaveLength(2);
+		expect(scroll?.querySelector(".dropdown-group.is-scrollable")?.querySelectorAll('[role="option"]')).toHaveLength(2);
+	});
+
+	it("推理强度使用可拖动的离散档位滑块", () => {
+		const onChange = vi.fn();
+		const { container } = render(
+			<Dropdown
+				className="model-picker"
+				value="low"
+				options={[
+					{ value: "model-1", label: "Model 1", group: "模型" },
+					{
+						value: "off",
+						label: "不启用",
+						description: "关闭推理，速度最快",
+						group: "推理强度",
+						layout: "slider",
+					},
+					{
+						value: "low",
+						label: "低",
+						description: "较少推理，节省额度",
+						group: "推理强度",
+						layout: "slider",
+						selected: true,
+					},
+					{ value: "high", label: "高", group: "推理强度", layout: "slider" },
+				]}
+				onChange={onChange}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button"));
+		const slider = screen.getByRole("slider");
+		expect(slider.getAttribute("value")).toBe("1");
+		expect(container.querySelector(".dropdown-slider-value")?.textContent).toBe("低");
+		expect(container.querySelector(".dropdown-slider-description")?.textContent).toBe("较少推理，节省额度");
+		expect(container.querySelectorAll(".dropdown-slider-tick")).toHaveLength(3);
+		expect(container.querySelector(".dropdown-slider-rail-fill")?.getAttribute("style")).toContain(
+			"width: calc(50% + 0px)",
+		);
+		expect(container.querySelectorAll(".dropdown-slider-particle")).toHaveLength(0);
+		expect(container.querySelectorAll(".dropdown-slider-burst")).toHaveLength(0);
+
+		fireEvent.pointerDown(slider);
+		expect(container.querySelector(".dropdown-slider-thumb")?.classList.contains("is-dragging")).toBe(true);
+		fireEvent.pointerUp(window);
+		expect(container.querySelector(".dropdown-slider-thumb")?.classList.contains("is-dragging")).toBe(false);
+
+		fireEvent.change(slider, { target: { value: "2" } });
+		expect(onChange).toHaveBeenCalledWith("high");
+		// 拖动过程中菜单保持打开，才能连续看到档位与说明变化。
+		expect(container.querySelector(".model-picker .dropdown-menu")).not.toBeNull();
+	});
+
+	it("切换到最大档位才显示星尘粒子和炸开效果", () => {
+		const { container, rerender } = render(
+			<Dropdown
+				className="model-picker"
+				value="off"
+				options={[
+					{ value: "off", label: "不启用", group: "推理强度", layout: "slider", selected: true },
+					{ value: "high", label: "高", group: "推理强度", layout: "slider" },
+				]}
+				onChange={() => {}}
+			/>,
+		);
+
+		fireEvent.click(screen.getByRole("button"));
+		expect(container.querySelectorAll(".dropdown-slider-particle")).toHaveLength(0);
+		expect(container.querySelectorAll(".dropdown-slider-burst")).toHaveLength(0);
+
+		rerender(
+			<Dropdown
+				className="model-picker"
+				value="high"
+				options={[
+					{ value: "off", label: "不启用", group: "推理强度", layout: "slider" },
+					{ value: "high", label: "高", group: "推理强度", layout: "slider", selected: true },
+				]}
+				onChange={() => {}}
+			/>,
+		);
+
+		const particleCount = container.querySelectorAll(".dropdown-slider-particle").length;
+		expect(particleCount).toBeGreaterThanOrEqual(10);
+		expect(particleCount).toBeLessThanOrEqual(18);
+		expect(container.querySelectorAll(".dropdown-slider-burst")).toHaveLength(1);
+		expect(container.querySelectorAll(".dropdown-slider-burst-flash")).toHaveLength(1);
+		expect(container.querySelectorAll(".dropdown-slider-burst-ring")).toHaveLength(1);
+		expect(container.querySelectorAll(".dropdown-slider-burst-spark")).toHaveLength(12);
+		expect(container.querySelector(".dropdown-slider-thumb")?.classList.contains("is-max")).toBe(true);
 	});
 });

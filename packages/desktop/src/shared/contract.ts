@@ -43,6 +43,8 @@ export const IPC = {
 	workspaceDefaults: "moros:workspace-defaults",
 	gitBranches: "moros:git-branches",
 	gitCheckout: "moros:git-checkout",
+	copyText: "moros:copy-text",
+	revealWorkspaceFile: "moros:reveal-workspace-file",
 	gitWorkspaceStatus: "moros:git-workspace-status",
 	gitWorkspaceDiff: "moros:git-workspace-diff",
 	appOpenExternal: "moros:app-open-external",
@@ -81,8 +83,6 @@ export const IPC = {
 	chatReplaceUserMessage: "moros:chat-replace-user-message",
 	chatAbort: "moros:chat-abort",
 	chatRetry: "moros:chat-retry",
-	chatPause: "moros:chat-pause",
-	chatResume: "moros:chat-resume",
 	chatLive: "moros:chat-live",
 	chatClearQueue: "moros:chat-clear-queue",
 	chatQueueItemGet: "moros:chat-queue-item-get",
@@ -656,6 +656,10 @@ export interface DesktopBridge {
 	gitWorkspaceDiff(root: string, group: GitChangeDiff["group"], path: string): Promise<RpcResult<GitChangeDiff>>;
 	/** 首次发送前切换到所选分支；工作区有未提交改动或切换失败时返回 RpcError。 */
 	gitCheckout(root: string, branch: string): Promise<RpcResult<GitCheckoutResult>>;
+	/** 复制短文本到本机剪贴板。 */
+	copyText(text: string): Promise<RpcResult<void>>;
+	/** 在当前项目根内校验路径后，在系统文件管理器中定位该文件。 */
+	revealWorkspaceFile(path: string): Promise<RpcResult<void>>;
 	openExternal(url: string): Promise<RpcResult<void>>;
 	windowMinimize(): Promise<RpcResult<void>>;
 	windowToggleMaximize(): Promise<RpcResult<void>>;
@@ -715,8 +719,6 @@ export interface DesktopBridge {
 	chatAbort(): Promise<RpcResult<void>>;
 	/** 重发当前上下文，不追加新的用户输入。 */
 	chatRetry(): Promise<RpcResult<void>>;
-	chatPause(): Promise<RpcResult<void>>;
-	chatResume(): Promise<RpcResult<void>>;
 	chatLive(sessionId?: string): Promise<RpcResult<ChatLiveResult>>;
 	chatClearQueue(): Promise<RpcResult<void>>;
 	chatQueueItemGet(sessionId: string, id: string): Promise<RpcResult<QueueMessageEditContent>>;

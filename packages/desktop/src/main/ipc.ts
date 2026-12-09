@@ -210,10 +210,13 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 	);
 	handle(
 		IPC.gitCheckout,
-
 		getWindow,
 		z.tuple([z.string().min(1).max(4096), z.string().min(1).max(255)]),
 		([root, branch]) => host.checkoutBranch(root, branch),
+	);
+	handle(IPC.copyText, getWindow, z.tuple([z.string().min(1).max(4096)]), ([text]) => host.copyText(text));
+	handle(IPC.revealWorkspaceFile, getWindow, z.tuple([z.string().min(1).max(4096)]), ([path]) =>
+		host.revealWorkspaceFile(path),
 	);
 	handle(IPC.appOpenExternal, getWindow, z.tuple([z.string().url().max(4096)]), ([url]) => host.openExternal(url));
 
@@ -331,8 +334,6 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 	);
 	handle(IPC.chatAbort, getWindow, z.tuple([]), () => host.abort());
 	handle(IPC.chatRetry, getWindow, z.tuple([]), () => host.retry());
-	handle(IPC.chatPause, getWindow, z.tuple([]), () => host.pause());
-	handle(IPC.chatResume, getWindow, z.tuple([]), () => host.resume());
 	handle(IPC.chatLive, getWindow, z.tuple([z.string().min(1).max(200).optional()]), ([sessionId]) =>
 		host.liveState(sessionId),
 	);

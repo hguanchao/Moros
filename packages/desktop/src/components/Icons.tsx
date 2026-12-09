@@ -46,7 +46,11 @@ import {
 	Palette,
 	Pause,
 	PanelLeft,
+	PanelLeftClose,
+	PanelLeftOpen,
 	PanelRight,
+	PanelRightClose,
+	PanelRightOpen,
 	Pencil,
 	Pin,
 	PinOff,
@@ -92,7 +96,11 @@ function wrap(Lucide: LucideIcon): (props: IconProps) => JSX.Element {
 
 export const PlusIcon = wrap(Plus);
 export const PanelIcon = wrap(PanelLeft);
+export const PanelLeftCloseIcon = wrap(PanelLeftClose);
+export const PanelLeftOpenIcon = wrap(PanelLeftOpen);
 export const PanelRightIcon = wrap(PanelRight);
+export const PanelRightCloseIcon = wrap(PanelRightClose);
+export const PanelRightOpenIcon = wrap(PanelRightOpen);
 export const FolderIcon = wrap(Folder);
 export const FolderOpenIcon = wrap(FolderOpen);
 export const FileIcon = wrap(File);

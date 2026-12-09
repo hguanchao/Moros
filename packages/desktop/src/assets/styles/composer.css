@@ -482,13 +482,29 @@
 	white-space: nowrap;
 }
 
-/* 合并菜单位于输入框右侧，右对齐以免弹层溢出窗口；模型较多时滚动 */
+/* 合并菜单位于输入框右侧，右对齐以免弹层溢出窗口；只滚动选项区，顶部供应商标题固定。 */
 .model-picker .dropdown-menu {
 	left: auto;
 	right: 0;
 	min-width: calc(15rem * var(--ui-scale));
-	max-height: min(420px, 60vh);
+}
+
+.model-picker .dropdown-menu-scroll {
+	display: flex;
+	flex-direction: column;
+	max-height: min(380px, 56vh);
+	overflow: hidden;
+}
+
+.model-picker .dropdown-group.is-scrollable {
+	flex: 0 1 auto;
+	min-height: 0;
 	overflow-y: auto;
+	scrollbar-gutter: stable;
+}
+
+.model-picker .dropdown-group:not(.is-scrollable) {
+	flex: none;
 }
 
 .permission {

@@ -29,17 +29,28 @@ type Preview =
 	| { readonly kind: "error"; readonly message: string };
 
 export function FilesPage(): JSX.Element {
-	const { state } = useApp();
+	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
 	const t = useT();
 	const project = state.project;
 	const [selected, setSelected] = useState<string | undefined>(undefined);
+	const [revealPath, setRevealPath] = useState<string | undefined>(undefined);
 	const [preview, setPreview] = useState<Preview>({ kind: "empty" });
 	const [localVersion, setLocalVersion] = useState(0);
 	const [query, setQuery] = useState("");
 	const [matches, setMatches] = useState<readonly string[]>([]);
 	const [searching, setSearching] = useState(false);
 	const version = state.workspaceVersion + localVersion;
+
+	// 右侧面板的产物条目跳到文件页时，选中目标文件并让目录树展开到它的位置。
+	useEffect(() => {
+		const focus = state.pendingFocus;
+		if (focus?.kind !== "file") return;
+		setSelected(focus.path);
+		setRevealPath(focus.path);
+		setQuery("");
+		dispatch({ type: "focus-consumed" });
+	}, [state.pendingFocus, dispatch]);
 
 	/** 文件名搜索：防抖后递归遍历工作区（忽略目录由 listDirectory 统一处理），大小写不敏感。 */
 	useEffect(() => {
@@ -179,6 +190,7 @@ export function FilesPage(): JSX.Element {
 							depth={0}
 							version={version}
 							selected={selected}
+							revealPath={revealPath}
 							onSelect={setSelected}
 							defaultOpen
 						/>
@@ -242,6 +254,7 @@ function DirectoryNode({
 	depth,
 	version,
 	selected,
+	revealPath,
 	onSelect,
 	defaultOpen = false,
 }: {
@@ -250,6 +263,7 @@ function DirectoryNode({
 	readonly depth: number;
 	readonly version: number;
 	readonly selected: string | undefined;
+	readonly revealPath: string | undefined;
 	readonly onSelect: (path: string) => void;
 	readonly defaultOpen?: boolean;
 }): JSX.Element {
@@ -257,6 +271,12 @@ function DirectoryNode({
 	const [open, setOpen] = useState(defaultOpen);
 	const [entries, setEntries] = useState<readonly WorkspaceEntry[] | undefined>(undefined);
 	const [loading, setLoading] = useState(false);
+	const shouldReveal =
+		revealPath !== undefined && (path === "" || revealPath === path || revealPath.startsWith(`${path}/`));
+
+	useEffect(() => {
+		if (shouldReveal) setOpen(true);
+	}, [shouldReveal]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -312,6 +332,7 @@ function DirectoryNode({
 								depth={depth + 1}
 								version={version}
 								selected={selected}
+								revealPath={revealPath}
 								onSelect={onSelect}
 							/>
 						) : (

@@ -214,3 +214,14 @@
 .prose li::marker {
 	color: var(--text-faint);
 }
+
+.prose li:has(> input[type="checkbox"]) {
+	list-style: none;
+	margin-left: -18px;
+}
+
+.prose li > input[type="checkbox"] {
+	margin-right: 6px;
+	accent-color: var(--accent);
+	vertical-align: -1px;
+}

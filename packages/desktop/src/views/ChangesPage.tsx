@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from "react";
+import { useCallback, useEffect, useState, type JSX } from "react";
 
 import type { ChangeStats, FileChangeDiff } from "@moros/core/core.ts";
 import type { DiffHunk, DiffLine } from "@moros/core/diff/line-diff.ts";
@@ -15,7 +15,7 @@ import {
 	RotateCcwIcon,
 } from "../components/Icons.tsx";
 import { useConfirm } from "../components/ConfirmDialog.tsx";
-import { useApp } from "../store/state.tsx";
+import { useApp, type PanelFocus } from "../store/state.tsx";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
 import { useT, t as tr } from "../i18n/index.tsx";
 
@@ -26,6 +26,7 @@ export function ChangesPage(): JSX.Element {
 	const current = state.current;
 	const project = state.project;
 	const [source, setSource] = useState<"snapshot" | "git">("snapshot");
+	const [focus, setFocus] = useState<PanelFocus | undefined>(undefined);
 	const [changes, setChanges] = useState<readonly FileChangeSummary[]>([]);
 	const [selected, setSelected] = useState<number | undefined>(undefined);
 	const [diff, setDiff] = useState<FileChangeDiff | undefined>(undefined);
@@ -37,6 +38,16 @@ export function ChangesPage(): JSX.Element {
 	const lastSeq = current === undefined ? 0 : (state.eventCursors[current.meta.id]?.lastSeq ?? 0);
 	// 每个事件都重读全量历史代价太高；事件流稳定 300ms 后再刷新。
 	const debouncedSeq = useDebouncedValue(lastSeq, 300);
+	const clearFocus = useCallback(() => setFocus(undefined), []);
+
+	// 右侧面板点击变更文件后，先切到对应来源，再由列表/视图选中该文件。
+	useEffect(() => {
+		const pending = state.pendingFocus;
+		if (pending?.kind !== "snapshot" && pending?.kind !== "git") return;
+		setSource(pending.kind);
+		setFocus(pending);
+		dispatch({ type: "focus-consumed" });
+	}, [state.pendingFocus, dispatch]);
 
 	useEffect(() => {
 		if (current === undefined) {
@@ -51,6 +62,14 @@ export function ChangesPage(): JSX.Element {
 				if (cancelled) return;
 				setChanges(items);
 				setError(undefined);
+				if (focus?.kind === "snapshot") {
+					const matched = items.find((item) => item.path === focus.path);
+					if (matched !== undefined) {
+						setSelected(matched.seq);
+						setFocus(undefined);
+						return;
+					}
+				}
 				setSelected((existing) =>
 					existing !== undefined && items.some((item) => item.seq === existing) ? existing : items.at(-1)?.seq,
 				);
@@ -73,7 +92,7 @@ export function ChangesPage(): JSX.Element {
 		return () => {
 			cancelled = true;
 		};
-	}, [current?.meta.id, debouncedSeq, version]);
+	}, [current?.meta.id, debouncedSeq, version, focus]);
 
 	useEffect(() => {
 		if (current === undefined || selected === undefined) {
@@ -104,7 +123,12 @@ export function ChangesPage(): JSX.Element {
 				<p>{t("先打开一个项目")}</p>
 			</div>
 		) : (
-			<GitChangesView root={project.root} onBack={() => setSource("snapshot")} />
+			<GitChangesView
+				root={project.root}
+				onBack={() => setSource("snapshot")}
+				focus={focus?.kind === "git" ? focus : undefined}
+				onFocusConsumed={clearFocus}
+			/>
 		);
 	}
 
@@ -357,7 +381,17 @@ const GIT_GROUPS = [
 ] as const;
 
 /** 只读 Git 工作区视图：与会话快照完全分开，不提供回滚或提交。 */
-function GitChangesView({ root, onBack }: { readonly root: string; readonly onBack: () => void }): JSX.Element {
+function GitChangesView({
+	root,
+	onBack,
+	focus,
+	onFocusConsumed,
+}: {
+	readonly root: string;
+	readonly onBack: () => void;
+	readonly focus: Extract<PanelFocus, { kind: "git" }> | undefined;
+	readonly onFocusConsumed: () => void;
+}): JSX.Element {
 	const t = useT();
 	const [status, setStatus] = useState<GitWorkspaceStatus | undefined>(undefined);
 	const [selected, setSelected] = useState<
@@ -367,6 +401,12 @@ function GitChangesView({ root, onBack }: { readonly root: string; readonly onBa
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
+
+	useEffect(() => {
+		if (focus === undefined) return;
+		setSelected({ group: focus.group, path: focus.path });
+		onFocusConsumed();
+	}, [focus, onFocusConsumed]);
 
 	useEffect(() => {
 		let cancelled = false;

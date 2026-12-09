@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 
 import type { EventRecord } from "@moros/core/events/schema.ts";
-import { SearchIcon, XIcon } from "./Icons.tsx";
+import { ArrowDownIcon, ArrowUpIcon, SearchIcon, XIcon } from "./Icons.tsx";
 import { useT, t as tr } from "../i18n/index.tsx";
 
 /** 一条搜索结果；turnKey 对应 Transcript 中 .turn 的 id（turn-<user.input seq>）。 */
@@ -83,44 +83,46 @@ export function searchEvents(events: readonly EventRecord[], query: string): rea
 	return hits;
 }
 
-/** 高亮 snippet 中匹配的片段。 */
-function Highlight({
-	text,
-	start,
-	end,
-}: {
-	readonly text: string;
-	readonly start: number;
-	readonly end: number;
-}): JSX.Element {
-	if (start < 0 || end > text.length || start >= end) return <>{text}</>;
-	return (
-		<>
-			{text.slice(0, start)}
-			<mark>{text.slice(start, end)}</mark>
-			{text.slice(end)}
-		</>
-	);
-}
-
 /** 对话内搜索弹层：输入即过滤，点击结果跳转到对应回合。 */
 export function ConversationSearch({
-	events,
+	matchTurnKeys,
 	query,
 	onQueryChange,
 	onJump,
 	onClose,
+	onActiveIndexChange,
 }: {
-	readonly events: readonly EventRecord[];
+	readonly matchTurnKeys: readonly string[];
 	readonly query: string;
 	readonly onQueryChange: (value: string) => void;
 	readonly onJump: (turnKey: string) => void;
 	readonly onClose: () => void;
+	readonly onActiveIndexChange: (index: number) => void;
 }): JSX.Element {
 	const t = useT();
 	const inputRef = useRef<HTMLInputElement>(null);
+	const [activeIndex, setActiveIndex] = useState(-1);
 	useEffect(() => inputRef.current?.focus(), []);
-	const hits = useMemo(() => searchEvents(events, query), [events, query, t]);
+	useEffect(() => {
+		setActiveIndex(-1);
+		onActiveIndexChange(-1);
+	}, [query, onActiveIndexChange]);
+	const goTo = (index: number): void => {
+		const turnKey = matchTurnKeys[index];
+		if (turnKey === undefined) return;
+		setActiveIndex(index);
+		onActiveIndexChange(index);
+		onJump(turnKey);
+	};
+	const goNext = (): void => {
+		if (matchTurnKeys.length === 0) return;
+		goTo((activeIndex + 1) % matchTurnKeys.length);
+	};
+	const goPrev = (): void => {
+		if (matchTurnKeys.length === 0) return;
+		goTo(activeIndex <= 0 ? matchTurnKeys.length - 1 : activeIndex - 1);
+	};
+	const count = matchTurnKeys.length === 0 ? "0/0" : `${Math.max(activeIndex, 0) + 1}/${matchTurnKeys.length}`;
 
 	return (
 		<div className="conversation-search">
@@ -133,29 +135,38 @@ export function ConversationSearch({
 					onChange={(event) => onQueryChange(event.target.value)}
 					onKeyDown={(event) => {
 						if (event.key === "Escape") onClose();
-						if (event.key === "Enter" && hits.length > 0) onJump(hits[0]!.turnKey);
+						if (event.key === "Enter") {
+							event.preventDefault();
+							if (event.shiftKey) goPrev();
+							else goNext();
+						}
 					}}
 				/>
+				<span className="conv-search-count" aria-live="polite">
+					{count}
+				</span>
+				<button
+					className="icon-button"
+					aria-label={t("上一个匹配")}
+					data-tooltip={t("上一个匹配")}
+					disabled={matchTurnKeys.length === 0}
+					onClick={goPrev}
+				>
+					<ArrowUpIcon size={12} />
+				</button>
+				<button
+					className="icon-button"
+					aria-label={t("下一个匹配")}
+					data-tooltip={t("下一个匹配")}
+					disabled={matchTurnKeys.length === 0}
+					onClick={goNext}
+				>
+					<ArrowDownIcon size={12} />
+				</button>
 				<button className="icon-button" aria-label={t("关闭搜索")} data-tooltip={t("关闭搜索")} onClick={onClose}>
 					<XIcon size={13} />
 				</button>
 			</div>
-			{query.trim().length === 0 ? (
-				<div className="conv-search-hint text-help">{t("输入关键词搜索本会话的对话内容")}</div>
-			) : hits.length === 0 ? (
-				<div className="conv-search-hint">{t("无匹配")}</div>
-			) : (
-				<div className="conv-search-results">
-					{hits.map((hit) => (
-						<button className="conv-search-row" key={hit.seq} onClick={() => onJump(hit.turnKey)}>
-							<span className="conv-search-kind">{hit.kind}</span>
-							<span className="conv-search-snippet">
-								<Highlight text={hit.snippet} start={hit.matchStart} end={hit.matchEnd} />
-							</span>
-						</button>
-					))}
-				</div>
-			)}
 		</div>
 	);
 }

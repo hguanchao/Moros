@@ -1,4 +1,14 @@
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	type CSSProperties,
+	type JSX,
+	type KeyboardEvent as ReactKeyboardEvent,
+	type ReactNode,
+} from "react";
 
 import { CheckIcon, ChevronDownIcon } from "./Icons.tsx";
 import { useT } from "../i18n/index.tsx";
@@ -13,6 +23,8 @@ export interface DropdownOption {
 	readonly description?: string;
 	/** 分组名；同一分组的连续选项共用一个小标题。 */
 	readonly group?: string;
+	/** slider 用带刻度的离散滑块；默认使用普通列表行。 */
+	readonly layout?: "slider";
 	/** 强制显示为选中态；用于一个菜单内同时展示多个维度的当前值。 */
 	readonly selected?: boolean;
 	readonly disabled?: boolean;
@@ -54,6 +66,7 @@ export function Dropdown({
 	onOpenChange,
 	menuHeader,
 	emptyState,
+	scrollableGroup,
 }: {
 	readonly value: string;
 	readonly options: readonly DropdownOption[];
@@ -76,6 +89,8 @@ export function Dropdown({
 	readonly menuHeader?: ReactNode;
 	/** 没有可选项时菜单内的空态内容；不渲染为可聚焦或可勾选的选项。 */
 	readonly emptyState?: ReactNode;
+	/** 指定唯一可滚动的分组名，其余分组固定显示。 */
+	readonly scrollableGroup?: string;
 }): JSX.Element {
 	const t = useT();
 	const placeholderText = placeholder ?? t("请选择");
@@ -93,8 +108,9 @@ export function Dropdown({
 	};
 
 	/** 菜单内可聚焦项：禁用项跳过，保持与鼠标操作一致的可选项集合。 */
-	const enabledItems = (): HTMLButtonElement[] => [
-		...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []),
+	const enabledItems = (): HTMLElement[] => [
+		...(menuRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled), input[type='range']:not(:disabled)") ??
+			[]),
 	];
 
 	// 打开后把焦点移入菜单：优先当前选中项，否则第一项；关闭时由调用方决定是否归还触发器。
@@ -123,7 +139,7 @@ export function Dropdown({
 
 	const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
 		const items = enabledItems();
-		const index = items.indexOf(document.activeElement as HTMLButtonElement);
+		const index = items.indexOf(document.activeElement as HTMLElement);
 		if (event.key === "Escape") {
 			event.preventDefault();
 			close(true);
@@ -134,6 +150,8 @@ export function Dropdown({
 			close();
 			return;
 		}
+		// 原生 range 自己处理方向键，避免菜单导航重复步进。
+		if (event.target instanceof HTMLInputElement && event.target.type === "range") return;
 		if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
 		event.preventDefault();
 		const next =
@@ -148,6 +166,16 @@ export function Dropdown({
 	};
 
 	const groups = groupOptions(options);
+	const selectOption = (option: DropdownOption, keepMenuOpen = false): void => {
+		onChange(option.value);
+		if (keepMenuOpen) return;
+		const keep = typeof keepOpenOnSelect === "function" ? keepOpenOnSelect(option.value) : keepOpenOnSelect;
+		if (!keep) {
+			setOpen(false);
+			onOpenChange?.(false);
+			triggerRef.current?.focus();
+		}
+	};
 
 	return (
 		<div className={`dropdown dropdown-${variant} ${className ?? ""}`} ref={rootRef} data-tooltip={tooltip}>
@@ -180,59 +208,65 @@ export function Dropdown({
 				<div className="dropdown-menu" role="listbox" ref={menuRef} onKeyDown={onMenuKeyDown}>
 					{menuHeader === undefined ? null : <div className="dropdown-menu-header">{menuHeader}</div>}
 					{options.length === 0 && emptyState !== undefined ? emptyState : null}
-					{groups.map((group, groupIndex) => (
-						<div className="dropdown-group" key={group.name ?? groupIndex}>
-							{group.name !== undefined ? <div className="dropdown-group-label">{group.name}</div> : null}
-							{group.items.map((option) => {
-								const isSelected = option.value === value || option.selected === true;
-								return (
-									<button
-										key={option.value}
-										type="button"
-										role="option"
-										data-value={option.value}
-										aria-selected={isSelected}
-										className={`dropdown-option ${isSelected ? "is-selected" : ""} ${option.description === undefined ? "" : "has-description"}`}
-										disabled={option.disabled === true}
-										onClick={() => {
-											onChange(option.value);
-											const keep =
-												typeof keepOpenOnSelect === "function" ? keepOpenOnSelect(option.value) : keepOpenOnSelect;
-											if (!keep) {
+					{groups.length === 0 && actions.length === 0 ? null : (
+						<div className="dropdown-menu-scroll">
+							{groups.map((group, groupIndex) => (
+								<div
+									className={`dropdown-group ${group.name === scrollableGroup ? "is-scrollable" : ""}`}
+									key={group.name ?? groupIndex}
+								>
+									{group.name !== undefined ? <div className="dropdown-group-label">{group.name}</div> : null}
+									{group.items[0]?.layout === "slider" ? (
+										<DropdownSlider
+											items={group.items}
+											value={value}
+											onSelect={(option, keepMenuOpen) => selectOption(option, keepMenuOpen)}
+										/>
+									) : (
+										group.items.map((option) => {
+											const isSelected = option.value === value || option.selected === true;
+											return (
+												<button
+													key={option.value}
+													type="button"
+													role="option"
+													data-value={option.value}
+													aria-selected={isSelected}
+													className={`dropdown-option ${isSelected ? "is-selected" : ""} ${option.description === undefined ? "" : "has-description"}`}
+													disabled={option.disabled === true}
+													onClick={() => selectOption(option)}
+												>
+													<DropdownItem icon={option.icon} label={option.label} description={option.description} />
+													{isSelected ? <CheckIcon size={14} /> : null}
+												</button>
+											);
+										})
+									)}
+								</div>
+							))}
+							{actions.length > 0 ? (
+								<div className={`dropdown-actions ${groups.length === 0 ? "is-first" : ""}`}>
+									{actions.map((action, index) => (
+										<button
+											key={`${action.label}-${index}`}
+											type="button"
+											{...(action.value === undefined ? {} : { "data-value": action.value })}
+											className={`dropdown-option ${action.description === undefined ? "" : "has-description"} ${action.selected === true ? "is-selected" : ""}`}
+											disabled={action.disabled === true}
+											onClick={() => {
 												setOpen(false);
 												onOpenChange?.(false);
-												triggerRef.current?.focus();
-											}
-										}}
-									>
-										<DropdownItem icon={option.icon} label={option.label} description={option.description} />
-										{isSelected ? <CheckIcon size={14} /> : null}
-									</button>
-								);
-							})}
+												action.onSelect();
+											}}
+										>
+											<DropdownItem icon={action.icon} label={action.label} description={action.description} />
+											{action.selected === true ? <CheckIcon size={14} /> : null}
+										</button>
+									))}
+								</div>
+							) : null}
 						</div>
-					))}
-					{actions.length > 0 ? (
-						<div className={`dropdown-actions ${groups.length === 0 ? "is-first" : ""}`}>
-							{actions.map((action, index) => (
-								<button
-									key={`${action.label}-${index}`}
-									type="button"
-									{...(action.value === undefined ? {} : { "data-value": action.value })}
-									className={`dropdown-option ${action.description === undefined ? "" : "has-description"} ${action.selected === true ? "is-selected" : ""}`}
-									disabled={action.disabled === true}
-									onClick={() => {
-										setOpen(false);
-										onOpenChange?.(false);
-										action.onSelect();
-									}}
-								>
-									<DropdownItem icon={action.icon} label={action.label} description={action.description} />
-									{action.selected === true ? <CheckIcon size={14} /> : null}
-								</button>
-							))}
-						</div>
-					) : null}
+					)}
 				</div>
 			) : null}
 		</div>
@@ -268,6 +302,221 @@ function DropdownItem({
 				<span className="dropdown-option-description">{description}</span>
 			</span>
 		</span>
+	);
+}
+
+function DropdownSlider({
+	items,
+	value,
+	onSelect,
+}: {
+	readonly items: readonly DropdownOption[];
+	readonly value: string;
+	readonly onSelect: (option: DropdownOption, keepMenuOpen: boolean) => void;
+}): JSX.Element | null {
+	const first = items[0];
+	const selectedIndex = Math.max(
+		0,
+		items.findIndex((option) => option.value === value || option.selected === true),
+	);
+	const lastIndex = items.length - 1;
+	const [dragRatio, setDragRatio] = useState<number | null>(null);
+	const trackRectRef = useRef<DOMRect | null>(null);
+	const lastCommittedIndex = useRef(selectedIndex);
+	const isDragging = dragRatio !== null;
+	const atMax = selectedIndex === lastIndex;
+	// 拖动中只有真正到轨道末端才算到达最大档；松手后按吸附结果判断。
+	const maxReached = atMax && (!isDragging || (dragRatio ?? 0) >= 0.98);
+
+	const particles = useMemo(() => {
+		const seed = Math.random() * 1000;
+		const count = 10 + Math.floor(Math.random() * 9);
+		return Array.from({ length: count }, (_, index) => {
+			const random = (offset: number): number => {
+				const value = Math.sin((index + 1) * 12.9898 + offset * 78.233 + seed) * 43758.5453;
+				return value - Math.floor(value);
+			};
+			return {
+				id: index,
+				left: random(1) * 100,
+				top: 10 + random(2) * 80,
+				size: 1.5 + random(3) * 2.5,
+				opacity: 0.25 + random(4) * 0.45,
+				duration: 2.4 + random(5) * 3.2,
+				delay: -random(6) * 5,
+				driftX: (random(7) - 0.5) * 12,
+				driftY: (random(8) - 0.5) * 10,
+			};
+		});
+	}, []);
+	const burstSparks = useMemo(
+		() =>
+			Array.from({ length: 12 }, (_, index) => {
+				const angle = (index / 12) * Math.PI * 2;
+				const distance = 22 + (index % 3) * 6;
+				return {
+					id: index,
+					x: Math.cos(angle) * distance,
+					y: Math.sin(angle) * distance,
+					size: 5 + (index % 2),
+				};
+			}),
+		[],
+	);
+
+	const commitRatio = useCallback(
+		(nextRatio: number): void => {
+			const clamped = Math.max(0, Math.min(1, nextRatio));
+			const nextIndex = Math.round(clamped * lastIndex);
+			if (nextIndex === lastCommittedIndex.current) return;
+			const next = items[nextIndex];
+			if (next === undefined || next.disabled === true) return;
+			lastCommittedIndex.current = nextIndex;
+			onSelect(next, true);
+		},
+		[items, lastIndex, onSelect],
+	);
+
+	useEffect(() => {
+		lastCommittedIndex.current = selectedIndex;
+	}, [selectedIndex]);
+
+	useEffect(() => {
+		if (!isDragging) return;
+		const onMove = (event: PointerEvent): void => {
+			const rect = trackRectRef.current;
+			if (rect === null || rect.width === 0) return;
+			const nextRatio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+			setDragRatio(nextRatio);
+			commitRatio(nextRatio);
+		};
+		const stop = (): void => {
+			setDragRatio(null);
+			trackRectRef.current = null;
+		};
+		window.addEventListener("pointermove", onMove);
+		window.addEventListener("pointerup", stop);
+		window.addEventListener("pointercancel", stop);
+		return () => {
+			window.removeEventListener("pointermove", onMove);
+			window.removeEventListener("pointerup", stop);
+			window.removeEventListener("pointercancel", stop);
+		};
+	}, [isDragging, commitRatio]);
+
+	if (first === undefined) return null;
+	const current = items[selectedIndex] ?? first;
+	const selectedRatio = lastIndex === 0 ? 0 : selectedIndex / lastIndex;
+	const positionRatio = dragRatio ?? selectedRatio;
+	return (
+		<div className="dropdown-slider">
+			<div className="dropdown-slider-readout" key={current.value} aria-live="polite">
+				<div className="dropdown-slider-value">{current.label}</div>
+				{current.description === undefined ? null : (
+					<div className="dropdown-slider-description">{current.description}</div>
+				)}
+			</div>
+			<div className="dropdown-slider-track">
+				<div className="dropdown-slider-rail-wrap">
+					<div className="dropdown-slider-rail" aria-hidden="true">
+						<div
+							className="dropdown-slider-rail-fill"
+							style={{ width: `calc(8.5px + (100% - 17px) * ${positionRatio})` }}
+						>
+							{maxReached ? (
+								<div className="dropdown-slider-particles">
+									{particles.map((particle) => (
+										<span
+											key={particle.id}
+											className="dropdown-slider-particle"
+											style={
+												{
+													left: `${particle.left}%`,
+													top: `${particle.top}%`,
+													width: `${particle.size}px`,
+													height: `${particle.size}px`,
+													animationDuration: `${particle.duration}s`,
+													animationDelay: `${particle.delay}s`,
+													"--particle-opacity": particle.opacity,
+													"--particle-drift-x": `${particle.driftX}px`,
+													"--particle-drift-y": `${particle.driftY}px`,
+												} as CSSProperties
+											}
+										/>
+									))}
+								</div>
+							) : null}
+						</div>
+					</div>
+					<div className="dropdown-slider-ticks" aria-hidden="true">
+						{items.map((option, index) => (
+							<span
+								key={option.value}
+								className={`dropdown-slider-tick ${index <= selectedIndex ? "is-passed" : ""}`}
+								style={{
+									left: `calc(8.5px + (100% - 17px) * ${lastIndex === 0 ? 0 : index / lastIndex})`,
+								}}
+							/>
+						))}
+					</div>
+					<div
+						className={`dropdown-slider-thumb ${isDragging ? "is-dragging" : ""} ${maxReached ? "is-max" : ""}`}
+						style={{ left: `calc(8.5px + (100% - 17px) * ${positionRatio})` }}
+					/>
+					{maxReached ? (
+						<div
+							key={current.value}
+							className="dropdown-slider-burst"
+							aria-hidden="true"
+							style={{ left: `calc(8.5px + (100% - 17px) * ${positionRatio})` }}
+						>
+							<span className="dropdown-slider-burst-flash" />
+							<span className="dropdown-slider-burst-ring" />
+							{burstSparks.map((spark) => (
+								<span
+									key={spark.id}
+									className="dropdown-slider-burst-spark"
+									style={
+										{
+											width: `${spark.size}px`,
+											height: `${spark.size}px`,
+											"--burst-x": `${spark.x}px`,
+											"--burst-y": `${spark.y}px`,
+										} as CSSProperties
+									}
+								/>
+							))}
+						</div>
+					) : null}
+					<input
+						className="dropdown-slider-input"
+						type="range"
+						min={0}
+						max={lastIndex}
+						step={1}
+						value={selectedIndex}
+						aria-label={current.label}
+						onPointerDown={(event) => {
+							const rect = event.currentTarget.getBoundingClientRect();
+							trackRectRef.current = rect;
+							const nextRatio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+							setDragRatio(nextRatio);
+							commitRatio(nextRatio);
+						}}
+						onChange={(event) => {
+							// 拖动交给 pointermove，键盘改值仍走原生 change。
+							if (isDragging) return;
+							const next = items[Number(event.target.value)];
+							// 拖动过程中保持菜单打开，才能连续看到档位和说明变化。
+							if (next !== undefined && next.disabled !== true) {
+								lastCommittedIndex.current = Number(event.target.value);
+								onSelect(next, true);
+							}
+						}}
+					/>
+				</div>
+			</div>
+		</div>
 	);
 }
 

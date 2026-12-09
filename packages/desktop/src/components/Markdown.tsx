@@ -47,6 +47,37 @@ const marked = new Marked({
 	},
 });
 
+// CommonMark 的强调标记要求两侧满足 flanking 规则，`一套**工具**可以` 这类中文夹粗体不会解析。
+// 这里补一个只在 inline 阶段生效的宽松粗体识别，不改变代码块和链接等其他语法。
+marked.use({
+	extensions: [
+		{
+			name: "intrawordStrong",
+			level: "inline",
+			start(src) {
+				const stars = src.indexOf("**");
+				const underscores = src.indexOf("__");
+				if (stars === -1) return underscores;
+				if (underscores === -1) return stars;
+				return Math.min(stars, underscores);
+			},
+			tokenizer(src) {
+				const match = /^(\*\*|__)([^\n]+?)\1/.exec(src);
+				if (match === null) return undefined;
+				return {
+					type: "intrawordStrong",
+					raw: match[0],
+					text: match[2] ?? "",
+					tokens: this.lexer.inlineTokens(match[2] ?? ""),
+				};
+			},
+			renderer(token) {
+				return `<strong>${this.parser.parseInline(token.tokens)}</strong>`;
+			},
+		},
+	],
+});
+
 export interface MarkdownProps {
 	readonly text: string;
 	readonly className?: string;
@@ -63,8 +94,9 @@ export const Markdown = memo(function Markdown({ text, className }: MarkdownProp
 		const rendered = marked.parse(text, { async: false });
 		return DOMPurify.sanitize(rendered, {
 			USE_PROFILES: { html: true },
-			ADD_ATTR: ["target", "rel", "data-tooltip"],
-			FORBID_TAGS: ["style", "iframe", "object", "embed", "form", "input", "button"],
+			// GFM 任务列表会生成禁用 checkbox；原始 HTML 已在 renderer 中转义，放行 input 不会引入用户标签。
+			ADD_ATTR: ["target", "rel", "data-tooltip", "type", "checked", "disabled"],
+			FORBID_TAGS: ["style", "iframe", "object", "embed", "form", "button"],
 			FORBID_ATTR: ["style", "srcset", "formaction"],
 		});
 	}, [text]);

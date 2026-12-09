@@ -11,16 +11,13 @@ import {
 	CheckIcon,
 	CircleAlertIcon,
 	CopyIcon,
-	DiffIcon,
 	DownloadIcon,
-	FileIcon,
 	FolderIcon,
 	FolderOpenIcon,
 	FolderPlusIcon,
 	ListChevronsDownUpIcon,
 	ListChevronsUpDownIcon,
 	ListChecksIcon,
-	ListTreeIcon,
 	MessagePlusIcon,
 	MoreIcon,
 	PencilIcon,
@@ -416,32 +413,6 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 					<span>{t("插件·技能·连接器")}</span>
 				</button>
 			</div>
-
-			{state.settings?.config.ui.codeWorkspace === true ? (
-				<div className="side-menu workspace-nav" role="navigation" aria-label={t("工作区导航")}>
-					<button
-						className={`row-menu-item ${state.page === "files" ? "is-active" : ""}`}
-						onClick={() => dispatch({ type: "page", page: "files" })}
-					>
-						<FileIcon size={14} />
-						<span>{t("文件树")}</span>
-					</button>
-					<button
-						className={`row-menu-item ${state.page === "changes" ? "is-active" : ""}`}
-						onClick={() => dispatch({ type: "page", page: "changes" })}
-					>
-						<DiffIcon size={14} />
-						<span>{t("变更")}</span>
-					</button>
-					<button
-						className={`row-menu-item ${state.page === "trace" ? "is-active" : ""}`}
-						onClick={() => dispatch({ type: "page", page: "trace" })}
-					>
-						<ListTreeIcon size={14} />
-						<span>{t("执行轨迹")}</span>
-					</button>
-				</div>
-			) : null}
 
 			<div className="sidebar-body">
 				<div className="workspace-head">

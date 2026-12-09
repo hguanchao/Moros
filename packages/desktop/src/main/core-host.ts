@@ -48,6 +48,7 @@ import {
 } from "@moros/core";
 import type { ModelMetadata as CatalogModelMetadata } from "@moros/core/config/model-catalog/metadata.ts";
 import type { EventRecord } from "@moros/core/events/schema.ts";
+import { resolveSandboxPath } from "@moros/core/harness/path-sandbox.ts";
 import { normalizeProjectRoot } from "@moros/core/session/project-dir.ts";
 import { VERSION } from "@moros/core/version.ts";
 import {
@@ -439,6 +440,24 @@ export class DesktopHost {
 		const projectRoot = await this.#knownProjectRoot(root);
 		const failure = await shell.openPath(projectRoot);
 		if (failure.length > 0) throw new DesktopWorkspaceError("open-folder-failed", "无法打开项目文件夹");
+	}
+
+	/** 复制右侧面板产物路径到剪贴板；只接受短文本。 */
+	async copyText(text: string): Promise<void> {
+		if (text.length === 0 || text.length > 4096) throw new Error("Invalid clipboard text");
+		await clipboard.writeText(text);
+	}
+
+	/** 在当前项目内校验相对路径后，在系统文件管理器中定位该文件。 */
+	async revealWorkspaceFile(path: string): Promise<void> {
+		const root = this.#requiredProject();
+		let absolute: string;
+		try {
+			absolute = await resolveSandboxPath(root, path);
+		} catch (error) {
+			throw new DesktopWorkspaceError("open-folder-failed", "文件路径不在当前项目内", { cause: error });
+		}
+		shell.showItemInFolder(absolute);
 	}
 
 	/** 在文件管理器中打开任务组会话自己的任务目录（仅任务会话有独立目录）。 */
@@ -1120,24 +1139,6 @@ export class DesktopHost {
 			// Loop 已收尾时没有可中止对象；外部 signal 仍能停掉这一轮。
 		}
 		run.controller.abort("user");
-	}
-
-	pause(): void {
-		const sessionId = this.#current?.meta.id;
-		const run = sessionId === undefined ? undefined : this.#runs.get(sessionId);
-		if (sessionId === undefined || run === undefined) throw new Error("No turn is running");
-		this.#requiredCore().pauseSession(sessionId);
-		run.paused = true;
-		this.#push({ type: "run", sessionId, runId: run.runId, state: "paused" });
-	}
-
-	resume(): void {
-		const sessionId = this.#current?.meta.id;
-		const run = sessionId === undefined ? undefined : this.#runs.get(sessionId);
-		if (sessionId === undefined || run === undefined) throw new Error("No turn is running");
-		this.#requiredCore().resumeSession(sessionId);
-		run.paused = false;
-		this.#push({ type: "run", sessionId, runId: run.runId, state: "running" });
 	}
 
 	liveState(sessionId?: string): ChatLiveResult {
