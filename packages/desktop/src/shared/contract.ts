@@ -43,6 +43,8 @@ export const IPC = {
 	workspaceDefaults: "moros:workspace-defaults",
 	gitBranches: "moros:git-branches",
 	gitCheckout: "moros:git-checkout",
+	gitWorkspaceStatus: "moros:git-workspace-status",
+	gitWorkspaceDiff: "moros:git-workspace-diff",
 	appOpenExternal: "moros:app-open-external",
 	windowMinimize: "moros:window-minimize",
 	windowToggleMaximize: "moros:window-toggle-maximize",
@@ -193,6 +195,29 @@ export interface GitBranches {
 /** 切换分支成功后的目标分支。 */
 export interface GitCheckoutResult {
 	readonly branch: string;
+}
+
+export type GitChangeGroup = "staged" | "unstaged" | "untracked";
+
+export interface GitChange {
+	readonly path: string;
+	readonly op: "create" | "modify" | "delete";
+}
+
+export interface GitWorkspaceStatus {
+	readonly staged: readonly GitChange[];
+	readonly unstaged: readonly GitChange[];
+	readonly untracked: readonly GitChange[];
+}
+
+export interface GitChangeDiff {
+	readonly path: string;
+	readonly group: GitChangeGroup;
+	readonly hunks: FileChangeDiff["hunks"];
+	readonly added: number;
+	readonly removed: number;
+	readonly binary: boolean;
+	readonly truncated: boolean;
 }
 
 /**
@@ -625,6 +650,10 @@ export interface DesktopBridge {
 	workspaceDefaults(target: WorkspaceTarget): Promise<RpcResult<ProjectConfigView>>;
 	/** 查询已登记项目的本地分支；非 Git 仓库返回空列表。 */
 	gitBranches(root: string): Promise<RpcResult<GitBranches>>;
+	/** 查询已登记项目的 staged、unstaged、untracked 变更；不会修改工作区。 */
+	gitWorkspaceStatus(root: string): Promise<RpcResult<GitWorkspaceStatus>>;
+	/** 读取一个已登记项目文件的只读 Diff。 */
+	gitWorkspaceDiff(root: string, group: GitChangeDiff["group"], path: string): Promise<RpcResult<GitChangeDiff>>;
 	/** 首次发送前切换到所选分支；工作区有未提交改动或切换失败时返回 RpcError。 */
 	gitCheckout(root: string, branch: string): Promise<RpcResult<GitCheckoutResult>>;
 	openExternal(url: string): Promise<RpcResult<void>>;

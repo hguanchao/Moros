@@ -126,7 +126,7 @@ export function AppearanceSettings({
 					/>
 					<SettingsRow
 						label={t("显示代码工作视图")}
-						description={t("开启后，在工作台显示轨迹与本轮代码差异入口，可切换 Agent 预设。")}
+						description={t("开启后，在侧栏显示文件、变更与执行轨迹入口。")}
 						control={
 							<Toggle
 								checked={ui.codeWorkspace}

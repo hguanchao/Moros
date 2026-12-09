@@ -199,8 +199,18 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		host.workspaceDefaults(target),
 	);
 	handle(IPC.gitBranches, getWindow, z.tuple([z.string().min(1).max(4096)]), ([root]) => host.gitBranches(root));
+	handle(IPC.gitWorkspaceStatus, getWindow, z.tuple([z.string().min(1).max(4096)]), ([root]) =>
+		host.gitWorkspaceStatus(root),
+	);
+	handle(
+		IPC.gitWorkspaceDiff,
+		getWindow,
+		z.tuple([z.string().min(1).max(4096), z.enum(["staged", "unstaged", "untracked"]), z.string().min(1).max(4096)]),
+		([root, group, path]) => host.gitWorkspaceDiff(root, group, path),
+	);
 	handle(
 		IPC.gitCheckout,
+
 		getWindow,
 		z.tuple([z.string().min(1).max(4096), z.string().min(1).max(255)]),
 		([root, branch]) => host.checkoutBranch(root, branch),

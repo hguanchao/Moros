@@ -62,6 +62,8 @@ import {
 	type ConfigSummary,
 	type FileChangeSummary,
 	type GitBranches,
+	type GitChangeDiff,
+	type GitWorkspaceStatus,
 	type GitCheckoutResult,
 	type LiveState,
 	type McpServerDetail,
@@ -92,7 +94,7 @@ import {
 import { ProviderError } from "@moros/core/llm/retry.ts";
 import { describeUserError } from "../shared/errors.ts";
 import { classifyRunError, type RunErrorActions } from "../shared/run-error.ts";
-import { checkoutGitBranch, listGitBranches } from "./_git.ts";
+import { checkoutGitBranch, gitWorkspaceDiff, gitWorkspaceStatus, listGitBranches } from "./_git.ts";
 import {
 	DesktopWorkspaceError,
 	assertProjectDirectory,
@@ -384,6 +386,16 @@ export class DesktopHost {
 	async gitBranches(root: string): Promise<GitBranches> {
 		const projectRoot = await this.#knownProjectRoot(root);
 		return listGitBranches(projectRoot);
+	}
+
+	/** 只读查询已登记项目的 Git 工作区状态。 */
+	async gitWorkspaceStatus(root: string): Promise<GitWorkspaceStatus> {
+		return gitWorkspaceStatus(await this.#knownProjectRoot(root));
+	}
+
+	/** 只读查询单个文件的 Git 工作区 Diff，与会话快照 Diff 相互独立。 */
+	async gitWorkspaceDiff(root: string, group: GitChangeDiff["group"], path: string): Promise<GitChangeDiff> {
+		return gitWorkspaceDiff(await this.#knownProjectRoot(root), group, path);
 	}
 
 	/**

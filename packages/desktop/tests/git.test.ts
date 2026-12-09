@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
-import { checkoutGitBranch, listGitBranches } from "../src/main/_git.ts";
+import { checkoutGitBranch, gitWorkspaceDiff, gitWorkspaceStatus, listGitBranches } from "../src/main/_git.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -37,6 +37,50 @@ async function createRepo(): Promise<string> {
 	await git(["branch", "feature/login"], root);
 	return root;
 }
+
+describe.skipIf(!gitAvailable)("Git 工作区只读查询", () => {
+	it("非 Git 目录返回空变更", async () => {
+		const root = await mkdtemp(join(tmpdir(), "moros-git-plain-"));
+		try {
+			await expect(gitWorkspaceStatus(root)).resolves.toEqual({ staged: [], unstaged: [], untracked: [] });
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+
+	it("区分 staged、unstaged、untracked 并提供只读 Diff", async () => {
+		const root = await createRepo();
+		try {
+			await writeFile(join(root, "file.txt"), "staged\n", "utf8");
+			await writeFile(join(root, "new.txt"), "new\n", "utf8");
+			await git(["add", "file.txt"], root);
+			await writeFile(join(root, "file.txt"), "staged\nunstaged\n", "utf8");
+			await writeFile(join(root, "untracked.txt"), "untracked\n", "utf8");
+
+			const status = await gitWorkspaceStatus(root);
+			expect(status.staged.map((item) => item.path)).toEqual(["file.txt"]);
+			expect(status.unstaged.map((item) => item.path)).toEqual(["file.txt"]);
+			expect(status.untracked.map((item) => item.path)).toEqual(["new.txt", "untracked.txt"]);
+
+			const stagedDiff = await gitWorkspaceDiff(root, "staged", "file.txt");
+			expect(stagedDiff.group).toBe("staged");
+			expect(stagedDiff.added).toBe(1);
+			expect(stagedDiff.removed).toBe(1);
+
+			const unstagedDiff = await gitWorkspaceDiff(root, "unstaged", "file.txt");
+			expect(unstagedDiff.added).toBe(1);
+			expect(unstagedDiff.removed).toBe(0);
+
+			const untrackedDiff = await gitWorkspaceDiff(root, "untracked", "untracked.txt");
+			expect(untrackedDiff.hunks).toHaveLength(1);
+			expect(untrackedDiff.added).toBe(1);
+
+			await expect(gitWorkspaceStatus(root)).resolves.toEqual(status);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	});
+});
 
 describe.skipIf(!gitAvailable)("Git 分支", () => {
 	it("非 Git 目录返回空分支列表", async () => {

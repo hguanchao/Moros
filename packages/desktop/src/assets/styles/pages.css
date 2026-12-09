@@ -328,6 +328,12 @@
 	color: var(--text-secondary);
 }
 
+.git-group-label {
+	padding: 10px 8px 4px;
+	color: var(--text-muted);
+	font-size: var(--text-caption);
+}
+
 .change-summary .added {
 	color: var(--ok);
 }

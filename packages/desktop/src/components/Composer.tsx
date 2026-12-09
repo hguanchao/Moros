@@ -27,6 +27,8 @@ import {
 	ImageIcon,
 	LightbulbIcon,
 	LinkIcon,
+	PauseIcon,
+	PlayIcon,
 	PlugIcon,
 	PlusIcon,
 	PointerIcon,
@@ -184,9 +186,9 @@ export function Composer(): JSX.Element {
 	const running =
 		current?.running === true || (current !== undefined && state.runStates[current.meta.id] === "running");
 	// 回合挂起在审批断点上也必须能停止：此时合并按钮切到停止态，作为「放弃等待」的出口
-	const awaitingApproval =
-		current !== undefined && state.runStates[current.meta.id] === "paused" && current.running !== true;
-	const stoppable = running || awaitingApproval;
+	const awaitingApproval = current !== undefined && state.approvals.some((card) => card.sessionId === current.meta.id);
+	const paused = current !== undefined && state.runStates[current.meta.id] === "paused" && !awaitingApproval;
+	const stoppable = running || paused || awaitingApproval;
 	const disabled =
 		!state.ready ||
 		state.isNavigating ||
@@ -960,6 +962,28 @@ export function Composer(): JSX.Element {
 							onModelChange={changeModel}
 							onEffortChange={(value) => void changeEffort(value)}
 						/>
+						{running && !awaitingApproval ? (
+							<button
+								className="icon-button"
+								data-tooltip={t("暂停当前回合")}
+								aria-label={t("暂停当前回合")}
+								disabled={disabled}
+								onClick={() => void call(window.moros.chatPause()).catch(report)}
+							>
+								<PauseIcon size={16} />
+							</button>
+						) : null}
+						{paused ? (
+							<button
+								className="icon-button"
+								data-tooltip={t("继续当前回合")}
+								aria-label={t("继续当前回合")}
+								disabled={disabled}
+								onClick={() => void call(window.moros.chatResume()).catch(report)}
+							>
+								<PlayIcon size={16} />
+							</button>
+						) : null}
 						<button
 							className={`send-button ${stoppable ? "is-stop" : canSend ? "is-ready" : ""}`}
 							data-tooltip={stoppable ? t("停止当前回合") : t("发送")}

@@ -15,7 +15,6 @@ import {
 	FileTextIcon,
 	FolderOpenIcon,
 	GlobeIcon,
-	PlusIcon,
 	TerminalIcon,
 	XIcon,
 } from "./Icons.tsx";
@@ -83,6 +82,7 @@ export function ConversationPanel({
 		void call(window.moros.openTerminal(root)).catch((error: unknown) => console.error(errorMessage(error)));
 	};
 	const viewChanges = (): void => dispatch({ type: "page", page: "changes" });
+	const viewFiles = (): void => dispatch({ type: "page", page: "files" });
 
 	return (
 		<aside
@@ -93,22 +93,18 @@ export function ConversationPanel({
 			<div className="conv-workbench-tabbar">
 				<div className="conv-wb-tab">
 					<FileTextIcon size={14} />
-					<span>{t("新标签页")}</span>
-					<button className="conv-wb-tab-close" aria-label={t("关闭标签")} data-tooltip={t("关闭")} onClick={onClose}>
+					<span>{t("工作台")}</span>
+					<button className="conv-wb-tab-close" aria-label={t("关闭")} data-tooltip={t("关闭")} onClick={onClose}>
 						<XIcon size={13} />
 					</button>
 				</div>
-				<button className="conv-wb-add" aria-label={t("新建标签")} data-tooltip={t("新建标签页")} onClick={onClose}>
-					<PlusIcon size={15} />
-				</button>
 			</div>
 
 			<div className="conv-wb-body">
 				<div className="conv-wb-actions">
-					{/* 当前会话无预览服务可打开；保留入口占位，禁用态避免误导。 */}
-					<button className="conv-wb-action-row" disabled data-tooltip={t("当前会话没有可打开的预览")}>
-						<GlobeIcon size={17} />
-						<span>{t("打开浏览器")}</span>
+					<button className="conv-wb-action-row" onClick={viewFiles} disabled={root === undefined}>
+						<FileTextIcon size={17} />
+						<span>{t("查看文件")}</span>
 					</button>
 					<button className="conv-wb-action-row" onClick={openFolder} disabled={root === undefined}>
 						<FolderOpenIcon size={17} />
@@ -118,6 +114,7 @@ export function ConversationPanel({
 						<DiffIcon size={17} />
 						<span>{t("查看变更")}</span>
 					</button>
+
 					<button className="conv-wb-action-row" onClick={openTerminal} disabled={root === undefined}>
 						<TerminalIcon size={17} />
 						<span>{t("打开终端")}</span>
@@ -141,15 +138,14 @@ export function ConversationPanel({
 								artifacts.map((artifact) => {
 									const { icon, colorClass } = fileTypeIcon(artifact.path);
 									return (
-										<button
+										<div
 											className={`conv-wb-artifact-row ${colorClass}`}
 											key={artifact.seq}
 											data-tooltip={artifact.path}
-											onClick={openFolder}
 										>
 											{icon}
 											<span>{displayPath(artifact.path)}</span>
-										</button>
+										</div>
 									);
 								})
 							)}

@@ -20,6 +20,7 @@ import {
 	Copy,
 	Database,
 	Diff,
+	Download,
 	Ellipsis,
 	Eye,
 	EyeOff,
@@ -43,6 +44,7 @@ import {
 	Monitor,
 	Moon,
 	Palette,
+	Pause,
 	PanelLeft,
 	PanelRight,
 	Pencil,
@@ -103,6 +105,8 @@ export const SparklesIcon = wrap(Sparkles);
 export const LightbulbIcon = wrap(Lightbulb);
 export const TerminalIcon = wrap(Terminal);
 export const BranchIcon = wrap(GitBranch);
+export const DownloadIcon = wrap(Download);
+export const PauseIcon = wrap(Pause);
 export const SearchIcon = wrap(Search);
 export const XIcon = wrap(X);
 export const RefreshIcon = wrap(RefreshCw);
