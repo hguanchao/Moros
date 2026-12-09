@@ -149,6 +149,7 @@ export function ConversationPanel({
 	todo,
 	subagent,
 	runError,
+	onClose,
 }: {
 	readonly current: SessionView;
 	readonly events: readonly EventRecord[];
@@ -156,6 +157,7 @@ export function ConversationPanel({
 	readonly todo: TodoView | undefined;
 	readonly subagent: SubagentGroup | undefined;
 	readonly runError: RunError | undefined;
+	readonly onClose: () => void;
 }): JSX.Element {
 	const { state } = useApp();
 	const t = useT();
@@ -171,6 +173,13 @@ export function ConversationPanel({
 	const root = state.project?.root;
 	const activeTab = tabs.find((tab) => tab.id === activeId) ?? tabs[0];
 	const activeKind = activeTab?.kind ?? "new";
+
+	useEffect(() => {
+		if (!open || tabs.length > 0) return;
+		const id = `new-${nextTabId.current++}`;
+		setTabs([{ id, kind: "new" }]);
+		setActiveId(id);
+	}, [open, tabs.length]);
 	const tabNames = useMemo(() => {
 		const names = new Map<string, string>();
 		let newIndex = 0;
@@ -289,9 +298,10 @@ export function ConversationPanel({
 		if (index < 0) return;
 		const remaining = tabs.filter((tab) => tab.id !== id);
 		if (remaining.length === 0) {
-			const id = `new-${nextTabId.current++}`;
-			setTabs([{ id, kind: "new" }]);
-			setActiveId(id);
+			setTabs([]);
+			setActiveId("");
+			setTabMenu(undefined);
+			onClose();
 			return;
 		}
 		setTabs(remaining);
@@ -310,10 +320,10 @@ export function ConversationPanel({
 	};
 
 	const closeAllTabs = (): void => {
-		const id = `new-${nextTabId.current++}`;
-		setTabs([{ id, kind: "new" }]);
-		setActiveId(id);
+		setTabs([]);
+		setActiveId("");
 		setTabMenu(undefined);
+		onClose();
 	};
 
 	return (

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEffect, type JSX, type ReactNode } from "react";
+import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SessionMeta } from "@moros/core/session/session-manager.ts";
@@ -132,6 +132,7 @@ describe("代码工作视图", () => {
 					todo={undefined}
 					subagent={undefined}
 					runError={undefined}
+					onClose={() => undefined}
 				/>
 			</Providers>,
 		);
@@ -222,17 +223,29 @@ describe("运行控制", () => {
 });
 
 describe("对话右侧审阅台", () => {
-	it("连续新建的标签页都有独立 ID，可逐个关闭", () => {
-		render(
-			<Providers>
+	it("连续新建的标签页都有独立 ID，最后一个关闭后自动收起面板", () => {
+		const onClose = vi.fn();
+		function PanelHarness(): JSX.Element {
+			const [open, setOpen] = useState(true);
+			return (
 				<ConversationPanel
 					current={panelCurrent}
 					events={[]}
-					open
+					open={open}
 					todo={undefined}
 					subagent={undefined}
 					runError={undefined}
+					onClose={() => {
+						setOpen(false);
+						onClose();
+					}}
 				/>
+			);
+		}
+
+		render(
+			<Providers>
+				<PanelHarness />
 			</Providers>,
 		);
 
@@ -246,19 +259,36 @@ describe("对话右侧审阅台", () => {
 
 		fireEvent.click(screen.getAllByRole("button", { name: /关闭新标签页/ })[0]!);
 		expect(screen.getAllByRole("tab")).toHaveLength(1);
+		expect(onClose).not.toHaveBeenCalled();
+
+		fireEvent.click(screen.getAllByRole("button", { name: /关闭新标签页/ })[0]!);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(screen.queryAllByRole("tab")).toHaveLength(0);
 	});
 
 	it("右键标签页显示操作菜单，可关闭其他标签", () => {
-		render(
-			<Providers>
+		const onClose = vi.fn();
+		function PanelHarness(): JSX.Element {
+			const [open, setOpen] = useState(true);
+			return (
 				<ConversationPanel
 					current={panelCurrent}
 					events={[]}
-					open
+					open={open}
 					todo={undefined}
 					subagent={undefined}
 					runError={undefined}
+					onClose={() => {
+						setOpen(false);
+						onClose();
+					}}
 				/>
+			);
+		}
+
+		render(
+			<Providers>
+				<PanelHarness />
 			</Providers>,
 		);
 
@@ -280,7 +310,8 @@ describe("对话右侧审阅台", () => {
 		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
 		fireEvent.contextMenu(screen.getAllByRole("tab")[0]!);
 		fireEvent.click(screen.getByRole("menuitem", { name: "关闭所有标签" }));
-		expect(screen.getAllByRole("tab")).toHaveLength(1);
+		expect(onClose).toHaveBeenCalledTimes(1);
+		expect(screen.queryAllByRole("tab")).toHaveLength(0);
 	});
 
 	it("四个页签可切换，变更页请求现有接口，产物点击携带定位路径", async () => {
@@ -309,6 +340,7 @@ describe("对话右侧审阅台", () => {
 					todo={undefined}
 					subagent={undefined}
 					runError={undefined}
+					onClose={() => undefined}
 				/>
 				<StateProbe />
 			</Providers>,

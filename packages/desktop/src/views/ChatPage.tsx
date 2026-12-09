@@ -792,6 +792,7 @@ export function ChatPage(): JSX.Element {
 						todo={currentTodo}
 						subagent={currentSubagent}
 						runError={runError}
+						onClose={() => setPanelOpen(false)}
 					/>
 				</div>
 			)}
