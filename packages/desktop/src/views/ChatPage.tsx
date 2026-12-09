@@ -90,6 +90,8 @@ export function ChatPage(): JSX.Element {
 	const pinnedTop = useRef(0);
 	/** 已经为用户发送而强制回过底的事件 seq，避免同一事件在增量重渲染里反复回底。 */
 	const forcedSeq = useRef<number | undefined>(undefined);
+	/** 会话切换后待定位：事件加载就绪时瞬时贴在最新消息，不走平滑动画保护窗。 */
+	const pendingSessionScroll = useRef(false);
 	/** 滚动事件的 rAF 合并句柄；每帧最多处理一次。 */
 	const scrollFrame = useRef<number | undefined>(undefined);
 	/** 平滑回底动画的截止时间戳：期间跳过逐 token 的瞬时跟随，避免打断过渡。 */
@@ -368,12 +370,16 @@ export function ChatPage(): JSX.Element {
 		return undefined;
 	}, [turns]);
 
-	useEffect(() => {
+	// 用 layout effect 而不是被动 effect：切换到一个事件已缓存的会话时，lastUserInputSeq 在
+	// 同一帧就有值，必须先于下面的回底 effect 置好标记，避免被误判成「刚发了消息」。
+	useLayoutEffect(() => {
 		stickToBottom.current = true;
 		pinnedTop.current = 0;
 		forcedSeq.current = undefined;
 		pendingWindow.current = undefined;
 		lastScrollTop.current = 0;
+		smoothUntil.current = 0;
+		pendingSessionScroll.current = true;
 		setShowScrollBottom(false);
 		setTurnWindow(TURN_WINDOW_INITIAL);
 	}, [current?.meta.id]);
@@ -386,6 +392,19 @@ export function ChatPage(): JSX.Element {
 		// 上翻历史会留下视口锚点，发消息时作废：异步加载更早消息完成后的 useLayoutEffect
 		// 会拿旧锚点把视图拉回历史位置。
 		pendingWindow.current = undefined;
+		if (pendingSessionScroll.current) {
+			// 打开/切换会话后事件首次落地：瞬时贴到底部，且不设 smoothUntil 冻结窗。
+			// 若走平滑动画，正文在动画期间变高就再没有跟随触发点，视图会停在中段。
+			pendingSessionScroll.current = false;
+			const element = scrollRef.current;
+			if (element !== null) {
+				element.scrollTop = element.scrollHeight;
+				pinnedTop.current = element.scrollTop;
+			}
+			stickToBottom.current = true;
+			setShowScrollBottom(false);
+			return;
+		}
 		// 走与点击「回到底部」相同的平滑滚动路径，过渡效果一致。
 		scrollToBottom();
 	}, [lastUserInputSeq, current?.meta.id]);
