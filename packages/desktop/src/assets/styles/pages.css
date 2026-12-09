@@ -828,8 +828,8 @@
 	align-items: center;
 	gap: 7px;
 	padding: 0 10px;
-	/* 与其他输入框统一：更强的边框 + 控件底色 + 聚焦高亮。 */
-	border: 1px solid var(--line-strong);
+	/* 与其他输入框统一：默认浅边框 + 控件底色 + 聚焦加深。 */
+	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	color: var(--text-faint);
@@ -837,7 +837,7 @@
 }
 
 .search-box:focus-within {
-	border-color: var(--accent-ring);
+	border-color: var(--line-strong);
 }
 
 .search-box input {

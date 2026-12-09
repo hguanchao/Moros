@@ -202,7 +202,7 @@
 	height: 36px;
 	/* 底部多留 2px：抵消 fonts.css 的基线偏移（为居中中文下移 0.07em），让单行文字视觉居中。 */
 	padding: 0 10px 2px;
-	border: 1px solid var(--line-strong);
+	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	color: var(--text-primary);
@@ -212,7 +212,7 @@
 
 .text-input:focus,
 .project-create-dialog input:focus {
-	border-color: var(--accent-ring);
+	border-color: var(--line-strong);
 }
 
 /* ---------- 完全访问二次确认（沿用重命名弹窗的朴素样式） ---------- */

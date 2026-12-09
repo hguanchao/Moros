@@ -283,7 +283,7 @@
 	min-width: 0;
 	width: 220px;
 	padding: 0 8px;
-	border: 1px solid var(--line-strong);
+	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	color: var(--text-primary);
@@ -292,7 +292,7 @@
 }
 
 .prov-name-input:focus {
-	border-color: var(--accent-ring);
+	border-color: var(--line-strong);
 }
 
 /* 行内重命名：无底色，仅用下划线标示可编辑，贴近标题排版且减少上下边距 */
@@ -362,7 +362,7 @@
 	/* 底部多留 2px：fonts.css 把基线整体下移 0.07em 让中文居中，拉丁字母在单行框里因此偏下，
 	   这里抵消 1px 让文字回到视觉居中（见 fonts.css 的 ascent/descent 覆盖）。 */
 	padding: 0 11px 2px;
-	border: 1px solid var(--line-strong);
+	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	color: var(--text-primary);
@@ -377,7 +377,7 @@
 }
 
 .prov-input:focus {
-	border-color: var(--text-faint);
+	border-color: var(--line-strong);
 }
 
 /* ============================================================
@@ -410,7 +410,7 @@
 	height: 34px;
 	justify-content: space-between;
 	padding: 0 11px;
-	border: 1px solid var(--line-strong);
+	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	color: var(--text-primary);
@@ -420,7 +420,7 @@
 
 .dropdown-box .dropdown-trigger:hover,
 .dropdown-box .dropdown-trigger.is-open {
-	border-color: var(--text-faint);
+	border-color: var(--line-strong);
 }
 
 /* 工具栏内联外观 */

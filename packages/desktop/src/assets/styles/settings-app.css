@@ -281,16 +281,16 @@ html.is-resizing-sidebar .settings-nav > * {
 	display: inline-flex;
 	align-items: center;
 	height: 34px;
-	border: 1px solid var(--line-strong);
+	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	overflow: hidden;
 	transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-/* 内层 input 无边框，焦点反馈加在整个步进器上；与普通输入框 .text-input:focus 一致。 */
+/* 内层 input 无边框，焦点反馈加在整个步进器上；与普通输入框一致。 */
 .settings-stepper:focus-within {
-	border-color: var(--accent-ring);
+	border-color: var(--line-strong);
 }
 
 .settings-stepper button {
@@ -653,7 +653,7 @@ html.is-resizing-sidebar .settings-nav > * {
 	min-height: 360px;
 	resize: vertical;
 	padding: 12px;
-	border: 1px solid var(--line-strong);
+	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	color: var(--text-primary);
@@ -666,7 +666,7 @@ html.is-resizing-sidebar .settings-nav > * {
 }
 
 .personalize-editor:focus {
-	border-color: var(--accent-ring);
+	border-color: var(--line-strong);
 }
 
 .personalize-editor:disabled {
@@ -902,7 +902,7 @@ html.is-resizing-sidebar .settings-nav > * {
 .mcp-field .form-area {
 	width: 100%;
 	padding: 7px 9px;
-	border: 1px solid var(--line-strong);
+	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	color: var(--text-primary);
@@ -914,7 +914,7 @@ html.is-resizing-sidebar .settings-nav > * {
 .mcp-field .form-input:focus,
 .mcp-field .form-area:focus {
 	outline: none;
-	border-color: var(--accent-ring);
+	border-color: var(--line-strong);
 }
 
 .mcp-field .form-hint {
