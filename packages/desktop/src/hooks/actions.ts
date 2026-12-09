@@ -134,10 +134,12 @@ export function useDesktopActions(): DesktopActions {
 
 	const openProjectDialog = useCallback(async (): Promise<void> => {
 		const epoch = ++navigationEpoch;
+		// 系统选择框是模态交互：等用户真正选定项目后再进入加载态，
+		// 否则浏览文件夹的整段时间里对话区会一直显示「正在打开会话」。
+		const project = await call(window.moros.openProjectDialog());
+		if (project === null || epoch !== navigationEpoch) return;
 		dispatch({ type: "navigation-loading", isLoading: true });
 		try {
-			const project = await call(window.moros.openProjectDialog());
-			if (project === null || epoch !== navigationEpoch) return;
 			dispatch({ type: "open-project", project });
 			if (project.session !== undefined) await loadSession(project.session, epoch);
 		} finally {
