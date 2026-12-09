@@ -17,7 +17,6 @@ import { Composer } from "../components/Composer.tsx";
 import { EmptyBrand } from "../components/EmptyBrand.tsx";
 import { MarqueeTitle } from "../components/MarqueeTitle.tsx";
 import { NoticeBar } from "../components/NoticeBar.tsx";
-import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
 import { displayPath, fileName } from "../utils/format.ts";
 import { approvalReasonText, displaySessionTitle } from "../utils/labels.ts";
 import { resolveFeedbacks } from "../utils/message-actions.ts";
@@ -57,6 +56,7 @@ import { SubagentCapsule } from "../components/SubagentCapsule.tsx";
 import { TodoPanel } from "../components/TodoPanel.tsx";
 import { SelectionQuote } from "../components/SelectionQuote.tsx";
 import { clampPanelToViewport } from "../utils/layout.ts";
+import { needsWorkspaceTrust } from "../utils/trust.ts";
 import { useT } from "../i18n/index.tsx";
 
 const IMPLEMENTATION_PREFIX = "Implement this plan:\n\n";
@@ -353,11 +353,8 @@ export function ChatPage(): JSX.Element {
 		...state.questions.map((card) => ({ card, leaving: false })),
 		...exitingQuestions.map((card) => ({ card, leaving: true })),
 	];
-	const isDraftPrepared =
-		state.draftWorkspace !== undefined &&
-		workspaceTargetsMatch(state.draftWorkspace, workspaceTarget(state.draft.project), state.app?.platform ?? "win32");
-	const trustBlocked =
-		(current !== undefined || isDraftPrepared) && project?.trust.required === true && project.trust.decision === null;
+	// 打开/添加项目即询问信任（与主流 agent 一致）；只有带项目配置、项目技能或 AGENTS.md 的项目才需要决策。
+	const trustBlocked = needsWorkspaceTrust(project?.trust);
 	// 只从后往前找最后一张计划卡：flatMap/filter 会在每个流式 token 上重建整份块数组。
 	const activePlan = useMemo(() => {
 		for (let turnIndex = turns.length - 1; turnIndex >= 0; turnIndex -= 1) {
