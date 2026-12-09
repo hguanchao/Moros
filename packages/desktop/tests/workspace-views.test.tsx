@@ -322,6 +322,7 @@ describe("对话右侧审阅台", () => {
 			.mockResolvedValue({ ok: true, value: { staged: [], unstaged: [], untracked: [] } });
 		const copyText = vi.fn().mockResolvedValue({ ok: true, value: undefined });
 		const revealWorkspaceFile = vi.fn().mockResolvedValue({ ok: true, value: undefined });
+		const traceGet = vi.fn().mockResolvedValue({ ok: true, value: [] });
 		vi.stubGlobal("moros", {
 			gitBranches: vi.fn().mockResolvedValue({ ok: true, value: { branches: ["main"], current: "main" } }),
 			gitWorkspaceStatus,
@@ -329,6 +330,7 @@ describe("对话右侧审阅台", () => {
 			sessionsChangeStats,
 			copyText,
 			revealWorkspaceFile,
+			traceGet,
 		} as unknown as DesktopBridge);
 
 		render(
@@ -377,8 +379,10 @@ describe("对话右侧审阅台", () => {
 
 		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
 		fireEvent.click(screen.getByRole("button", { name: "打开轨迹" }));
-		expect(screen.getByText("轨迹摘要")).toBeTruthy();
-		expect(screen.getByText("打开执行轨迹")).toBeTruthy();
+		await waitFor(() => expect(traceGet).toHaveBeenCalledWith("session-1"));
+		// 轨迹在面板标签页内直接渲染完整视图，不再只显示摘要与跳转按钮。
+		expect(screen.getByRole("button", { name: "全屏查看" })).toBeTruthy();
+		expect(screen.getByRole("searchbox", { name: "搜索轨迹" })).toBeTruthy();
 
 		fireEvent.click(screen.getByRole("button", { name: "关闭概览" }));
 		expect(screen.queryByRole("tab", { name: "概览" })).toBeNull();

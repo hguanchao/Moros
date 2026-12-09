@@ -5,7 +5,7 @@ import { call, errorMessage } from "../api/api.ts";
 import { firstLine, formatDuration, relativeTime } from "../utils/format.ts";
 import { riskText } from "../utils/labels.ts";
 import { summarizeTraceStep } from "../utils/trace-summary.ts";
-import { ListTreeIcon, RefreshIcon } from "../components/Icons.tsx";
+import { ChevronLeftIcon, ListTreeIcon, MaximizeIcon, RefreshIcon } from "../components/Icons.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { useApp } from "../store/state.tsx";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
@@ -85,7 +85,7 @@ function highlight(text: string, query: string): JSX.Element {
 	return <>{parts}</>;
 }
 
-export function TracePage(): JSX.Element {
+export function TracePage({ embedded = false }: { readonly embedded?: boolean } = {}): JSX.Element {
 	const { state, dispatch } = useApp();
 	const t = useT();
 	const current = state.current;
@@ -96,7 +96,13 @@ export function TracePage(): JSX.Element {
 	const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
 	const [filter, setFilter] = useState<TraceFilter>("all");
 	const [query, setQuery] = useState("");
+	// 窄面板里列表与详情互斥：选中步骤后展示详情，返回再回到列表。全屏页保持左右分栏。
+	const [detailOpen, setDetailOpen] = useState(false);
 	const searchOpen = query.trim().length > 0;
+	const chooseStep = (turn: TraceTurn, step: TraceStep): void => {
+		setSelection({ turn, step });
+		if (embedded) setDetailOpen(true);
+	};
 	const lastSeq = current === undefined ? 0 : (state.eventCursors[current.meta.id]?.lastSeq ?? 0);
 	// 事件流稳定 300ms 后再重读轨迹，避免每个工具事件都全量扫描历史。
 	const debouncedSeq = useDebouncedValue(lastSeq, 300);
@@ -149,9 +155,204 @@ export function TracePage(): JSX.Element {
 
 	if (current === undefined) {
 		return (
-			<div className="page-empty">
+			<div className={embedded ? "trace-embedded-empty" : "page-empty"}>
 				<ListTreeIcon size={22} />
 				<p>{t("先打开一个会话")}</p>
+			</div>
+		);
+	}
+
+	const statsText = t("{turns} 回合 · {steps} 步", {
+		turns: filteredTurns.length,
+		steps: visibleSteps,
+	});
+
+	const viewToggle = (
+		<div className="view-toggle">
+			<button className={viewMode === "graph" ? "is-active" : ""} onClick={() => setViewMode("graph")}>
+				{t("图谱")}
+			</button>
+			<button className={viewMode === "list" ? "is-active" : ""} onClick={() => setViewMode("list")}>
+				{t("列表")}
+			</button>
+		</div>
+	);
+
+	const refreshButton = (
+		<button
+			className="icon-button"
+			data-tooltip={t("刷新")}
+			aria-label={t("刷新")}
+			onClick={() => setVersion((value) => value + 1)}
+		>
+			<RefreshIcon size={16} />
+		</button>
+	);
+
+	const fullScreenButton = (
+		<button
+			className="icon-button"
+			data-tooltip={t("全屏查看")}
+			aria-label={t("全屏查看")}
+			onClick={() => dispatch({ type: "page", page: "trace" })}
+		>
+			<MaximizeIcon size={15} />
+		</button>
+	);
+
+	const toolbar = (
+		<div className="trace-toolbar">
+			<div className="trace-filters">
+				{TRACE_FILTERS.map((item) => (
+					<button
+						type="button"
+						key={item}
+						className={`filter-chip ${filter === item ? "is-active" : ""}`}
+						onClick={() => setFilter(item)}
+					>
+						{t(FILTER_LABELS[item])}
+					</button>
+				))}
+			</div>
+			<div className="trace-search">
+				<input
+					type="search"
+					value={query}
+					placeholder={t("搜索步骤、参数或结果")}
+					aria-label={t("搜索轨迹")}
+					onChange={(event) => setQuery(event.target.value)}
+				/>
+				{searchOpen ? (
+					<button type="button" className="icon-button small" aria-label={t("清除搜索")} onClick={() => setQuery("")}>
+						×
+					</button>
+				) : null}
+			</div>
+		</div>
+	);
+
+	const notice = error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null;
+
+	const listBody = (
+		<div className="trace-list">
+			{turns.length === 0 ? <div className="side-empty">{t("当前会话还没有可展示的轨迹")}</div> : null}
+			{turns.length > 0 && filteredTurns.length === 0 ? (
+				<div className="side-empty">{t("没有匹配的轨迹步骤")}</div>
+			) : null}
+			{filteredTurns.map((turn) => (
+				<div className="trace-turn" key={turn.id}>
+					<div className="trace-turn-head">
+						<span className="turn-index">Turn {turn.index}</span>
+						<span className="turn-prompt">{firstLine(turn.prompt || t("(无输入)"), 90)}</span>
+						<small>{relativeTime(turn.startedAt)}</small>
+					</div>
+					{viewMode === "graph" ? (
+						<TraceGraph turn={turn} selection={selection} query={needle} onSelect={(step) => chooseStep(turn, step)} />
+					) : (
+						<div className="trace-steps">
+							{turn.steps.map((step) => (
+								<StepRow
+									key={step.id}
+									step={step}
+									query={needle}
+									selected={selection?.step.id === step.id && selection.turn.id === turn.id}
+									onSelect={() => chooseStep(turn, step)}
+								/>
+							))}
+						</div>
+					)}
+				</div>
+			))}
+		</div>
+	);
+
+	const detailBody = (
+		<div className="trace-detail">
+			{selection === undefined ? (
+				<div className="page-empty">
+					<ListTreeIcon size={20} />
+					<p>{t("选择一步查看详情")}</p>
+				</div>
+			) : (
+				<>
+					<div className="trace-detail-head">
+						{embedded ? (
+							<button type="button" className="ghost-button small trace-back" onClick={() => setDetailOpen(false)}>
+								<ChevronLeftIcon size={14} />
+								{t("返回列表")}
+							</button>
+						) : null}
+						<span className={`trace-tag lane-${laneOf(selection.step.kind)}`}>{tagOf(selection.step.kind)}</span>
+						<h3>{highlight(summarizeTraceStep(selection.step), needle)}</h3>
+						<span className={`status-pill status-${selection.step.status}`}>{selection.step.status}</span>
+						{selection.turn.anchorSeq !== undefined ? (
+							<button
+								type="button"
+								className="ghost-button small"
+								data-tooltip={t("跳到对话中这一回合")}
+								onClick={() =>
+									dispatch({
+										type: "page",
+										page: "chat",
+										focus: {
+											kind: "turn",
+											sessionId: current.meta.id,
+											turnKey: `turn-${selection.turn.anchorSeq}`,
+										},
+									})
+								}
+							>
+								{t("定位到对话")}
+							</button>
+						) : null}
+					</div>
+					<div className="trace-meta">
+						<span>Turn {selection.turn.index}</span>
+						{selection.step.tool !== undefined ? <span>{selection.step.tool}</span> : null}
+						{selection.step.risk !== undefined ? <span>{riskText(selection.step.risk)}</span> : null}
+						{selection.step.ts !== undefined ? (
+							<span>{new Date(selection.step.ts).toLocaleString(currentLocale())}</span>
+						) : null}
+						{selection.step.durationMs !== undefined ? <span>{formatDuration(selection.step.durationMs)}</span> : null}
+					</div>
+					{selection.step.args !== undefined ? (
+						<div className="detail-block">
+							<div className="detail-label">{t("输入")}</div>
+							<pre>{selection.step.args}</pre>
+						</div>
+					) : null}
+					{selection.step.result !== undefined ? (
+						<div className="detail-block">
+							<div className="detail-label">{t("输出")}</div>
+							<pre className={selection.step.status === "error" ? "is-error" : ""}>{selection.step.result}</pre>
+						</div>
+					) : null}
+				</>
+			)}
+		</div>
+	);
+
+	// 面板窄屏：紧凑头部 + 单栏列表/详情切换，避免左右分栏挤压可读性。
+	if (embedded) {
+		return (
+			<div className="trace-page is-embedded">
+				<div className="trace-embedded-head">
+					{detailOpen ? (
+						<span className="trace-embedded-title">{t("步骤详情")}</span>
+					) : (
+						<>
+							{viewToggle}
+							<span className="trace-stats">{statsText}</span>
+						</>
+					)}
+					<span className="trace-embedded-tools">
+						{refreshButton}
+						{fullScreenButton}
+					</span>
+				</div>
+				{notice}
+				{toolbar}
+				<div className="trace-body">{detailOpen ? detailBody : listBody}</div>
 			</div>
 		);
 	}
@@ -163,155 +364,17 @@ export function TracePage(): JSX.Element {
 				subtitle={t("按回合展开模型请求、工具调用、审批与文件变更；事件流是唯一事实源。")}
 				actions={
 					<>
-						<div className="view-toggle">
-							<button className={viewMode === "graph" ? "is-active" : ""} onClick={() => setViewMode("graph")}>
-								{t("图谱")}
-							</button>
-							<button className={viewMode === "list" ? "is-active" : ""} onClick={() => setViewMode("list")}>
-								{t("列表")}
-							</button>
-						</div>
-						<span className="trace-stats">
-							{t("{turns} 回合 · {steps} 步", {
-								turns: filteredTurns.length,
-								steps: visibleSteps,
-							})}
-						</span>
-						<button
-							className="icon-button"
-							data-tooltip={t("刷新")}
-							aria-label={t("刷新")}
-							onClick={() => setVersion((value) => value + 1)}
-						>
-							<RefreshIcon size={16} />
-						</button>
+						{viewToggle}
+						<span className="trace-stats">{statsText}</span>
+						{refreshButton}
 					</>
 				}
 			/>
-			{error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null}
-			<div className="trace-toolbar">
-				<div className="trace-filters">
-					{TRACE_FILTERS.map((item) => (
-						<button
-							type="button"
-							key={item}
-							className={`filter-chip ${filter === item ? "is-active" : ""}`}
-							onClick={() => setFilter(item)}
-						>
-							{t(FILTER_LABELS[item])}
-						</button>
-					))}
-				</div>
-				<div className="trace-search">
-					<input
-						type="search"
-						value={query}
-						placeholder={t("搜索步骤、参数或结果")}
-						aria-label={t("搜索轨迹")}
-						onChange={(event) => setQuery(event.target.value)}
-					/>
-					{searchOpen ? (
-						<button type="button" className="icon-button small" aria-label={t("清除搜索")} onClick={() => setQuery("")}>
-							×
-						</button>
-					) : null}
-				</div>
-			</div>
+			{notice}
+			{toolbar}
 			<div className="trace-body">
-				<div className="trace-list">
-					{turns.length === 0 ? <div className="side-empty">{t("当前会话还没有可展示的轨迹")}</div> : null}
-					{turns.length > 0 && filteredTurns.length === 0 ? (
-						<div className="side-empty">{t("没有匹配的轨迹步骤")}</div>
-					) : null}
-					{filteredTurns.map((turn) => (
-						<div className="trace-turn" key={turn.id}>
-							<div className="trace-turn-head">
-								<span className="turn-index">Turn {turn.index}</span>
-								<span className="turn-prompt">{firstLine(turn.prompt || t("(无输入)"), 90)}</span>
-								<small>{relativeTime(turn.startedAt)}</small>
-							</div>
-							{viewMode === "graph" ? (
-								<TraceGraph
-									turn={turn}
-									selection={selection}
-									query={needle}
-									onSelect={(step) => setSelection({ turn, step })}
-								/>
-							) : (
-								<div className="trace-steps">
-									{turn.steps.map((step) => (
-										<StepRow
-											key={step.id}
-											step={step}
-											query={needle}
-											selected={selection?.step.id === step.id && selection.turn.id === turn.id}
-											onSelect={() => setSelection({ turn, step })}
-										/>
-									))}
-								</div>
-							)}
-						</div>
-					))}
-				</div>
-				<div className="trace-detail">
-					{selection === undefined ? (
-						<div className="page-empty">
-							<ListTreeIcon size={20} />
-							<p>{t("选择一步查看详情")}</p>
-						</div>
-					) : (
-						<>
-							<div className="trace-detail-head">
-								<span className={`trace-tag lane-${laneOf(selection.step.kind)}`}>{tagOf(selection.step.kind)}</span>
-								<h3>{highlight(summarizeTraceStep(selection.step), needle)}</h3>
-								<span className={`status-pill status-${selection.step.status}`}>{selection.step.status}</span>
-								{selection.turn.anchorSeq !== undefined ? (
-									<button
-										type="button"
-										className="ghost-button small"
-										data-tooltip={t("跳到对话中这一回合")}
-										onClick={() =>
-											dispatch({
-												type: "page",
-												page: "chat",
-												focus: {
-													kind: "turn",
-													sessionId: current.meta.id,
-													turnKey: `turn-${selection.turn.anchorSeq}`,
-												},
-											})
-										}
-									>
-										{t("定位到对话")}
-									</button>
-								) : null}
-							</div>
-							<div className="trace-meta">
-								<span>Turn {selection.turn.index}</span>
-								{selection.step.tool !== undefined ? <span>{selection.step.tool}</span> : null}
-								{selection.step.risk !== undefined ? <span>{riskText(selection.step.risk)}</span> : null}
-								{selection.step.ts !== undefined ? (
-									<span>{new Date(selection.step.ts).toLocaleString(currentLocale())}</span>
-								) : null}
-								{selection.step.durationMs !== undefined ? (
-									<span>{formatDuration(selection.step.durationMs)}</span>
-								) : null}
-							</div>
-							{selection.step.args !== undefined ? (
-								<div className="detail-block">
-									<div className="detail-label">{t("输入")}</div>
-									<pre>{selection.step.args}</pre>
-								</div>
-							) : null}
-							{selection.step.result !== undefined ? (
-								<div className="detail-block">
-									<div className="detail-label">{t("输出")}</div>
-									<pre className={selection.step.status === "error" ? "is-error" : ""}>{selection.step.result}</pre>
-								</div>
-							) : null}
-						</>
-					)}
-				</div>
+				{listBody}
+				{detailBody}
 			</div>
 		</div>
 	);

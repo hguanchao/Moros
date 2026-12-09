@@ -35,6 +35,7 @@ import {
 } from "./Icons.tsx";
 import { TodoItemList } from "./TodoCard.tsx";
 import { SubagentMemberList } from "./SubagentGroupView.tsx";
+import { TracePage } from "../views/TracePage.tsx";
 
 /** 右侧面板页签类型；new 是新标签页启动器，其余是按需打开的内容页。 */
 type PanelTabKind = "new" | "overview" | "changes" | "artifacts" | "trace";
@@ -59,7 +60,7 @@ const CONTENT_TABS: readonly {
 	{ kind: "overview", label: "概览", description: "会话、上下文与任务状态", icon: <SparklesIcon size={15} /> },
 	{ kind: "changes", label: "变更", description: "快照与 Git 工作区变更", icon: <DiffIcon size={15} /> },
 	{ kind: "artifacts", label: "产物", description: "本会话创建的文件", icon: <FileTextIcon size={15} /> },
-	{ kind: "trace", label: "轨迹", description: "已加载事件的调用摘要", icon: <ListTreeIcon size={15} /> },
+	{ kind: "trace", label: "轨迹", description: "按回合展开的完整执行轨迹", icon: <ListTreeIcon size={15} /> },
 ];
 
 function tabLabel(kind: PanelTabKind): string {
@@ -81,14 +82,6 @@ interface Artifact {
 	readonly seq: number;
 }
 
-interface TraceSummary {
-	readonly turns: number;
-	readonly requests: number;
-	readonly tools: number;
-	readonly errors: number;
-	readonly files: number;
-}
-
 /** 按扩展名映射文件类型图标与颜色类。 */
 function fileTypeIcon(path: string): { icon: JSX.Element; colorClass: string } {
 	const ext = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
@@ -104,42 +97,8 @@ function fileTypeIcon(path: string): { icon: JSX.Element; colorClass: string } {
 	return { icon: <FileIcon size={14} />, colorClass: "ft-other" };
 }
 
-function summarizeTrace(events: readonly EventRecord[]): TraceSummary {
-	let turns = 0;
-	let requests = 0;
-	let tools = 0;
-	let errors = 0;
-	let files = 0;
-	for (const event of events) {
-		switch (event.type) {
-			case "user.input":
-				turns += 1;
-				break;
-			case "llm.request":
-				requests += 1;
-				break;
-			case "tool.call":
-				tools += 1;
-				break;
-			case "tool.result":
-				if (event.payload.isError === true) errors += 1;
-				break;
-			case "error":
-			case "run.aborted":
-				errors += 1;
-				break;
-			case "file.changed":
-				files += 1;
-				break;
-			default:
-				break;
-		}
-	}
-	return { turns, requests, tools, errors, files };
-}
-
 /**
- * 对话区右侧审阅台：概览、变更、产物与轨迹摘要。
+ * 对话区右侧审阅台：概览、变更、产物与执行轨迹。
  * 面板收起时不卸载，本地页签状态随收起/展开保留。
  */
 export function ConversationPanel({
@@ -272,8 +231,6 @@ export function ConversationPanel({
 		}
 		return result;
 	}, [events]);
-
-	const trace = useMemo(() => summarizeTrace(events), [events]);
 
 	const openNewTab = (): void => {
 		const id = `new-${nextTabId.current++}`;
@@ -409,7 +366,7 @@ export function ConversationPanel({
 				</button>
 			</div>
 
-			<div className="conv-wb-body" role="tabpanel">
+			<div className={`conv-wb-body ${activeKind === "trace" ? "is-trace" : ""}`} role="tabpanel">
 				{activeKind === "new" ? <NewTabPanel onOpen={openContentTab} /> : null}
 				{activeKind === "overview" ? (
 					<OverviewPanel
@@ -425,7 +382,7 @@ export function ConversationPanel({
 					<ChangesPanel active={open && activeKind === "changes"} current={current} root={root} />
 				) : null}
 				{activeKind === "artifacts" ? <ArtifactsPanel artifacts={artifacts} root={root} /> : null}
-				{activeKind === "trace" ? <TracePanel summary={trace} /> : null}
+				{activeKind === "trace" ? <TracePage embedded /> : null}
 			</div>
 			{tabMenu === undefined ? null : (
 				<TabContextMenu x={tabMenu.x} y={tabMenu.y}>
@@ -843,28 +800,5 @@ function ArtifactsPanel({
 				</div>
 			)}
 		</PanelSection>
-	);
-}
-
-function TracePanel({ summary }: { readonly summary: TraceSummary }): JSX.Element {
-	const { dispatch } = useApp();
-	const t = useT();
-	return (
-		<>
-			<PanelSection title={t("轨迹摘要")}>
-				<div className="panel-metrics">
-					<PanelMetric label={t("回合")} value={String(summary.turns)} />
-					<PanelMetric label={t("请求")} value={String(summary.requests)} />
-					<PanelMetric label={t("工具调用")} value={String(summary.tools)} />
-					<PanelMetric label={t("错误")} value={String(summary.errors)} />
-					<PanelMetric label={t("文件变更")} value={String(summary.files)} />
-				</div>
-				<div className="panel-hint">{t("摘要基于当前已加载的事件")}</div>
-			</PanelSection>
-			<button type="button" className="primary-button" onClick={() => dispatch({ type: "page", page: "trace" })}>
-				<ListTreeIcon size={14} />
-				{t("打开执行轨迹")}
-			</button>
-		</>
 	);
 }
