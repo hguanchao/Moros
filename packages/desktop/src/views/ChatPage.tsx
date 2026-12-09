@@ -434,6 +434,24 @@ export function ChatPage(): JSX.Element {
 		return () => cancelAnimationFrame(frame);
 	}, [lastEventSeq, live?.text, live?.reasoning, current?.meta.id]);
 
+	// 首帧布局后，markdown 表格/代码块、图片解码、字体加载还会把正文撑高；这类布局变化
+	// 不走 React state，跟随 effect 没有触发点，切回会话时视图就停在中段。观察正文高度，
+	// 贴底模式下持续跟住内容底部。
+	useEffect(() => {
+		const transcript = scrollRef.current?.querySelector<HTMLElement>(".transcript");
+		if (transcript === null || transcript === undefined || typeof ResizeObserver === "undefined") return undefined;
+		const observer = new ResizeObserver(() => {
+			const element = scrollRef.current;
+			// smooth 动画期间、加载更早消息的锚点恢复期间都不要插手。
+			if (element === null || !stickToBottom.current || pendingWindow.current !== undefined) return;
+			if (Date.now() < smoothUntil.current) return;
+			element.scrollTop = element.scrollHeight;
+			pinnedTop.current = element.scrollTop;
+		});
+		observer.observe(transcript);
+		return () => observer.disconnect();
+	}, [current?.meta.id]);
+
 	/** 扩窗：记录提交后要做的动作，渲染完成再统一恢复视口或定位搜索目标。 */
 	const growWindow = useCallback(
 		(size: number, jump?: string): void => {
