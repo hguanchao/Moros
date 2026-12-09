@@ -479,6 +479,8 @@ export interface TraceStep {
 	readonly ts?: string;
 	readonly durationMs?: number;
 	readonly args?: string;
+	/** 工具调用的原始入参；前端用它生成人话摘要，详情仍展示 args 格式化文本。 */
+	readonly argsObject?: unknown;
 	readonly result?: string;
 	readonly risk?: string;
 }
@@ -488,6 +490,8 @@ export interface TraceTurn {
 	readonly index: number;
 	readonly prompt: string;
 	readonly startedAt?: string;
+	/** 该回合 user.input 的 seq，用于拼对话里回合 DOM 的 id（turn-<seq>）；无输入的会话回合没有此字段。 */
+	readonly anchorSeq?: number;
 	readonly steps: readonly TraceStep[];
 }
 

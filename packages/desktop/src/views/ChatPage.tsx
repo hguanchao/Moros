@@ -585,6 +585,23 @@ export function ChatPage(): JSX.Element {
 		if (required > turnWindow) growWindow(required, turnKey);
 	};
 
+	// 执行轨迹点「定位到对话」后从 trace 页切回，跳到对应回合。
+	// 跳转后关掉贴底跟随，否则正文继续渲染变高会把视图重新拉回底部。
+	useEffect(() => {
+		const pending = state.pendingFocus;
+		if (pending?.kind !== "turn") return;
+		if (current === undefined || pending.sessionId !== current.meta.id) return;
+		const index = turns.findIndex((turn) => turn.key === pending.turnKey);
+		if (index >= 0) {
+			stickToBottom.current = false;
+			pendingSessionScroll.current = false;
+			// 目标在渲染窗口外时先放量，由 pendingWindow 的 jump 落地；在窗口内则直接滚动。
+			revealTurnWindow(pending.turnKey);
+			scrollToTurn(pending.turnKey);
+		}
+		dispatch({ type: "focus-consumed" });
+	}, [state.pendingFocus, current?.meta.id, turns, dispatch, revealTurnWindow, scrollToTurn]);
+
 	const report = (error: unknown): void => {
 		// 会话相关操作失败内联到当前会话对话流，不再弹浮动提示。
 		if (current !== undefined) {

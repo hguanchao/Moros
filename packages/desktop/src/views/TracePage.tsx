@@ -1,9 +1,10 @@
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useMemo, useState, type JSX } from "react";
 
 import type { TraceStep, TraceTurn } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { firstLine, formatDuration, relativeTime } from "../utils/format.ts";
 import { riskText } from "../utils/labels.ts";
+import { summarizeTraceStep } from "../utils/trace-summary.ts";
 import { ListTreeIcon, RefreshIcon } from "../components/Icons.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { useApp } from "../store/state.tsx";
@@ -15,8 +16,77 @@ interface Selection {
 	readonly step: TraceStep;
 }
 
+export type TraceFilter = "all" | "command" | "file" | "search" | "orchestration" | "failed" | "thinking";
+
+const TRACE_FILTERS: readonly TraceFilter[] = [
+	"all",
+	"command",
+	"file",
+	"search",
+	"orchestration",
+	"failed",
+	"thinking",
+];
+
+const FILTER_LABELS: Readonly<Record<TraceFilter, string>> = {
+	all: "全部",
+	command: "命令",
+	file: "文件",
+	search: "搜索",
+	orchestration: "编排",
+	failed: "失败",
+	thinking: "思考",
+};
+
+/** 步骤是否命中类型过滤：按工具名归类，llm 视为思考，其余按 kind。 */
+export function matchesFilter(step: TraceStep, filter: TraceFilter): boolean {
+	if (filter === "all") return true;
+	if (filter === "failed") return step.status === "error" || step.status === "blocked";
+	if (filter === "thinking") return step.kind === "llm";
+	if (filter === "orchestration") return step.kind === "subagent" || step.kind === "approval";
+	if (step.kind !== "tool") return false;
+	const tool = step.tool ?? "";
+	switch (filter) {
+		case "command":
+			return tool === "bash" || tool === "powershell";
+		case "file":
+			return tool === "read" || tool === "write" || tool === "edit";
+		case "search":
+			return tool === "grep" || tool === "glob" || tool === "web_fetch" || tool === "web_search";
+		default:
+			return false;
+	}
+}
+
+/** 搜索：对摘要、args、result 做大小写不敏感子串匹配。 */
+export function matchesQuery(step: TraceStep, query: string): boolean {
+	if (query.length === 0) return true;
+	const needle = query.toLowerCase();
+	return [summarizeTraceStep(step), step.args ?? "", step.result ?? ""].some((text) =>
+		text.toLowerCase().includes(needle),
+	);
+}
+
+/** 把文本里的搜索词标亮，命中片段包在 mark 里；无搜索词时原样返回。 */
+function highlight(text: string, query: string): JSX.Element {
+	if (query.length === 0) return <>{text}</>;
+	const lower = text.toLowerCase();
+	const needle = query.toLowerCase();
+	const parts: JSX.Element[] = [];
+	let from = 0;
+	let at = lower.indexOf(needle, from);
+	while (at >= 0) {
+		if (at > from) parts.push(<span key={`t${from}`}>{text.slice(from, at)}</span>);
+		parts.push(<mark key={`m${at}`}>{text.slice(at, at + needle.length)}</mark>);
+		from = at + needle.length;
+		at = lower.indexOf(needle, from);
+	}
+	if (from < text.length) parts.push(<span key={`t${from}`}>{text.slice(from)}</span>);
+	return <>{parts}</>;
+}
+
 export function TracePage(): JSX.Element {
-	const { state } = useApp();
+	const { state, dispatch } = useApp();
 	const t = useT();
 	const current = state.current;
 	const [turns, setTurns] = useState<readonly TraceTurn[]>([]);
@@ -24,6 +94,9 @@ export function TracePage(): JSX.Element {
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"graph" | "list">("graph");
+	const [filter, setFilter] = useState<TraceFilter>("all");
+	const [query, setQuery] = useState("");
+	const searchOpen = query.trim().length > 0;
 	const lastSeq = current === undefined ? 0 : (state.eventCursors[current.meta.id]?.lastSeq ?? 0);
 	// 事件流稳定 300ms 后再重读轨迹，避免每个工具事件都全量扫描历史。
 	const debouncedSeq = useDebouncedValue(lastSeq, 300);
@@ -61,6 +134,19 @@ export function TracePage(): JSX.Element {
 		};
 	}, [current?.meta.id, debouncedSeq, version]);
 
+	const needle = query.trim();
+	// 过滤只影响展示：保留回合壳，去掉不匹配的步，避免用户丢失回合上下文。
+	const filteredTurns = useMemo(() => {
+		if (filter === "all" && needle.length === 0) return turns;
+		return turns
+			.map((turn) => ({
+				...turn,
+				steps: turn.steps.filter((step) => matchesFilter(step, filter) && matchesQuery(step, needle)),
+			}))
+			.filter((turn) => turn.steps.length > 0);
+	}, [turns, filter, needle]);
+	const visibleSteps = filteredTurns.reduce((sum, turn) => sum + turn.steps.length, 0);
+
 	if (current === undefined) {
 		return (
 			<div className="page-empty">
@@ -87,8 +173,8 @@ export function TracePage(): JSX.Element {
 						</div>
 						<span className="trace-stats">
 							{t("{turns} 回合 · {steps} 步", {
-								turns: turns.length,
-								steps: turns.reduce((sum, turn) => sum + turn.steps.length, 0),
+								turns: filteredTurns.length,
+								steps: visibleSteps,
 							})}
 						</span>
 						<button
@@ -103,10 +189,41 @@ export function TracePage(): JSX.Element {
 				}
 			/>
 			{error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null}
+			<div className="trace-toolbar">
+				<div className="trace-filters">
+					{TRACE_FILTERS.map((item) => (
+						<button
+							type="button"
+							key={item}
+							className={`filter-chip ${filter === item ? "is-active" : ""}`}
+							onClick={() => setFilter(item)}
+						>
+							{t(FILTER_LABELS[item])}
+						</button>
+					))}
+				</div>
+				<div className="trace-search">
+					<input
+						type="search"
+						value={query}
+						placeholder={t("搜索步骤、参数或结果")}
+						aria-label={t("搜索轨迹")}
+						onChange={(event) => setQuery(event.target.value)}
+					/>
+					{searchOpen ? (
+						<button type="button" className="icon-button small" aria-label={t("清除搜索")} onClick={() => setQuery("")}>
+							×
+						</button>
+					) : null}
+				</div>
+			</div>
 			<div className="trace-body">
 				<div className="trace-list">
 					{turns.length === 0 ? <div className="side-empty">{t("当前会话还没有可展示的轨迹")}</div> : null}
-					{turns.map((turn) => (
+					{turns.length > 0 && filteredTurns.length === 0 ? (
+						<div className="side-empty">{t("没有匹配的轨迹步骤")}</div>
+					) : null}
+					{filteredTurns.map((turn) => (
 						<div className="trace-turn" key={turn.id}>
 							<div className="trace-turn-head">
 								<span className="turn-index">Turn {turn.index}</span>
@@ -114,13 +231,19 @@ export function TracePage(): JSX.Element {
 								<small>{relativeTime(turn.startedAt)}</small>
 							</div>
 							{viewMode === "graph" ? (
-								<TraceGraph turn={turn} selection={selection} onSelect={(step) => setSelection({ turn, step })} />
+								<TraceGraph
+									turn={turn}
+									selection={selection}
+									query={needle}
+									onSelect={(step) => setSelection({ turn, step })}
+								/>
 							) : (
 								<div className="trace-steps">
 									{turn.steps.map((step) => (
 										<StepRow
 											key={step.id}
 											step={step}
+											query={needle}
 											selected={selection?.step.id === step.id && selection.turn.id === turn.id}
 											onSelect={() => setSelection({ turn, step })}
 										/>
@@ -140,8 +263,28 @@ export function TracePage(): JSX.Element {
 						<>
 							<div className="trace-detail-head">
 								<span className={`trace-tag lane-${laneOf(selection.step.kind)}`}>{tagOf(selection.step.kind)}</span>
-								<h3>{selection.step.title}</h3>
+								<h3>{highlight(summarizeTraceStep(selection.step), needle)}</h3>
 								<span className={`status-pill status-${selection.step.status}`}>{selection.step.status}</span>
+								{selection.turn.anchorSeq !== undefined ? (
+									<button
+										type="button"
+										className="ghost-button small"
+										data-tooltip={t("跳到对话中这一回合")}
+										onClick={() =>
+											dispatch({
+												type: "page",
+												page: "chat",
+												focus: {
+													kind: "turn",
+													sessionId: current.meta.id,
+													turnKey: `turn-${selection.turn.anchorSeq}`,
+												},
+											})
+										}
+									>
+										{t("定位到对话")}
+									</button>
+								) : null}
 							</div>
 							<div className="trace-meta">
 								<span>Turn {selection.turn.index}</span>
@@ -177,10 +320,12 @@ export function TracePage(): JSX.Element {
 /** 列表视图的单步行。 */
 function StepRow({
 	step,
+	query,
 	selected,
 	onSelect,
 }: {
 	readonly step: TraceStep;
+	readonly query: string;
 	readonly selected: boolean;
 	readonly onSelect: () => void;
 }): JSX.Element {
@@ -188,7 +333,7 @@ function StepRow({
 		<button className={`trace-step lane-${laneOf(step.kind)} ${selected ? "is-selected" : ""}`} onClick={onSelect}>
 			<span className={`trace-dot status-${step.status}`} />
 			<span className="trace-tag">{tagOf(step.kind)}</span>
-			<span className="trace-title">{step.title}</span>
+			<span className="trace-title">{highlight(summarizeTraceStep(step), query)}</span>
 			{step.durationMs !== undefined ? <small>{formatDuration(step.durationMs)}</small> : null}
 		</button>
 	);
@@ -202,10 +347,12 @@ function StepRow({
 function TraceGraph({
 	turn,
 	selection,
+	query,
 	onSelect,
 }: {
 	readonly turn: TraceTurn;
 	readonly selection: Selection | undefined;
+	readonly query: string;
 	readonly onSelect: (step: TraceStep) => void;
 }): JSX.Element {
 	if (turn.steps.length === 0) return <div className="trace-graph-empty">{tr("本回合没有步骤")}</div>;
@@ -221,7 +368,7 @@ function TraceGraph({
 							{index < turn.steps.length - 1 ? <span className="graph-line" /> : null}
 						</div>
 						<button className={`graph-node ${selected ? "is-selected" : ""}`} onClick={() => onSelect(step)}>
-							<span className="graph-node-title">{step.title}</span>
+							<span className="graph-node-title">{highlight(summarizeTraceStep(step), query)}</span>
 							<span className="graph-node-meta">
 								{step.tool !== undefined ? <span className="graph-tool">{step.tool}</span> : null}
 								{step.status !== "ok" ? (

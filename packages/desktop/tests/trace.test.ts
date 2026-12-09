@@ -69,6 +69,7 @@ describe("buildTrace", () => {
 		expect(turns).toHaveLength(1);
 		const turn = turns[0];
 		expect(turn?.prompt).toBe("检查一下项目");
+		expect(turn?.anchorSeq).toBe(1);
 		const steps = turn?.steps ?? [];
 
 		const llm = steps.find((step) => step.kind === "llm" && step.title.includes("mock-model"));
@@ -114,6 +115,7 @@ describe("buildTrace", () => {
 
 		const turns = buildTrace(events);
 		expect(turns.map((turn) => turn.prompt)).toEqual(["第一轮", "第二轮"]);
+		expect(turns.map((turn) => turn.anchorSeq)).toEqual([1, 4]);
 		expect(turns[0]?.steps[0]?.status).toBe("ok");
 		expect(turns[1]?.steps[0]?.status).toBe("running");
 	});

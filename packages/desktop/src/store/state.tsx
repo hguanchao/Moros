@@ -37,11 +37,12 @@ import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
 
 export type Page = "chat" | "files" | "changes" | "trace" | "settings";
 
-/** 右侧面板触发的跨页定位请求；由 FilesPage / ChangesPage 消费后清空。 */
+/** 右侧面板触发的跨页定位请求；由 FilesPage / ChangesPage / ChatPage 消费后清空。 */
 export type PanelFocus =
 	| { readonly kind: "file"; readonly path: string }
 	| { readonly kind: "snapshot"; readonly path: string }
-	| { readonly kind: "git"; readonly group: GitChangeGroup; readonly path: string };
+	| { readonly kind: "git"; readonly group: GitChangeGroup; readonly path: string }
+	| { readonly kind: "turn"; readonly sessionId: string; readonly turnKey: string };
 
 /** 顶栏前进/后退记录：只保存可恢复的会话或新建任务视图。 */
 export type HistoryEntry = { readonly type: "new-task" } | { readonly type: "session"; readonly sessionId: string };
