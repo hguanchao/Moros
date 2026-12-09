@@ -583,7 +583,15 @@ export function reducer(state: AppState, action: Action): AppState {
 			return {
 				...updateWorkspace(state, action.project),
 				current: action.project.session,
-				draft: state.messageEdit?.previousDraft ?? createTaskDraft(),
+				// 打开没有可恢复会话的项目时，新建任务直接关联该项目，
+				// 否则输入框会退回「选择项目」，用户得再选一次刚添加的项目。
+				draft: state.messageEdit?.previousDraft ?? {
+					...createTaskDraft(),
+					project:
+						action.project.session === undefined && action.project.target.kind === "project"
+							? { root: action.project.root, name: action.project.name }
+							: null,
+				},
 				draftConfig: undefined,
 				messageEdit: undefined,
 				draftGeneration: state.draftGeneration + 1,

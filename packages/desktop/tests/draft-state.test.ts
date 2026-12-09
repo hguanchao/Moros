@@ -266,6 +266,21 @@ describe("renderer task draft state", () => {
 		expect(cleared.history).toEqual([{ type: "new-task" }]);
 	});
 
+	it("打开没有会话的项目时，新建任务草稿自动关联该项目", () => {
+		const opened = reducer(activeState(), { type: "open-project", project: PROJECT });
+		expect(opened.current).toBeUndefined();
+		expect(opened.draft.project).toEqual(PROJECT_REF);
+
+		// tasks 工作区不作为普通项目展示，草稿保持未关联。
+		const tasks = reducer(opened, { type: "open-project", project: TASK_WORKSPACE });
+		expect(tasks.draft.project).toBeNull();
+
+		// 有可恢复会话时直接激活会话，不往草稿写关联。
+		const withSession = reducer(tasks, { type: "open-project", project: { ...PROJECT, session: SESSION } });
+		expect(withSession.current?.meta.id).toBe(SESSION.meta.id);
+		expect(withSession.draft.project).toBeNull();
+	});
+
 	it("new-task 已在草稿页时保留已选项目、分支和输入", () => {
 		const draft = reducer(populatedDraft(), { type: "draft-branch", branch: "feature/current" });
 		const before: AppState = {
