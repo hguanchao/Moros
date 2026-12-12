@@ -51,6 +51,7 @@ import {
 	createBuiltinTools,
 	createPlanTool,
 	createSkillTool,
+	createSpecTool,
 	detectEnvironment,
 } from "./tools/index.ts";
 import { ToolPipeline } from "./harness/pipeline.ts";
@@ -97,7 +98,7 @@ import {
 	REVIEW_INSTRUCTION,
 } from "./system-prompt.ts";
 import { loadWorkspaceInstructions } from "./instructions.ts";
-import { normalizeProjectRoot } from "./session/project-dir.ts";
+import { normalizeProjectRoot, normalizeWorkspaceRoots } from "./session/project-dir.ts";
 import {
 	createUserSkill,
 	deleteUserSkill,
@@ -113,8 +114,30 @@ import {
 	type SkillSummary,
 } from "./skills.ts";
 import {
+	allocateSpecSlug,
+	assertSpecSlug,
+	ensureSpecDirectory,
+	inferSpecProgress,
+	latestSpecSubmission,
+	nextSpecStage,
+	specExists,
+	specImplementationPrompt,
+	specStagePrompt,
+	writeSpecDocument,
+	type SpecProgress,
+	type SpecStage,
+} from "./specs.ts";
+import {
+	latestPlanSubmission,
+	planFileStem,
+	planImplementationPrompt,
+	planRelativePath,
+	writePlanDocument,
+} from "./plans.ts";
+import {
 	requiresWorkspaceTrust,
 	resolveWorkspaceTrust,
+	resolveWorkspaceTrustForRoots,
 	trustPromptSkillFiles,
 	workspaceTrustResources,
 } from "./trust.ts";
@@ -370,8 +393,10 @@ export class Core {
 	readonly #sessionApprovedScopes = new Map<string, Set<string>>();
 	/** 本次运行内的一次性工作区信任（归一化路径）；不落盘。 */
 	readonly #sessionTrust = new Set<string>();
-	/** 会话内计划模式开关：只读叠加层，不写入会话元数据。 */
-	readonly #sessionPlans = new Map<string, boolean>();
+	/** 会话内计划模式开关：值为进入计划模式时的事件序号；只读叠加层，不写入会话元数据。 */
+	readonly #sessionPlans = new Map<string, number>();
+	/** 会话内进行中的 spec（目录名与当前阶段）；只读叠加层，不写入会话元数据。 */
+	readonly #sessionSpecs = new Map<string, { slug: string; stage: SpecStage }>();
 	/** 当前实例持有的会话租约；存 Promise 让同一实例的并发获取也串行。 */
 	readonly #sessionLeases = new Map<string, Promise<SessionLease>>();
 	/** 正在释放的租约：释放要先删内存条目、再删锁文件，中途抢租约会撞上自己的锁。 */
@@ -439,7 +464,14 @@ export class Core {
 	/** 创建一个项目会话；ADR-14 起会话恒为 creator 档（缺省由 SessionManager 兜底），不再恢复项目模式偏好。 */
 	async createSession(
 		projectRoot: string,
-		options: { mode?: Mode; title?: string; id?: string; workspaceRoot?: string } = {},
+		options: {
+			mode?: Mode;
+			title?: string;
+			id?: string;
+			workspaceRoot?: string;
+			/** 全部可访问的沙箱根；首个必须是 workspaceRoot（缺省时等于 projectRoot）。 */
+			roots?: readonly string[];
+		} = {},
 	): Promise<Session> {
 		const root = resolve(projectRoot);
 		return this.#sessions.create(root, options);
@@ -448,6 +480,11 @@ export class Core {
 	/** 会话的文件/沙箱根：任务组会话有独立 workspaceRoot，其余回退到 projectRoot。 */
 	#workspaceRootOf(session: Session): string {
 		return resolve(session.meta.workspaceRoot ?? session.meta.projectRoot);
+	}
+
+	/** 会话的全部文件/沙箱根；旧会话没有 roots 时退化为只有主沙箱根。 */
+	#workspaceRootsOf(session: Session): readonly string[] {
+		return session.meta.roots ?? [this.#workspaceRootOf(session)];
 	}
 
 	/**
@@ -920,6 +957,7 @@ export class Core {
 			const pipeline = await this.createPipeline({
 				session,
 				projectRoot: this.#workspaceRootOf(session),
+				roots: this.#workspaceRootsOf(session),
 				mode: session.meta.mode,
 			});
 			await pipeline.rollbackStep();
@@ -935,6 +973,7 @@ export class Core {
 			const pipeline = await this.createPipeline({
 				session,
 				projectRoot: this.#workspaceRootOf(session),
+				roots: this.#workspaceRootsOf(session),
 				mode: session.meta.mode,
 			});
 			await pipeline.rollbackTask();
@@ -971,6 +1010,7 @@ export class Core {
 			const pipeline = await this.createPipeline({
 				session,
 				projectRoot: this.#workspaceRootOf(session),
+				roots: this.#workspaceRootsOf(session),
 				mode: session.meta.mode,
 			});
 			return pipeline.restoreCheckpoint(id);
@@ -1148,13 +1188,126 @@ export class Core {
 	 * @param enabled 是否进入计划模式。
 	 */
 	setSessionPlan(session: Session, enabled: boolean): void {
-		if (enabled) this.#sessionPlans.set(session.meta.id, true);
+		if (enabled && this.#sessionSpecs.has(session.meta.id)) throw new Error("Leave the spec before entering plan mode");
+		if (enabled) this.#sessionPlans.set(session.meta.id, session.events.lastSeq);
 		else this.#sessionPlans.delete(session.meta.id);
 	}
 
 	/** 会话当前是否处于计划模式。 */
 	isSessionPlan(session: Session): boolean {
-		return this.#sessionPlans.get(session.meta.id) === true;
+		return this.#sessionPlans.has(session.meta.id);
+	}
+
+	/** 进入计划模式时的事件序号；用于只认这次激活之后提交的计划。 */
+	planSinceSeq(session: Session): number | undefined {
+		return this.#sessionPlans.get(session.meta.id);
+	}
+
+	/**
+	 * 批准当前待批准计划：把最后一次提交写成 Markdown 落盘，追加 `plan.approved` 事件并退出计划模式。
+	 *
+	 * 正文事实源是事件流（重启后仍可重放）；写盘成功才清状态。返回文档相对路径与实现指令，
+	 * 指令由宿主作为下一条用户消息发出。
+	 * @param session 目标会话。
+	 * @returns 计划文档项目相对路径与交给模型的实现指令。
+	 * @throws 没有进行中的 plan、会话忙或计划模式激活后尚无提交时抛出错误。
+	 */
+	async approvePlan(session: Session): Promise<{ path: string; prompt: string }> {
+		const sessionId = session.meta.id;
+		const sinceSeq = this.#sessionPlans.get(sessionId);
+		if (sinceSeq === undefined) throw new Error("No plan is in progress");
+		this.#assertSessionIdle(sessionId);
+		const events = await session.events.read();
+		const submission = latestPlanSubmission(events, sinceSeq);
+		if (submission === undefined) throw new Error("Nothing has been submitted for approval yet");
+		const stem = planFileStem(submission.text, submission.seq);
+		await writePlanDocument(session.meta.projectRoot, stem, submission.text);
+		const path = planRelativePath(stem);
+		await session.events.append({
+			type: "plan.approved",
+			corr: submission.toolCallId,
+			payload: { toolCallId: submission.toolCallId, path },
+		});
+		this.#sessionPlans.delete(sessionId);
+		return { path, prompt: planImplementationPrompt(path, submission.text) };
+	}
+
+	/**
+	 * 开始一个新的 spec（规格驱动：需求 → 设计 → 任务逐段产出、逐段确认）。
+	 *
+	 * 只建立会话级状态并创建规格目录；首条产出由宿主把目标文本作为用户输入发起。
+	 * @param session 目标会话。
+	 * @param goal 规格目标（用户输入原文，用于派生目录名）。
+	 * @returns 分配的规格目录名。
+	 * @throws 目标为空、计划模式开启或已有进行中的 spec 时抛出错误。
+	 */
+	async startSpec(session: Session, goal: string): Promise<{ slug: string }> {
+		const sessionId = session.meta.id;
+		if (goal.trim().length === 0) throw new Error("Spec goal is required");
+		if (this.#sessionPlans.has(sessionId)) throw new Error("Exit plan mode before starting a spec");
+		if (this.#sessionSpecs.has(sessionId)) throw new Error("A spec is already in progress; leave it first");
+		const slug = await allocateSpecSlug(session.meta.projectRoot, goal, this.#options.now);
+		await ensureSpecDirectory(session.meta.projectRoot, slug);
+		this.#sessionSpecs.set(sessionId, { slug, stage: "requirements" });
+		return { slug };
+	}
+
+	/**
+	 * 恢复既有 spec：从磁盘文档推断进行到的阶段并设置会话级状态。
+	 * 三份文档齐备时不再进入编写叠加层，直接返回实现指令。
+	 * @param session 目标会话。
+	 * @param name 规格目录名（用户输入，先过形态校验）。
+	 * @returns 规格目录名、阶段与交给模型的继续指令。
+	 * @throws 名称非法、规格不存在、计划模式开启或已有进行中的 spec 时抛出错误。
+	 */
+	async resumeSpec(session: Session, name: string): Promise<{ slug: string; stage: SpecProgress; prompt: string }> {
+		const sessionId = session.meta.id;
+		if (this.#sessionPlans.has(sessionId)) throw new Error("Exit plan mode before resuming a spec");
+		if (this.#sessionSpecs.has(sessionId)) throw new Error("A spec is already in progress; leave it first");
+		const slug = assertSpecSlug(name);
+		if (!(await specExists(session.meta.projectRoot, slug))) throw new Error(`Unknown spec: ${slug}`);
+		const stage = await inferSpecProgress(session.meta.projectRoot, slug);
+		if (stage === "implementation") return { slug, stage, prompt: specImplementationPrompt(slug) };
+		this.#sessionSpecs.set(sessionId, { slug, stage });
+		return { slug, stage, prompt: specStagePrompt(slug, stage) };
+	}
+
+	/** 离开 spec 编写叠加层；已批准的文档保留在磁盘上。返回此前是否有进行中的 spec。 */
+	leaveSpec(session: Session): boolean {
+		return this.#sessionSpecs.delete(session.meta.id);
+	}
+
+	/** 会话当前进行中的 spec；未激活时返回 undefined。 */
+	getActiveSpec(session: Session): { readonly slug: string; readonly stage: SpecStage } | undefined {
+		const active = this.#sessionSpecs.get(session.meta.id);
+		return active === undefined ? undefined : { ...active };
+	}
+
+	/**
+	 * 批准当前阶段的规格文档：把最后一次提交的正文写入磁盘并推进阶段。
+	 *
+	 * 提交的事实源是事件流（重启后点击旧的提交卡也走同一条路径）；写盘成功才推进状态，
+	 * 失败时阶段不动、可直接重试。tasks 之后进入实现：叠加层关闭，返回实现指令。
+	 * @param session 目标会话。
+	 * @returns 规格目录名、下一阶段（或 "implementation"）与交给模型的继续指令。
+	 * @throws 没有进行中的 spec、会话忙或该阶段尚无提交时抛出错误。
+	 */
+	async approveSpecStage(session: Session): Promise<{ slug: string; nextStage: SpecProgress; prompt: string }> {
+		const sessionId = session.meta.id;
+		const active = this.#sessionSpecs.get(sessionId);
+		if (active === undefined) throw new Error("No spec is in progress");
+		this.#assertSessionIdle(sessionId);
+		const events = await session.events.read();
+		const content = latestSpecSubmission(events, active.stage);
+		if (content === undefined) throw new Error(`Nothing has been submitted for the ${active.stage} stage yet`);
+		await writeSpecDocument(session.meta.projectRoot, active.slug, active.stage, content);
+		const next = nextSpecStage(active.stage);
+		if (next === undefined) {
+			this.#sessionSpecs.delete(sessionId);
+			return { slug: active.slug, nextStage: "implementation", prompt: specImplementationPrompt(active.slug) };
+		}
+		this.#sessionSpecs.set(sessionId, { slug: active.slug, stage: next });
+		return { slug: active.slug, nextStage: next, prompt: specStagePrompt(active.slug, next) };
 	}
 
 	/**
@@ -1443,15 +1596,18 @@ export class Core {
 	async createPipeline(options: {
 		readonly session: Session;
 		readonly projectRoot: string;
+		/** 全部可访问的沙箱根；缺省只有 projectRoot。 */
+		readonly roots?: readonly string[];
 		readonly mode: Mode;
 		readonly approval?: "ask" | "auto" | "yolo";
 		readonly tools?: ReturnType<typeof createBuiltinTools>;
-		/** 计划模式：叠加只读闸门（write/shell 直接拒绝）。 */
-		readonly plan?: boolean;
+		/** 只读叠加层：true 为计划模式，"spec" 为 spec 工作流（write/shell 直接拒绝）。 */
+		readonly plan?: boolean | "spec";
 		/** 工具实时输出回调。 */
 		readonly onToolOutput?: (toolCallId: string, chunk: string) => void;
 	}): Promise<ToolPipeline> {
 		const projectRoot = resolve(options.projectRoot);
+		const roots = options.roots === undefined ? undefined : normalizeWorkspaceRoots(projectRoot, options.roots);
 		const config = await this.#getConfig(projectRoot);
 		// 会话内 /model 的切换只存在于内存，这里合并进来：辅助模型的「缺省复用主模型」
 		// 必须跟随当前会话实际在用的模型，而不是配置文件里的默认值
@@ -1476,9 +1632,10 @@ export class Core {
 		return new ToolPipeline({
 			sessionId: options.session.meta.id,
 			projectRoot,
+			...(roots === undefined ? {} : { roots }),
 			mode: options.mode,
 			approval,
-			...(options.plan === true ? { plan: true } : {}),
+			...(options.plan ? { plan: options.plan } : {}),
 			sessionApproved: this.#approvedScopesFor(options.session.meta.id),
 			events: options.session.events,
 			snapshots: this.#snapshots,
@@ -1500,39 +1657,42 @@ export class Core {
 	 * connecting 状态，首条消息前再由 `awaitMcpStartup` 做一次限时收口。
 	 * @param projectRoot 项目根目录；MCP 配置只来自用户级 config.toml。
 	 */
-	async prepareMcp(projectRoot: string): Promise<void> {
+	async prepareMcp(projectRoot: string, roots?: readonly string[]): Promise<void> {
 		if (this.#disposed) return;
-		const manager = await this.#ensureMcpManager(projectRoot);
+		const manager = await this.#ensureMcpManager(projectRoot, roots);
 		manager?.start();
 	}
 
 	/** 限时等待 MCP 启动收口；没有配置 server 时立即返回。 */
-	async awaitMcpStartup(projectRoot: string): Promise<void> {
-		const manager = await this.#ensureMcpManager(projectRoot);
+	async awaitMcpStartup(projectRoot: string, roots?: readonly string[]): Promise<void> {
+		const manager = await this.#ensureMcpManager(projectRoot, roots);
 		if (!manager) return;
 		manager.start();
 		await manager.awaitStartup();
 	}
 
 	/** 当前项目的 MCP 连接状态；尚未准备时返回空数组。 */
-	mcpStatus(projectRoot: string): readonly McpStatus[] {
-		return this.#mcpManagers.get(normalizeProjectRoot(resolve(projectRoot)))?.status() ?? [];
+	mcpStatus(projectRoot: string, roots?: readonly string[]): readonly McpStatus[] {
+		const root = resolve(projectRoot);
+		const allRoots = uniqueWorkspaceRoots(root, roots);
+		const key = `${normalizeProjectRoot(root)}|${allRoots.map(normalizeProjectRoot).join("|")}`;
+		return this.#mcpManagers.get(key)?.status() ?? [];
 	}
 
 	/**
 	 * 手动重连一个 MCP server。
 	 * @throws 没有配置任何 MCP server 或名称不存在时抛出。
 	 */
-	async reconnectMcp(projectRoot: string, name: string): Promise<string> {
-		const manager = await this.#ensureMcpManager(projectRoot);
+	async reconnectMcp(projectRoot: string, name: string, roots?: readonly string[]): Promise<string> {
+		const manager = await this.#ensureMcpManager(projectRoot, roots);
 		if (!manager) throw new Error("No MCP servers are configured");
 		manager.start();
 		return manager.reconnect(name);
 	}
 
 	/** 检查全部 MCP 连接；没有配置时返回空数组。 */
-	async healthCheckMcp(projectRoot: string): Promise<readonly string[]> {
-		const manager = await this.#ensureMcpManager(projectRoot);
+	async healthCheckMcp(projectRoot: string, roots?: readonly string[]): Promise<readonly string[]> {
+		const manager = await this.#ensureMcpManager(projectRoot, roots);
 		if (!manager) return [];
 		manager.start();
 		return manager.healthCheck();
@@ -1542,9 +1702,11 @@ export class Core {
 	 * 使 MCP 相关缓存失效：配置缓存重读、旧管理器关闭并移除。
 	 * 管理器持有构造时的配置快照，光清配置缓存不会更新已缓存的连接。
 	 */
-	async #invalidateMcp(projectRoot: string): Promise<void> {
+	async #invalidateMcp(projectRoot: string, roots?: readonly string[]): Promise<void> {
 		this.#loadedConfigs.clear();
-		const key = normalizeProjectRoot(resolve(projectRoot));
+		const root = resolve(projectRoot);
+		const allRoots = uniqueWorkspaceRoots(root, roots);
+		const key = `${normalizeProjectRoot(root)}|${allRoots.map(normalizeProjectRoot).join("|")}`;
 		const manager = this.#mcpManagers.get(key);
 		if (manager !== undefined) {
 			await manager.close();
@@ -1559,30 +1721,35 @@ export class Core {
 	 * @param draft 传输方式与参数；校验复用 parseMcpServers。
 	 * @returns 规范化后的 server 配置（含推断的 type 与默认值）。
 	 */
-	async upsertMcpServer(projectRoot: string, name: string, draft: McpServerDraft): Promise<McpServerConfig> {
+	async upsertMcpServer(
+		projectRoot: string,
+		name: string,
+		draft: McpServerDraft,
+		roots?: readonly string[],
+	): Promise<McpServerConfig> {
 		if (this.#disposed) throw new Error("Core is disposed");
 		const config = validateMcpServerDraft(name, draft);
 		await this.#withSettingsWrite(() => updateGlobalMcpServers({ set: { [name]: draft } }, { homeDir: this.#homeDir }));
-		await this.#invalidateMcp(projectRoot);
-		const manager = await this.#ensureMcpManager(projectRoot);
+		await this.#invalidateMcp(projectRoot, roots);
+		const manager = await this.#ensureMcpManager(projectRoot, roots);
 		manager?.start();
 		return config;
 	}
 
 	/** 删除一个 MCP server：写回 config.toml 后重建运行时（删掉最后一个时状态自然为空）。 */
-	async removeMcpServer(projectRoot: string, name: string): Promise<void> {
+	async removeMcpServer(projectRoot: string, name: string, roots?: readonly string[]): Promise<void> {
 		if (this.#disposed) throw new Error("Core is disposed");
 		await this.#withSettingsWrite(() => updateGlobalMcpServers({ remove: [name] }, { homeDir: this.#homeDir }));
-		await this.#invalidateMcp(projectRoot);
-		const manager = await this.#ensureMcpManager(projectRoot);
+		await this.#invalidateMcp(projectRoot, roots);
+		const manager = await this.#ensureMcpManager(projectRoot, roots);
 		manager?.start();
 	}
 
 	/** 重新加载 MCP 配置并重建运行时连接（使用者手改 config.toml 后调用）。 */
-	async reloadMcp(projectRoot: string): Promise<void> {
+	async reloadMcp(projectRoot: string, roots?: readonly string[]): Promise<void> {
 		if (this.#disposed) throw new Error("Core is disposed");
-		await this.#invalidateMcp(projectRoot);
-		const manager = await this.#ensureMcpManager(projectRoot);
+		await this.#invalidateMcp(projectRoot, roots);
+		const manager = await this.#ensureMcpManager(projectRoot, roots);
 		manager?.start();
 	}
 
@@ -1590,10 +1757,11 @@ export class Core {
 	 * 取项目的 MCP 管理器；配置为空时不创建，配置损坏时告警并降级为无 MCP。
 	 * 非致命：MCP 是可选能力，配置问题不应让会话跑不起来。
 	 */
-	async #ensureMcpManager(projectRoot: string): Promise<McpManager | undefined> {
+	async #ensureMcpManager(projectRoot: string, roots?: readonly string[]): Promise<McpManager | undefined> {
 		if (this.#disposed) return undefined;
 		const root = resolve(projectRoot);
-		const key = normalizeProjectRoot(root);
+		const allRoots = uniqueWorkspaceRoots(root, roots);
+		const key = `${normalizeProjectRoot(root)}|${allRoots.map(normalizeProjectRoot).join("|")}`;
 		const existing = this.#mcpManagers.get(key);
 		if (existing) return existing;
 		try {
@@ -1601,6 +1769,7 @@ export class Core {
 			if (loaded.config.mcpServers.length === 0) return undefined;
 			const manager = new McpManager({
 				projectRoot: root,
+				roots: allRoots,
 				servers: loaded.config.mcpServers,
 				version: VERSION,
 				...(this.#options.env ? { env: this.#options.env } : {}),
@@ -1761,18 +1930,29 @@ export class Core {
 		);
 		// 文件与沙箱用会话自己的 workspaceRoot（任务组为每任务目录）；配置、指令与信任仍按 projectRoot。
 		const workspaceRoot = this.#workspaceRootOf(session);
+		const sessionRoots = this.#workspaceRootsOf(session);
+		const extraRoots = uniqueWorkspaceRoots(undefined, sessionRoots).filter(
+			(root) =>
+				normalizeProjectRoot(root) !== normalizeProjectRoot(projectRoot) &&
+				normalizeProjectRoot(root) !== normalizeProjectRoot(workspaceRoot),
+		);
+		const instructionRoots = uniqueWorkspaceRoots(projectRoot, extraRoots);
+		const workspaceDirectories = uniqueWorkspaceRoots(workspaceRoot, extraRoots);
 		const imageInputs = SessionImageInputSchema.array().parse(options.images ?? []);
 		if (imageInputs.length > 0 && !active.input.includes("image")) {
 			throw new Error(`Model ${active.name}/${active.modelId} does not accept image input`);
 		}
 		const imageAttachments = await this.#storeImages(session.directory, imageInputs);
-		const plan = this.#sessionPlans.get(sessionId) === true;
+		const plan = this.#sessionPlans.has(sessionId);
+		const spec = this.#sessionSpecs.get(sessionId);
+		// 计划与 spec 同为只读叠加层（入口互斥），核心路径按同一语义处理
+		const readOnlyOverlay = plan || spec !== undefined;
 		// 技能清单要在构造工具面之前拿到：有技能才注入 skill 工具，且工具与系统提示词
 		// 必须基于同一份清单（否则清单里列了技能、工具却查不到）。
-		const skills = await this.listSkills(projectRoot);
+		const skills = await this.listSkills(projectRoot, instructionRoots);
 		// MCP 工具只进主会话：子代理的任务是收敛的独立工作，给它一套远端工具会扩大权限面，
 		// 也让「子代理工具面受限」这条约束失效。主代理可以先调 MCP 再把结果写进任务说明。
-		const mcp = options.subagent ? undefined : await this.#ensureMcpManager(projectRoot);
+		const mcp = options.subagent ? undefined : await this.#ensureMcpManager(projectRoot, workspaceDirectories);
 		if (mcp) {
 			mcp.start();
 			await mcp.awaitStartup();
@@ -1798,6 +1978,7 @@ export class Core {
 			// 有技能才装配 skill 工具：模型按清单里的名字加载正文，绕开工作区外的路径沙箱。
 			...(skills.length > 0 ? [createSkillTool(skills)] : []),
 			...(plan ? [createPlanTool()] : []),
+			...(spec === undefined ? [] : [createSpecTool({ slug: spec.slug, stage: spec.stage })]),
 			// 提问工具只在宿主提供回调时装配：无 UI 环境不让它调用后失败
 			...(this.#options.requestUserInput ? [createAskUserTool()] : []),
 		];
@@ -1806,10 +1987,11 @@ export class Core {
 		const pipeline = await this.createPipeline({
 			session,
 			projectRoot: workspaceRoot,
+			roots: this.#workspaceRootsOf(session),
 			mode: session.meta.mode,
 			approval: config.approval,
 			tools,
-			...(plan ? { plan: true } : {}),
+			...(spec === undefined ? (plan ? { plan: true } : {}) : { plan: "spec" }),
 			...(options.onToolOutput ? { onToolOutput: options.onToolOutput } : {}),
 		});
 		const toolSchemas = tools.map((tool) =>
@@ -1821,10 +2003,12 @@ export class Core {
 			}),
 		);
 		// 工作区指令（ADR-16）：用户级直接生效；项目级仅在已信任时读取（未信任=提示词注入面）
+		const trustGates = await Promise.all(instructionRoots.map((root) => this.#isTrustGated(root)));
 		const instructions = await loadWorkspaceInstructions({
 			homeDir: this.#homeDir,
 			projectRoot,
-			includeProject: !(await this.#isTrustGated(projectRoot)),
+			roots: instructionRoots,
+			includeProject: !trustGates.some(Boolean),
 			// 本次运行的回调优先；旧实现声明了 RunSessionOptions.onWarning 却从不消费
 			onSkip: (message) => (options.onWarning ?? this.#options.onWarning)?.(message),
 		});
@@ -1835,7 +2019,9 @@ export class Core {
 			constraintSection: formatConstraintSection(instructions),
 			skillsSection: formatSkillsSection(skills),
 			workingDirectory: options.internalWorkspace === true ? undefined : workspaceRoot,
+			...(options.internalWorkspace === true ? {} : { workingDirectories: workspaceDirectories }),
 			plan,
+			...(spec === undefined ? {} : { spec: { slug: spec.slug, stage: spec.stage } }),
 		});
 		const loop = new AgentLoop({
 			llm,
@@ -1845,7 +2031,7 @@ export class Core {
 			compactor,
 			contextWindow: active.contextWindow,
 			maxTurns: config.limits.maxTurns,
-			breakpoint: createPolicy(session.meta.mode, plan).breakpoint,
+			breakpoint: createPolicy(session.meta.mode, readOnlyOverlay).breakpoint,
 			...(options.onText ? { onText: options.onText } : {}),
 			...(options.onReasoning ? { onReasoning: options.onReasoning } : {}),
 			...(options.onRetry ? { onRetry: options.onRetry } : {}),
@@ -1998,11 +2184,14 @@ export class Core {
 	): Promise<ToolResult> {
 		const startedAt = Date.now();
 		const toolCallId = context.toolCallId ?? "task";
+		// 普通工作区会话把可访问根传给子代理；任务组会话沿用各自独立的单根目录。
+		const inheritedRoots = parent.meta.workspaceRoot === undefined ? parent.meta.roots : undefined;
 		// 与主会话同挂 creator 档（ADR-14）：写动作沿用主会话审批档位；
 		// standard 档会整体拒绝写并过滤审计，与「委派可含批量整理」的设计相悖。
 		const session = await this.#sessions.create(resolve(projectRoot), {
 			mode: "creator",
 			title: "Subagent task",
+			...(inheritedRoots === undefined ? {} : { roots: inheritedRoots }),
 		});
 		const warn = (error: unknown): void => {
 			this.#options.onWarning?.(
@@ -2306,7 +2495,7 @@ export class Core {
 		const path =
 			options.allowOutsideSandbox === true && target !== undefined && isAbsolute(target)
 				? resolve(target)
-				: await resolveSandboxPath(this.#workspaceRootOf(session), filename, { allowMissingLeaf: true });
+				: await resolveSandboxPath(this.#workspaceRootsOf(session), filename, { allowMissingLeaf: true });
 		const extension = extname(path).toLowerCase();
 		const format: SessionExportFormat =
 			extension === ".json" ? "json" : extension === ".html" || extension === ".htm" ? "html" : "markdown";
@@ -2485,26 +2674,39 @@ export class Core {
 	 * @returns required 是否存在需要信任的资源；decision true/false/null（null 待询问）；
 	 *          files 信任页展示的配置/技能文件；skillDirectories 项目技能目录。
 	 */
-	async getWorkspaceTrust(projectRoot: string): Promise<{
+	async getWorkspaceTrust(
+		projectRoot: string,
+		roots?: readonly string[],
+	): Promise<{
 		readonly required: boolean;
 		readonly decision: boolean | null;
 		readonly files: readonly string[];
 		readonly skillDirectories: readonly string[];
 	}> {
 		const global = await this.#getConfig("");
-		const resources = await workspaceTrustResources(projectRoot);
-		const skillFiles =
-			resources.skillsDirectory === undefined ? [] : await trustPromptSkillFiles(resources.skillsDirectory);
-		const files = [
-			...(resources.projectConfig === undefined ? [] : [resources.projectConfig]),
-			...(resources.agentsFile === undefined ? [] : [resources.agentsFile]),
-			...skillFiles,
-		];
+		const allRoots = uniqueWorkspaceRoots(projectRoot, roots);
+		const allResources = await Promise.all(allRoots.map((root) => workspaceTrustResources(root)));
+		const files = (
+			await Promise.all(
+				allResources.map(async (resources) => [
+					...(resources.projectConfig === undefined ? [] : [resources.projectConfig]),
+					...(resources.agentsFile === undefined ? [] : [resources.agentsFile]),
+					...(resources.skillsDirectory === undefined ? [] : await trustPromptSkillFiles(resources.skillsDirectory)),
+				]),
+			)
+		).flat();
 		return {
-			required: await requiresWorkspaceTrust(projectRoot),
-			decision: await resolveWorkspaceTrust(global.config, projectRoot, this.#sessionTrust),
+			required: allResources.some(
+				(resources) =>
+					resources.projectConfig !== undefined ||
+					resources.skillsDirectory !== undefined ||
+					resources.agentsFile !== undefined,
+			),
+			decision: await resolveWorkspaceTrustForRoots(global.config, allRoots, this.#sessionTrust),
 			files,
-			skillDirectories: resources.skillsDirectory === undefined ? [] : [resources.skillsDirectory],
+			skillDirectories: allResources
+				.map((resources) => resources.skillsDirectory)
+				.filter((directory): directory is string => directory !== undefined),
 		};
 	}
 
@@ -2513,20 +2715,27 @@ export class Core {
 	 * @param projectRoot 项目根目录。
 	 * @param remember true 写入 config.toml 的 [trusts] 表；false 只对本次运行生效。
 	 */
-	async acceptWorkspaceTrust(projectRoot: string, remember: boolean): Promise<void> {
-		const normalized = normalizeProjectRoot(projectRoot);
+	async acceptWorkspaceTrust(projectRoot: string, remember: boolean, roots?: readonly string[]): Promise<void> {
+		const normalized = uniqueWorkspaceRoots(projectRoot, roots).map((root) => normalizeProjectRoot(root));
 		if (!remember) {
-			this.#sessionTrust.add(normalized);
+			for (const root of normalized) this.#sessionTrust.add(root);
 			this.#loadedConfigs.clear();
 			return;
 		}
-		await updateGlobalTrusts({ set: { [normalized]: true } }, { homeDir: this.#homeDir });
+		await updateGlobalTrusts(
+			{ set: Object.fromEntries(normalized.map((root) => [root, true])) },
+			{ homeDir: this.#homeDir },
+		);
 		this.#loadedConfigs.clear();
 	}
 
 	/** 拒绝工作区信任并持久化（下次启动不再询问；项目配置与技能保持不生效）。 */
-	async denyWorkspaceTrust(projectRoot: string): Promise<void> {
-		await updateGlobalTrusts({ set: { [normalizeProjectRoot(projectRoot)]: false } }, { homeDir: this.#homeDir });
+	async denyWorkspaceTrust(projectRoot: string, roots?: readonly string[]): Promise<void> {
+		const normalized = uniqueWorkspaceRoots(projectRoot, roots).map((root) => normalizeProjectRoot(root));
+		await updateGlobalTrusts(
+			{ set: Object.fromEntries(normalized.map((root) => [root, false])) },
+			{ homeDir: this.#homeDir },
+		);
 		this.#loadedConfigs.clear();
 	}
 
@@ -2534,14 +2743,17 @@ export class Core {
 	 * 列出可用技能：用户级技能总是可见；项目级技能仅在已信任时可见。
 	 * @param projectRoot 项目根目录；省略时只列用户级技能。
 	 */
-	async listSkills(projectRoot?: string): Promise<SkillSummary[]> {
+	async listSkills(projectRoot?: string, roots?: readonly string[]): Promise<SkillSummary[]> {
+		const allRoots = uniqueWorkspaceRoots(projectRoot, roots);
 		const trusted =
-			projectRoot === undefined
+			allRoots.length === 0
 				? false
-				: (await resolveWorkspaceTrust((await this.#getConfig("")).config, projectRoot, this.#sessionTrust)) === true;
+				: (await resolveWorkspaceTrustForRoots((await this.#getConfig("")).config, allRoots, this.#sessionTrust)) ===
+					true;
 		return collectSkills({
 			homeDir: this.#homeDir,
 			...(projectRoot === undefined ? {} : { projectRoot }),
+			...(roots === undefined ? {} : { roots }),
 			trusted,
 		});
 	}
@@ -2811,6 +3023,20 @@ function providerHasConfiguredCredential(provider: ProviderConfig, env: NodeJS.P
 		const envMatch = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value);
 		return envMatch ? Boolean(env[envMatch[1]!]) : value.length > 0;
 	});
+}
+
+/** 主根与附加根合并去重：Windows 盘符大小写不区分，其余平台按路径原文。 */
+function uniqueWorkspaceRoots(primary: string | undefined, extra?: readonly string[]): string[] {
+	const result: string[] = [];
+	const seen = new Set<string>();
+	for (const root of [primary, ...(extra ?? [])]) {
+		if (root === undefined) continue;
+		const key = normalizeProjectRoot(root);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		result.push(resolve(root));
+	}
+	return result;
 }
 
 function omitTools<T extends { tools?: unknown }>(value: T): Omit<T, "tools"> {

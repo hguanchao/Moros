@@ -1,5 +1,6 @@
 import type { SkillSummary } from "./skills.ts";
 import type { WorkspaceInstructions } from "./instructions.ts";
+import { specRelativeDirectory, type SpecStage } from "./specs.ts";
 
 /**
  * 系统提示词的唯一出处：两段静态主体 + 条件段追加式组装（ADR-17）。
@@ -37,6 +38,27 @@ const STATIC_BODY = [ROLE, DESCRIPTION, WORKING].join("\n\n");
 const PLAN_MODE = `## Plan mode
 Plan mode is active. This turn is read-only: inspect the workspace, but do not edit files or run mutating commands. Shell commands are blocked in this mode — do not try bash or powershell. Explore with the read, glob, and grep tools instead. Submit the complete plan with the plan tool, covering the goal, steps, files, risks, and how you will verify.`;
 
+/**
+ * Spec 模式段（条件）：仅 spec 工作流激活时追加；按阶段给出当前文档的产出要求。
+ * 与计划模式同为只读叠加层，但产出是持久化的规格文档，且必须逐段获批。
+ */
+export function formatSpecSection(spec: { readonly slug: string; readonly stage: SpecStage }): string {
+	const directory = specRelativeDirectory(spec.slug);
+	const stageInstruction: Readonly<Record<SpecStage, string>> = {
+		requirements:
+			"Produce the requirements document: the goal, scope in and out, and numbered requirements with acceptance criteria. Do not design the solution yet.",
+		design: `The approved requirements are at ${directory}/requirements.md — read them first. Produce the design document: the technical approach, interfaces and data changes, a file-level change plan, risks, and the test strategy.`,
+		tasks: `The approved design is at ${directory}/design.md — read it first. Produce the task list: ordered, independently verifiable implementation tasks; each states what to change, where, and how to verify it.`,
+	};
+	return [
+		"## Spec mode",
+		"Spec mode is active: you are authoring a spec document for review, not implementing changes. This turn is read-only — do not edit files or run mutating commands; shell commands are blocked in this mode. Explore with the read, glob, and grep tools instead.",
+		`Spec directory: ${directory}/ (current stage: ${spec.stage}).`,
+		stageInstruction[spec.stage],
+		"Ask with the ask_user tool when a missing fact would change the document, and write the document in the language the user is using. Submit it with the spec tool, then end your turn; the user reviews it and either approves it or asks for changes.",
+	].join("\n");
+}
+
 // 技能正文在工作区外，模型用 read 工具会被路径沙箱拒绝；指引它改调 skill 工具按名加载。
 const SKILLS_HEADER =
 	"## Skills\nUse the skill tool with a skill's name to load its full instructions before following it.";
@@ -67,11 +89,16 @@ export function formatConstraintSection(instructions: WorkspaceInstructions): st
 	if (instructions.user) {
 		entries.push(constraintEntry(instructions.user.path, instructions.user.content, instructions.user.truncated));
 	}
-	if (instructions.project) {
+	const projects = instructions.projects ?? (instructions.project ? [instructions.project] : []);
+	projects.forEach((project, index) => {
 		entries.push(
-			constraintEntry("AGENTS.md in the project root", instructions.project.content, instructions.project.truncated),
+			constraintEntry(
+				index === 0 ? "AGENTS.md in the project root" : `AGENTS.md in workspace root ${project.path}`,
+				project.content,
+				project.truncated,
+			),
 		);
-	}
+	});
 	if (entries.length === 0) return undefined;
 	const framing =
 		"Project constraints are more specific than user-global ones and take precedence when they conflict; " +
@@ -143,6 +170,7 @@ function formatToolLines(tools: readonly ToolSummary[]): string {
  * @param input.tools 当轮实际装配的本地工具面；清单取每项 description 首句。
  * @param input.mcpTools 当轮实际装配的 MCP 工具面；独立成节。
  * @param input.plan 是否处于计划模式（只读叠加层）。
+ * @param input.spec 进行中的 spec（目录名与阶段）；与 plan 互斥。
  * @param input.skillsSection 技能清单节（`formatSkillsSection` 的输出，可为空）。
  * @param input.workingDirectory 项目根，反斜杠归一为正斜杠；传 undefined（内部任务工作区）时整节省略。
  * @param input.constraintSection 工作区约束节（`formatConstraintSection` 的输出，可为空）。
@@ -152,20 +180,33 @@ export function buildSystemMessage(input: {
 	readonly tools: readonly ToolSummary[];
 	readonly mcpTools: readonly ToolSummary[];
 	readonly plan: boolean;
+	readonly spec?: { readonly slug: string; readonly stage: SpecStage } | undefined;
 	readonly skillsSection: string | undefined;
 	readonly workingDirectory: string | undefined;
+	/** 全部可访问工作区根；缺省时等价于只有 workingDirectory。 */
+	readonly workingDirectories?: readonly string[];
 	readonly constraintSection: string | undefined;
 }): string {
 	const toolsSection = formatToolsSection(input.tools);
 	const mcpSection = formatMcpSection(input.mcpTools);
+	const directories = (
+		input.workingDirectories ?? (input.workingDirectory === undefined ? [] : [input.workingDirectory])
+	)
+		.filter((directory) => directory.length > 0)
+		.map((directory) => directory.replace(/\\/g, "/"));
+	const workspaceSection =
+		directories.length === 0
+			? undefined
+			: directories.length === 1
+				? `## Workspace\nRoot: ${directories[0]}`
+				: `## Workspace\nRoots:\n${directories.map((directory) => `- ${directory}`).join("\n")}`;
 	const appended = [
 		...(input.plan ? [PLAN_MODE] : []),
+		...(input.spec === undefined ? [] : [formatSpecSection(input.spec)]),
 		...(toolsSection === undefined ? [] : [toolsSection]),
 		...(mcpSection === undefined ? [] : [mcpSection]),
 		...(input.skillsSection ? [input.skillsSection] : []),
-		...(input.workingDirectory === undefined
-			? []
-			: [`## Workspace\nRoot: ${input.workingDirectory.replace(/\\/g, "/")}`]),
+		...(workspaceSection === undefined ? [] : [workspaceSection]),
 		...(input.constraintSection ? [input.constraintSection] : []),
 	];
 	return [STATIC_BODY, ...appended].join("\n\n");

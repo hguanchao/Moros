@@ -11,6 +11,8 @@ const MAX_PROJECT_NAME_LENGTH = 255;
 const INVALID_PROJECT_NAME_CHARACTERS = /[<>:"/\\|?*\p{Cc}]/u;
 const WINDOWS_RESERVED_PROJECT_NAMES = /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu;
 
+const MAX_WORKSPACE_ROOTS = 16;
+
 type WorkspaceErrorCode =
 	| "workspace-busy"
 	| "task-workspace-error"
@@ -79,6 +81,38 @@ export async function assertProjectDirectory(input: string, taskRoot: string): P
 		throw new DesktopWorkspaceError("invalid-project", "The tasks workspace cannot be selected as a project");
 	}
 	return root;
+}
+
+/**
+ * 校验并去重全部可读写文件夹；主根放在首位并与 `root` 保持一致。
+ * @param inputs 全部目录；第一个应为主根，除非显式指定 primary。
+ * @param taskRoot 内部任务根，不允许加入普通工作区。
+ * @param primary 已 canonical 的主根；提供时必须是 inputs 之一。
+ */
+export async function assertWorkspaceRoots(
+	inputs: readonly string[],
+	taskRoot: string,
+	primary?: string,
+): Promise<string[]> {
+	if (inputs.length === 0 || inputs.length > MAX_WORKSPACE_ROOTS) {
+		throw new DesktopWorkspaceError("invalid-project", "Choose between 1 and 16 workspace folders");
+	}
+	const seen = new Set<string>();
+	const roots: string[] = [];
+	for (const input of inputs) {
+		const root = await assertProjectDirectory(input, taskRoot);
+		const key = normalizeProjectRoot(root);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		roots.push(root);
+	}
+	if (primary !== undefined) {
+		const key = normalizeProjectRoot(primary);
+		const index = roots.findIndex((root) => normalizeProjectRoot(root) === key);
+		if (index < 0) throw new DesktopWorkspaceError("invalid-project", "The primary workspace folder is missing");
+		roots.unshift(roots.splice(index, 1)[0] as string);
+	}
+	return roots;
 }
 
 /**

@@ -166,6 +166,7 @@ describe("命令清单与分派", () => {
 				called = "compact";
 			},
 			review: () => undefined,
+			spec: () => undefined,
 		};
 		expect(await runDesktopCommand("compact", "", handlers)).toBe(true);
 		expect(called).toBe("compact");

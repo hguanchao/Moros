@@ -21,3 +21,27 @@ export function normalizeProjectRoot(root: string): string {
 export function projectDirName(root: string): string {
 	return createHash("sha256").update(normalizeProjectRoot(root)).digest("hex").slice(0, 16);
 }
+
+/**
+ * 归一化全部可访问的沙箱根：保留原始大小写与路径写法，去重按平台规则。
+ * 主根是会话的 workspaceRoot（缺省为 projectRoot），`roots[0]` 必须与之相同；
+ * 旧会话未提供 roots 时等价于只有主根。
+ */
+export function normalizeWorkspaceRoots(primaryRoot: string, roots?: readonly string[]): string[] {
+	const primary = resolve(primaryRoot);
+	const configured = roots ?? [primary];
+	if (configured.length === 0) throw new Error("At least one workspace root is required");
+	const normalized = configured.map((root) => resolve(root));
+	if (normalizeProjectRoot(normalized[0] as string) !== normalizeProjectRoot(primary)) {
+		throw new Error("The first workspace root must be the primary workspace root");
+	}
+	const seen = new Set<string>();
+	const result: string[] = [];
+	for (const root of normalized) {
+		const key = normalizeProjectRoot(root);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		result.push(root);
+	}
+	return result;
+}

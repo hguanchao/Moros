@@ -157,6 +157,8 @@ export function mapCoreEvent(event: EventRecord, state: CoreEventStreamState): r
 			return [notice(`Question: ${event.payload.questions.map((q) => q.header).join(", ")}`)];
 		case "question.answered":
 			return [notice(`Question ${event.payload.outcome}`)];
+		case "plan.approved":
+			return [notice(`Plan approved: ${event.payload.path}`)];
 		case "error":
 			return [
 				{

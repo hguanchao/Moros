@@ -10,8 +10,8 @@ const baseProps = {
 	sessionId: "session-1",
 	planning: false,
 	running: false,
-	onApprovePlan: () => undefined,
-	onRevisePlan: () => undefined,
+	onApproveSpec: () => undefined,
+	onReviseSpec: () => undefined,
 };
 
 describe("对话流尾部留白", () => {

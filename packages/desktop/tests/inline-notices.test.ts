@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { initialState, reducer } from "../src/store/state.tsx";
+import { initialState, partitionNotices, reducer } from "../src/store/state.tsx";
 
 describe("会话内联提示", () => {
 	it("warning 推送写入对应会话，其他会话不受影响", () => {
@@ -29,6 +29,40 @@ describe("会话内联提示", () => {
 		expect(notices).toHaveLength(20);
 		expect(notices[0]?.text).toBe("warn-5");
 		expect(notices.at(-1)?.text).toBe("warn-24");
+	});
+
+	it("inline-notice-dismiss 按文本移除一条提示，其余不受影响", () => {
+		let state = reducer(initialState, {
+			type: "push",
+			message: { type: "inline-notice", sessionId: "s1", tone: "error", text: "操作失败：A" },
+		});
+		state = reducer(state, {
+			type: "push",
+			message: { type: "inline-notice", sessionId: "s1", tone: "warn", text: "压缩降级" },
+		});
+		state = reducer(state, { type: "inline-notice-dismiss", sessionId: "s1", text: "操作失败：A" });
+		expect(state.inlineNotices["s1"]).toEqual([{ tone: "warn", text: "压缩降级" }]);
+	});
+
+	it("inline-notice-dismiss 未命中文本时不改变状态", () => {
+		const state = reducer(initialState, {
+			type: "push",
+			message: { type: "inline-notice", sessionId: "s1", tone: "error", text: "操作失败：A" },
+		});
+		expect(reducer(state, { type: "inline-notice-dismiss", sessionId: "s1", text: "不存在" })).toBe(state);
+	});
+
+	it("partitionNotices 把错误分给输入框消息条、警告留给对话流", () => {
+		const { errors, flow } = partitionNotices([
+			{ tone: "warn", text: "压缩降级" },
+			{ tone: "error", text: "发送失败：会话正忙" },
+			{ tone: "warn", text: "恢复警告" },
+		]);
+		expect(errors).toEqual([{ tone: "error", text: "发送失败：会话正忙" }]);
+		expect(flow).toEqual([
+			{ tone: "warn", text: "压缩降级" },
+			{ tone: "warn", text: "恢复警告" },
+		]);
 	});
 });
 

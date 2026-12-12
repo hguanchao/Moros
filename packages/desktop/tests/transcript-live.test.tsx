@@ -23,8 +23,8 @@ describe("对话流渲染实时正文", () => {
 				sessionId="session-1"
 				planning={false}
 				running
-				onApprovePlan={() => undefined}
-				onRevisePlan={() => undefined}
+				onApproveSpec={() => undefined}
+				onReviseSpec={() => undefined}
 			/>,
 		);
 
@@ -40,8 +40,8 @@ describe("对话流渲染实时正文", () => {
 				sessionId="session-1"
 				planning={false}
 				running={false}
-				onApprovePlan={() => undefined}
-				onRevisePlan={() => undefined}
+				onApproveSpec={() => undefined}
+				onReviseSpec={() => undefined}
 			/>,
 		);
 		expect(container.querySelector(".chat-empty")).not.toBeNull();

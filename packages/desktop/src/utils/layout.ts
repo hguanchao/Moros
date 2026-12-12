@@ -35,6 +35,9 @@ export function clampSidebarToViewport(
  * 窗口收窄时把右侧面板宽度钳制到能为内容区保底的范围。
  * 面板与侧栏同时展开时，内容区还需扣除侧栏宽度，因此上限 = 视口 - 侧栏 - MIN_CONTENT_WIDTH；
  * 窗口放大时不主动放宽，避免覆盖用户手动设定的宽度。
+ *
+ * 连最小面板宽度都放不下时返回 "close"：此时保留面板会把对话区压到不可读，
+ * 由调用方收起面板，而不是继续压缩到低于 MIN_PANEL_WIDTH。
  */
 export function clampPanelToViewport(
 	panelWidth: number,
@@ -42,11 +45,11 @@ export function clampPanelToViewport(
 	panelOpen: boolean,
 	sidebarWidth: number,
 	sidebarOpen: boolean,
-): number | undefined {
+): number | "close" | undefined {
 	if (!panelOpen || viewportWidth <= 0) return undefined;
-	const occupied = (sidebarOpen ? sidebarWidth : 0) + MIN_CONTENT_WIDTH;
-	const maxAllowed = Math.min(MAX_PANEL_WIDTH, viewportWidth - occupied);
-	const upper = Math.max(MIN_PANEL_WIDTH, maxAllowed);
-	if (panelWidth <= upper) return undefined;
-	return Math.max(MIN_PANEL_WIDTH, Math.min(upper, panelWidth));
+	const available = viewportWidth - (sidebarOpen ? sidebarWidth : 0);
+	if (available < MIN_CONTENT_WIDTH + MIN_PANEL_WIDTH) return "close";
+	const maxAllowed = Math.min(MAX_PANEL_WIDTH, available - MIN_CONTENT_WIDTH);
+	if (panelWidth <= maxAllowed) return undefined;
+	return maxAllowed;
 }

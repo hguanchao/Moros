@@ -10,7 +10,7 @@ import { commandDescription } from "./copy/index.ts";
 export const TURN_SAFE_COMMANDS: ReadonlySet<string> = new Set(["help", "model", "effort"]);
 
 /**
- * 命令补全列表：模型、推理强度、会话、计划、审查、压缩、撤销、导出、技能、MCP 与帮助。
+ * 命令补全列表：模型、推理强度、会话、计划、规格、审查、压缩、撤销、导出、技能、MCP 与帮助。
  * 数据源缺席的能力仍然显示，但标成不可执行；隐藏项只在完整输入时执行。
  */
 export function createBuiltinCommands(options: TuiOptions): readonly CommandMenuItem[] {
@@ -18,6 +18,7 @@ export function createBuiltinCommands(options: TuiOptions): readonly CommandMenu
 		{ name: "model", enabled: options.modelMenu !== undefined },
 		{ name: "effort", enabled: options.effortMenu !== undefined },
 		{ name: "plan", enabled: options.planMode !== undefined },
+		{ name: "spec", enabled: options.specMode !== undefined },
 		{ name: "session", enabled: options.sessionMenu !== undefined },
 		{ name: "review", enabled: options.review !== undefined },
 		{ name: "compact", enabled: options.agent?.compact !== undefined },

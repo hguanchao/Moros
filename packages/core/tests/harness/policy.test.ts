@@ -29,4 +29,13 @@ describe("createPolicy", () => {
 			breakpoint: false,
 		});
 	});
+
+	it("spec 叠加层同为只读，策略标识标注来源", () => {
+		expect(createPolicy("creator", "spec")).toMatchObject({
+			id: "spec",
+			access: { read: "allow", write: "deny", shell: "deny" },
+			snapshot: false,
+			breakpoint: false,
+		});
+	});
 });

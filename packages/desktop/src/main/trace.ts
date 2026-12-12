@@ -243,6 +243,17 @@ export function buildTrace(events: readonly EventRecord[]): readonly TraceTurn[]
 				].join("\n");
 				break;
 			}
+			case "plan.approved": {
+				addStep({
+					id: `plan-${event.payload.toolCallId}`,
+					kind: "approval",
+					title: "Plan approved",
+					status: "ok",
+					startedAt: event.ts,
+					result: event.payload.path,
+				});
+				break;
+			}
 			case "file.changed": {
 				const path = event.payload.path.replaceAll("\\", "/");
 				addStep({

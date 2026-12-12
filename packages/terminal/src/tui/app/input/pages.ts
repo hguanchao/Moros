@@ -16,11 +16,16 @@ export function handlePageInput(
 	const page = state.openPage;
 	if (page === undefined) return;
 	const key = menuKey(text);
-	// 计划审批页先处理自己的三个动作，其余按键仍走通用的翻页规则
+	// 计划与规格审批页先处理自己的三个动作，其余按键仍走通用的翻页规则
 	if (page === "plan") {
 		if (text === "a") return host.approvePlan();
 		if (text === "r") return host.revisePlan();
 		if (text === "q") return host.leavePlan();
+	}
+	if (page === "spec") {
+		if (text === "a") return host.approveSpec();
+		if (text === "r") return host.reviseSpec();
+		if (text === "q") return host.leaveSpec();
 	}
 	if (page === "mcps") {
 		if (key === "up" || key === "down") {
@@ -39,7 +44,7 @@ export function handlePageInput(
 	}
 	// 整屏页是模态的：上下键与滚轮翻页，Esc 返回，其它按键忽略
 	const actionHeight =
-		page === "plan"
+		page === "plan" || page === "spec"
 			? PLAN_ACTION_HEIGHT
 			: page === "mcps"
 				? MCP_ACTION_HEIGHT
@@ -63,8 +68,9 @@ export function handlePageInput(
 	if (scroll === "pageDown") steps += rows;
 
 	if (key === "escape") {
-		// 计划页的 Esc 是「离开审批」：关闭后把因审批暂停的队列接上。
+		// 计划与规格页的 Esc 是「离开审批」：关闭后把因审批暂停的队列接上。
 		if (page === "plan") host.closePlanReview();
+		else if (page === "spec") host.closeSpecReview();
 		else dismissPage(state);
 		deps.render();
 		return;

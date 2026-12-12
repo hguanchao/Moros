@@ -911,7 +911,12 @@ describe("DesktopHost explicit session ownership", () => {
 		electronMock.openPath.mockResolvedValueOnce("open failed");
 		await expect(host.openProjectFolder(projectRoot)).rejects.toThrow("无法打开项目文件夹");
 
-		await expect(host.forgetProject(projectRoot)).rejects.toThrow("当前项目无法从侧栏移除");
+		// 当前工作区也可以从侧栏移除；磁盘目录和当前工作区本身不受影响。
+		const removedWhileActive = await host.forgetProject(projectRoot);
+		expect(removedWhileActive.map((project) => project.root)).toEqual([]);
+		expect(host.workspaceRoot()).toBe(projectRoot);
+
+		await host.prepareWorkspace({ kind: "project", root: projectRoot });
 		await host.prepareWorkspace({ kind: "tasks" });
 		const tasksRoot = host.workspaceRoot();
 		const recent = await host.forgetProject(projectRoot);
@@ -1394,18 +1399,30 @@ describe("DesktopHost running drafts and prepared images", () => {
 		const input = await fixture();
 		const { host } = await openHost(input);
 		await host.initialize();
-		type ImageInput = Awaited<ReturnType<Core["prepareImageUrl"]>>;
+		const root = await projectDirectory(input, "img");
+		await writeFile(join(root, "shot.gif"), IMAGE_BYTES);
+		await host.prepareWorkspace({ kind: "project", root });
+		await host.createSession({ target: { kind: "project", root } });
+		type ImageInput = Awaited<ReturnType<Core["prepareImage"]>>;
 		let finish = (_image: ImageInput): void => undefined;
 		const pending = new Promise<ImageInput>((resolve) => {
 			finish = resolve;
 		});
-		vi.spyOn(Core.prototype, "prepareImageUrl").mockReturnValue(pending);
-		const prepared = host.prepareImageFromUrl("https://example.invalid/image.gif");
+		vi.spyOn(Core.prototype, "prepareImage").mockReturnValue(pending);
+		const prepared = host.prepareWorkspaceImage("shot.gif");
 
 		await host.dispose();
 		finish({ mediaType: "image/gif", width: 1, height: 1, data: IMAGE_BYTES.toString("base64") });
 
 		await expect(prepared).rejects.toThrow("Application is shutting down");
+	});
+
+	it("readPickedFile 拒绝未经系统对话框挑选的路径", async () => {
+		const input = await fixture();
+		const { host } = await openHost(input);
+		await host.initialize();
+
+		await expect(host.readPickedFile("C:/tmp/never-picked.txt")).rejects.toThrow(/not picked/);
 	});
 
 	it("目标项目有 AGENTS 时选项/计划模式不能绕过首次发送信任门控", async () => {
@@ -1871,5 +1888,33 @@ describe("desktop workspace IPC and preload", () => {
 			[IPC.skillDetail, "/path/SKILL.md"],
 			[IPC.skillImport],
 		]);
+	});
+});
+
+describe("DesktopHost multi-root workspace", () => {
+	it("registers all folders and carries roots through targets, snapshots and sessions", async () => {
+		const input = await fixture();
+		const primary = await projectDirectory(input, "primary");
+		const secondary = await projectDirectory(input, "secondary");
+		await writeFile(join(secondary, "from-secondary.txt"), "hello");
+		const { host } = await openHost(input);
+
+		const selection = await host.registerProject(primary, "multi", [primary, secondary]);
+		expect(selection.project).toEqual({ root: primary, name: "multi", roots: [primary, secondary] });
+		expect(selection.recentProjects[0]?.roots).toEqual([primary, secondary]);
+
+		const snapshot = await host.prepareWorkspace({ kind: "project", root: primary, roots: [primary, secondary] });
+		expect(snapshot.root).toBe(primary);
+		expect(snapshot.roots).toEqual([primary, secondary]);
+		expect(snapshot.target).toEqual({ kind: "project", root: primary, roots: [primary, secondary] });
+
+		const session = await host.createSession({
+			target: { kind: "project", root: primary, roots: [primary, secondary] },
+		});
+		expect(session.session.meta.roots).toEqual([primary, secondary]);
+		expect(await host.workspaceList("root:2/")).toEqual(
+			expect.arrayContaining([expect.objectContaining({ path: "root:2/from-secondary.txt" })]),
+		);
+		expect((await DesktopStore.open(input.userDataDir)).recentProjects()[0]?.roots).toEqual([primary, secondary]);
 	});
 });

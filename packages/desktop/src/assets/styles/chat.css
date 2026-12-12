@@ -41,7 +41,7 @@
 /* 上下文用量徽标：紧凑展示 token 与缓存命中率，完整指标见 tooltip。 */
 .usage-pill {
 	flex: none;
-	color: var(--text-tertiary);
+	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
 }
 
@@ -53,24 +53,10 @@
 	z-index: var(--z-popover);
 	width: min(320px, calc(100% - 48px));
 	margin-inline: auto;
-	animation: menu-down-in var(--duration-fast) var(--ease-out);
 }
 
 .conversation-search-slot.is-closing {
 	pointer-events: none;
-	animation: search-up-out var(--duration-fast) var(--ease-in) both;
-}
-
-@keyframes search-up-out {
-	from {
-		opacity: 1;
-		transform: translateY(0);
-	}
-
-	to {
-		opacity: 0;
-		transform: translateY(-5px);
-	}
 }
 
 .conversation-search {
@@ -229,9 +215,20 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	cursor: pointer;
 }
 
+.conv-wb-tab-close {
+	border-radius: var(--r-pill);
+}
+
 .conv-wb-tab-close:hover,
 .conv-wb-add:hover {
-	background: var(--fill-strong);
+	background: var(--fill-hover);
+}
+
+.conv-wb-tab-close:hover {
+	color: var(--danger);
+}
+
+.conv-wb-add:hover {
 	color: var(--text-primary);
 }
 
@@ -338,6 +335,38 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	overflow-y: auto;
 	padding: 14px 14px 20px;
 	scrollbar-gutter: stable;
+}
+
+/* 计划预览页签：文件路径 + 渲染后的 Markdown */
+.plan-preview {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+
+.plan-preview-file {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--text-faint);
+	font-family: var(--font-code);
+	font-size: var(--text-micro);
+	overflow-wrap: anywhere;
+}
+
+.plan-preview-md {
+	min-width: 0;
+}
+
+.plan-preview-md h1 {
+	margin-top: 0;
+	font-size: var(--text-h2);
+}
+
+.plan-preview-md h2 {
+	margin-top: 18px;
+	font-size: var(--text-h5);
 }
 
 .conv-wb-artifacts {
@@ -849,7 +878,8 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	gap: 2px;
 	margin-top: 2px;
 	min-height: 24px;
-	opacity: 0.45;
+	/* 复制/反馈是常用动作，默认保持可辨认；悬停时再提到全亮。 */
+	opacity: 0.65;
 	transition: opacity var(--duration-fast) var(--ease-out);
 }
 
@@ -1043,7 +1073,7 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	border-radius: var(--r-md);
 	background: var(--surface-chrome);
 	box-shadow: var(--shadow);
-	animation: tooltip-in var(--duration-fast) var(--ease-out);
+	animation: overlay-in var(--duration-fast) var(--ease-out);
 }
 
 /* 向下的小箭头，指向选区中心 */

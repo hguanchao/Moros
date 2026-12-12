@@ -163,7 +163,12 @@ export function ConversationSearch({
 				>
 					<ArrowDownIcon size={12} />
 				</button>
-				<button className="icon-button" aria-label={t("关闭搜索")} data-tooltip={t("关闭搜索")} onClick={onClose}>
+				<button
+					className="icon-button icon-close"
+					aria-label={t("关闭搜索")}
+					data-tooltip={t("关闭搜索")}
+					onClick={onClose}
+				>
 					<XIcon size={13} />
 				</button>
 			</div>

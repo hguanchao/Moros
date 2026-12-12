@@ -53,10 +53,26 @@ export function ArchiveManagementPanel({
 		workspaceRootsMatch(root, taskRoot, platform) ? t("任务") : root.replaceAll("\\", "/").split("/").at(-1) || root;
 	const projectNameCounts = new Map<string, number>();
 	const [openMenuId, setOpenMenuId] = useState<string | undefined>(undefined);
+	const [menuClosing, setMenuClosing] = useState(false);
+	const menuTimer = useRef<number | undefined>(undefined);
 	const menuRootRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => () => window.clearTimeout(menuTimer.current), []);
+
+	const closeMenu = (): void => {
+		if (openMenuId === undefined) return;
+		setMenuClosing(true);
+		window.clearTimeout(menuTimer.current);
+		menuTimer.current = window.setTimeout(() => {
+			menuTimer.current = undefined;
+			setMenuClosing(false);
+			setOpenMenuId(undefined);
+		}, 120);
+	};
+
 	useEffect(() => {
 		if (openMenuId === undefined) return;
-		const closeMenu = (): void => setOpenMenuId(undefined);
+		const close = (): void => closeMenu();
 		const onPointerDown = (event: PointerEvent): void => {
 			if (menuRootRef.current !== null && !menuRootRef.current.contains(event.target as Node)) closeMenu();
 		};
@@ -81,7 +97,7 @@ export function ArchiveManagementPanel({
 	return (
 		<SettingsSection
 			title={t("已归档会话")}
-			description={t("跨项目查看 Moros 本机保存的归档会话。恢复会保留原会话与历史。")}
+			description={t("跨工作区查看 Moros 本机保存的归档会话。恢复会保留原会话与历史。")}
 		>
 			<div className="archive-toolbar">
 				<label className="search-box">
@@ -92,7 +108,7 @@ export function ArchiveManagementPanel({
 					className="archive-project-select"
 					value={projectRoot}
 					options={[
-						{ value: "", label: t("所有项目") },
+						{ value: "", label: t("所有工作区") },
 						...(page?.projects.map((root) => ({ value: root, label: projectLabel(root) })) ?? []),
 					]}
 					onChange={onProjectChange}
@@ -115,7 +131,7 @@ export function ArchiveManagementPanel({
 			)}
 			{!loading && error === undefined && page?.items.length === 0 ? (
 				<div className="settings-empty-hint">
-					{page.projects.length === 0 ? t("还没有归档会话。") : t("没有符合当前搜索和项目筛选的归档会话。")}
+					{page.projects.length === 0 ? t("还没有归档会话。") : t("没有符合当前搜索和工作区筛选的归档会话。")}
 				</div>
 			) : null}
 			{page !== undefined && page.items.length > 0 ? (
@@ -149,14 +165,18 @@ export function ArchiveManagementPanel({
 									<MoreIcon size={15} />
 								</button>
 								{openMenuId === meta.id ? (
-									<div className="archive-row-dropdown" role="menu">
+									<div
+										className={`archive-row-dropdown menu-surface ${menuClosing ? "is-closing" : ""}`}
+										role="menu"
+										data-menu-direction="down"
+									>
 										<button
 											type="button"
 											role="menuitem"
 											className="archive-row-delete"
 											disabled={actionId !== undefined}
 											onClick={() => {
-												setOpenMenuId(undefined);
+												closeMenu();
 												onDelete(meta.id, displaySessionTitle(meta.title), meta.projectRoot);
 											}}
 										>

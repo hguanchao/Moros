@@ -10,7 +10,13 @@ import {
 	type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { MAX_PANEL_WIDTH, MIN_PANEL_WIDTH, type ApprovalCard, type QuestionCard } from "../shared/contract.ts";
+import {
+	MAX_PANEL_WIDTH,
+	MIN_PANEL_WIDTH,
+	type ApprovalCard,
+	type PlanPreviewInput,
+	type QuestionCard,
+} from "../shared/contract.ts";
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { Composer } from "../components/Composer.tsx";
@@ -23,32 +29,39 @@ import { resolveFeedbacks } from "../utils/message-actions.ts";
 import { prepareUserMessageImages, type HistoricalUserMessage } from "../utils/user-message-edit.ts";
 import { parseUserPrompt } from "../utils/user-prompt.ts";
 import { useExitingItems } from "../hooks/use-exiting.ts";
+import { useDialogPresence } from "../hooks/use-dialog-presence.ts";
 import {
 	ArrowDownIcon,
+	ArrowRightIcon,
 	ArrowUpIcon,
 	CircleAlertIcon,
+	CircleCheckIcon,
 	ChevronDownIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
+	FolderIcon,
 	PanelRightCloseIcon,
 	PanelRightOpenIcon,
 	SearchIcon,
-	SparklesIcon,
+	ShieldAlertIcon,
 	XIcon,
 } from "../components/Icons.tsx";
 import { Markdown } from "../components/Markdown.tsx";
-import { ConversationPanel } from "../components/ConversationPanel.tsx";
+import { Modal } from "../components/Modal.tsx";
+import { ConversationPanel, type ConversationPanelHandle } from "../components/ConversationPanel.tsx";
 import { ConversationSearch } from "../components/ConversationSearch.tsx";
-import { canEditUserMessages, useApp, type Action } from "../store/state.tsx";
+import { canEditUserMessages, partitionNotices, useApp, type Action } from "../store/state.tsx";
 import { useLiveText } from "../store/live.ts";
 import type { DraftQuote } from "../store/draft.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
+import { useMenuPresence } from "../hooks/use-menu-presence.ts";
 import {
 	applyLiveState,
 	buildTimelineBase,
 	currentSubagentGroup,
 	currentTodoView,
 	Transcript,
+	type PlanBlock,
 	type WorkStepsConfig,
 } from "../components/Transcript.tsx";
 import { TURN_WINDOW_INITIAL, TURN_WINDOW_STEP, windowSizeForTurn, windowTurns } from "../utils/turn-window.ts";
@@ -57,10 +70,8 @@ import { TodoPanel } from "../components/TodoPanel.tsx";
 import { SelectionQuote } from "../components/SelectionQuote.tsx";
 import { clampPanelToViewport } from "../utils/layout.ts";
 import { needsWorkspaceTrust } from "../utils/trust.ts";
+import { planDocumentParts } from "../utils/plan.ts";
 import { useT } from "../i18n/index.tsx";
-
-const IMPLEMENTATION_PREFIX = "Implement this plan:\n\n";
-const IMPLEMENTATION_SUFFIX = "\n\nRe-read the files you need before changing them.";
 
 /** 距底部多少像素内算「贴底」：进入该范围恢复自动跟随，超出则不再把视图拽回底部。 */
 const STICK_THRESHOLD_PX = 80;
@@ -108,39 +119,21 @@ export function ChatPage(): JSX.Element {
 	const lastScrollTop = useRef(0);
 	/** 标题栏：对话搜索与右侧面板的开合状态。 */
 	const [searchOpen, setSearchOpen] = useState(false);
-	const [searchClosing, setSearchClosing] = useState(false);
+	const { mounted: searchMounted, closing: searchClosing } = useMenuPresence(searchOpen);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [searchActiveIndex, setSearchActiveIndex] = useState(-1);
 	const [searchMatchTurnKeys, setSearchMatchTurnKeys] = useState<readonly string[]>([]);
 	const [panelOpen, setPanelOpen] = useState(false);
-	const searchCloseTimer = useRef<number | null>(null);
+	const panelRef = useRef<ConversationPanelHandle | null>(null);
 	const handleSearchActiveIndexChange = useCallback((index: number): void => setSearchActiveIndex(index), []);
 
 	const openSearch = useCallback((): void => {
-		if (searchCloseTimer.current !== null) {
-			window.clearTimeout(searchCloseTimer.current);
-			searchCloseTimer.current = null;
-		}
-		setSearchClosing(false);
 		setSearchOpen(true);
 		setPanelOpen(false);
 	}, []);
 	const closeSearch = useCallback((): void => {
-		if (!searchOpen) return;
-		setSearchClosing(true);
-		searchCloseTimer.current = window.setTimeout(() => {
-			searchCloseTimer.current = null;
-			setSearchClosing(false);
-			setSearchOpen(false);
-		}, 120);
-	}, [searchOpen]);
-
-	useEffect(
-		() => () => {
-			if (searchCloseTimer.current !== null) window.clearTimeout(searchCloseTimer.current);
-		},
-		[],
-	);
+		setSearchOpen(false);
+	}, []);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent): void => {
@@ -170,6 +163,10 @@ export function ChatPage(): JSX.Element {
 				state.sidebarOpen,
 			);
 			if (next === undefined) return;
+			if (next === "close") {
+				setPanelOpen(false);
+				return;
+			}
 			dispatch({ type: "panel-width", width: next });
 			void call(window.moros.panelSetWidth(next)).catch((error: unknown) => {
 				console.warn(`[moros] 无法保存面板宽度：${errorMessage(error)}`);
@@ -195,6 +192,8 @@ export function ChatPage(): JSX.Element {
 	}, [current, state.live, liveText]);
 	const subagents = current === undefined ? {} : (state.subagents[current.meta.id] ?? {});
 	const inlineNotices = current === undefined ? [] : (state.inlineNotices[current.meta.id] ?? []);
+	// 显示分区：错误贴输入框，过程性警告留在对话流末尾；同一条只出现一处。
+	const { errors: errorNotices, flow: flowNotices } = partitionNotices(inlineNotices);
 	const runError = current === undefined ? undefined : state.runErrors[current.meta.id];
 	// 错误详情展示失败请求的路由信息：取最近一条 llm.request，和实际发出的请求一致。
 	const lastRequest = useMemo(() => {
@@ -212,6 +211,19 @@ export function ChatPage(): JSX.Element {
 	// 工作步骤展示设置来自全局 ui 配置；缺省值由 Transcript 的 DEFAULT_WORK_STEPS 兜底。
 	// 必须 memo：对象每次新建会让 memo 化的回合在无关重渲染时全部失效。
 	const uiConfig = state.settings?.config.ui;
+	const codeWorkspace = uiConfig?.codeWorkspace !== false;
+	// 关闭“代码工作视图”时收起已打开的面板，避免入口消失后面板仍占着对话宽度。
+	useEffect(() => {
+		if (!codeWorkspace) setPanelOpen(false);
+	}, [codeWorkspace]);
+
+	/** 计划卡 / 记录卡的虚线框：打开右侧面板的计划 MD 预览。 */
+	const openPlanPreview = useStableCallback((input: PlanPreviewInput): void => {
+		if (!codeWorkspace) return;
+		setPanelOpen(true);
+		closeSearch();
+		panelRef.current?.openPlanTab(input);
+	});
 	const workSteps = useMemo<WorkStepsConfig | undefined>(
 		() =>
 			uiConfig === undefined
@@ -220,8 +232,9 @@ export function ChatPage(): JSX.Element {
 						detailLevel: uiConfig.workStepDetail,
 						collapseTiming: uiConfig.collapseTiming,
 						collapsedReplies: uiConfig.collapsedReplies,
+						codeWorkspace: uiConfig.codeWorkspace !== false,
 					},
-		[uiConfig?.workStepDetail, uiConfig?.collapseTiming, uiConfig?.collapsedReplies],
+		[uiConfig?.workStepDetail, uiConfig?.collapseTiming, uiConfig?.collapsedReplies, uiConfig?.codeWorkspace],
 	);
 	// 已完成回合只随事件流重建；流式增量只克隆受影响的最后一条回合与工具块。
 	const baseTurns = useMemo(() => buildTimelineBase(events, t), [events, t]);
@@ -353,19 +366,41 @@ export function ChatPage(): JSX.Element {
 		...state.questions.map((card) => ({ card, leaving: false })),
 		...exitingQuestions.map((card) => ({ card, leaving: true })),
 	];
-	// 打开/添加项目即询问信任（与主流 agent 一致）；只有带项目配置、项目技能或 AGENTS.md 的项目才需要决策。
+	// 打开/添加工作区即询问信任（与主流 agent 一致）；只有带工作区配置、工作区技能或 AGENTS.md 的工作区才需要决策。
 	const trustBlocked = needsWorkspaceTrust(project?.trust);
 	// 只从后往前找最后一张计划卡：flatMap/filter 会在每个流式 token 上重建整份块数组。
-	const activePlan = useMemo(() => {
+	// 只认进入计划模式之后提交的计划，避免重新进入计划模式时把旧计划当成待批准项。
+	const activePlan = useMemo<PlanBlock | undefined>(() => {
+		const sinceSeq = current?.planSinceSeq ?? 0;
 		for (let turnIndex = turns.length - 1; turnIndex >= 0; turnIndex -= 1) {
 			const blocks = turns[turnIndex]!.blocks;
 			for (let blockIndex = blocks.length - 1; blockIndex >= 0; blockIndex -= 1) {
 				const block = blocks[blockIndex]!;
-				if (block.kind === "plan") return block.text;
+				if (block.kind === "plan" && block.seq >= sinceSeq) return block;
 			}
 		}
 		return undefined;
-	}, [turns]);
+	}, [turns, current?.planSinceSeq]);
+	/** 待批准计划：只在计划模式中、且尚未批准时显示在输入框位置。 */
+	const pendingPlan =
+		current?.plan === true && activePlan !== undefined && activePlan.approvedPath === undefined
+			? activePlan
+			: undefined;
+	const activePlanSeq = pendingPlan?.seq;
+
+	// 当前阶段最后一份规格提交的 seq：只有它显示批准/修改按钮；与 Core「批准最新提交」语义对齐。
+	const activeSpecSeq = useMemo(() => {
+		const stage = current?.spec?.stage;
+		if (stage === undefined) return undefined;
+		for (let turnIndex = turns.length - 1; turnIndex >= 0; turnIndex -= 1) {
+			const blocks = turns[turnIndex]!.blocks;
+			for (let blockIndex = blocks.length - 1; blockIndex >= 0; blockIndex -= 1) {
+				const block = blocks[blockIndex]!;
+				if (block.kind === "spec" && block.stage === stage) return block.seq;
+			}
+		}
+		return undefined;
+	}, [turns, current?.spec?.stage]);
 
 	// 用 layout effect 而不是被动 effect：切换到一个事件已缓存的会话时，lastUserInputSeq 在
 	// 同一帧就有值，必须先于下面的回底 effect 置好标记，避免被误判成「刚发了消息」。
@@ -478,7 +513,12 @@ export function ChatPage(): JSX.Element {
 			.loadOlderEvents(current.meta.id, oldestEventSeq)
 			.catch((error: unknown) => {
 				pendingWindow.current = undefined;
-				console.error(`[moros] 无法加载更早消息：${errorMessage(error)}`);
+				dispatch({
+					type: "inline-notice",
+					sessionId: current.meta.id,
+					tone: "error",
+					text: t("加载更早消息失败：{message}", { message: errorMessage(error) }),
+				});
 			})
 			.finally(() => {
 				olderLoading.current = false;
@@ -608,26 +648,42 @@ export function ChatPage(): JSX.Element {
 		}
 	};
 
-	const approvePlan = useStableCallback((plan: string): void => {
+	/** 批准计划：内核落盘为 Markdown 并退出计划模式，返回的实现指令作为下一条用户消息发出。 */
+	const approvePlan = useStableCallback(async (): Promise<void> => {
+		if (current === undefined) return;
+		try {
+			const result = await call(window.moros.sessionPlanApprove());
+			await call(window.moros.chatSend({ sessionId: current.meta.id, text: result.prompt }));
+		} catch (error) {
+			report(error);
+		}
+	});
+
+	/** 继续修改计划：把卡片内输入直接发给模型，保持计划模式等待新的计划。 */
+	const revisePlan = useStableCallback(async (text: string): Promise<void> => {
+		if (current === undefined) return;
+		try {
+			await call(window.moros.chatSend({ sessionId: current.meta.id, text }));
+		} catch (error) {
+			report(error);
+		}
+	});
+
+	/** 批准当前规格阶段：内核落盘并推进；返回的继续指令作为下一条用户消息发出。 */
+	const approveSpec = useStableCallback((): void => {
 		if (current === undefined) return;
 		void (async () => {
 			try {
-				await call(window.moros.sessionSetPlan(false));
-				await call(
-					window.moros.chatSend({
-						sessionId: current.meta.id,
-						text: `${IMPLEMENTATION_PREFIX}${plan.trim()}${IMPLEMENTATION_SUFFIX}`,
-					}),
-				);
+				const result = await call(window.moros.sessionSpecApprove());
+				await call(window.moros.chatSend({ sessionId: current.meta.id, text: result.prompt }));
 			} catch (error) {
 				report(error);
 			}
 		})();
 	});
 
-	/** 继续修改计划：焦点回到输入框即可，草稿内容由用户自己编辑。 */
-	const revisePlan = useStableCallback((): void => {
-		if (activePlan === undefined) return;
+	/** 继续修改规格：焦点回到输入框即可，草稿内容由用户自己编辑。 */
+	const reviseSpec = useStableCallback((): void => {
 		document.querySelector<HTMLElement>(".composer .composer-input")?.focus();
 	});
 
@@ -656,6 +712,12 @@ export function ChatPage(): JSX.Element {
 	});
 	// 布尔值而不是回调：可编辑性每秒都在变（草稿、队列），回调换引用会让所有历史回合重渲染。
 	const canEditUserMessage = state.messageEdit === undefined && canEditUserMessages(state);
+	/** 非当前会话的审批/提问标注来源，避免并行会话时不知道正在处理谁。 */
+	const decisionSessionName = (sessionId: string): string | undefined => {
+		if (current?.meta.id === sessionId) return undefined;
+		const meta = state.sessions.find((entry) => entry.id === sessionId);
+		return meta === undefined ? t("其他会话") : displaySessionTitle(meta.title);
+	};
 
 	const dock = (
 		<div className="composer-dock">
@@ -677,20 +739,49 @@ export function ChatPage(): JSX.Element {
 					) : null}
 				</div>
 			</div>
-			{approvalSlots.map((slot) => (
-				<ApprovalSlot key={slot.card.id} card={slot.card} leaving={slot.leaving} currentSessionId={current?.meta.id} />
-			))}
-			{questionSlots.map((slot) => (
-				<QuestionSlot key={slot.card.id} card={slot.card} leaving={slot.leaving} />
-			))}
-			{/* 警告/错误消息条固定贴在输入框上方：运行失败的下一步操作就在视线焦点处。 */}
+			{approvalSlots.length > 0 || questionSlots.length > 0 || pendingPlan !== undefined ? (
+				<div className="decision-slots">
+					{approvalSlots.map((slot) => (
+						<ApprovalSlot
+							key={slot.card.id}
+							card={slot.card}
+							leaving={slot.leaving}
+							currentSessionId={current?.meta.id}
+							sessionName={decisionSessionName(slot.card.sessionId)}
+						/>
+					))}
+					{questionSlots.map((slot) => (
+						<QuestionSlot
+							key={slot.card.id}
+							card={slot.card}
+							leaving={slot.leaving}
+							currentSessionId={current?.meta.id}
+							sessionName={decisionSessionName(slot.card.sessionId)}
+						/>
+					))}
+					{pendingPlan === undefined ? null : (
+						<PlanSlot
+							key={`plan-${pendingPlan.seq}`}
+							plan={pendingPlan}
+							running={current?.running === true}
+							onApprove={approvePlan}
+							onRevise={revisePlan}
+							onOpenPlan={openPlanPreview}
+						/>
+					)}
+				</div>
+			) : null}
+			{/* 操作错误与运行错误固定贴在输入框上方：下一步动作就在视线焦点处；警告走对话流留档。 */}
 			<NoticeBar
 				error={runError}
-				notices={inlineNotices}
+				notices={errorNotices}
 				request={lastRequest}
 				onRetry={handleRetryRun}
 				onSwitchModel={handleSwitchModel}
 				onDismissError={handleDismissRunError}
+				onDismissNotice={(text) => {
+					if (current !== undefined) dispatch({ type: "inline-notice-dismiss", sessionId: current.meta.id, text });
+				}}
 			/>
 			{/* 输入框常驻：卡片绝对定位覆盖其上，出现/消失都不影响输入框存在。 */}
 			<Composer key={state.draftGeneration} />
@@ -754,23 +845,28 @@ export function ChatPage(): JSX.Element {
 									>
 										<SearchIcon size={16} />
 									</button>
-									<button
-										className={`icon-button ${panelOpen ? "is-active" : ""}`}
-										aria-label={t("会话面板")}
-										data-tooltip={t("会话面板")}
-										onClick={() => {
-											setPanelOpen((open) => !open);
-											closeSearch();
-										}}
-									>
-										{panelOpen ? <PanelRightCloseIcon size={16} /> : <PanelRightOpenIcon size={16} />}
-									</button>
+									{codeWorkspace ? (
+										<button
+											className={`icon-button ${panelOpen ? "is-active" : ""}`}
+											aria-label={t("会话面板")}
+											data-tooltip={t("会话面板")}
+											onClick={() => {
+												setPanelOpen((open) => !open);
+												closeSearch();
+											}}
+										>
+											{panelOpen ? <PanelRightCloseIcon size={16} /> : <PanelRightOpenIcon size={16} />}
+										</button>
+									) : null}
 								</div>
 							</div>
 						</header>
 						<div className="conversation-shell">
-							{searchOpen ? (
-								<div className={`conversation-search-slot ${searchClosing ? "is-closing" : ""}`}>
+							{searchMounted ? (
+								<div
+									className={`conversation-search-slot menu-surface ${searchClosing ? "is-closing" : ""}`}
+									data-menu-direction="down"
+								>
 									<ConversationSearch
 										matchTurnKeys={searchMatchTurnKeys}
 										query={searchQuery}
@@ -814,18 +910,21 @@ export function ChatPage(): JSX.Element {
 										<Transcript
 											turns={visibleTurns}
 											sessionId={current.meta.id}
-											notices={inlineNotices}
-											runError={runError}
+											notices={flowNotices}
 											onRetry={handleRetryRun}
 											planning={current.plan === true}
+											activePlanSeq={activePlanSeq}
+											specStage={current.spec?.stage}
+											specSeq={activeSpecSeq}
 											running={current.running === true}
 											approvalPending={state.approvals.some((card) => card.sessionId === current.meta.id)}
 											{...(workSteps === undefined ? {} : { workSteps })}
 											feedbacks={feedbacks}
 											onFeedback={handleFeedback}
 											{...(project === undefined ? {} : { projectRoot: project.root })}
-											onApprovePlan={approvePlan}
-											onRevisePlan={revisePlan}
+											onOpenPlan={openPlanPreview}
+											onApproveSpec={approveSpec}
+											onReviseSpec={reviseSpec}
 											onEditUserMessage={handleEditUserMessage}
 											canEditUserMessage={canEditUserMessage}
 										/>
@@ -837,6 +936,7 @@ export function ChatPage(): JSX.Element {
 					</div>
 					{panelOpen ? <PanelResizeHandle width={state.panelWidth} dispatch={dispatch} /> : null}
 					<ConversationPanel
+						ref={panelRef}
 						current={current}
 						events={events}
 						open={panelOpen}
@@ -866,10 +966,12 @@ function ApprovalSlot({
 	card,
 	leaving,
 	currentSessionId,
+	sessionName,
 }: {
 	readonly card: ApprovalCard;
 	readonly leaving: boolean;
 	readonly currentSessionId: string | undefined;
+	readonly sessionName: string | undefined;
 }): JSX.Element {
 	const [entered, setEntered] = useState(false);
 	useEffect(() => {
@@ -879,7 +981,7 @@ function ApprovalSlot({
 	return (
 		<div className={`approval-slot ${leaving ? "is-leaving" : entered ? "" : "is-entering"}`}>
 			<div className="approval-slot-inner">
-				<ApprovalPanel card={card} currentSessionId={currentSessionId} />
+				<ApprovalPanel card={card} currentSessionId={currentSessionId} sessionName={sessionName} />
 			</div>
 		</div>
 	);
@@ -888,9 +990,11 @@ function ApprovalSlot({
 function ApprovalPanel({
 	card,
 	currentSessionId,
+	sessionName,
 }: {
 	readonly card: ApprovalCard;
 	readonly currentSessionId: string | undefined;
+	readonly sessionName: string | undefined;
 }): JSX.Element {
 	const { dispatch } = useApp();
 	const t = useT();
@@ -917,12 +1021,12 @@ function ApprovalPanel({
 		<div className="decision-card approval-card">
 			<div className="card-head">
 				<div className="card-title">
+					{sessionName === undefined ? null : (
+						<span className="decision-session">{t("来自：{name}", { name: sessionName })}</span>
+					)}
 					{t("需要审批 · {tool}", { tool: card.tool })}
 					<small>{reason}</small>
 				</div>
-				<button className="card-close" aria-label={t("拒绝")} onClick={() => void respond("deny")}>
-					<XIcon size={14} />
-				</button>
 			</div>
 			<div className="card-body approval-body">
 				<pre className="cmd-block">{card.summary}</pre>
@@ -959,7 +1063,17 @@ interface QuestionDraft {
  * 提问卡槽位：入场先渲染折叠态，下一帧切展开触发高度过渡；离场反向收起。
  * 用户回答后通过 RPC 回灌 Core，等待工具结果，不作为 user.input 落盘。
  */
-function QuestionSlot({ card, leaving }: { readonly card: QuestionCard; readonly leaving: boolean }): JSX.Element {
+function QuestionSlot({
+	card,
+	leaving,
+	currentSessionId,
+	sessionName,
+}: {
+	readonly card: QuestionCard;
+	readonly leaving: boolean;
+	readonly currentSessionId: string | undefined;
+	readonly sessionName: string | undefined;
+}): JSX.Element {
 	const [entered, setEntered] = useState(false);
 	useEffect(() => {
 		const frame = requestAnimationFrame(() => setEntered(true));
@@ -968,19 +1082,180 @@ function QuestionSlot({ card, leaving }: { readonly card: QuestionCard; readonly
 	return (
 		<div className={`approval-slot ${leaving ? "is-leaving" : entered ? "" : "is-entering"}`}>
 			<div className="approval-slot-inner">
-				<QuestionPanel card={card} />
+				<QuestionPanel card={card} currentSessionId={currentSessionId} sessionName={sessionName} />
 			</div>
 		</div>
 	);
 }
 
-function QuestionPanel({ card }: { readonly card: QuestionCard }): JSX.Element {
+/** 待批准计划槽位：与提问/审批卡同一套入场动画，占据输入框位置。 */
+function PlanSlot({
+	plan,
+	running,
+	onApprove,
+	onRevise,
+	onOpenPlan,
+}: {
+	readonly plan: PlanBlock;
+	readonly running: boolean;
+	readonly onApprove: () => Promise<void>;
+	readonly onRevise: (text: string) => Promise<void>;
+	readonly onOpenPlan: (input: PlanPreviewInput) => void;
+}): JSX.Element {
+	const [entered, setEntered] = useState(false);
+	useEffect(() => {
+		const frame = requestAnimationFrame(() => setEntered(true));
+		return () => cancelAnimationFrame(frame);
+	}, []);
+	return (
+		<div className={`approval-slot ${entered ? "" : "is-entering"}`}>
+			<div className="approval-slot-inner">
+				<PlanPanel plan={plan} running={running} onApprove={onApprove} onRevise={onRevise} onOpenPlan={onOpenPlan} />
+			</div>
+		</div>
+	);
+}
+
+function PlanPanel({
+	plan,
+	running,
+	onApprove,
+	onRevise,
+	onOpenPlan,
+}: {
+	readonly plan: PlanBlock;
+	readonly running: boolean;
+	readonly onApprove: () => Promise<void>;
+	readonly onRevise: (text: string) => Promise<void>;
+	readonly onOpenPlan: (input: PlanPreviewInput) => void;
+}): JSX.Element {
+	const t = useT();
+	const { heading, body } = planDocumentParts(plan.text);
+	const [revision, setRevision] = useState("");
+	const [busy, setBusy] = useState(false);
+	const inputRef = useRef<HTMLTextAreaElement | null>(null);
+	const canSubmit = revision.trim().length > 0 && !busy && !running;
+
+	const approve = async (): Promise<void> => {
+		if (busy || running) return;
+		setBusy(true);
+		try {
+			await onApprove();
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const submitRevision = async (): Promise<void> => {
+		if (!canSubmit) return;
+		setBusy(true);
+		try {
+			await onRevise(revision.trim());
+			setRevision("");
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const open = (): void => onOpenPlan({ text: plan.text });
+
+	return (
+		<div className="decision-card plan-card">
+			<div className="card-head">
+				<div className="card-title">{heading.length > 0 ? heading : t("实施计划")}</div>
+				<span className="plan-status is-pending">{t("待批准")}</span>
+				<button
+					className="card-close"
+					aria-label={t("继续修改计划")}
+					data-tooltip={t("继续修改计划")}
+					onClick={() => inputRef.current?.focus()}
+				>
+					<XIcon size={14} />
+				</button>
+			</div>
+			<div className="card-body">
+				<div
+					className="plan-steps is-preview"
+					role="button"
+					tabIndex={0}
+					onClick={open}
+					onKeyDown={(event) => {
+						if (event.key !== "Enter" && event.key !== " ") return;
+						event.preventDefault();
+						open();
+					}}
+				>
+					<Markdown text={body.trim()} />
+				</div>
+				<div className="plan-verify">
+					<CircleCheckIcon size={14} />
+					<span>{t("批准后按此计划执行；步骤可在对话中继续修改。")}</span>
+				</div>
+				<div className="plan-actions">
+					<button className="opt-row" disabled={busy || running} onClick={() => void approve()}>
+						<span className="opt-num">1</span>
+						<span className="opt-label">{t("批准并实施")}</span>
+						<span className="opt-desc">{t("按此计划开始执行")}</span>
+						<ArrowRightIcon size={16} className="opt-arrow" />
+					</button>
+					<div className="other-row">
+						<span className="opt-num">2</span>
+						<textarea
+							ref={inputRef}
+							className="custom-input"
+							rows={1}
+							value={revision}
+							disabled={busy || running}
+							placeholder={t("继续修改计划：说明要调整的地方…")}
+							onChange={(event) => setRevision(event.target.value)}
+							onKeyDown={(event) => {
+								// 与提问卡一致：Enter 发送，Shift+Enter 换行，输入法合成期间不拦截。
+								if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+								event.preventDefault();
+								void submitRevision();
+							}}
+						/>
+					</div>
+				</div>
+				<div className="card-actions">
+					<button className="act primary next-button" disabled={!canSubmit} onClick={() => void submitRevision()}>
+						{t("发送")}
+						<ArrowUpIcon size={14} />
+					</button>
+				</div>
+			</div>
+		</div>
+	);
+}
+
+function QuestionPanel({
+	card,
+	currentSessionId,
+	sessionName,
+}: {
+	readonly card: QuestionCard;
+	readonly currentSessionId: string | undefined;
+	readonly sessionName: string | undefined;
+}): JSX.Element {
+	const { dispatch } = useApp();
 	const t = useT();
 	const [drafts, setDrafts] = useState<readonly QuestionDraft[]>(() =>
 		card.questions.map(() => ({ selected: [], custom: "" })),
 	);
 	const [busy, setBusy] = useState(false);
 	const [page, setPage] = useState(0);
+
+	/**
+	 * 应答失败：贴到当前查看的会话（与审批卡失败同一约定），失败原因不静默。
+	 * 没有可见会话时退回控制台——那种情况下界面里没有承载提示的位置。
+	 */
+	const report = (error: unknown): void => {
+		if (currentSessionId !== undefined) {
+			dispatch({ type: "inline-notice", sessionId: currentSessionId, tone: "error", text: errorMessage(error) });
+		} else {
+			console.error(`[moros] ${errorMessage(error)}`);
+		}
+	};
 
 	const toggle = (questionIndex: number, label: string, multiSelect: boolean): void => {
 		setDrafts((current) =>
@@ -1001,50 +1276,43 @@ function QuestionPanel({ card }: { readonly card: QuestionCard }): JSX.Element {
 		if (busy) return;
 		setBusy(true);
 		try {
-			const answers = card.questions
-				.map((question, index) => {
-					const draft = drafts[index];
-					if (draft === undefined) return undefined;
-					const selected = [...draft.selected, ...(draft.custom.trim().length > 0 ? [t("其他")] : [])];
-					return {
+			// 只提交真正作答的题：跳过的题不出现在 answers 里，模型能看出哪些题没答。
+			const answers = card.questions.flatMap((question, index) => {
+				const draft = drafts[index];
+				if (draft === undefined) return [];
+				const custom = draft.custom.trim();
+				const selected = [...draft.selected, ...(custom.length > 0 ? [t("其他")] : [])];
+				if (selected.length === 0) return [];
+				return [
+					{
 						question: question.question,
 						selected,
-						...(draft.custom.trim().length > 0 ? { custom: draft.custom.trim() } : {}),
-					};
-				})
-				.filter((answer) => answer !== undefined);
+						...(custom.length > 0 ? { custom } : {}),
+					},
+				];
+			});
 			await call(window.moros.userQuestionRespond(card.id, answers));
 		} catch (error) {
-			console.error(`[moros] ${errorMessage(error)}`);
+			report(error);
 			setBusy(false);
 		}
 	};
 
-	// 单选题点一次即提交；多选题等用户点「完成」后走 submit。
-	const quickSubmit = async (questionIndex: number, label: string): Promise<void> => {
-		const question = card.questions[questionIndex];
-		if (question === undefined || question.multiSelect || busy) return;
-		const nextDrafts = drafts.map((draft, i) => (i === questionIndex ? { ...draft, selected: [label] } : draft));
-		setDrafts(nextDrafts);
-		setBusy(true);
-		try {
-			const answers = card.questions
-				.map((q, index) => {
-					const draft = nextDrafts[index];
-					if (draft === undefined) return undefined;
-					const selected = [...draft.selected, ...(draft.custom.trim().length > 0 ? [t("其他")] : [])];
-					return {
-						question: q.question,
-						selected,
-						...(draft.custom.trim().length > 0 ? { custom: draft.custom.trim() } : {}),
-					};
-				})
-				.filter((answer) => answer !== undefined);
-			await call(window.moros.userQuestionRespond(card.id, answers));
-		} catch (error) {
-			console.error(`[moros] ${errorMessage(error)}`);
-			setBusy(false);
-		}
+	const last = page === card.questions.length - 1;
+	const currentDraft = drafts[page];
+	const hasAnswer =
+		currentDraft !== undefined && (currentDraft.selected.length > 0 || currentDraft.custom.trim().length > 0);
+
+	/** 跳过当前题：清空本题草稿后进入下一题；最后一题没有跳过（只能发送或整份不作答）。 */
+	const skipCurrent = (): void => {
+		if (busy || last) return;
+		setDrafts((current) => current.map((draft, index) => (index === page ? { selected: [], custom: "" } : draft)));
+		setPage((current) => Math.min(card.questions.length - 1, current + 1));
+	};
+
+	const nextPage = (): void => {
+		if (busy || !hasAnswer || last) return;
+		setPage((current) => Math.min(card.questions.length - 1, current + 1));
 	};
 
 	const decline = async (): Promise<void> => {
@@ -1053,7 +1321,7 @@ function QuestionPanel({ card }: { readonly card: QuestionCard }): JSX.Element {
 		try {
 			await call(window.moros.userQuestionDecline(card.id));
 		} catch (error) {
-			console.error(`[moros] ${errorMessage(error)}`);
+			report(error);
 			setBusy(false);
 		}
 	};
@@ -1061,7 +1329,12 @@ function QuestionPanel({ card }: { readonly card: QuestionCard }): JSX.Element {
 	return (
 		<div className="decision-card question-card">
 			<div className="card-head">
-				<div className="card-title">{card.questions[page]?.question ?? t("请选择以下问题的答案")}</div>
+				<div className="card-title">
+					{sessionName === undefined ? null : (
+						<span className="decision-session">{t("来自：{name}", { name: sessionName })}</span>
+					)}
+					{card.questions[page]?.question ?? t("请选择以下问题的答案")}
+				</div>
 				{card.questions.length > 1 ? (
 					<div className="card-nav">
 						<button
@@ -1083,7 +1356,12 @@ function QuestionPanel({ card }: { readonly card: QuestionCard }): JSX.Element {
 						</button>
 					</div>
 				) : null}
-				<button className="card-close" aria-label={t("跳过")} onClick={() => void decline()}>
+				<button
+					className="card-close"
+					aria-label={t("不作答")}
+					data-tooltip={t("不作答")}
+					onClick={() => void decline()}
+				>
 					<XIcon size={14} />
 				</button>
 			</div>
@@ -1100,26 +1378,18 @@ function QuestionPanel({ card }: { readonly card: QuestionCard }): JSX.Element {
 								key={option.label}
 								disabled={busy}
 								onClick={() => {
-									// 多选题只记录、等发送按钮；单选题逐题翻页，到最后一题点选即提交整份问卷。
-									if (question.multiSelect) {
-										toggle(page, option.label, true);
-										return;
-									}
-									if (page < card.questions.length - 1) {
-										toggle(page, option.label, false);
-										setPage((current) => current + 1);
-										return;
-									}
-									void quickSubmit(page, option.label);
+									// 选项只记录选择；翻页/提交由底部「下一步」「发送」触发。
+									toggle(page, option.label, question.multiSelect);
 								}}
 							>
-								<span className="opt-num">{index + 1}.</span>
+								<span className="opt-num">{index + 1}</span>
 								<span className="opt-label">{option.label}</span>
 								{option.description === undefined ? null : (
 									<span className="opt-desc" title={option.description}>
 										{option.description}
 									</span>
 								)}
+								<ArrowRightIcon size={16} className="opt-arrow" />
 							</button>
 						);
 					});
@@ -1130,7 +1400,7 @@ function QuestionPanel({ card }: { readonly card: QuestionCard }): JSX.Element {
 					if (question === undefined || draft === undefined) return null;
 					return (
 						<div className="other-row">
-							<span className="opt-num">{question.options.length + 1}.</span>
+							<span className="opt-num">{question.options.length + 1}</span>
 							<textarea
 								className="custom-input"
 								value={draft.custom}
@@ -1143,30 +1413,37 @@ function QuestionPanel({ card }: { readonly card: QuestionCard }): JSX.Element {
 									)
 								}
 								onKeyDown={(event) => {
-									// 与主输入框一致：Enter 提交，Shift+Enter 换行；输入法合成期间不拦截。
+									// 与主输入框一致：Enter 发送/进入下一题，Shift+Enter 换行；输入法合成期间不拦截。
 									if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
 									event.preventDefault();
-									void submit();
+									if (last) {
+										if (hasAnswer) void submit();
+									} else {
+										nextPage();
+									}
 								}}
 							/>
 						</div>
 					);
 				})()}
-				{card.questions.length > 1 || card.questions.some((question) => question.multiSelect) ? (
-					<div className="card-actions">
-						<button
-							className="send-button is-ready"
-							data-tooltip={t("发送")}
-							aria-label={t("发送")}
-							disabled={busy}
-							onClick={() => void submit()}
-						>
-							<span className="send-glyph">
-								<ArrowUpIcon size={19} />
-							</span>
+				<div className="card-actions">
+					{last ? null : (
+						<button className="act" disabled={busy} onClick={skipCurrent}>
+							{t("跳过")}
 						</button>
-					</div>
-				) : null}
+					)}
+					{last ? (
+						<button className="act primary next-button" disabled={busy || !hasAnswer} onClick={() => void submit()}>
+							{t("发送")}
+							<ArrowUpIcon size={14} />
+						</button>
+					) : (
+						<button className="act primary next-button" disabled={busy || !hasAnswer} onClick={nextPage}>
+							{t("下一步")}
+							<ArrowRightIcon size={14} />
+						</button>
+					)}
+				</div>
 			</div>
 		</div>
 	);
@@ -1178,6 +1455,8 @@ function TrustGate(): JSX.Element {
 	const project = state.project;
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const primaryRef = useRef<HTMLButtonElement | null>(null);
+	const [error, setError] = useState<string | undefined>(undefined);
+	const { closing, requestClose } = useDialogPresence(() => undefined);
 
 	// 安全决策弹窗：打开即聚焦主操作，Tab 在三个选项间循环，Escape 视为不信任。
 	useEffect(() => {
@@ -1205,49 +1484,79 @@ function TrustGate(): JSX.Element {
 		};
 	}, [project]);
 	if (project === undefined) return <></>;
+	/** 信任操作失败显示在卡片内：信任门是模态遮罩，会话提示会被它挡住。 */
 	const accept = async (remember: boolean): Promise<void> => {
+		setError(undefined);
 		try {
 			const trust = await call(window.moros.trustAccept(remember));
-			dispatch({ type: "trust", trust });
-			const models = await call(window.moros.modelsList());
-			dispatch({ type: "models", models });
-		} catch (error) {
-			console.error(`[moros] ${errorMessage(error)}`);
+			requestClose(() => {
+				dispatch({ type: "trust", trust });
+				void call(window.moros.modelsList()).then((models) => dispatch({ type: "models", models }));
+			});
+		} catch (cause) {
+			setError(errorMessage(cause));
 		}
 	};
 	const deny = async (): Promise<void> => {
+		setError(undefined);
 		try {
 			const trust = await call(window.moros.trustDeny());
-			dispatch({ type: "trust", trust });
-			const models = await call(window.moros.modelsList());
-			dispatch({ type: "models", models });
-		} catch (error) {
-			console.error(`[moros] ${errorMessage(error)}`);
+			requestClose(() => {
+				dispatch({ type: "trust", trust });
+				void call(window.moros.modelsList()).then((models) => dispatch({ type: "models", models }));
+			});
+		} catch (cause) {
+			setError(errorMessage(cause));
 		}
 	};
 	return (
-		<div className="trust-overlay">
-			<div className="trust-card" role="dialog" aria-modal="true" aria-label={t("信任这个工作区")} ref={cardRef}>
+		<div className={`trust-overlay ${closing ? "is-closing" : ""}`}>
+			<div
+				className={`trust-card ${closing ? "is-closing" : ""}`}
+				role="dialog"
+				aria-modal="true"
+				aria-label={t("信任此文件夹？")}
+				ref={cardRef}
+			>
 				<div className="modal-head trust-heading">
 					<span className="trust-icon">
-						<SparklesIcon size={22} />
+						<ShieldAlertIcon size={20} />
 					</span>
-					<h2>{t("信任这个工作区？")}</h2>
+					<h2>{t("信任此文件夹？")}</h2>
 				</div>
-				<p>{t("项目配置、项目技能与 AGENTS.md 会在信任后生效；未信任时只加载全局配置。")}</p>
-				<div className="trust-workspace">{project.root}</div>
+				<p className="trust-intro">
+					{t("Moros 和已启用的技能可以读写所列文件夹，并运行相关代码和命令。请仅信任来源可靠的文件夹。")}
+				</p>
+				<div className="trust-path">
+					<FolderIcon size={15} />
+					<span>{project.root}</span>
+				</div>
 				{project.trust.files.length > 0 ? (
-					<ul className="trust-files">
-						{project.trust.files.map((file) => (
-							<li key={file} title={file}>
-								{fileName(displayPath(file))}
-							</li>
-						))}
-					</ul>
+					<>
+						<div className="trust-files-hint">{t("将加载的工作区文件")}</div>
+						<ul className="trust-files">
+							{project.trust.files.map((file) => (
+								<li key={file} title={file}>
+									{fileName(displayPath(file))}
+								</li>
+							))}
+						</ul>
+					</>
+				) : null}
+				<p className="trust-warning">
+					{t(
+						"信任后，工作区配置、工作区技能与 AGENTS.md 会生效；具体操作仍受审批档位与策略约束。可随时在设置中取消信任。",
+					)}
+				</p>
+				{error !== undefined ? (
+					<div className="inline-notice notice-error" role="alert">
+						<CircleAlertIcon size={13} />
+						<span>{error}</span>
+					</div>
 				) : null}
 				<div className="trust-actions">
 					<button className="primary-button" ref={primaryRef} onClick={() => void accept(true)}>
-						{t("信任并记住")}
+						{t("信任并继续")}
 					</button>
 					<button className="ghost-button" onClick={() => void accept(false)}>
 						{t("仅本次信任")}
@@ -1267,26 +1576,18 @@ function ReviewModal(): JSX.Element {
 	const review = state.review;
 	if (review === undefined) return <></>;
 	return (
-		<div className="modal-backdrop" onClick={() => dispatch({ type: "clear-review" })}>
-			<div className="modal review-modal" onClick={(event) => event.stopPropagation()}>
-				<div className="modal-head">
-					<h2>{t("只读审查")}</h2>
-					<button className="icon-button" aria-label={t("关闭")} onClick={() => dispatch({ type: "clear-review" })}>
-						<XIcon size={16} />
-					</button>
+		<Modal className="review-modal" title={t("只读审查")} onClose={() => dispatch({ type: "clear-review" })}>
+			{review.state === "running" ? (
+				<div className="review-running">
+					<span className="spinner" />
+					<span>{t("审查子代理运行中…")}</span>
 				</div>
-				{review.state === "running" ? (
-					<div className="review-running">
-						<span className="spinner" />
-						<span>{t("审查子代理运行中…")}</span>
-					</div>
-				) : review.state === "error" ? (
-					<div className="inline-notice notice-error">{review.error}</div>
-				) : (
-					<Markdown text={review.report ?? ""} />
-				)}
-			</div>
-		</div>
+			) : review.state === "error" ? (
+				<div className="inline-notice notice-error">{review.error}</div>
+			) : (
+				<Markdown text={review.report ?? ""} />
+			)}
+		</Modal>
 	);
 }
 

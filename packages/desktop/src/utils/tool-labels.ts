@@ -21,6 +21,7 @@ const TOOL_VERBS: Readonly<Record<string, string>> = {
 	web_fetch: "浏览网页",
 	skill: "加载技能",
 	plan: "提交计划",
+	spec: "提交规格",
 	ask_user: "询问用户",
 	todo: "更新待办",
 };
@@ -108,6 +109,13 @@ export function describeToolArgs(name: string, args: unknown, fallback: string):
 		}
 		case "plan":
 			return t("提交计划");
+		case "spec": {
+			const stage = stringArg(record, "stage");
+			if (stage === "requirements") return t("提交需求文档");
+			if (stage === "design") return t("提交设计文档");
+			if (stage === "tasks") return t("提交任务清单");
+			return t("提交规格");
+		}
 		case "ask_user": {
 			const questions = record?.["questions"];
 			if (!Array.isArray(questions)) return oneLine(fallback, 100);

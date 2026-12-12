@@ -245,7 +245,16 @@
 	border-bottom: 1px solid var(--line);
 }
 
+.file-preview-head > div {
+	flex: 1;
+	min-width: 0;
+}
+
 .file-preview-head strong {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font-size: var(--text-small);
 	font-weight: 500;
 }
@@ -395,11 +404,16 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	gap: 12px;
 	padding: 0 16px;
 	border-bottom: 1px solid var(--line);
 }
 
 .diff-head strong {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font-size: var(--text-small);
 	font-weight: 500;
 }
@@ -953,14 +967,10 @@
 	padding: 9px 10px;
 }
 
+/* 窄面板里让过滤芯片换行，避免“思考”等末位筛选项被横向裁掉。 */
 .trace-page.is-embedded .trace-filters {
-	flex-wrap: nowrap;
-	overflow-x: auto;
-	scrollbar-width: none;
-}
-
-.trace-page.is-embedded .trace-filters::-webkit-scrollbar {
-	display: none;
+	flex-wrap: wrap;
+	overflow-x: visible;
 }
 
 .trace-page.is-embedded .filter-chip {

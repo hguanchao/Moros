@@ -11,7 +11,7 @@ type ErrorLocale = "zh-CN" | "en";
 const RPC_LABELS: Readonly<Record<string, string>> = {
 	"trust-required": "工作区尚未信任，请先确认信任后再操作",
 	"session-busy": "会话正被占用或只读，请稍后重试",
-	"no-project": "当前没有打开的项目",
+	"no-project": "当前没有打开的工作区",
 	"no-session": "当前没有活动会话",
 	"session-not-archived": "会话已不在归档状态",
 	aborted: "操作已取消",
@@ -19,12 +19,11 @@ const RPC_LABELS: Readonly<Record<string, string>> = {
 	"user-instructions-conflict": "个性化指令已在其他位置修改，请重新载入后再保存",
 	"branch-not-found": "分支不存在或已被删除，请重新选择",
 	"git-checkout-failed": "切换分支失败，请检查 Git 状态后重试",
-	"worktree-dirty": "项目有未提交的改动，暂不能切换分支。请先提交或暂存后再试。",
+	"worktree-dirty": "工作区有未提交的改动，暂不能切换分支。请先提交或暂存后再试。",
 	"workspace-busy": "当前工作区正在执行任务，暂时无法切换分支",
-	"invalid-project": "项目目录不可访问或尚未登记",
-	"open-folder-failed": "无法打开项目文件夹",
-	"project-active": "当前项目无法从侧栏移除",
-	"invalid-project-name": "项目名称不合法",
+	"invalid-project": "工作区目录不可访问或尚未登记",
+	"open-folder-failed": "无法打开工作区文件夹",
+	"invalid-project-name": "工作区名称不合法",
 };
 
 const RPC_LABELS_EN: Readonly<Record<string, string>> = {
@@ -73,10 +72,10 @@ const MESSAGE_RULES: readonly MessageRule[] = [
 		"这条消息之前还有未结束的工具调用，无法重发",
 	],
 	[/^Workspace trust is required/i, "请先确认工作区信任"],
-	[/^No project is open$/i, "当前没有打开的项目"],
+	[/^No project is open$/i, "当前没有打开的工作区"],
 	[/^No session is active$/i, "当前没有活动会话"],
 	[/^The selected session is unavailable$/i, "所选会话不可用"],
-	[/^Session .* is not available in this project/i, "会话不属于当前项目或已被删除"],
+	[/^Session .* is not available in this project/i, "会话不属于当前工作区或已被删除"],
 	[/^Session lease heartbeat failed/i, "会话心跳异常，写入已暂停；请重新打开会话后再继续"],
 	[/^Review failed:\s*(.+)$/i, (match) => `审查失败：${match[1]}`],
 	[/^The review produced no report$/i, "审查没有产出报告"],
@@ -93,7 +92,7 @@ const MESSAGE_RULES: readonly MessageRule[] = [
 	[/^Cannot load MCP configuration:\s*(.+)$/i, (match) => `无法加载 MCP 配置：${match[1]}`],
 	[/^Subagent event write failed:\s*(.+)$/i, (match) => `子代理事件写入失败：${match[1]}`],
 	[/^Cannot read sessions directory/i, "无法读取会话目录，部分会话可能未显示"],
-	[/^Cannot read project session directory/i, "无法读取项目会话目录，部分会话可能未显示"],
+	[/^Cannot read project session directory/i, "无法读取工作区会话目录，部分会话可能未显示"],
 	[/^Skipped session directory (.+?):\s*(.+)$/i, (match) => `已跳过无法读取的会话目录 ${match[1]}`],
 	[/^Skipped invalid snapshot record at line (\d+)/i, (match) => `快照记录损坏（第 ${match[1]} 行），已跳过`],
 	[

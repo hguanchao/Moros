@@ -124,6 +124,16 @@ export function AppearanceSettings({
 							/>
 						}
 					/>
+					<SettingsRow
+						label={t("代码工作视图")}
+						description={t("显示右侧会话面板、轨迹与本轮代码差异入口。")}
+						control={
+							<Toggle
+								checked={ui.codeWorkspace !== false}
+								onChange={(checked) => void onUpdate({ ui: { codeWorkspace: checked } }, t("代码工作视图已更新"))}
+							/>
+						}
+					/>
 				</SettingsCard>
 			</SettingsSection>
 

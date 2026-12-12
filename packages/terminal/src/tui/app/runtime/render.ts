@@ -151,12 +151,13 @@ export function render(host: TuiHost): void {
 					: // 启动画面:没有横幅,主区域留空,第一轮对话开始后才由 transcript 接管
 						Array.from({ length: mainHeight }, () => "");
 	const mainLines = [...main];
-	// 常驻任务面板:贴在页脚上方,任务表存在且非空时显示;Plan 模式隐藏旧任务表
+	// 常驻任务面板:贴在页脚上方,任务表存在且非空时显示;Plan 与 spec 编写期间隐藏旧任务表
 	const panelLines =
 		trust === undefined &&
 		state.openPage === undefined &&
 		state.approvalPrompt === undefined &&
 		!host.planning() &&
+		host.activeSpec() === undefined &&
 		state.currentTodo !== undefined
 			? [...todoPanelLines(state.currentTodo, width, animation)]
 			: [];
@@ -265,7 +266,7 @@ function pageScrollbar(host: TuiHost, width: number, mainHeight: number): readon
 	const kind = host.state.openPage;
 	if (kind === undefined) return undefined;
 	const actionHeight =
-		kind === "plan"
+		kind === "plan" || kind === "spec"
 			? PLAN_ACTION_HEIGHT
 			: kind === "mcps"
 				? MCP_ACTION_HEIGHT
@@ -282,6 +283,12 @@ function pageScrollbar(host: TuiHost, width: number, mainHeight: number): readon
 function currentInfo(host: TuiHost): FooterInfo {
 	const info = typeof host.options.info === "function" ? host.options.info() : host.options.info;
 	const mode = host.options.approvalMode?.current();
-	const withPlan = host.options.planMode?.current() === true ? { ...info, planMode: true } : info;
-	return mode === undefined ? withPlan : { ...withPlan, approval: mode };
+	const spec = host.activeSpec();
+	const withOverlay =
+		host.options.planMode?.current() === true
+			? { ...info, planMode: true }
+			: spec === undefined
+				? info
+				: { ...info, spec };
+	return mode === undefined ? withOverlay : { ...withOverlay, approval: mode };
 }

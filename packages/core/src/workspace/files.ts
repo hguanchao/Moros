@@ -1,7 +1,7 @@
 import { open, readdir, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 
-import { resolveSandboxPath } from "../harness/path-sandbox.ts";
+import { qualifyWorkspacePath, resolveSandboxPath, unqualifyWorkspacePath } from "../harness/path-sandbox.ts";
 
 /** 文件树默认忽略的目录；与 glob/grep 工具保持同一集合。 */
 export const IGNORED_DIRECTORIES: ReadonlySet<string> = new Set([".git", ".moros", "node_modules", "dist"]);
@@ -55,20 +55,20 @@ export function toPosixPath(value: string): string {
  * @throws 目录越界、受保护目录或不可读时抛出错误。
  */
 export async function listDirectory(
-	projectRoot: string,
+	projectRoot: string | readonly string[],
 	relativeDir = "",
 	options: ListDirectoryOptions = {},
 ): Promise<readonly WorkspaceEntry[]> {
-	const absolute = await resolveSandboxPath(projectRoot, relativeDir || ".");
+	const roots = Array.isArray(projectRoot) ? projectRoot : [projectRoot];
+	const absolute = await resolveSandboxPath(roots, unqualifyWorkspacePath(roots, relativeDir || "."));
 	const entries = await readdir(absolute, { withFileTypes: true });
 	const includeHidden = options.includeHidden ?? true;
 	const maxEntries = options.maxEntries ?? DEFAULT_MAX_ENTRIES;
-	const prefix = relativeDir.length > 0 ? `${relativeDir.replace(/\/+$/, "")}/` : "";
 	const result: WorkspaceEntry[] = [];
 	for (const entry of entries) {
 		if (!includeHidden && entry.name.startsWith(".")) continue;
 		if (entry.isDirectory() && IGNORED_DIRECTORIES.has(entry.name)) continue;
-		const path = `${prefix}${entry.name}`;
+		const path = qualifyWorkspacePath(roots, join(absolute, entry.name));
 		if (entry.isSymbolicLink()) {
 			result.push({ name: entry.name, path, kind: "symlink" });
 			continue;
@@ -104,13 +104,31 @@ export async function listDirectory(
  * @param options maxBytes 覆盖默认上限。
  */
 export async function readTextFile(
-	projectRoot: string,
+	projectRoot: string | readonly string[],
 	relativePath: string,
 	options: { maxBytes?: number } = {},
 ): Promise<ReadTextFileResult> {
-	const absolute = await resolveSandboxPath(projectRoot, relativePath);
+	const roots = Array.isArray(projectRoot) ? projectRoot : [projectRoot];
+	const absolute = await resolveSandboxPath(roots, unqualifyWorkspacePath(roots, relativePath));
+	return readTextFileAt(absolute, relativePath, options);
+}
+
+/**
+ * 按绝对路径读取文本文件（二进制与超限同样降级返回）。
+ *
+ * 不经过工作区沙箱，供「使用者通过系统对话框显式挑选的文件」这类已确认来源使用；
+ * 调用方负责维护自己的访问白名单。
+ * @param absolute 文件绝对路径。
+ * @param displayPath 结果里的 path 字段（相对路径或显示用路径）。
+ * @param options maxBytes 覆盖默认上限。
+ */
+export async function readTextFileAt(
+	absolute: string,
+	displayPath: string,
+	options: { maxBytes?: number } = {},
+): Promise<ReadTextFileResult> {
 	const info = await stat(absolute);
-	if (!info.isFile()) throw new Error(`${relativePath} is not a file`);
+	if (!info.isFile()) throw new Error(`${displayPath} is not a file`);
 	const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
 	const handle = await open(absolute, "r");
 	try {
@@ -118,7 +136,7 @@ export async function readTextFile(
 		if (probe.length > 0) await handle.read(probe, 0, probe.length, 0);
 		if (probe.includes(0)) {
 			return {
-				path: relativePath,
+				path: displayPath,
 				bytes: info.size,
 				mtimeMs: info.mtimeMs,
 				text: null,
@@ -131,7 +149,7 @@ export async function readTextFile(
 		if (readBytes > 0) await handle.read(buffer, 0, readBytes, 0);
 		const text = buffer.toString("utf8");
 		return {
-			path: relativePath,
+			path: displayPath,
 			bytes: info.size,
 			mtimeMs: info.mtimeMs,
 			text,
@@ -150,11 +168,12 @@ export async function readTextFile(
  * @param maxBytes 读取上限，超出截断。
  */
 export async function readFileBytes(
-	projectRoot: string,
+	projectRoot: string | readonly string[],
 	relativePath: string,
 	options: { maxBytes?: number } = {},
 ): Promise<{ path: string; bytes: number; data: Buffer; truncated: boolean }> {
-	const absolute = await resolveSandboxPath(projectRoot, relativePath);
+	const roots = Array.isArray(projectRoot) ? projectRoot : [projectRoot];
+	const absolute = await resolveSandboxPath(roots, unqualifyWorkspacePath(roots, relativePath));
 	const info = await stat(absolute);
 	if (!info.isFile()) throw new Error(`${relativePath} is not a file`);
 	const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;

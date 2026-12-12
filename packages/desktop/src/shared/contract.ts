@@ -22,6 +22,7 @@ import type { McpStatus } from "@moros/core/mcp/types.ts";
 import type { SessionMeta } from "@moros/core/session/session-manager.ts";
 import type { SessionExportResult } from "@moros/core/session/session-export.ts";
 import type { SkillSummary } from "@moros/core/skills.ts";
+import type { SpecProgress, SpecStage } from "@moros/core/specs.ts";
 import type { WorkspaceEntry, ReadTextFileResult } from "@moros/core/workspace/files.ts";
 import type { RunErrorActions } from "./run-error.ts";
 
@@ -35,6 +36,8 @@ export const IPC = {
 	appOpenProject: "moros:app-open-project",
 	appSelectProjectDialog: "moros:app-select-project-dialog",
 	appCreateProjectDialog: "moros:app-create-project-dialog",
+	appPickDirectory: "moros:app-pick-directory",
+	appRegisterProject: "moros:app-register-project",
 	appOpenProjectFolder: "moros:app-open-project-folder",
 	appOpenTerminal: "moros:app-open-terminal",
 	appCopyProjectPath: "moros:app-copy-project-path",
@@ -118,6 +121,11 @@ export const IPC = {
 	sessionSelectEffort: "moros:session-select-effort",
 	sessionSelectApproval: "moros:session-select-approval",
 	sessionSetPlan: "moros:session-set-plan",
+	sessionPlanApprove: "moros:session-plan-approve",
+	sessionSpecStart: "moros:session-spec-start",
+	sessionSpecResume: "moros:session-spec-resume",
+	sessionSpecLeave: "moros:session-spec-leave",
+	sessionSpecApprove: "moros:session-spec-approve",
 	skillsList: "moros:skills-list",
 	skillUpsert: "moros:skill-upsert",
 	skillRemove: "moros:skill-remove",
@@ -133,8 +141,10 @@ export const IPC = {
 	mcpServerDetail: "moros:mcp-server-detail",
 	mcpReload: "moros:mcp-reload",
 	imagesPick: "moros:images-pick",
+	filesPick: "moros:files-pick",
+	fileReadPicked: "moros:file-read-picked",
+	imagesFromWorkspace: "moros:images-from-workspace",
 	imagesFromBytes: "moros:images-from-bytes",
-	imagesFromUrl: "moros:images-from-url",
 	attachmentRead: "moros:attachment-read",
 	doctor: "moros:doctor",
 	sessionReport: "moros:session-report",
@@ -162,8 +172,11 @@ export interface RpcError {
 export type RpcResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: RpcError };
 
 export interface RecentProject {
+	/** 主工作区根：会话归属、配置与信任的唯一标识。 */
 	readonly root: string;
 	readonly name: string;
+	/** 全部可读写文件夹；首个为 root。旧记录缺省时等价于只有 root。 */
+	readonly roots?: readonly string[];
 	readonly lastOpenedAt: string;
 }
 
@@ -171,21 +184,25 @@ export interface RecentProject {
  * 桌面任务的明确归属；内部任务目录由主进程决定，客户端不能覆盖其路径。
  * @example { kind: "tasks" } 或 { kind: "project", root: "/work/project" }
  */
-export type WorkspaceTarget = { readonly kind: "tasks" } | { readonly kind: "project"; readonly root: string };
+export type WorkspaceTarget =
+	{ readonly kind: "tasks" } | { readonly kind: "project"; readonly root: string; readonly roots?: readonly string[] };
 
-/** 已校验的项目目录引用；仅供草稿关联，不代表已经激活该项目或会话。 */
+/** 已校验的工作区目录引用；仅供草稿关联，不代表已经激活该工作区或会话。 */
 export interface ProjectRef {
+	/** 主工作区根。 */
 	readonly root: string;
 	readonly name: string;
+	/** 全部可读写文件夹；首个为 root。 */
+	readonly roots?: readonly string[];
 }
 
-/** 选择或创建项目的结果；包含更新后的最近项目，取消目录对话框时返回 null 而非该结构。 */
+/** 选择或创建工作区的结果；包含更新后的最近工作区，取消目录对话框时返回 null 而非该结构。 */
 export interface ProjectSelection {
 	readonly project: ProjectRef;
 	readonly recentProjects: readonly RecentProject[];
 }
 
-/** 项目 Git 分支查询结果；非 Git 仓库或查询失败时 branches 为空。 */
+/** 工作区 Git 分支查询结果；非 Git 仓库或查询失败时 branches 为空。 */
 export interface GitBranches {
 	readonly branches: readonly string[];
 	/** 当前分支；detached HEAD 时缺省。 */
@@ -200,7 +217,10 @@ export interface GitCheckoutResult {
 export type GitChangeGroup = "staged" | "unstaged" | "untracked";
 
 export interface GitChange {
+	/** 相对路径；多根工作区中需配合 root 定位。 */
 	readonly path: string;
+	/** 所属工作区根；单根时省略。 */
+	readonly root?: string;
 	readonly op: "create" | "modify" | "delete";
 }
 
@@ -212,6 +232,8 @@ export interface GitWorkspaceStatus {
 
 export interface GitChangeDiff {
 	readonly path: string;
+	/** 所属工作区根；多根时由调用方指定。 */
+	readonly root?: string;
 	readonly group: GitChangeGroup;
 	readonly hunks: FileChangeDiff["hunks"];
 	readonly added: number;
@@ -257,9 +279,39 @@ export interface SessionView {
 	readonly effort: ReasoningEffort;
 	readonly approval: ApprovalMode;
 	readonly plan: boolean;
+	/** 进入计划模式时的事件序号；只有这之后提交的计划才是待批准计划。 */
+	readonly planSinceSeq?: number;
+	/** 进行中的 spec（目录名与阶段）；没有时为 null。 */
+	readonly spec: SpecView | null;
 	readonly metrics: SessionMetrics;
 	readonly live: LiveState;
 	readonly queued: number;
+}
+
+/** 进行中的 spec：目录名与当前阶段。 */
+export interface SpecView {
+	readonly slug: string;
+	readonly stage: SpecStage;
+}
+
+/** 恢复 spec 的结果：阶段与交给模型的继续指令。 */
+export interface SessionSpecResumeResult {
+	readonly slug: string;
+	readonly stage: SpecProgress;
+	readonly prompt: string;
+}
+
+/** 批准当前阶段的结果：下一阶段（或 implementation）与继续指令。 */
+export interface SessionSpecApproveResult {
+	readonly slug: string;
+	readonly nextStage: SpecProgress;
+	readonly prompt: string;
+}
+
+/** 批准计划的结果：落盘后的文档相对路径与实现指令。 */
+export interface SessionPlanApproveResult {
+	readonly path: string;
+	readonly prompt: string;
 }
 
 /** 工作区生效的默认配置（project > global 合并，且经过信任门控）；草稿默认值据此显示。 */
@@ -271,9 +323,12 @@ export interface ProjectConfigView {
 }
 
 export interface ProjectSnapshot {
+	/** 主工作区根。 */
 	readonly root: string;
+	/** 全部可读写文件夹；首个为 root。 */
+	readonly roots: readonly string[];
 	readonly name: string;
-	/** 实际工作区归属；tasks 工作区不作为普通项目展示。 */
+	/** 实际工作区归属；tasks 工作区不作为普通工作区展示。 */
 	readonly target: WorkspaceTarget;
 	readonly recentProjects: readonly RecentProject[];
 	readonly trust: WorkspaceTrustView;
@@ -286,7 +341,7 @@ export interface ProjectSnapshot {
 	readonly session?: SessionView;
 }
 
-/** 创建或激活会话后的完整上下文；会话与工作区必须一起切换，避免沿用旧项目的信任或模型。 */
+/** 创建或激活会话后的完整上下文；会话与工作区必须一起切换，避免沿用旧工作区的信任或模型。 */
 export interface SessionContext {
 	readonly project: ProjectSnapshot;
 	readonly session: SessionView;
@@ -366,6 +421,12 @@ export interface QuestionCard {
 	readonly requestedAt: string;
 }
 
+/** 右侧面板打开计划 Markdown 预览的输入；path 在计划批准后才有。 */
+export interface PlanPreviewInput {
+	readonly text: string;
+	readonly path?: string;
+}
+
 export interface QueuedImage {
 	readonly id: string;
 	readonly mediaType: PreparedImage["mediaType"];
@@ -415,6 +476,11 @@ export interface PreparedImage {
 	/** 仅用于输入框预览，不随消息落盘。 */
 	readonly dataUrl: string;
 }
+
+/** 「上传文件」的挑选结果：图片已预处理成附件，其余文件返回路径供引用内联。 */
+export type PickedAttachment =
+	| { readonly kind: "image"; readonly image: PreparedImage }
+	| { readonly kind: "file"; readonly path: string; readonly name: string };
 
 export interface ChatSendInput {
 	/** 发起发送时渲染层看到的会话；主进程校验，避免切会话瞬间把消息写进另一个会话。 */
@@ -590,7 +656,7 @@ export type PushMessage =
 			readonly errorStatus?: number;
 			/** 上游 error.type / error.code；详情弹窗展示，缺省时退回 error 消息。 */
 			readonly errorType?: string;
-			/** 错误来源：llm 已有 error 事件在对话流留摘要，run 只有错误条、需在流内补一行。 */
+			/** 错误来源：只影响错误条的标题措辞（llm 走状态码映射，run 用原文）；错误条是唯一落点。 */
 			readonly errorSource?: "llm" | "run";
 			/** 按错误类型给出的可行动作；仅 error 状态携带。 */
 			readonly errorActions?: RunErrorActions;
@@ -635,34 +701,38 @@ export type PushMessage =
 export interface DesktopBridge {
 	appState(): Promise<RpcResult<AppSnapshot>>;
 	openProjectDialog(): Promise<RpcResult<ProjectSnapshot | null>>;
-	openProject(path: string): Promise<RpcResult<ProjectSnapshot>>;
+	openProject(path: string, roots?: readonly string[]): Promise<RpcResult<ProjectSnapshot>>;
 	/** 只选择并登记目录，不切换执行工作区；取消返回 null，路径错误以 RpcError 返回。 */
 	selectProjectDialog(): Promise<RpcResult<ProjectSelection | null>>;
 	/** 在用户选择的父目录中新建 name 文件夹；取消返回 null，已有路径不会被覆盖。 */
 	createProjectDialog(name: string): Promise<RpcResult<ProjectSelection | null>>;
-	/** 在系统文件管理器中打开已登记项目目录；不切换工作区。 */
+	/** 选择本地目录（可多选）并校验，不登记也不创建；取消返回 null。 */
+	pickDirectory(): Promise<RpcResult<readonly string[] | null>>;
+	/** 把已有本地目录登记为工作区；name 缺省时用目录名。 */
+	registerProject(root: string, name?: string, roots?: readonly string[]): Promise<RpcResult<ProjectSelection>>;
+	/** 在系统文件管理器中打开已登记工作区目录；不切换工作区。 */
 	openProjectFolder(root: string): Promise<RpcResult<void>>;
-	/** 在已登记项目根目录打开系统终端。 */
+	/** 在已登记工作区根目录打开系统终端。 */
 	openTerminal(root: string): Promise<RpcResult<void>>;
-	/** 复制已登记项目目录路径到剪贴板。 */
+	/** 复制已登记工作区目录路径到剪贴板。 */
 	copyProjectPath(root: string): Promise<RpcResult<void>>;
-	/** 只从最近项目列表移除，不删除目录或会话；返回更新后的列表。 */
+	/** 只从最近工作区列表移除，不删除目录或会话；返回更新后的列表。 */
 	forgetProject(root: string): Promise<RpcResult<readonly RecentProject[]>>;
 	/** 准备明确的任务目标，不自动恢复或创建会话；返回信任与模型信息供首次发送校验。 */
 	prepareWorkspace(target: WorkspaceTarget): Promise<RpcResult<ProjectSnapshot>>;
-	/** 只读目标工作区的生效默认配置，不切换工作区；供新建任务页显示项目默认值。 */
+	/** 只读目标工作区的生效默认配置，不切换工作区；供新建任务页显示工作区默认值。 */
 	workspaceDefaults(target: WorkspaceTarget): Promise<RpcResult<ProjectConfigView>>;
-	/** 查询已登记项目的本地分支；非 Git 仓库返回空列表。 */
+	/** 查询已登记工作区的本地分支；非 Git 仓库返回空列表。 */
 	gitBranches(root: string): Promise<RpcResult<GitBranches>>;
-	/** 查询已登记项目的 staged、unstaged、untracked 变更；不会修改工作区。 */
+	/** 查询已登记工作区的 staged、unstaged、untracked 变更；不会修改工作区。 */
 	gitWorkspaceStatus(root: string): Promise<RpcResult<GitWorkspaceStatus>>;
-	/** 读取一个已登记项目文件的只读 Diff。 */
+	/** 读取一个已登记工作区文件的只读 Diff。 */
 	gitWorkspaceDiff(root: string, group: GitChangeDiff["group"], path: string): Promise<RpcResult<GitChangeDiff>>;
 	/** 首次发送前切换到所选分支；工作区有未提交改动或切换失败时返回 RpcError。 */
 	gitCheckout(root: string, branch: string): Promise<RpcResult<GitCheckoutResult>>;
 	/** 复制短文本到本机剪贴板。 */
 	copyText(text: string): Promise<RpcResult<void>>;
-	/** 在当前项目根内校验路径后，在系统文件管理器中定位该文件。 */
+	/** 在当前工作区根内校验路径后，在系统文件管理器中定位该文件。 */
 	revealWorkspaceFile(path: string): Promise<RpcResult<void>>;
 	openExternal(url: string): Promise<RpcResult<void>>;
 	windowMinimize(): Promise<RpcResult<void>>;
@@ -676,7 +746,7 @@ export interface DesktopBridge {
 	panelSetWidth(width: number): Promise<RpcResult<number>>;
 
 	sessionsList(query: SessionListQuery): Promise<RpcResult<SessionPage>>;
-	/** 在 input.target 下创建一次会话并应用草稿选项；错误以 RpcError 返回，不使用隐含项目。 */
+	/** 在 input.target 下创建一次会话并应用草稿选项；错误以 RpcError 返回，不使用隐含工作区。 */
 	sessionsCreate(input: SessionCreateInput): Promise<RpcResult<SessionContext>>;
 	/** 根据持久化会话归属激活 id；返回会话与正确工作区，保留租约及根路径校验。 */
 	sessionsActivate(id: string): Promise<RpcResult<SessionContext>>;
@@ -761,6 +831,14 @@ export interface DesktopBridge {
 	sessionSelectEffort(effort: ReasoningEffort): Promise<RpcResult<void>>;
 	sessionSelectApproval(mode: ApprovalMode): Promise<RpcResult<void>>;
 	sessionSetPlan(enabled: boolean): Promise<RpcResult<boolean>>;
+	/** 批准当前计划：内核落盘为 Markdown 并退出计划模式；返回实现指令。 */
+	sessionPlanApprove(): Promise<RpcResult<SessionPlanApproveResult>>;
+	/** 开始一个 spec（规格驱动：需求 → 设计 → 任务逐段确认）。 */
+	sessionSpecStart(goal: string): Promise<RpcResult<{ readonly slug: string }>>;
+	sessionSpecResume(name: string): Promise<RpcResult<SessionSpecResumeResult>>;
+	sessionSpecLeave(): Promise<RpcResult<void>>;
+	/** 批准当前阶段：内核落盘并推进；返回继续指令，由界面作为下一条用户消息发出。 */
+	sessionSpecApprove(): Promise<RpcResult<SessionSpecApproveResult>>;
 	skillsList(): Promise<RpcResult<readonly SkillSummary[]>>;
 	skillUpsert(draft: SkillDraftInput, path?: string): Promise<RpcResult<SkillSummary>>;
 	skillRemove(path: string): Promise<RpcResult<void>>;
@@ -777,8 +855,13 @@ export interface DesktopBridge {
 	mcpReload(): Promise<RpcResult<void>>;
 
 	imagesPick(): Promise<RpcResult<PreparedImage | null>>;
+	/** 打开系统对话框挑选任意文件：图片预处理成附件，文本文件走引用内联。 */
+	filesPick(): Promise<RpcResult<PickedAttachment | null>>;
+	/** 读取本次运行内通过 filesPick 挑选过的文件（白名单外一律拒绝）。 */
+	fileReadPicked(path: string): Promise<RpcResult<ReadTextFileResult>>;
+	/** 把工作区内的一张图片准备成附件（工作区文件浏览器点击图片用）。 */
+	imagesFromWorkspace(path: string): Promise<RpcResult<PreparedImage>>;
 	imagesFromBytes(bytes: Uint8Array, mediaType?: string): Promise<RpcResult<PreparedImage>>;
-	imagesFromUrl(url: string): Promise<RpcResult<PreparedImage>>;
 	attachmentRead(sessionId: string, attachmentId: string): Promise<RpcResult<AttachmentReadResult>>;
 	doctor(): Promise<RpcResult<DiagnosticReport>>;
 	sessionReport(sessionId: string): Promise<RpcResult<{ text: string; path: string }>>;

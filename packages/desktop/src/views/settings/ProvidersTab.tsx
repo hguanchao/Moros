@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 
 import { applyModelMetadata, type ModelMetadata } from "@moros/core/config/model-catalog/fill.ts";
 import type { ModelCapability, ModelInputType } from "@moros/core/config/schema.ts";
@@ -7,6 +6,7 @@ import type { SettingsSnapshot, ProviderDraft, ProviderView } from "@moros/core/
 import { call, errorMessage } from "../../api/api.ts";
 import { Dropdown } from "../../components/Dropdown.tsx";
 import { MultiSelect, type MultiSelectOption } from "../../components/MultiSelect.tsx";
+import { Modal } from "../../components/Modal.tsx";
 import { TruncatedText } from "../../components/TruncatedText.tsx";
 import {
 	CircleCheckIcon,
@@ -25,9 +25,9 @@ import {
 	ServerIcon,
 	TrashIcon,
 	VideoIcon,
-	XIcon,
 } from "../../components/Icons.tsx";
 import { useConfirm } from "../../components/ConfirmDialog.tsx";
+import { useMenuPresence } from "../../hooks/use-menu-presence.ts";
 import {
 	REASONING_VALUES,
 	currentModelRow,
@@ -196,6 +196,7 @@ export function ProvidersTab({
 	const metadataEpoch = useRef(0);
 	const [showKey, setShowKey] = useState(false);
 	const [moreOpen, setMoreOpen] = useState(false);
+	const { mounted: moreMounted, closing: moreClosing } = useMenuPresence(moreOpen);
 	const [editingName, setEditingName] = useState(false);
 	const [renameValue, setRenameValue] = useState("");
 	const [testingModelId, setTestingModelId] = useState<string | undefined>(undefined);
@@ -540,26 +541,26 @@ export function ProvidersTab({
 		}
 	};
 
-	/** 从供应商 `/models` 读取可用模型，在弹窗中展示供勾选。 */
-	const discoverModels = async (): Promise<void> => {
+	/** 从供应商 `/models` 读取可用模型；弹窗已打开，只负责加载与结果状态。 */
+	const loadDiscoveredModels = async (): Promise<void> => {
 		const baseUrl = draft.baseUrl.trim();
 		if (!isHttpUrl(baseUrl)) {
-			onNotice("warn", t("请先填写有效的 Base URL"));
+			setDiscoverState("error");
+			setDiscoverError(t("请先填写有效的 Base URL"));
 			return;
 		}
 		const apiKey = draft.apiKey.trim();
 		const hasSavedKey = !isNew && current !== undefined && current.apiKey.source !== "empty";
 		if (apiKey.length === 0 && !hasSavedKey) {
-			onNotice("warn", t("请先填写 API Key"));
+			setDiscoverState("error");
+			setDiscoverError(t("请先填写 API Key"));
 			return;
 		}
 		const epoch = ++discoveryEpoch.current;
-		setModelEditor(undefined);
 		setFetchedModels([]);
 		setSelectedModelIds(new Set());
 		setDiscoverState("loading");
 		setDiscoverError("");
-		setDiscoverOpen(true);
 		try {
 			const models = await call(
 				window.moros.settingsDiscoverModels({
@@ -610,6 +611,17 @@ export function ProvidersTab({
 		}
 	};
 
+	/** 先打开弹窗，再触发加载；校验失败也会在弹窗内显示错误。 */
+	const openDiscovery = (): void => {
+		setModelEditor(undefined);
+		setFetchedModels([]);
+		setSelectedModelIds(new Set());
+		setDiscoverState("loading");
+		setDiscoverError("");
+		setDiscoverOpen(true);
+		void loadDiscoveredModels();
+	};
+
 	const toggleModelSelection = (id: string): void => {
 		setSelectedModelIds((previous) => {
 			const next = new Set(previous);
@@ -652,7 +664,7 @@ export function ProvidersTab({
 	 * 按勾选状态同步供应商模型列表：勾选的保留/更新，取消勾选的移除。
 	 * 弹窗列出的行包含「当前有、上游未返回」的模型，因此取消勾选也能移除它们。
 	 */
-	const saveDiscoveredModels = async (): Promise<void> => {
+	const saveDiscoveredModels = async (close: () => void): Promise<void> => {
 		const chosen = fetchedModels.filter((model) => selectedModelIds.has(model.id));
 		const chosenIds = new Set(chosen.map((model) => model.id));
 		const draftIds = new Set(draft.models.map((model) => model.id.trim()));
@@ -691,13 +703,13 @@ export function ProvidersTab({
 			nextModels.length !== draft.models.length ||
 			nextModels.some((model, index) => model.id !== draft.models[index]?.id);
 		if (!changed) {
-			resetDiscovery();
+			close();
 			return;
 		}
 		setIsSavingDiscovered(true);
 		try {
 			setDraft((previous) => ({ ...previous, models: nextModels }));
-			resetDiscovery();
+			close();
 			await autoSave({ models: nextModels });
 			onNotice("info", t("已同步模型列表，共 {count} 个模型", { count: nextModels.length }));
 		} finally {
@@ -811,8 +823,12 @@ export function ProvidersTab({
 									>
 										<MoreIcon size={16} />
 									</button>
-									{moreOpen ? (
-										<div className="prov-more-menu" role="menu">
+									{moreMounted ? (
+										<div
+											className={`prov-more-menu menu-surface ${moreClosing ? "is-closing" : ""}`}
+											role="menu"
+											data-menu-direction="down"
+										>
 											<button type="button" role="menuitem" onClick={startEditName}>
 												<PencilIcon size={14} />
 												{t("重命名")}
@@ -906,7 +922,7 @@ export function ProvidersTab({
 											{
 												label: t("获取模型"),
 												icon: <RefreshIcon size={14} />,
-												onSelect: () => void discoverModels(),
+												onSelect: openDiscovery,
 											},
 										]}
 									/>
@@ -1124,126 +1140,112 @@ export function ProvidersTab({
 					</section>
 				)}
 			</div>
-			{discoverOpen
-				? createPortal(
-						<div
-							className="modal-backdrop"
-							onClick={() => {
-								if (!isSavingDiscovered) resetDiscovery();
-							}}
-						>
-							<div className="modal discover-modal" onClick={(event) => event.stopPropagation()}>
-								<div className="modal-head">
-									<h2>{t("获取模型")}</h2>
-									<button
-										className="icon-button"
-										aria-label={t("关闭")}
-										disabled={isSavingDiscovered}
-										onClick={resetDiscovery}
-									>
-										<XIcon size={16} />
-									</button>
-								</div>
-								{discoverState === "loading" ? (
-									<div className="discover-status">
-										<span className="spinner" />
-										<span>{t("正在获取模型…")}</span>
-									</div>
-								) : discoverState === "error" ? (
-									<div className="discover-status">
-										<div className="inline-notice notice-error">{discoverError}</div>
-										<button className="ghost-button" onClick={() => void discoverModels()}>
-											{t("重试")}
-										</button>
-									</div>
-								) : fetchedModels.length === 0 ? (
-									<div className="discover-status">{t("没有发现新的模型")}</div>
-								) : (
+			{discoverOpen ? (
+				<Modal
+					className="discover-modal"
+					title={t("获取模型")}
+					onClose={resetDiscovery}
+					closeDisabled={isSavingDiscovered}
+					footer={(close) => (
+						<>
+							<span className="discover-selected-count">{t("已选 {count} 条", { count: selectedCount })}</span>
+							<button className="ghost-button" disabled={isSavingDiscovered} onClick={close}>
+								{t("取消")}
+							</button>
+							<button
+								className="primary-button"
+								disabled={discoverState !== "ready" || isSavingDiscovered}
+								onClick={() => void saveDiscoveredModels(close)}
+							>
+								{isSavingDiscovered ? (
 									<>
-										<div className="discover-hint">
-											{t("共 {count} 个模型，勾选要保留的", { count: fetchedModels.length })}
-										</div>
-										<div className="discover-table">
-											<div className="discover-row discover-row-head">
-												<span className="discover-check">
-													<input
-														type="checkbox"
-														aria-label={t("全选")}
-														checked={allModelsSelected}
-														onChange={toggleAllModels}
-													/>
-												</span>
-												<span>{t("模型 ID")}</span>
-												<span>{t("模型名称")}</span>
-												<span className="discover-num">{t("上下文大小")}</span>
-												<span className="discover-num">{t("最大输出 Token")}</span>
-												<span>{t("推理强度")}</span>
-											</div>
-											<div className="discover-list">
-												{fetchedModels.map((model) => (
-													<label key={model.id} className="discover-row discover-item">
-														<span className="discover-check">
-															<input
-																type="checkbox"
-																aria-label={model.id}
-																checked={selectedModelIds.has(model.id)}
-																onChange={() => toggleModelSelection(model.id)}
-															/>
-														</span>
-														<span className="discover-item-id" data-tooltip={model.id}>
-															{model.id}
-														</span>
-														<span className="discover-item-name" data-tooltip={model.name}>
-															<span className="discover-item-name-text">{model.name || "—"}</span>
-															{model.fromUpstream ? null : (
-																<span
-																	className="discover-current-tag"
-																	data-tooltip={t("上游列表未返回该模型；取消勾选会在保存时移除")}
-																>
-																	{t("当前")}
-																</span>
-															)}
-														</span>
-														<span className="discover-num">
-															{model.contextWindow === undefined ? "—" : model.contextWindow.toLocaleString()}
-														</span>
-														<span className="discover-num">
-															{model.maxTokens === undefined ? "—" : model.maxTokens.toLocaleString()}
-														</span>
-														<span className={model.reasoning ? "discover-yes" : "discover-no"}>
-															{model.reasoning ? t("支持") : t("不支持")}
-														</span>
-													</label>
-												))}
-											</div>
-										</div>
+										<span className="spinner small" />
+										{t("保存中…")}
 									</>
+								) : (
+									t("保存")
 								)}
-								<div className="modal-actions">
-									<span className="discover-selected-count">{t("已选 {count} 条", { count: selectedCount })}</span>
-									<button className="ghost-button" disabled={isSavingDiscovered} onClick={resetDiscovery}>
-										{t("取消")}
-									</button>
-									<button
-										className="primary-button"
-										disabled={discoverState !== "ready" || isSavingDiscovered}
-										onClick={() => void saveDiscoveredModels()}
-									>
-										{isSavingDiscovered ? (
-											<>
-												<span className="spinner small" />
-												{t("保存中…")}
-											</>
-										) : (
-											<>{t("保存")}</>
-										)}
-									</button>
+							</button>
+						</>
+					)}
+				>
+					{discoverState === "loading" ? (
+						<div className="discover-status">
+							<span className="spinner" />
+							<span>{t("正在获取模型…")}</span>
+						</div>
+					) : discoverState === "error" ? (
+						<div className="discover-status">
+							<div className="inline-notice notice-error">{discoverError}</div>
+							<button className="ghost-button" onClick={() => void loadDiscoveredModels()}>
+								{t("重试")}
+							</button>
+						</div>
+					) : fetchedModels.length === 0 ? (
+						<div className="discover-status">{t("没有发现新的模型")}</div>
+					) : (
+						<>
+							<div className="discover-hint">
+								{t("共 {count} 个模型，勾选要保留的", { count: fetchedModels.length })}
+							</div>
+							<div className="discover-table">
+								<div className="discover-row discover-row-head">
+									<span className="discover-check">
+										<input
+											type="checkbox"
+											aria-label={t("全选")}
+											checked={allModelsSelected}
+											onChange={toggleAllModels}
+										/>
+									</span>
+									<span>{t("模型 ID")}</span>
+									<span>{t("模型名称")}</span>
+									<span className="discover-num">{t("上下文大小")}</span>
+									<span className="discover-num">{t("最大输出 Token")}</span>
+									<span>{t("推理强度")}</span>
+								</div>
+								<div className="discover-list">
+									{fetchedModels.map((model) => (
+										<label key={model.id} className="discover-row discover-item">
+											<span className="discover-check">
+												<input
+													type="checkbox"
+													aria-label={model.id}
+													checked={selectedModelIds.has(model.id)}
+													onChange={() => toggleModelSelection(model.id)}
+												/>
+											</span>
+											<span className="discover-item-id" data-tooltip={model.id}>
+												{model.id}
+											</span>
+											<span className="discover-item-name" data-tooltip={model.name}>
+												<span className="discover-item-name-text">{model.name || "—"}</span>
+												{model.fromUpstream ? null : (
+													<span
+														className="discover-current-tag"
+														data-tooltip={t("上游列表未返回该模型；取消勾选会在保存时移除")}
+													>
+														{t("当前")}
+													</span>
+												)}
+											</span>
+											<span className="discover-num">
+												{model.contextWindow === undefined ? "—" : model.contextWindow.toLocaleString()}
+											</span>
+											<span className="discover-num">
+												{model.maxTokens === undefined ? "—" : model.maxTokens.toLocaleString()}
+											</span>
+											<span className={model.reasoning ? "discover-yes" : "discover-no"}>
+												{model.reasoning ? t("支持") : t("不支持")}
+											</span>
+										</label>
+									))}
 								</div>
 							</div>
-						</div>,
-						document.body,
-					)
-				: null}
+						</>
+					)}
+				</Modal>
+			) : null}
 		</div>
 	);
 }

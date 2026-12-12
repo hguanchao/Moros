@@ -11,6 +11,7 @@ import { findDesktopCommand } from "./command-list.ts";
 export interface CommandHandlers {
 	readonly compact: (args: string) => void | Promise<void>;
 	readonly review: (args: string) => void | Promise<void>;
+	readonly spec: (args: string) => void | Promise<void>;
 }
 
 /**

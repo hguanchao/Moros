@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, rmdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import { clipboard, Notification, dialog, shell, type BrowserWindow } from "electron";
 
@@ -43,12 +43,14 @@ import {
 	type SettingsPatch,
 	type SettingsSnapshot,
 	type SkillSummary,
+	type SpecProgress,
 	type WorkspaceEntry,
 	type WorkspaceWatch,
 } from "@moros/core";
 import type { ModelMetadata as CatalogModelMetadata } from "@moros/core/config/model-catalog/metadata.ts";
 import type { EventRecord } from "@moros/core/events/schema.ts";
-import { resolveSandboxPath } from "@moros/core/harness/path-sandbox.ts";
+import { resolveSandboxPath, unqualifyWorkspacePath } from "@moros/core/harness/path-sandbox.ts";
+import { readTextFileAt, type ReadTextFileResult } from "@moros/core/workspace/files.ts";
 import { normalizeProjectRoot } from "@moros/core/session/project-dir.ts";
 import { VERSION } from "@moros/core/version.ts";
 import {
@@ -63,12 +65,14 @@ import {
 	type ConfigSummary,
 	type FileChangeSummary,
 	type GitBranches,
+	type GitChange,
 	type GitChangeDiff,
 	type GitWorkspaceStatus,
 	type GitCheckoutResult,
 	type LiveState,
 	type McpServerDetail,
 	type McpServerDraftInput,
+	type PickedAttachment,
 	type PreparedImage,
 	type QueueMessageEditContent,
 	type QueueMessageEditInput,
@@ -95,10 +99,11 @@ import {
 import { ProviderError } from "@moros/core/llm/retry.ts";
 import { describeUserError } from "../shared/errors.ts";
 import { classifyRunError, type RunErrorActions } from "../shared/run-error.ts";
-import { checkoutGitBranch, gitWorkspaceDiff, gitWorkspaceStatus, listGitBranches } from "./_git.ts";
+import { DesktopGitError, checkoutGitBranch, gitWorkspaceDiff, gitWorkspaceStatus, listGitBranches } from "./_git.ts";
 import {
 	DesktopWorkspaceError,
 	assertProjectDirectory,
+	assertWorkspaceRoots,
 	createProjectDirectory,
 	createTaskWorkspace,
 	validateProjectName,
@@ -199,6 +204,8 @@ export class DesktopHost {
 
 	#core: Core | undefined;
 	#projectRoot: string | undefined;
+	/** 当前工作区的全部可读写根；主根始终是 #projectRoot。 */
+	#roots: readonly string[] = [];
 	/** 最近一次读取到的界面语言偏好；供原生对话框等主进程文案使用。 */
 	#languageChoice: "auto" | "zh-CN" | "en" = "auto";
 	#current: Session | undefined;
@@ -206,6 +213,8 @@ export class DesktopHost {
 	#subscriptions = new Map<string, { readonly session: Session; readonly unsubscribe: () => void }>();
 	#createdSessionIds = new Set<string>();
 	#readOnlyIds = new Set<string>();
+	/** 「上传文件」本次运行内挑过的外部文件（归一化绝对路径）；发送时读取内联的白名单。 */
+	#pickedFiles = new Set<string>();
 	#metas: SessionMeta[] = [];
 	#catalog: ModelCatalog = { providers: [] };
 	#warnings: string[] = [];
@@ -315,8 +324,8 @@ export class DesktopHost {
 		return this.openProject(path);
 	}
 
-	async openProject(input: string): Promise<ProjectSnapshot> {
-		return this.#withWorkspace(() => this.#openProject(input));
+	async openProject(input: string, roots?: readonly string[]): Promise<ProjectSnapshot> {
+		return this.#withWorkspace(() => this.#openProject(input, roots));
 	}
 
 	/**
@@ -357,6 +366,27 @@ export class DesktopHost {
 		return { project: { root, name: basename(root) }, recentProjects: this.#recentProjects() };
 	}
 
+	/** 选择并校验本地目录，可一次多选；不登记、不创建，仅用于新建工作区的源文件夹。 */
+	async pickDirectory(): Promise<readonly string[] | null> {
+		const result = await showOpenDialog(this.#getWindow(), {
+			title: (await this.#english()) ? "Choose folders" : "选择本地文件夹",
+			properties: ["openDirectory", "multiSelections"],
+		});
+		if (result.canceled || result.filePaths.length === 0) return null;
+		return await assertWorkspaceRoots(result.filePaths, this.#taskRoot);
+	}
+
+	/** 把已有本地目录登记为工作区，不创建子目录。 */
+	async registerProject(root: string, name?: string, roots?: readonly string[]): Promise<ProjectSelection> {
+		const canonical = await assertProjectDirectory(root, this.#taskRoot);
+		const allRoots = roots === undefined ? [canonical] : await assertWorkspaceRoots(roots, this.#taskRoot, canonical);
+		await this.#rememberProject(canonical, allRoots);
+		return {
+			project: { root: canonical, name: name?.trim() || basename(canonical), roots: allRoots },
+			recentProjects: this.#recentProjects(),
+		};
+	}
+
 	/**
 	 * 准备草稿的明确执行根，不恢复或创建会话；同根保留现有运行/队列。
 	 * @param target tasks 使用内部稳定目录，project 使用经校验的明确 root。
@@ -389,9 +419,19 @@ export class DesktopHost {
 		return listGitBranches(projectRoot);
 	}
 
-	/** 只读查询已登记项目的 Git 工作区状态。 */
+	/** 只读查询工作区全部根的 Git 状态；多根时给每条变更标注所属根。 */
 	async gitWorkspaceStatus(root: string): Promise<GitWorkspaceStatus> {
-		return gitWorkspaceStatus(await this.#knownProjectRoot(root));
+		const workspace = await this.#workspaceForRoot(root);
+		const statuses = await Promise.all(workspace.roots.map((item) => gitWorkspaceStatus(item)));
+		const multi = workspace.roots.length > 1;
+		const merge = (group: keyof GitWorkspaceStatus): GitChange[] =>
+			statuses.flatMap((status, index) =>
+				status[group].map((change) => ({
+					...change,
+					...(multi ? { root: workspace.roots[index] as string } : {}),
+				})),
+			);
+		return { staged: merge("staged"), unstaged: merge("unstaged"), untracked: merge("untracked") };
 	}
 
 	/** 只读查询单个文件的 Git 工作区 Diff，与会话快照 Diff 相互独立。 */
@@ -413,22 +453,36 @@ export class DesktopHost {
 		if (this.#hasWorkInRoot(projectRoot)) {
 			throw new DesktopWorkspaceError("workspace-busy", "当前工作区正在执行任务，暂时无法切换分支");
 		}
+		const workspace = await this.#workspaceForRoot(root);
+		if (workspace.roots.length > 1) {
+			const statuses = await Promise.all(workspace.roots.map((item) => gitWorkspaceStatus(item)));
+			if (statuses.some((status) => status.staged.length + status.unstaged.length + status.untracked.length > 0)) {
+				throw new DesktopGitError("worktree-dirty", "工作区已有未提交改动，请先提交或暂存后再切换分支。");
+			}
+		}
 		return checkoutGitBranch(projectRoot, branch);
 	}
 
-	/** 分支接口只接受已登记为最近项目的目录，防止渲染层传入任意路径。 */
-	async #knownProjectRoot(input: string): Promise<string> {
+	/** 已登记工作区中包含该目录的条目；主根与附加根都允许，防止渲染层传入任意路径。 */
+	async #workspaceForRoot(input: string): Promise<{ root: string; requested: string; roots: readonly string[] }> {
 		let root: string;
 		try {
 			root = await assertWorkspaceRoot(input);
 		} catch (error) {
 			throw new DesktopWorkspaceError("invalid-project", "项目目录不可访问", { cause: error });
 		}
-		const known = this.#store
+		const project = this.#store
 			.recentProjects()
-			.some((project) => normalizeProjectRoot(project.root) === normalizeProjectRoot(root));
-		if (!known) throw new DesktopWorkspaceError("invalid-project", "项目尚未登记，请重新选择");
-		return root;
+			.find((entry) =>
+				(entry.roots ?? [entry.root]).some((item) => normalizeProjectRoot(item) === normalizeProjectRoot(root)),
+			);
+		if (project === undefined) throw new DesktopWorkspaceError("invalid-project", "项目尚未登记，请重新选择");
+		return { root: project.root, requested: root, roots: project.roots ?? [project.root] };
+	}
+
+	/** Git 接口只接受已登记工作区中的目录，并返回实际请求的那个根。 */
+	async #knownProjectRoot(input: string): Promise<string> {
+		return (await this.#workspaceForRoot(input)).requested;
 	}
 
 	/**
@@ -450,10 +504,10 @@ export class DesktopHost {
 
 	/** 在当前项目内校验相对路径后，在系统文件管理器中定位该文件。 */
 	async revealWorkspaceFile(path: string): Promise<void> {
-		const root = this.#requiredProject();
+		const roots = this.workspaceRoots();
 		let absolute: string;
 		try {
-			absolute = await resolveSandboxPath(root, path);
+			absolute = await resolveSandboxPath(roots, unqualifyWorkspacePath(roots, path));
 		} catch (error) {
 			throw new DesktopWorkspaceError("open-folder-failed", "文件路径不在当前项目内", { cause: error });
 		}
@@ -502,20 +556,16 @@ export class DesktopHost {
 	}
 
 	/**
-	 * 从最近项目列表移除；不删除目录或会话，也不允许移除当前正在使用的项目。
-	 * @param root 最近项目中的目录；允许目录已失效，以便清理陈旧记录。
-	 * @returns 更新后的最近项目列表。
-	 * @throws DesktopWorkspaceError 未登记或为当前工作区时。
+	 * 从最近工作区列表移除；不删除目录或会话，也不影响当前仍在使用的工作区。
+	 * @param root 最近工作区中的目录；允许目录已失效，以便清理陈旧记录。
+	 * @returns 更新后的最近工作区列表。
+	 * @throws DesktopWorkspaceError 未登记时。
 	 */
 	async forgetProject(root: string): Promise<readonly RecentProject[]> {
 		const matching = this.#store
 			.recentProjects()
 			.find((project) => normalizeProjectRoot(project.root) === normalizeProjectRoot(root));
-		if (matching === undefined) throw new DesktopWorkspaceError("invalid-project", "项目尚未登记");
-		const active = this.#projectRoot;
-		if (active !== undefined && normalizeProjectRoot(active) === normalizeProjectRoot(matching.root)) {
-			throw new DesktopWorkspaceError("project-active", "当前项目无法从侧栏移除");
-		}
+		if (matching === undefined) throw new DesktopWorkspaceError("invalid-project", "工作区尚未登记");
 		await this.#store.forgetProject(matching.root);
 		return this.#recentProjects();
 	}
@@ -1300,9 +1350,16 @@ export class DesktopHost {
 		return this.#current?.meta.workspaceRoot ?? this.#requiredProject();
 	}
 
+	/** 文件操作的全部沙箱根：任务会话沿用其独立任务目录，普通会话用工作区登记的全部根。 */
+	workspaceRoots(): readonly string[] {
+		return (
+			this.#current?.meta.roots ??
+			(this.#current?.meta.workspaceRoot === undefined ? this.#roots : [this.workspaceRoot()])
+		);
+	}
+
 	async workspaceList(path: string, includeHidden?: boolean): Promise<readonly WorkspaceEntry[]> {
-		const root = this.workspaceRoot();
-		return listDirectory(root, path, includeHidden === undefined ? {} : { includeHidden });
+		return listDirectory(this.workspaceRoots(), path, includeHidden === undefined ? {} : { includeHidden });
 	}
 
 	async diff(seq: number): Promise<FileChangeDiff> {
@@ -1501,8 +1558,52 @@ export class DesktopHost {
 		return core.isSessionPlan(session);
 	}
 
+	/** 开始一个 spec：只建立会话级状态并创建目录；首条产出由界面把目标作为用户消息发出。 */
+	async specStart(goal: string): Promise<{ slug: string }> {
+		const core = this.#requiredCore();
+		const session = this.#requireCurrent();
+		const result = await core.startSpec(session, goal);
+		await this.#pushViewIfCurrent(session.meta.id);
+		return result;
+	}
+
+	/** 恢复既有 spec：从磁盘推断阶段；返回的指令由界面作为下一条用户消息发出。 */
+	async specResume(name: string): Promise<{ slug: string; stage: SpecProgress; prompt: string }> {
+		const core = this.#requiredCore();
+		const session = this.#requireCurrent();
+		const result = await core.resumeSpec(session, name);
+		await this.#pushViewIfCurrent(session.meta.id);
+		return result;
+	}
+
+	/** 离开 spec 编写叠加层；已批准的文档保留在磁盘上。 */
+	async specLeave(): Promise<void> {
+		const core = this.#requiredCore();
+		const session = this.#requireCurrent();
+		core.leaveSpec(session);
+		await this.#pushViewIfCurrent(session.meta.id);
+	}
+
+	/** 批准当前计划：内核落盘为 Markdown 并退出计划模式；返回的指令由界面作为下一条用户消息发出。 */
+	async planApprove(): Promise<{ path: string; prompt: string }> {
+		const core = this.#requiredCore();
+		const session = this.#requireCurrent();
+		const result = await core.approvePlan(session);
+		await this.#pushViewIfCurrent(session.meta.id);
+		return result;
+	}
+
+	/** 批准当前阶段：内核落盘并推进；返回的指令由界面作为下一条用户消息发出。 */
+	async specApprove(): Promise<{ slug: string; nextStage: SpecProgress; prompt: string }> {
+		const core = this.#requiredCore();
+		const session = this.#requireCurrent();
+		const result = await core.approveSpecStage(session);
+		await this.#pushViewIfCurrent(session.meta.id);
+		return result;
+	}
+
 	async skills(): Promise<readonly SkillSummary[]> {
-		return this.#requiredCore().listSkills(this.#requiredProject());
+		return this.#requiredCore().listSkills(this.#requiredProject(), this.#roots);
 	}
 
 	/**
@@ -1542,9 +1643,9 @@ export class DesktopHost {
 	async trustAccept(remember: boolean): Promise<WorkspaceTrustView> {
 		const core = this.#requiredCore();
 		const root = this.#requiredProject();
-		await core.acceptWorkspaceTrust(root, remember);
+		await core.acceptWorkspaceTrust(root, remember, this.#roots);
 		try {
-			await core.prepareMcp(root);
+			await core.prepareMcp(root, this.#roots);
 		} catch (error) {
 			console.warn(`[moros] Could not start MCP servers: ${messageOf(error)}`);
 		}
@@ -1558,7 +1659,7 @@ export class DesktopHost {
 	async trustDeny(): Promise<WorkspaceTrustView> {
 		const core = this.#requiredCore();
 		const root = this.#requiredProject();
-		await core.denyWorkspaceTrust(root);
+		await core.denyWorkspaceTrust(root, this.#roots);
 		const trust = await this.#readTrust();
 		this.#push({ type: "trust", trust });
 		await this.#refreshCatalog();
@@ -1567,15 +1668,15 @@ export class DesktopHost {
 	}
 
 	mcpStatus(): readonly McpStatus[] {
-		return this.#requiredCore().mcpStatus(this.#requiredProject());
+		return this.#requiredCore().mcpStatus(this.#requiredProject(), this.#roots);
 	}
 
 	async mcpReconnect(name: string): Promise<string> {
-		return this.#requiredCore().reconnectMcp(this.#requiredProject(), name);
+		return this.#requiredCore().reconnectMcp(this.#requiredProject(), name, this.#roots);
 	}
 
 	async mcpHealth(): Promise<readonly string[]> {
-		return this.#requiredCore().healthCheckMcp(this.#requiredProject());
+		return this.#requiredCore().healthCheckMcp(this.#requiredProject(), this.#roots);
 	}
 
 	/** 当前工作区是否有回合在飞；有则拒绝改 MCP/Skills 配置，避免运行中能力面不一致。 */
@@ -1588,7 +1689,7 @@ export class DesktopHost {
 	async upsertMcpServer(name: string, draft: McpServerDraftInput): Promise<McpServerDetail> {
 		this.#assertNoPendingWork();
 		const core = this.#requiredCore();
-		const config = await core.upsertMcpServer(this.#requiredProject(), name, draft);
+		const config = await core.upsertMcpServer(this.#requiredProject(), name, draft, this.#roots);
 		await this.#refreshCatalog();
 		await this.#pushViewIfCurrent(this.#current?.meta.id);
 		// 详情只回填表单暴露的字段；高级项由 writer 编辑时原位保留。
@@ -1599,14 +1700,14 @@ export class DesktopHost {
 
 	async removeMcpServer(name: string): Promise<void> {
 		this.#assertNoPendingWork();
-		await this.#requiredCore().removeMcpServer(this.#requiredProject(), name);
+		await this.#requiredCore().removeMcpServer(this.#requiredProject(), name, this.#roots);
 		await this.#refreshCatalog();
 		await this.#pushViewIfCurrent(this.#current?.meta.id);
 	}
 
 	async reloadMcp(): Promise<void> {
 		this.#assertNoPendingWork();
-		await this.#requiredCore().reloadMcp(this.#requiredProject());
+		await this.#requiredCore().reloadMcp(this.#requiredProject(), this.#roots);
 		await this.#refreshCatalog();
 		await this.#pushViewIfCurrent(this.#current?.meta.id);
 	}
@@ -1649,8 +1750,45 @@ export class DesktopHost {
 		return this.#rememberImage(image);
 	}
 
-	async prepareImageFromUrl(url: string): Promise<PreparedImage> {
-		const image = await this.#requiredCore().prepareImageUrl(url);
+	/**
+	 * 「上传文件」：系统对话框挑任意文件。
+	 *
+	 * 图片按附件预处理；其余文件只登记路径（本次运行内有效的白名单，供发送时读取内联），
+	 * 由渲染层插入 @ 引用 chip。工作区外的读取权限只到「使用者亲自挑过」这一层。
+	 */
+	async filesPick(): Promise<PickedAttachment | null> {
+		const window = this.#getWindow();
+		const result = await showOpenDialog(window, {
+			title: (await this.#english()) ? "Add file" : "添加文件",
+			properties: ["openFile"],
+		});
+		if (result.canceled || result.filePaths.length === 0) return null;
+		const path = result.filePaths[0];
+		if (path === undefined) return null;
+		if (/\.(png|jpe?g|webp|gif)$/i.test(path)) {
+			// 对话框给的是绝对路径，工作区根只参与相对路径解析；新建任务页尚未绑定
+			// 项目时不能让图片上传被「No project is open」挡住。
+			const root = this.#current?.meta.workspaceRoot ?? this.#projectRoot ?? process.cwd();
+			const image = await this.#requiredCore().prepareImage(root, path);
+			return { kind: "image", image: this.#rememberImage(image) };
+		}
+		this.#pickedFiles.add(resolve(path));
+		return { kind: "file", path, name: basename(path) };
+	}
+
+	/** 读取本次运行内挑选过的外部文件；白名单是唯一入口，重启后自然失效。 */
+	async readPickedFile(path: string): Promise<ReadTextFileResult> {
+		if (!this.#pickedFiles.has(resolve(path))) {
+			throw new Error("File was not picked in this session; pick it again to attach it");
+		}
+		return readTextFileAt(path, path);
+	}
+
+	/** 工作区文件浏览器点击图片：沙箱校验后按附件预处理。 */
+	async prepareWorkspaceImage(path: string): Promise<PreparedImage> {
+		const roots = this.workspaceRoots();
+		const absolute = await resolveSandboxPath(roots, unqualifyWorkspacePath(roots, path));
+		const image = await this.#requiredCore().prepareImage(roots[0] ?? this.workspaceRoot(), absolute);
 		return this.#rememberImage(image);
 	}
 
@@ -1871,9 +2009,9 @@ export class DesktopHost {
 			.filter((project) => normalizeProjectRoot(project.root) !== normalizeProjectRoot(this.#taskRoot));
 	}
 
-	async #rememberProject(root: string): Promise<void> {
+	async #rememberProject(root: string, roots?: readonly string[]): Promise<void> {
 		if (normalizeProjectRoot(root) === normalizeProjectRoot(this.#taskRoot)) return;
-		await this.#store.rememberProject(root).catch((error: unknown) => {
+		await this.#store.rememberProject(root, basename(root), roots).catch((error: unknown) => {
 			console.warn(`[moros] Could not save the recent project list: ${messageOf(error)}`);
 		});
 	}
@@ -1893,28 +2031,39 @@ export class DesktopHost {
 		}
 	}
 
-	async #openProject(input: string): Promise<ProjectSnapshot> {
-		const root = await assertProjectDirectory(input, this.#taskRoot);
+	/** 解析明确目标的主根与全部可读写根；任务目标只有内部任务根。 */
+	async #resolveWorkspace(target: WorkspaceTarget): Promise<{ root: string; roots: readonly string[] }> {
+		const root = await this.#resolveTarget(target);
+		if (target.kind === "tasks") return { root, roots: [root] };
+		const roots = await assertWorkspaceRoots(target.roots ?? [target.root], this.#taskRoot, root);
+		return { root, roots };
+	}
+
+	async #openProject(input: string, roots?: readonly string[]): Promise<ProjectSnapshot> {
+		const primary = await assertProjectDirectory(input, this.#taskRoot);
+		const resolvedRoots = roots === undefined ? [primary] : await assertWorkspaceRoots(roots, this.#taskRoot, primary);
+		const root = primary;
 		const previousRoot = this.#projectRoot;
+		const previousRoots = this.#roots;
 		const previousSessionId = this.#current?.meta.id;
-		if (!(await this.#switchWorkspace(root))) return this.projectSnapshot();
+		if (!(await this.#switchWorkspace(root, resolvedRoots))) return this.projectSnapshot();
 		try {
-			await this.#rememberProject(root);
+			await this.#rememberProject(root, resolvedRoots);
 			const page = await this.#requiredCore().listSessionsPage(root, { limit: 1, includeArchived: false });
 			const latest = page.items[0];
 			if (latest !== undefined) return (await this.#activateSession(latest.id)).project;
 			return await this.projectSnapshot();
 		} catch (error) {
 			// 打开失败把视图退回原工作区与原会话；Core 与后台任务不动（不回滚也不销毁）。
-			await this.#restoreWorkspaceState(previousRoot, previousSessionId);
+			await this.#restoreWorkspaceState(previousRoot, previousRoots, previousSessionId);
 			throw error;
 		}
 	}
 
 	async #prepareWorkspace(target: WorkspaceTarget): Promise<ProjectSnapshot> {
-		const root = await this.#resolveTarget(target);
-		await this.#switchWorkspace(root);
-		await this.#rememberProject(root);
+		const { root, roots } = await this.#resolveWorkspace(target);
+		await this.#switchWorkspace(root, roots);
+		await this.#rememberProject(root, roots);
 		return this.projectSnapshot();
 	}
 
@@ -1924,11 +2073,16 @@ export class DesktopHost {
 	 * 不再销毁运行时（对齐 DSH per-session cwd / ZCode 多 app-server 的隔离模型）。
 	 * @returns 是否发生了切换（同根幂等返回 false）。
 	 */
-	async #switchWorkspace(root: string): Promise<boolean> {
+	async #switchWorkspace(root: string, roots?: readonly string[]): Promise<boolean> {
+		const nextRoots = roots ?? [root];
+		const same = (left: readonly string[], right: readonly string[]): boolean =>
+			left.length === right.length &&
+			left.every((item, index) => normalizeProjectRoot(item) === normalizeProjectRoot(right[index] ?? ""));
 		if (
 			this.#core !== undefined &&
 			this.#projectRoot !== undefined &&
-			normalizeProjectRoot(this.#projectRoot) === normalizeProjectRoot(root)
+			normalizeProjectRoot(this.#projectRoot) === normalizeProjectRoot(root) &&
+			same(this.#roots, nextRoots)
 		) {
 			return false;
 		}
@@ -1936,11 +2090,12 @@ export class DesktopHost {
 		this.#watcher = undefined;
 		const previousRoot = this.#projectRoot;
 		this.#projectRoot = root;
+		this.#roots = nextRoots;
 		this.#warnings = [];
-		// 跨根切换时清掉属于旧根的当前会话；后台运行不受影响
+		// 跨工作区切换时清掉属于旧集合的当前会话；后台运行不受影响
 		if (
 			this.#current !== undefined &&
-			normalizeProjectRoot(this.#current.meta.projectRoot) !== normalizeProjectRoot(root)
+			!same(this.#current.meta.roots ?? [this.#current.meta.workspaceRoot ?? this.#current.meta.projectRoot], nextRoots)
 		) {
 			this.#current = undefined;
 		}
@@ -1954,9 +2109,9 @@ export class DesktopHost {
 			}
 		}
 		if (this.#core === undefined) this.#settingsCore();
-		this.#startWatcher(root);
+		this.#startWatcher(nextRoots);
 		try {
-			await this.#requiredCore().prepareMcp(root);
+			await this.#requiredCore().prepareMcp(root, nextRoots);
 		} catch (error) {
 			console.warn(`[moros] Could not start MCP servers: ${messageOf(error)}`);
 		}
@@ -1971,17 +2126,18 @@ export class DesktopHost {
 		const trust = await this.#readTrust();
 		const models = await core.listModels(root).catch(() => this.#catalog);
 		this.#catalog = models;
-		const skills = await core.listSkills(root).catch(() => []);
-		const mcp = core.mcpStatus(root);
+		const skills = await core.listSkills(root, this.#roots).catch(() => []);
+		const mcp = core.mcpStatus(root, this.#roots);
 		const summary = await core.getConfigSummary(root).catch(() => undefined);
 		const config = toProjectConfigView(summary);
 		const session = current === undefined ? undefined : await this.#buildView(current);
 		const target: WorkspaceTarget =
 			normalizeProjectRoot(root) === normalizeProjectRoot(this.#taskRoot)
 				? { kind: "tasks" }
-				: { kind: "project", root };
+				: { kind: "project", root, ...(this.#roots.length > 1 ? { roots: this.#roots } : {}) };
 		return {
 			root,
+			roots: this.#roots,
 			name: basename(root),
 			target,
 			recentProjects: this.#recentProjects(),
@@ -2002,16 +2158,16 @@ export class DesktopHost {
 	}
 
 	async #createSession(input: SessionCreateInput): Promise<SessionContext> {
-		const root = await this.#resolveTarget(input.target);
+		const { root, roots } = await this.#resolveWorkspace(input.target);
 		// 任务组：每个任务分配独立文件目录；projectRoot 仍是任务组容器（配置/分组/信任边界）。
 		const workspaceRoot = input.target.kind === "tasks" ? await this.#allocateTaskWorkspace() : undefined;
-		await this.#switchWorkspace(root);
-		await this.#rememberProject(root);
+		await this.#switchWorkspace(root, roots);
+		await this.#rememberProject(root, roots);
 		const core = this.#requiredCore();
 		const previous = this.#current;
 		let session: Session;
 		try {
-			session = await core.createSession(root, workspaceRoot === undefined ? {} : { workspaceRoot });
+			session = await core.createSession(root, workspaceRoot === undefined ? { roots } : { workspaceRoot });
 		} catch (error) {
 			// 会话没建出来时任务目录里不会有文件，直接回收空目录。
 			await this.#removeEmptyTaskWorkspace(workspaceRoot);
@@ -2097,11 +2253,14 @@ export class DesktopHost {
 			throw new DesktopWorkspaceError("invalid-project", "The session workspace directory changed");
 		}
 		const previousRoot = this.#projectRoot;
+		const previousRoots = this.#roots;
 		const previousSessionId = this.#current?.meta.id;
+		const sessionRoots =
+			candidate.meta.roots ?? (candidate.meta.workspaceRoot === undefined ? [root] : [candidate.meta.workspaceRoot]);
 		let session: Session | undefined;
 		try {
-			await this.#switchWorkspace(root);
-			await this.#rememberProject(root);
+			await this.#switchWorkspace(root, sessionRoots);
+			await this.#rememberProject(root, sessionRoots);
 			const previous = this.#current;
 			session = await this.#sessionFor(candidate.meta.id);
 			await this.#acquireLease(session);
@@ -2119,19 +2278,26 @@ export class DesktopHost {
 		} catch (error) {
 			if (session !== undefined) await this.#releaseIfIdle(session.meta.id);
 			// 切根或校验失败时回到原工作区与原会话，避免主进程与渲染层状态分叉。
-			await this.#restoreWorkspaceState(previousRoot, previousSessionId);
+			await this.#restoreWorkspaceState(previousRoot, previousRoots, previousSessionId);
 			throw error;
 		}
 	}
 
 	/** 切换失败时把视图退回原工作区与原会话；二次失败只记日志，不覆盖原始错误。 */
-	async #restoreWorkspaceState(previousRoot: string | undefined, previousSessionId: string | undefined): Promise<void> {
+	async #restoreWorkspaceState(
+		previousRoot: string | undefined,
+		previousRoots: readonly string[],
+		previousSessionId: string | undefined,
+	): Promise<void> {
 		if (
 			previousRoot !== undefined &&
 			(this.#projectRoot === undefined ||
-				normalizeProjectRoot(this.#projectRoot) !== normalizeProjectRoot(previousRoot))
+				normalizeProjectRoot(this.#projectRoot) !== normalizeProjectRoot(previousRoot) ||
+				!this.#roots.every(
+					(root, index) => normalizeProjectRoot(root) === normalizeProjectRoot(previousRoots[index] ?? ""),
+				))
 		) {
-			await this.#switchWorkspace(previousRoot).catch(() => undefined);
+			await this.#switchWorkspace(previousRoot, previousRoots).catch(() => undefined);
 		}
 		const previous = previousSessionId === undefined ? undefined : this.#sessions.get(previousSessionId);
 		this.#current = previous;
@@ -2179,6 +2345,7 @@ export class DesktopHost {
 		} finally {
 			this.#core = undefined;
 			this.#projectRoot = undefined;
+			this.#roots = [];
 			this.#current = undefined;
 			this.#sessions.clear();
 			this.#createdSessionIds.clear();
@@ -2188,9 +2355,9 @@ export class DesktopHost {
 		}
 	}
 
-	#startWatcher(root: string): void {
+	#startWatcher(roots: readonly string[]): void {
 		this.#watcher?.close();
-		this.#watcher = watchWorkspace(root, (paths) => this.#push({ type: "workspace", paths }), {
+		this.#watcher = watchWorkspace(roots, (paths) => this.#push({ type: "workspace", paths }), {
 			onError: (error) => console.warn(`[moros] Workspace watcher failed: ${messageOf(error)}`),
 		});
 	}
@@ -2554,7 +2721,7 @@ export class DesktopHost {
 		const core = this.#requiredCore();
 		const root = this.#requiredProject();
 		try {
-			return await core.getWorkspaceTrust(root);
+			return await core.getWorkspaceTrust(root, this.#roots);
 		} catch (error) {
 			console.warn(`[moros] Could not read workspace trust: ${messageOf(error)}`);
 			// 读不到结论时按「需要确认」处理，宁可挡住发送也不默认信任。
@@ -2604,6 +2771,7 @@ export class DesktopHost {
 			configuredModel.length > 0
 				? { provider: configuredProvider, model: configuredModel }
 				: undefined);
+		const planSinceSeq = core.planSinceSeq(session);
 		return {
 			meta: this.#metaFor(session),
 			readOnly: this.#readOnlyIds.has(session.meta.id),
@@ -2612,6 +2780,8 @@ export class DesktopHost {
 			effort: core.getSelectedEffort(session) ?? configuredEffort,
 			approval: core.getSelectedApproval(session) ?? configuredApproval,
 			plan: core.isSessionPlan(session),
+			...(planSinceSeq === undefined ? {} : { planSinceSeq }),
+			spec: core.getActiveSpec(session) ?? null,
 			metrics,
 			live: this.#liveState(session.meta.id),
 			queued: this.#queueSnapshot(session.meta.id).length,

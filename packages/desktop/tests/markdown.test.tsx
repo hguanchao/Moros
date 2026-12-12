@@ -26,6 +26,12 @@ describe("Markdown 渲染", () => {
 		expect(container.querySelector("code")?.textContent).toContain("a**b**c");
 	});
 
+	it("代码块带语言标签和复制按钮", () => {
+		const { container } = render(<Markdown text={"```ts\nconst a = 1;\n```"} />);
+		expect(container.querySelector(".code-block-lang")?.textContent).toBe("ts");
+		expect(container.querySelector("[data-copy-code]")).not.toBeNull();
+	});
+
 	it("原始 HTML 当作文本显示", () => {
 		const { container } = render(<Markdown text="<script>alert(1)</script>" />);
 		expect(container.querySelector("script")).toBeNull();

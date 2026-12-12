@@ -35,8 +35,27 @@ describe("四个专用工具的对话区显示", () => {
 		const blocks = turns.flatMap((turn) => turn.blocks);
 
 		expect(blocks).toHaveLength(1);
-		expect(blocks[0]).toMatchObject({ kind: "plan", text: plan });
+		expect(blocks[0]).toMatchObject({ kind: "plan", text: plan, seq: 2, toolCallId: "call-2" });
 		expect(describeToolArgs("plan", { plan }, "")).toBe("提交计划");
+	});
+
+	it("提交规格：spec 调用按阶段生成 spec 块，不生成普通工具行", () => {
+		const content = "# 需求：登录重构\n\n1. 支持手机号登录";
+		const turns = buildTimelineBase([userInput(1), toolCall(2, "spec", { stage: "requirements", content })]);
+		const blocks = turns.flatMap((turn) => turn.blocks);
+
+		expect(blocks).toHaveLength(1);
+		expect(blocks[0]).toMatchObject({ kind: "spec", stage: "requirements", text: content, seq: 2 });
+		expect(describeToolArgs("spec", { stage: "requirements", content }, "")).toBe("提交需求文档");
+		expect(describeToolArgs("spec", { stage: "tasks", content }, "")).toBe("提交任务清单");
+	});
+
+	it("提交规格：阶段非法或正文为空时退回普通工具行，校验错误才有处可挂", () => {
+		const badStage = buildTimelineBase([userInput(1), toolCall(2, "spec", { stage: "unknown", content: "x" })]);
+		expect(badStage.flatMap((turn) => turn.blocks)[0]).toMatchObject({ kind: "tool", name: "spec" });
+
+		const emptyContent = buildTimelineBase([userInput(1), toolCall(2, "spec", { stage: "design", content: "" })]);
+		expect(emptyContent.flatMap((turn) => turn.blocks)[0]).toMatchObject({ kind: "tool", name: "spec" });
 	});
 
 	it("更新待办：todo 调用生成 todo 块，未收尾不落对话流（由输入框上方常驻面板负责）", () => {

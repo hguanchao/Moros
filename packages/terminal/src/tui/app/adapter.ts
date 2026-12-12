@@ -638,6 +638,12 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 	const { core, projectRoot, approvals } = state;
 	const imageSource = createImageSource(state);
 	const commands = createPluginCommands(state);
+	/** spec 命令的目标会话：当前选中的那个；缺席时抛错，由界面显示原因。 */
+	const currentSpecSession = (): Session => {
+		const session = state.sessions.get(state.currentSessionId);
+		if (!session) throw new Error("The selected session is unavailable");
+		return session;
+	};
 
 	const runTurn = async (
 		prompt: string,
@@ -937,6 +943,20 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 				if (!session) throw new Error("The selected session is unavailable");
 				core.setSessionPlan(session, enabled);
 			},
+		},
+		// spec 工作流：与计划模式同源的只读叠加层；/spec 命令与规格审批页据此工作。
+		specMode: {
+			current: () => {
+				const session = state.sessions.get(state.currentSessionId);
+				const active = session ? core.getActiveSpec(session) : undefined;
+				return active === undefined ? undefined : { slug: active.slug, stage: active.stage };
+			},
+			start: (goal) => core.startSpec(currentSpecSession(), goal),
+			resume: (name) => core.resumeSpec(currentSpecSession(), name),
+			leave: () => {
+				core.leaveSpec(currentSpecSession());
+			},
+			approve: () => core.approveSpecStage(currentSpecSession()),
 		},
 		// 技能页与 $ 补全：清单来自缓存（启动、信任变更、每轮结束刷新）。
 		skills: {

@@ -30,6 +30,7 @@ export function ChangesPage(): JSX.Element {
 	const [changes, setChanges] = useState<readonly FileChangeSummary[]>([]);
 	const [selected, setSelected] = useState<number | undefined>(undefined);
 	const [diff, setDiff] = useState<FileChangeDiff | undefined>(undefined);
+	const [diffLoading, setDiffLoading] = useState(false);
 	const [checkpoint, setCheckpoint] = useState<CheckpointView | null>(null);
 	const [stats, setStats] = useState<ChangeStats | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
@@ -97,8 +98,12 @@ export function ChangesPage(): JSX.Element {
 	useEffect(() => {
 		if (current === undefined || selected === undefined) {
 			setDiff(undefined);
+			setDiffLoading(false);
 			return;
 		}
+		// 先清掉上一个 diff，避免新路径下短暂显示旧内容。
+		setDiff(undefined);
+		setDiffLoading(true);
 		let cancelled = false;
 		void (async () => {
 			try {
@@ -109,6 +114,8 @@ export function ChangesPage(): JSX.Element {
 				}
 			} catch (loadError) {
 				if (!cancelled) setError(errorMessage(loadError));
+			} finally {
+				if (!cancelled) setDiffLoading(false);
 			}
 		})();
 		return () => {
@@ -120,7 +127,7 @@ export function ChangesPage(): JSX.Element {
 		return project === undefined ? (
 			<div className="page-empty">
 				<DiffIcon size={22} />
-				<p>{t("先打开一个项目")}</p>
+				<p>{t("先打开一个工作区")}</p>
 			</div>
 		) : (
 			<GitChangesView
@@ -154,7 +161,7 @@ export function ChangesPage(): JSX.Element {
 				actions={
 					<>
 						<div className="view-toggle">
-							<button className="is-active" disabled>
+							<button className="is-active" aria-pressed="true" onClick={() => setSource("snapshot")}>
 								{t("Moros 快照")}
 							</button>
 							<button onClick={() => setSource("git")}>{t("Git 工作区")}</button>
@@ -268,8 +275,8 @@ export function ChangesPage(): JSX.Element {
 					{stats !== undefined && stats.files > 0 ? (
 						<div className="change-summary">
 							<span className="change-summary-files">{t("{count} 个文件", { count: stats.files })}</span>
-							<span className="added">+{stats.added}</span>
-							<span className="removed">−{stats.removed}</span>
+							{stats.added > 0 ? <span className="added">+{stats.added}</span> : null}
+							{stats.removed > 0 ? <span className="removed">−{stats.removed}</span> : null}
 						</div>
 					) : null}
 					{changes.length === 0 ? <div className="side-empty">{t("当前会话还没有文件变更")}</div> : null}
@@ -287,7 +294,12 @@ export function ChangesPage(): JSX.Element {
 					))}
 				</div>
 				<div className="diff-pane">
-					{diff === undefined ? (
+					{diffLoading ? (
+						<div className="page-empty">
+							<span className="spinner" />
+							<p>{t("正在载入 Diff…")}</p>
+						</div>
+					) : diff === undefined ? (
 						<div className="page-empty">
 							<DiffIcon size={20} />
 							<p>{t("选择一条变更查看 Diff")}</p>
@@ -335,8 +347,8 @@ function DiffViewer({
 						</button>
 					</div>
 					<span className="diff-stats">
-						<span className="added">+{diff.added}</span>
-						<span className="removed">−{diff.removed}</span>
+						{diff.added > 0 ? <span className="added">+{diff.added}</span> : null}
+						{diff.removed > 0 ? <span className="removed">−{diff.removed}</span> : null}
 					</span>
 				</div>
 			</div>
@@ -398,6 +410,7 @@ function GitChangesView({
 		{ readonly group: GitChangeDiff["group"]; readonly path: string } | undefined
 	>(undefined);
 	const [diff, setDiff] = useState<GitChangeDiff | undefined>(undefined);
+	const [diffLoading, setDiffLoading] = useState(false);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
@@ -436,8 +449,11 @@ function GitChangesView({
 	useEffect(() => {
 		if (selected === undefined) {
 			setDiff(undefined);
+			setDiffLoading(false);
 			return;
 		}
+		setDiff(undefined);
+		setDiffLoading(true);
 		let cancelled = false;
 		void call(window.moros.gitWorkspaceDiff(root, selected.group, selected.path))
 			.then((next) => {
@@ -448,6 +464,9 @@ function GitChangesView({
 			})
 			.catch((loadError: unknown) => {
 				if (!cancelled) setError(errorMessage(loadError));
+			})
+			.finally(() => {
+				if (!cancelled) setDiffLoading(false);
 			});
 		return () => {
 			cancelled = true;
@@ -460,12 +479,12 @@ function GitChangesView({
 		<div className="changes-page">
 			<PageHeader
 				title={t("变更")}
-				subtitle={t("Git 来源：当前项目工作区，只读。")}
+				subtitle={t("Git 来源：当前工作区，只读。")}
 				actions={
 					<>
 						<div className="view-toggle">
 							<button onClick={onBack}>{t("Moros 快照")}</button>
-							<button className="is-active" disabled>
+							<button className="is-active" aria-pressed="true">
 								{t("Git 工作区")}
 							</button>
 						</div>
@@ -507,7 +526,12 @@ function GitChangesView({
 					)}
 				</div>
 				<div className="diff-pane">
-					{diff === undefined ? (
+					{diffLoading ? (
+						<div className="page-empty">
+							<span className="spinner" />
+							<p>{t("正在载入 Diff…")}</p>
+						</div>
+					) : diff === undefined ? (
 						<div className="page-empty">
 							<DiffIcon size={20} />
 							<p>{t("选择一条变更查看 Diff")}</p>

@@ -13,6 +13,12 @@ select:focus-visible,
 	outline-offset: 2px;
 }
 
+/* 程序性聚焦（点击、菜单打开、Esc 归还焦点）不显示焦点框；
+   Tab / 方向键主动导航时由 FocusRingHost 放行，保留键盘可达性提示。 */
+[data-no-focus-ring="true"]:focus-visible {
+	outline: none;
+}
+
 /* 标题栏与窗口控件贴着窗口边缘，外扩焦点环会被裁切，改为内嵌。 */
 .titlebar button:focus-visible,
 .caption:focus-visible,
@@ -28,4 +34,10 @@ textarea:focus-visible,
 .composer-editor:focus-visible,
 .prose :focus-visible {
 	outline: none;
+}
+
+/* 代码块复制按钮是 prose 里唯一的交互控件，保留键盘焦点环。 */
+.prose .code-copy:focus-visible {
+	outline: 2px solid var(--accent-ring);
+	outline-offset: 1px;
 }

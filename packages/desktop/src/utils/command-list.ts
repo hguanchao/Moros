@@ -14,6 +14,7 @@ export interface DesktopCommand {
 export const DESKTOP_COMMANDS: readonly DesktopCommand[] = [
 	{ name: "compact", description: "立即压缩上下文" },
 	{ name: "review", description: "审查本轮改动" },
+	{ name: "spec", description: "编写规格（需求 → 设计 → 任务），逐段确认后实现" },
 ];
 
 /** 按命令名查找（大小写不敏感）。 */

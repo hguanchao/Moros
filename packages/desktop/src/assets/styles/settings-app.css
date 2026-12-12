@@ -559,11 +559,6 @@ html.is-resizing-sidebar .settings-nav > * {
 	z-index: var(--z-popover);
 	min-width: 132px;
 	padding: 5px;
-	border: 1px solid var(--line-strong);
-	border-radius: var(--r-xl);
-	background: var(--surface-chrome);
-	box-shadow: var(--shadow);
-	animation: menu-up-in var(--duration-fast) var(--ease-out);
 }
 
 .ext-add-dropdown button {
@@ -797,10 +792,6 @@ html.is-resizing-sidebar .settings-nav > * {
 	z-index: var(--z-popover);
 	min-width: 156px;
 	padding: 5px;
-	border: 1px solid var(--line-strong);
-	border-radius: var(--r-xl);
-	background: var(--surface-chrome);
-	box-shadow: var(--shadow);
 }
 
 .archive-row-delete {

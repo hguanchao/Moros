@@ -1,0 +1,63 @@
+/* 浮层菜单统一表面与入场：新组件只需加 .menu-surface + data-menu-direction。
+   下列选择器兼容已有组件，后续不应再在各自文件里重复这些声明。 */
+.menu-surface:not(.todo-capsule-popover):not(.subagent-capsule-popover),
+.dropdown-menu,
+.prov-more-menu,
+.row-menu,
+.project-menu,
+.attach-menu,
+.attach-submenu,
+.attach-workspace-panel,
+.ext-add-dropdown,
+.archive-row-dropdown,
+.multi-select-menu {
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-xl);
+	background: var(--surface-chrome);
+	box-shadow: var(--shadow);
+	animation: menu-down-in var(--duration-fast) var(--ease-out);
+}
+
+.menu-surface[data-menu-direction="up"],
+.dropdown-menu[data-open-up="true"],
+.dropdown-inline .dropdown-menu,
+.attach-menu,
+.attach-workspace-panel,
+.ext-add-dropdown {
+	animation-name: menu-up-in;
+}
+
+.multi-select-menu {
+	animation-name: menu-pop-in;
+}
+
+/* 退场：组件在关闭中附加 .is-closing。 */
+.menu-surface.is-closing {
+	animation: menu-pop-out var(--duration-fast) var(--ease-in) both;
+	pointer-events: none;
+}
+
+.menu-surface[data-menu-direction="down"].is-closing {
+	animation-name: menu-down-out;
+}
+
+.menu-surface[data-menu-direction="up"].is-closing {
+	animation-name: menu-up-out;
+}
+
+.todo-capsule-popover.is-closing,
+.subagent-capsule-popover.is-closing {
+	animation-name: capsule-pop-out;
+}
+
+.menu-backdrop.is-closing {
+	animation: overlay-out var(--duration-fast) var(--ease-in) both;
+	pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.menu-surface.is-closing,
+	.menu-backdrop.is-closing {
+		animation: none;
+	}
+}

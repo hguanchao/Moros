@@ -3,6 +3,8 @@ import { common, createLowlight } from "lowlight";
 import { Marked } from "marked";
 import { memo, useMemo, type JSX, type MouseEvent } from "react";
 
+import { t as tr } from "../i18n/index.tsx";
+
 const lowlight = createLowlight(common);
 
 const marked = new Marked({
@@ -10,7 +12,8 @@ const marked = new Marked({
 	breaks: true,
 	renderer: {
 		code({ text, lang }) {
-			const language = typeof lang === "string" && lang.length > 0 && lowlight.registered(lang) ? lang : undefined;
+			const rawLanguage = typeof lang === "string" && lang.trim().length > 0 ? lang.trim() : undefined;
+			const language = rawLanguage !== undefined && lowlight.registered(rawLanguage) ? rawLanguage : undefined;
 			// 逐行高亮：每行包成 .code-row，供 CSS counter 显示行号；
 			// 逐行独立序列化避免高亮 span 跨越换行时被拆分破坏。
 			const rows = text.replace(/\n$/, "").split("\n");
@@ -26,7 +29,8 @@ const marked = new Marked({
 				})
 				.join("");
 			const className = language === undefined ? "hljs" : `hljs language-${escapeHtml(language)}`;
-			return `<pre><code class="${className}">${body}</code></pre>`;
+			const label = rawLanguage ?? tr("代码");
+			return `<div class="code-block"><div class="code-block-head"><span class="code-block-lang">${escapeHtml(label)}</span><button type="button" class="code-copy" data-copy-code data-copy-label="${escapeHtml(tr("复制"))}" data-copied-label="${escapeHtml(tr("已复制"))}" aria-label="${escapeHtml(tr("复制代码"))}">${escapeHtml(tr("复制"))}</button></div><pre><code class="${className}">${body}</code></pre></div>`;
 		},
 		html({ text }) {
 			// 模型输出里的原始 HTML 一律当文本；渲染层只接受 Markdown 生成的标签。
@@ -68,11 +72,11 @@ marked.use({
 					type: "intrawordStrong",
 					raw: match[0],
 					text: match[2] ?? "",
-					tokens: this.lexer.inlineTokens(match[2] ?? ""),
+					tokens: this.lexer.inlineTokens(match[2] ?? "") ?? [],
 				};
 			},
 			renderer(token) {
-				return `<strong>${this.parser.parseInline(token.tokens)}</strong>`;
+				return `<strong>${this.parser.parseInline(token.tokens ?? [])}</strong>`;
 			},
 		},
 	],
@@ -94,14 +98,42 @@ export const Markdown = memo(function Markdown({ text, className }: MarkdownProp
 		const rendered = marked.parse(text, { async: false });
 		return DOMPurify.sanitize(rendered, {
 			USE_PROFILES: { html: true },
-			// GFM 任务列表会生成禁用 checkbox；原始 HTML 已在 renderer 中转义，放行 input 不会引入用户标签。
-			ADD_ATTR: ["target", "rel", "data-tooltip", "type", "checked", "disabled"],
-			FORBID_TAGS: ["style", "iframe", "object", "embed", "form", "button"],
+			// GFM 任务列表会生成禁用 checkbox；原始 HTML 已在 renderer 中转义，放行 input/button 不会引入用户标签。
+			ADD_ATTR: [
+				"target",
+				"rel",
+				"data-tooltip",
+				"data-copy-code",
+				"data-copy-label",
+				"data-copied-label",
+				"type",
+				"checked",
+				"disabled",
+			],
+			FORBID_TAGS: ["style", "iframe", "object", "embed", "form"],
 			FORBID_ATTR: ["style", "srcset", "formaction"],
 		});
 	}, [text]);
 
 	const handleClick = (event: MouseEvent<HTMLDivElement>): void => {
+		const copyButton = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-copy-code]");
+		if (copyButton !== null) {
+			const block = copyButton.closest(".code-block");
+			const code = [...(block?.querySelectorAll("code .code-row") ?? [])]
+				.map((row) => row.textContent ?? "")
+				.join("\n");
+			if (code.length === 0) return;
+			event.preventDefault();
+			void navigator.clipboard.writeText(code).then(() => {
+				copyButton.textContent = copyButton.dataset.copiedLabel ?? copyButton.textContent;
+				copyButton.dataset.copied = "true";
+				window.setTimeout(() => {
+					copyButton.textContent = copyButton.dataset.copyLabel ?? copyButton.textContent;
+					delete copyButton.dataset.copied;
+				}, 2_000);
+			});
+			return;
+		}
 		const anchor = (event.target as HTMLElement).closest("a");
 		if (anchor === null) return;
 		const href = anchor.getAttribute("href");

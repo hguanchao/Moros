@@ -84,14 +84,23 @@ export async function scanSkills(directory: string, scope: "user" | "project"): 
 export async function listSkills(options: {
 	readonly homeDir: string;
 	readonly projectRoot?: string;
+	/** 全部工作区根；项目根始终包含在内。 */
+	readonly roots?: readonly string[];
 	readonly trusted?: boolean;
 }): Promise<SkillSummary[]> {
 	const skills: SkillSummary[] = [];
 	for (const directory of userSkillDirectories(options.homeDir)) {
 		skills.push(...(await scanSkills(directory, "user")));
 	}
-	if (options.projectRoot !== undefined && options.trusted === true) {
-		skills.push(...(await scanSkills(projectSkillsDirectory(options.projectRoot), "project")));
+	if (options.trusted === true) {
+		const seen = new Set<string>();
+		for (const root of [options.projectRoot, ...(options.roots ?? [])]) {
+			if (root === undefined) continue;
+			const key = process.platform === "win32" ? resolve(root).toLowerCase() : resolve(root);
+			if (seen.has(key)) continue;
+			seen.add(key);
+			skills.push(...(await scanSkills(projectSkillsDirectory(root), "project")));
+		}
 	}
 	return skills.sort((left, right) => left.name.localeCompare(right.name));
 }

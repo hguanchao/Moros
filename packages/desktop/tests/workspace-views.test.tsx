@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef, useEffect, useState, type JSX, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SessionMeta } from "@moros/core/session/session-manager.ts";
@@ -10,7 +10,7 @@ import { useApp, AppProvider, type Action } from "../src/store/state.tsx";
 import { ConfirmProvider } from "../src/components/ConfirmDialog.tsx";
 import { Dropdown } from "../src/components/Dropdown.tsx";
 import { Sidebar } from "../src/components/Sidebar.tsx";
-import { ConversationPanel } from "../src/components/ConversationPanel.tsx";
+import { ConversationPanel, type ConversationPanelHandle } from "../src/components/ConversationPanel.tsx";
 import { Composer } from "../src/components/Composer.tsx";
 import { ChangesPage } from "../src/views/ChangesPage.tsx";
 import { FilesPage } from "../src/views/FilesPage.tsx";
@@ -222,7 +222,175 @@ describe("运行控制", () => {
 	});
 });
 
+describe("附件与引用菜单", () => {
+	/** jsdom 不实现 Range 的布局查询；编辑器与补全定位只用到坐标，补一个零矩形即可。 */
+	function stubEditorEnvironment(): void {
+		(Range.prototype as unknown as { getBoundingClientRect: () => DOMRect }).getBoundingClientRect = () =>
+			({
+				x: 0,
+				y: 0,
+				top: 0,
+				left: 0,
+				bottom: 0,
+				right: 0,
+				width: 0,
+				height: 0,
+				toJSON: () => ({}),
+			}) as DOMRect;
+		vi.stubGlobal(
+			"ResizeObserver",
+			class {
+				observe(): void {}
+				unobserve(): void {}
+				disconnect(): void {}
+			},
+		);
+	}
+
+	function stubBridge(extra: Partial<DesktopBridge> = {}): void {
+		vi.stubGlobal("moros", {
+			workspaceList: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+			skillsList: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+			gitBranches: vi.fn().mockResolvedValue({ ok: true, value: { branches: [], current: undefined } }),
+			chatLive: vi.fn().mockResolvedValue({ ok: true, value: { sessionId: "session-1", live: false, queued: [] } }),
+			workspaceDefaults: vi.fn(),
+			modelsList: vi.fn().mockResolvedValue({ ok: true, value: { providers: [] } }),
+			sessionSelectModel: vi.fn(),
+			sessionSelectEffort: vi.fn(),
+			sessionSelectApproval: vi.fn(),
+			sessionSetPlan: vi.fn(),
+			settingsUpdate: vi.fn(),
+			...extra,
+		} as unknown as DesktopBridge);
+	}
+
+	function renderComposer(): void {
+		render(
+			<Providers actions={[{ type: "init", app: { ...app, project } }]}>
+				<Composer />
+			</Providers>,
+		);
+	}
+
+	it("添加文件 → 工作区文件：浏览目录、搜索并插入引用 chip", async () => {
+		type WorkspaceListResult = Awaited<ReturnType<DesktopBridge["workspaceList"]>>;
+		stubEditorEnvironment();
+		const workspaceList = vi.fn(async (path: string): Promise<WorkspaceListResult> => {
+			if (path === "") {
+				return {
+					ok: true,
+					value: [
+						{ name: "docs", path: "docs", kind: "directory" },
+						{ name: "README.md", path: "README.md", kind: "file" },
+					],
+				};
+			}
+			if (path === "docs") return { ok: true, value: [{ name: "guide.md", path: "docs/guide.md", kind: "file" }] };
+			return { ok: true, value: [] };
+		});
+		stubBridge({ workspaceList });
+		renderComposer();
+
+		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
+		// 旧的图片入口已移除；一级只有「添加文件」，二级是上传/工作区
+		expect(screen.queryByText("图片文件")).toBeNull();
+		expect(screen.queryByText("图片链接")).toBeNull();
+		fireEvent.click(screen.getByText("添加文件"));
+		fireEvent.click(screen.getByText("工作区文件"));
+
+		// 三级面板：搜索框 + 目录 + 文件；目录展开后出现子文件
+		expect(await screen.findByPlaceholderText("搜索当前工作区文件")).toBeTruthy();
+		await waitFor(() => expect(screen.getByText("README.md")).toBeTruthy());
+		fireEvent.click(screen.getByText("docs"));
+		await waitFor(() => expect(screen.getByText("guide.md")).toBeTruthy());
+
+		// 点击文件：菜单整体关闭，@ 引用 chip 写进输入框
+		fireEvent.click(screen.getByText("README.md"));
+		await waitFor(() => {
+			expect(document.querySelector(".composer-input .editor-chip")?.textContent).toContain("README.md");
+		});
+		// 菜单退场动画结束后再卸载。
+		await waitFor(() => expect(screen.queryByText("添加文件")).toBeNull());
+	});
+
+	it("工作区文件面板支持按关键词过滤", async () => {
+		type WorkspaceListResult = Awaited<ReturnType<DesktopBridge["workspaceList"]>>;
+		stubEditorEnvironment();
+		const workspaceList = vi.fn(async (path: string): Promise<WorkspaceListResult> =>
+			path === ""
+				? {
+						ok: true,
+						value: [
+							{ name: "docs", path: "docs", kind: "directory" },
+							{ name: "README.md", path: "README.md", kind: "file" },
+						],
+					}
+				: { ok: true, value: [{ name: "guide.md", path: "docs/guide.md", kind: "file" }] },
+		);
+		stubBridge({ workspaceList });
+		renderComposer();
+
+		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
+		fireEvent.click(screen.getByText("添加文件"));
+		fireEvent.click(screen.getByText("工作区文件"));
+		const search = await screen.findByPlaceholderText("搜索当前工作区文件");
+		await waitFor(() => expect(screen.getByText("docs")).toBeTruthy());
+
+		fireEvent.change(search, { target: { value: "guide" } });
+		await waitFor(() => {
+			expect(screen.getByText("docs/guide.md")).toBeTruthy();
+			expect(screen.queryByText("README.md")).toBeNull();
+		});
+	});
+
+	it("上传文件：外部文本文件插入 @ 引用 chip", async () => {
+		stubEditorEnvironment();
+		const filesPick = vi
+			.fn()
+			.mockResolvedValue({ ok: true, value: { kind: "file", path: "C:\\tmp\\报告.md", name: "报告.md" } });
+		stubBridge({ filesPick });
+		renderComposer();
+
+		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
+		fireEvent.click(screen.getByText("添加文件"));
+		fireEvent.click(screen.getByText("上传文件"));
+		await waitFor(() => expect(filesPick).toHaveBeenCalled());
+		await waitFor(() => {
+			expect(document.querySelector(".composer-input .editor-chip")?.textContent).toContain("报告.md");
+		});
+	});
+});
+
 describe("对话右侧审阅台", () => {
+	it("openPlanTab 新增计划页签并渲染 Markdown 预览", () => {
+		const ref = createRef<ConversationPanelHandle>();
+		render(
+			<Providers>
+				<ConversationPanel
+					ref={ref}
+					current={panelCurrent}
+					events={[]}
+					open
+					todo={undefined}
+					subagent={undefined}
+					runError={undefined}
+					onClose={() => undefined}
+				/>
+			</Providers>,
+		);
+
+		act(() => ref.current?.openPlanTab({ text: "# 计划标题\n\n1. 步骤一", path: ".moros/plans/test.md" }));
+		expect(screen.getByRole("tab", { name: "计划" })).toBeTruthy();
+		expect(screen.getByText("计划标题")).toBeTruthy();
+		expect(screen.getByText(".moros/plans/test.md")).toBeTruthy();
+
+		// 再次打开应更新同一个计划页签，不堆叠。
+		act(() => ref.current?.openPlanTab({ text: "# 新计划\n\n1. 新步骤" }));
+		expect(screen.getAllByRole("tab")).toHaveLength(2);
+		expect(screen.getByText("新计划")).toBeTruthy();
+		expect(screen.getByText("计划预览")).toBeTruthy();
+	});
+
 	it("连续新建的标签页都有独立 ID，最后一个关闭后自动收起面板", () => {
 		const onClose = vi.fn();
 		function PanelHarness(): JSX.Element {
@@ -542,9 +710,10 @@ describe("模型下拉菜单", () => {
 		expect(container.querySelectorAll(".dropdown-slider-particle")).toHaveLength(0);
 		expect(container.querySelectorAll(".dropdown-slider-burst")).toHaveLength(0);
 
-		fireEvent.pointerDown(slider);
-		expect(container.querySelector(".dropdown-slider-thumb")?.classList.contains("is-dragging")).toBe(true);
-		fireEvent.pointerUp(window);
+		// 单击不应进入拖动态：滑块直接吸附到点击档位，不会出现按下时跳到原始位置再回弹。
+		fireEvent.pointerDown(slider, { clientX: 50 });
+		expect(container.querySelector(".dropdown-slider-thumb")?.classList.contains("is-dragging")).toBe(false);
+		fireEvent.pointerUp(window, { clientX: 50 });
 		expect(container.querySelector(".dropdown-slider-thumb")?.classList.contains("is-dragging")).toBe(false);
 
 		fireEvent.change(slider, { target: { value: "2" } });

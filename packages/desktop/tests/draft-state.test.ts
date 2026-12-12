@@ -34,6 +34,7 @@ const SESSION: SessionView = {
 	effort: "off",
 	approval: "ask",
 	plan: false,
+	spec: null,
 	metrics: {
 		contextUsed: 0,
 		cacheHitRate: 0,
@@ -53,6 +54,7 @@ const TASK_META: SessionMeta = {
 };
 const PROJECT: ProjectSnapshot = {
 	...PROJECT_REF,
+	roots: [PROJECT_REF.root],
 	target: { kind: "project", root: PROJECT_REF.root },
 	recentProjects: [{ ...PROJECT_REF, lastOpenedAt: TIMESTAMP }],
 	trust: { required: false, decision: null, files: [], skillDirectories: [] },
@@ -64,6 +66,7 @@ const PROJECT: ProjectSnapshot = {
 const TASK_WORKSPACE: ProjectSnapshot = {
 	...PROJECT,
 	root: TASK_ROOT,
+	roots: [TASK_ROOT],
 	name: "Tasks",
 	target: { kind: "tasks" },
 };
@@ -128,6 +131,20 @@ describe("renderer task draft state", () => {
 		expect(next.current).toBeUndefined();
 		expect(next.project).toBe(PROJECT);
 		expect(next.ready).toBe(true);
+	});
+
+	it("init 打开没有会话的项目时，新建任务草稿自动关联该项目", () => {
+		const next = reducer(initialState, { type: "init", app: { ...APP, project: PROJECT } });
+
+		expect(next.current).toBeUndefined();
+		expect(next.draft.project).toEqual(PROJECT_REF);
+	});
+
+	it("init 打开任务工作区时不把草稿关联成普通项目", () => {
+		const next = reducer(initialState, { type: "init", app: { ...APP, project: TASK_WORKSPACE } });
+
+		expect(next.current).toBeUndefined();
+		expect(next.draft.project).toBeNull();
 	});
 
 	it("new-task 保留已输入的草稿内容与选项，不被会话值覆盖", () => {

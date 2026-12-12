@@ -1,6 +1,8 @@
 import {
 	useCallback,
 	useEffect,
+	useId,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -11,6 +13,8 @@ import {
 } from "react";
 
 import { CheckIcon, ChevronDownIcon } from "./Icons.tsx";
+import { useSettingsRowLabel } from "./settings-row-label.ts";
+import { useMenuPresence } from "../hooks/use-menu-presence.ts";
 import { useT } from "../i18n/index.tsx";
 
 /** 下拉选项，可带分组标题、图标与禁用态。 */
@@ -30,7 +34,7 @@ export interface DropdownOption {
 	readonly disabled?: boolean;
 }
 
-/** 菜单底部操作项：只执行动作、不改变当前选中值，例如“创建项目”或开关项。 */
+/** 菜单底部操作项：只执行动作、不改变当前选中值，例如“创建工作区”或开关项。 */
 export interface DropdownAction {
 	readonly label: string;
 	/** 稳定标识；渲染为 data-value，便于按项定制样式。 */
@@ -67,6 +71,7 @@ export function Dropdown({
 	menuHeader,
 	emptyState,
 	scrollableGroup,
+	menuAlign = "left",
 }: {
 	readonly value: string;
 	readonly options: readonly DropdownOption[];
@@ -91,13 +96,21 @@ export function Dropdown({
 	readonly emptyState?: ReactNode;
 	/** 指定唯一可滚动的分组名，其余分组固定显示。 */
 	readonly scrollableGroup?: string;
+	/** 菜单相对触发器的水平对齐方向；右侧工具栏用 right 对齐稳定边缘。 */
+	readonly menuAlign?: "left" | "right";
 }): JSX.Element {
 	const t = useT();
+	const rowLabelId = useSettingsRowLabel();
+	const valueId = useId();
 	const placeholderText = placeholder ?? t("请选择");
 	const [open, setOpen] = useState(false);
+	const { mounted: menuMounted, closing: menuClosing } = useMenuPresence(open && !disabled);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const menuRef = useRef<HTMLDivElement>(null);
+	const [menuPosition, setMenuPosition] = useState<CSSProperties | undefined>(undefined);
+	const [menuUp, setMenuUp] = useState(false);
+	const updatePositionRef = useRef<() => void>(() => undefined);
 	const selected = options.find((option) => option.value === value && option.disabled !== true);
 	const label = selected?.label ?? placeholderText;
 
@@ -115,11 +128,91 @@ export function Dropdown({
 
 	// 打开后把焦点移入菜单：优先当前选中项，否则第一项；关闭时由调用方决定是否归还触发器。
 	useEffect(() => {
-		if (!open) return;
+		if (!menuMounted) return;
 		const items = enabledItems();
 		const selectedItem = items.find((item) => item.getAttribute("aria-selected") === "true");
 		(selectedItem ?? items[0])?.focus();
-	}, [open]);
+	}, [menuMounted]);
+
+	// 菜单按触发器位置测量：优先沿用方向（box 向下、inline 向上），空间不足时翻转，
+	// 并水平夹在视口内、限制最大高度，避免在设置页/输入栏靠边时溢出窗口。
+	useLayoutEffect(() => {
+		if (!menuMounted || disabled) {
+			setMenuPosition(undefined);
+			return;
+		}
+		const root = rootRef.current;
+		const trigger = triggerRef.current;
+		const menu = menuRef.current;
+		if (root === null || trigger === null || menu === null) return;
+		const update = (): void => {
+			const rootRect = root.getBoundingClientRect();
+			const triggerRect = trigger.getBoundingClientRect();
+			const menuRect = menu.getBoundingClientRect();
+			// maxHeight 会把盒子压扁；scrollHeight 仍保留内容完整高度，用它做布局预算。
+			const menuHeight = Math.max(menuRect.height, menu.scrollHeight);
+			const gap = 6;
+			const edge = 8;
+			const spaceBelow = window.innerHeight - triggerRect.bottom - gap - edge;
+			const spaceAbove = triggerRect.top - gap - edge;
+			const fitsBelow = spaceBelow >= menuHeight;
+			const fitsAbove = spaceAbove >= menuHeight;
+			const preferredUp = variant === "inline";
+			const openUp = preferredUp ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove;
+			setMenuUp(openUp);
+			const available = openUp ? spaceAbove : spaceBelow;
+			// 两级菜单沿用原来的高度上限；其它下拉框仍按可用空间自适应。
+			const contentLimit =
+				scrollableGroup === undefined ? Number.POSITIVE_INFINITY : Math.min(380, window.innerHeight * 0.56);
+			const maxHeight = Math.max(140, Math.min(menuHeight, available, contentLimit));
+			const maxWidth = window.innerWidth - edge * 2;
+			const visibleHeight = Math.min(menuHeight, maxHeight);
+			const desiredLeft = menuAlign === "right" ? triggerRect.right - menuRect.width : triggerRect.left;
+			const left = Math.max(edge, Math.min(desiredLeft, window.innerWidth - menuRect.width - edge));
+			const top = openUp
+				? triggerRect.top - rootRect.top - visibleHeight - gap
+				: triggerRect.bottom - rootRect.top + gap;
+			setMenuPosition((previous) => {
+				if (
+					previous !== undefined &&
+					previous.top === top &&
+					previous.left === left - rootRect.left &&
+					previous.maxHeight === maxHeight &&
+					previous.maxWidth === maxWidth
+				) {
+					return previous;
+				}
+				return {
+					top,
+					left: left - rootRect.left,
+					right: "auto",
+					bottom: "auto",
+					maxHeight,
+					maxWidth,
+					// 模型菜单只允许内层模型分组滚动，避免菜单与内层同时滚动。
+					overflowY: scrollableGroup === undefined ? "auto" : "hidden",
+				};
+			});
+		};
+		updatePositionRef.current = update;
+		update();
+		const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
+		observer?.observe(menu);
+		window.addEventListener("resize", update);
+		window.addEventListener("scroll", update, true);
+		return () => {
+			updatePositionRef.current = () => undefined;
+			observer?.disconnect();
+			window.removeEventListener("resize", update);
+			window.removeEventListener("scroll", update, true);
+		};
+	}, [menuMounted, disabled, variant, menuAlign, scrollableGroup]);
+
+	// 菜单内容切换（如供应商列表→模型列表）后重测：菜单盒子被内联 maxHeight 限制时 ResizeObserver 不会触发。
+	// 用数量而非数组引用做依赖，避免每次渲染都触发测量。
+	useLayoutEffect(() => {
+		if (menuMounted) updatePositionRef.current();
+	}, [menuMounted, options.length, menuHeader === undefined]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -185,6 +278,9 @@ export function Dropdown({
 				className={`dropdown-trigger ${open ? "is-open" : ""}`}
 				aria-haspopup="listbox"
 				aria-expanded={open && !disabled}
+				aria-labelledby={
+					rowLabelId === undefined ? undefined : trigger === undefined ? `${rowLabelId} ${valueId}` : rowLabelId
+				}
 				disabled={disabled}
 				onClick={() => {
 					const next = !open;
@@ -197,15 +293,23 @@ export function Dropdown({
 				}}
 			>
 				{trigger ?? (
-					<span className="dropdown-label">
+					<span className="dropdown-label" id={valueId}>
 						{selected?.icon !== undefined ? <span className="dropdown-option-icon">{selected.icon}</span> : null}
 						<span>{label}</span>
 					</span>
 				)}
 				<ChevronDownIcon size={variant === "inline" ? 12 : 15} />
 			</button>
-			{open && !disabled ? (
-				<div className="dropdown-menu" role="listbox" ref={menuRef} onKeyDown={onMenuKeyDown}>
+			{menuMounted && !disabled ? (
+				<div
+					className={`dropdown-menu menu-surface ${menuClosing ? "is-closing" : ""}`}
+					role="listbox"
+					ref={menuRef}
+					data-open-up={menuUp}
+					data-menu-direction={menuUp ? "up" : "down"}
+					style={menuPosition}
+					onKeyDown={onMenuKeyDown}
+				>
 					{menuHeader === undefined ? null : <div className="dropdown-menu-header">{menuHeader}</div>}
 					{options.length === 0 && emptyState !== undefined ? emptyState : null}
 					{groups.length === 0 && actions.length === 0 ? null : (
@@ -321,7 +425,8 @@ function DropdownSlider({
 	);
 	const lastIndex = items.length - 1;
 	const [dragRatio, setDragRatio] = useState<number | null>(null);
-	const trackRectRef = useRef<DOMRect | null>(null);
+	const [pressed, setPressed] = useState(false);
+	const pointerRef = useRef<{ readonly rect: DOMRect; readonly startX: number; moved: boolean } | null>(null);
 	const lastCommittedIndex = useRef(selectedIndex);
 	const isDragging = dragRatio !== null;
 	const atMax = selectedIndex === lastIndex;
@@ -382,17 +487,27 @@ function DropdownSlider({
 	}, [selectedIndex]);
 
 	useEffect(() => {
-		if (!isDragging) return;
+		if (!pressed) return;
 		const onMove = (event: PointerEvent): void => {
-			const rect = trackRectRef.current;
-			if (rect === null || rect.width === 0) return;
-			const nextRatio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+			const pointer = pointerRef.current;
+			if (pointer === null || pointer.rect.width === 0) return;
+			// 真正移动后才进入拖动态；单击不设置 dragRatio，避免滑块先跳再回弹。
+			if (!pointer.moved && Math.abs(event.clientX - pointer.startX) < 3) return;
+			pointer.moved = true;
+			const nextRatio = Math.max(0, Math.min(1, (event.clientX - pointer.rect.left) / pointer.rect.width));
 			setDragRatio(nextRatio);
 			commitRatio(nextRatio);
 		};
-		const stop = (): void => {
+		const stop = (event: PointerEvent): void => {
+			const pointer = pointerRef.current;
+			if (pointer !== null && !pointer.moved && pointer.rect.width > 0) {
+				// 单击直接提交吸附后的档位，视觉上只移动到该档位，不经过原始指针位置。
+				const nextRatio = Math.max(0, Math.min(1, (event.clientX - pointer.rect.left) / pointer.rect.width));
+				commitRatio(nextRatio);
+			}
+			pointerRef.current = null;
+			setPressed(false);
 			setDragRatio(null);
-			trackRectRef.current = null;
 		};
 		window.addEventListener("pointermove", onMove);
 		window.addEventListener("pointerup", stop);
@@ -402,7 +517,7 @@ function DropdownSlider({
 			window.removeEventListener("pointerup", stop);
 			window.removeEventListener("pointercancel", stop);
 		};
-	}, [isDragging, commitRatio]);
+	}, [pressed, commitRatio]);
 
 	if (first === undefined) return null;
 	const current = items[selectedIndex] ?? first;
@@ -420,7 +535,7 @@ function DropdownSlider({
 				<div className="dropdown-slider-rail-wrap">
 					<div className="dropdown-slider-rail" aria-hidden="true">
 						<div
-							className="dropdown-slider-rail-fill"
+							className={`dropdown-slider-rail-fill ${isDragging ? "is-dragging" : ""}`}
 							style={{ width: `calc(8.5px + (100% - 17px) * ${positionRatio})` }}
 						>
 							{maxReached ? (
@@ -497,15 +612,19 @@ function DropdownSlider({
 						value={selectedIndex}
 						aria-label={current.label}
 						onPointerDown={(event) => {
-							const rect = event.currentTarget.getBoundingClientRect();
-							trackRectRef.current = rect;
-							const nextRatio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-							setDragRatio(nextRatio);
-							commitRatio(nextRatio);
+							// 原生 range 的点击跳转与自定义滑块会重复一次；这里完全接管指针交互。
+							event.preventDefault();
+							event.currentTarget.focus();
+							pointerRef.current = {
+								rect: event.currentTarget.getBoundingClientRect(),
+								startX: event.clientX,
+								moved: false,
+							};
+							setPressed(true);
 						}}
 						onChange={(event) => {
 							// 拖动交给 pointermove，键盘改值仍走原生 change。
-							if (isDragging) return;
+							if (isDragging || pressed) return;
 							const next = items[Number(event.target.value)];
 							// 拖动过程中保持菜单打开，才能连续看到档位和说明变化。
 							if (next !== undefined && next.disabled !== true) {

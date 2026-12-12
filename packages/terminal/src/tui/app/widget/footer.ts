@@ -6,6 +6,7 @@ import {
 	type StatusBarProps,
 } from "../../kit/index.ts";
 import type { ApprovalMode } from "../contract/config.ts";
+import type { SpecStatus } from "../options.ts";
 import { formatCompactTokens, formatDuration } from "../contract/format.ts";
 import { highlightImageMarkers } from "../image.ts";
 import { queueMore } from "../copy/index.ts";
@@ -65,6 +66,8 @@ export interface FooterInfo {
 	readonly approval?: ApprovalMode;
 	/** 是否处于 Plan 模式；为 true 时在审批徽标左侧再画一个 PLAN */
 	readonly planMode?: boolean;
+	/** 进行中的 spec；有值时在审批徽标左侧再画一个 SPEC（与 PLAN 互斥） */
+	readonly spec?: SpecStatus;
 }
 
 /** 运行时状态：加载符号、状态文字、阶段计时、总计时与本轮 token 已用。 */
@@ -316,15 +319,16 @@ function infoLine(width: number, info: FooterInfo | undefined): string {
 
 	const badges: { readonly text: string; readonly color: string }[] = [];
 	if (info.planMode === true) badges.push({ text: "PLAN", color: PLAN_BADGE_COLOR });
+	if (info.spec !== undefined) badges.push({ text: "SPEC", color: PLAN_BADGE_COLOR });
 	if (info.approval !== undefined) {
 		badges.push({ text: info.approval.toUpperCase(), color: APPROVAL_BADGE_COLORS[info.approval] });
 	}
 
-	// 窄屏先舍审批徽标，再舍 PLAN；两个都放不下时整段让位给正文
+	// 窄屏先舍审批徽标，再舍 PLAN/SPEC；两个都放不下时整段让位给正文
 	let shown = badges;
 	let badgeWidth = badgesWidth(shown);
 	if (badgeWidth > 0 && width - INFO_RIGHT_MARGIN - badgeWidth < 1 && shown.length > 1) {
-		shown = shown.filter((badge) => badge.text === "PLAN");
+		shown = shown.filter((badge) => badge.text === "PLAN" || badge.text === "SPEC");
 		badgeWidth = badgesWidth(shown);
 	}
 	const showBadges = shown.length > 0 && width - INFO_RIGHT_MARGIN - badgeWidth >= 1;

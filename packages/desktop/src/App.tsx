@@ -11,6 +11,7 @@ import { Sidebar } from "./components/Sidebar.tsx";
 import { SidebarResizeHandle } from "./components/SidebarResizeHandle.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { TooltipHost } from "./components/Tooltip.tsx";
+import { FocusRingHost } from "./components/FocusRingHost.tsx";
 import { resetLiveText, routeLivePush } from "./store/live.ts";
 import { useApp } from "./store/state.tsx";
 import { t as tr } from "./i18n/index.tsx";
@@ -179,8 +180,8 @@ export function App(): JSX.Element {
 				event.preventDefault();
 				if (!state.ready) return;
 				void actions.openProjectDialog().catch((error: unknown) => {
-					console.error(`[moros] 打开项目失败：${errorMessage(error)}`);
-					dispatch({ type: "error", message: tr("打开项目失败：{message}", { message: errorMessage(error) }) });
+					console.error(`[moros] 打开工作区失败：${errorMessage(error)}`);
+					dispatch({ type: "error", message: tr("打开工作区失败：{message}", { message: errorMessage(error) }) });
 				});
 				return;
 			}
@@ -220,6 +221,7 @@ export function App(): JSX.Element {
 				</div>
 			)}
 			<TooltipHost />
+			<FocusRingHost />
 		</div>
 	);
 }

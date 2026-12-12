@@ -14,6 +14,7 @@ import {
 	takeToolForFailure,
 	type TranscriptLine,
 	type TranscriptPlan,
+	type TranscriptSpec,
 	type TranscriptTurn,
 } from "./index.ts";
 
@@ -97,6 +98,14 @@ export function buildTranscriptHistory(messages: readonly LlmMessage[], workspac
 							continue;
 						}
 					}
+					// 规格提交与计划同构：卡片从工具参数重建，完整正文留给审批页
+					if (call.name === "spec") {
+						const card = specCardFromArgs(call.arguments);
+						if (card !== undefined) {
+							currentTurn().response.push(card);
+							continue;
+						}
+					}
 					// 同一条 assistant 消息里的多个子代理调用回填为同一个组,与实时归组一致；
 					// Core 的委派工具叫 task
 					if (call.name === "task") {
@@ -153,6 +162,14 @@ export function buildTranscriptHistory(messages: readonly LlmMessage[], workspac
 function planTextFromArgs(args: Record<string, unknown>): string | undefined {
 	const text = args["plan"];
 	return typeof text === "string" && text.trim().length > 0 ? text : undefined;
+}
+
+/** spec 的参数是阶段与正文；阶段非法或正文为空时不产生卡片。 */
+function specCardFromArgs(args: Record<string, unknown>): TranscriptSpec | undefined {
+	const stage = args["stage"];
+	const text = args["content"];
+	if (stage !== "requirements" && stage !== "design" && stage !== "tasks") return undefined;
+	return typeof text === "string" && text.trim().length > 0 ? { kind: "spec", stage, text } : undefined;
 }
 
 /** 派发参数里的任务描述;形状不对就给一句占位,清单行总得有字。 */

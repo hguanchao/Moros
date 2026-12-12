@@ -75,6 +75,7 @@ import {
 	ThumbsUp,
 	Trash2,
 	Quote,
+	Upload,
 	UserCog,
 	Video,
 	X,
@@ -112,6 +113,7 @@ export const ChevronDownIcon = wrap(ChevronDown);
 export const SparklesIcon = wrap(Sparkles);
 export const LightbulbIcon = wrap(Lightbulb);
 export const TerminalIcon = wrap(Terminal);
+export const UploadIcon = wrap(Upload);
 export const BranchIcon = wrap(GitBranch);
 export const DownloadIcon = wrap(Download);
 export const PauseIcon = wrap(Pause);

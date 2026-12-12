@@ -111,6 +111,8 @@ export function createState(options: TuiOptions): TuiState {
 		planReview: undefined,
 		latestPlan: options.historyPlan,
 		pendingPlan: undefined,
+		specReview: undefined,
+		pendingSpec: undefined,
 		restoringCheckpoint: false,
 		mcpCursor: 0,
 		mcpStatus: undefined,

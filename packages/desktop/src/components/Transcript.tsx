@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import type { EventRecord, UserInputImage } from "@moros/core/events/schema.ts";
-import type { LiveState } from "../shared/contract.ts";
+import type { SpecStage } from "@moros/core/specs.ts";
+import type { LiveState, PlanPreviewInput } from "../shared/contract.ts";
 import { call } from "../api/api.ts";
 import type { HistoricalUserMessage } from "../utils/user-message-edit.ts";
 import { displayPath, firstLine, formatDuration } from "../utils/format.ts";
@@ -26,6 +27,8 @@ import {
 import {
 	BrainIcon,
 	CheckIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
 	CircleAlertIcon,
 	CircleCheckIcon,
 	CircleQuestionIcon,
@@ -48,12 +51,13 @@ import { EmptyBrand } from "./EmptyBrand.tsx";
 import { Collapse, DisclosureChevron } from "./Collapse.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { parseUserPrompt, userPromptText } from "../utils/user-prompt.ts";
+import { isPlanImplementationPrompt, planDocumentParts } from "../utils/plan.ts";
 import { ChipBadge } from "./editor/ChipNode.tsx";
 import { MessageActions } from "./MessageActions.tsx";
 import { TodoCard } from "./TodoCard.tsx";
 import { SubagentGroupView } from "./SubagentGroupView.tsx";
 import { TurnChangesCard } from "./TurnChangesCard.tsx";
-import type { InlineNotice, RunError, SubagentProgressView } from "../store/state.tsx";
+import type { InlineNotice, SubagentProgressView } from "../store/state.tsx";
 import { runErrorHeadline } from "../shared/run-error.ts";
 import { t as tr, useI18n, type Translate } from "../i18n/index.tsx";
 
@@ -110,6 +114,20 @@ export interface DividerBlock {
 export interface PlanBlock {
 	readonly kind: "plan";
 	readonly text: string;
+	/** tool.call 事件 seq；用于定位当前待批准计划。 */
+	readonly seq: number;
+	readonly toolCallId: string;
+	/** 批准后落盘的文档相对路径；未批准时缺省。 */
+	readonly approvedPath?: string;
+}
+
+/** 规格阶段文档卡（来自 spec 工具调用）；与计划卡同构，阶段标注在标题里。 */
+export interface SpecBlock {
+	readonly kind: "spec";
+	readonly stage: SpecStage;
+	readonly text: string;
+	/** tool.call 事件 seq；用于定位「当前阶段最后一份提交」。 */
+	readonly seq: number;
 }
 
 /** 任务列表卡（来自 todo 工具调用）。 */
@@ -128,8 +146,28 @@ export interface FileBlock {
 	readonly seq: number;
 }
 
+/** 结构化提问的事件载荷；问题与答案都直接取 Core 事件，前端不另造字段。 */
+type QuestionAskedPayload = Extract<EventRecord, { type: "question.asked" }>["payload"];
+type QuestionAnswers = Extract<EventRecord, { type: "question.answered" }>["payload"]["answers"];
+
+/** 已回答的提问卡：留在对话流里，逐题回看候选答案与用户选择。 */
+export interface QuestionBlock {
+	readonly kind: "question";
+	readonly asked: QuestionAskedPayload;
+	readonly answers: QuestionAnswers;
+}
+
 export type Block =
-	AssistantBlock | LiveBlock | ToolBlock | NoticeBlock | DividerBlock | PlanBlock | TodoBlock | FileBlock;
+	| AssistantBlock
+	| LiveBlock
+	| ToolBlock
+	| NoticeBlock
+	| DividerBlock
+	| PlanBlock
+	| SpecBlock
+	| TodoBlock
+	| FileBlock
+	| QuestionBlock;
 
 export interface TurnView {
 	readonly key: string;
@@ -213,7 +251,11 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 	let current: MutableTurn | undefined;
 	const tools = new Map<string, ToolBlock>();
 	const planCalls = new Set<string>();
+	const specCalls = new Set<string>();
 	const todoCalls = new Set<string>();
+	/** ask_user 的提问载荷按提问 id 暂存；回答事件到达后把工具行换成回答卡。 */
+	const questionAsked = new Map<string, QuestionAskedPayload>();
+	const answeredQuestions = new Set<string>();
 	/** 运行中切换模型时，分隔线延后到下一轮开头显示；连续切换只保留最后一条。 */
 	let pendingModelDivider: DividerBlock | undefined;
 
@@ -235,7 +277,7 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 		if (last?.kind === "divider") turn.blocks[turn.blocks.length - 1] = divider;
 		else turn.blocks.push(divider);
 	};
-	const replaceBlock = (oldBlock: ToolBlock, next: ToolBlock): void => {
+	const replaceBlock = (oldBlock: ToolBlock, next: Block): void => {
 		for (const turn of turns) {
 			const blockIndex = turn.blocks.findIndex((block) => block === oldBlock);
 			if (blockIndex === -1) continue;
@@ -266,6 +308,8 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 				}
 				turns.push(current);
 				tools.clear();
+				questionAsked.clear();
+				answeredQuestions.clear();
 				break;
 			}
 			case "llm.response": {
@@ -291,7 +335,19 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 				const plan = stringField(args, "plan");
 				if (event.payload.tool === "plan" && plan !== undefined) {
 					planCalls.add(event.payload.toolCallId);
-					ensureCurrent().blocks.push({ kind: "plan", text: plan });
+					ensureCurrent().blocks.push({
+						kind: "plan",
+						text: plan,
+						seq: event.seq,
+						toolCallId: event.payload.toolCallId,
+					});
+					break;
+				}
+				const stage = stringField(args, "stage");
+				const specText = stringField(args, "content");
+				if (event.payload.tool === "spec" && isSpecStage(stage) && specText !== undefined) {
+					specCalls.add(event.payload.toolCallId);
+					ensureCurrent().blocks.push({ kind: "spec", stage, text: specText, seq: event.seq });
 					break;
 				}
 				if (event.payload.tool === "todo" && args !== undefined) {
@@ -319,7 +375,13 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 				break;
 			}
 			case "tool.result": {
-				if (planCalls.has(event.payload.toolCallId) || todoCalls.has(event.payload.toolCallId)) break;
+				if (
+					answeredQuestions.has(event.payload.toolCallId) ||
+					planCalls.has(event.payload.toolCallId) ||
+					specCalls.has(event.payload.toolCallId) ||
+					todoCalls.has(event.payload.toolCallId)
+				)
+					break;
 				const existing = tools.get(event.payload.toolCallId);
 				if (existing !== undefined) {
 					const next: ToolBlock = {
@@ -343,6 +405,36 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 					tools.set(block.callId, block);
 					ensureCurrent().blocks.push(block);
 				}
+				break;
+			}
+			case "question.asked": {
+				questionAsked.set(event.payload.id, event.payload);
+				break;
+			}
+			case "plan.approved": {
+				for (const turn of turns) {
+					const index = turn.blocks.findIndex(
+						(block) => block.kind === "plan" && block.toolCallId === event.payload.toolCallId,
+					);
+					if (index === -1) continue;
+					const block = turn.blocks[index];
+					if (block !== undefined && block.kind === "plan") {
+						turn.blocks[index] = { ...block, approvedPath: event.payload.path };
+					}
+					break;
+				}
+				break;
+			}
+			case "question.answered": {
+				// 跳过/超时仍保留工具行（与现状一致）；只有真实回答才换成对话流里的回答卡。
+				if (event.payload.outcome !== "answered") break;
+				const asked = questionAsked.get(event.payload.id);
+				if (asked === undefined) break;
+				const existing = tools.get(asked.toolCallId);
+				if (existing === undefined) break;
+				answeredQuestions.add(asked.toolCallId);
+				tools.delete(asked.toolCallId);
+				replaceBlock(existing, { kind: "question", asked, answers: event.payload.answers });
 				break;
 			}
 			case "subagent.started": {
@@ -634,6 +726,8 @@ export interface WorkStepsConfig {
 	readonly detailLevel: WorkStepDetail;
 	readonly collapseTiming: CollapseTiming;
 	readonly collapsedReplies: CollapsedReplies;
+	/** 关闭后不显示本轮文件改动卡；工具行里的文件事件仍保留。 */
+	readonly codeWorkspace?: boolean;
 }
 
 export interface TranscriptProps {
@@ -641,6 +735,12 @@ export interface TranscriptProps {
 	/** 当前会话 id，用于按需读取历史图片附件。 */
 	readonly sessionId?: string;
 	readonly planning: boolean;
+	/** 当前待批准计划的 seq：它在输入框位置显示，不在对话流重复渲染。 */
+	readonly activePlanSeq?: number | undefined;
+	/** 进行中 spec 的当前阶段；没有 spec 时为 undefined。 */
+	readonly specStage?: SpecStage | undefined;
+	/** 当前阶段最后一份提交的 seq；只有它显示批准/修改按钮。 */
+	readonly specSeq?: number | undefined;
 	readonly running: boolean;
 	/** 当前会话是否有待处理的审批卡：运行状态行据此显示「等待批准」而不是「正在调用工具」。 */
 	readonly approvalPending?: boolean;
@@ -649,20 +749,21 @@ export interface TranscriptProps {
 	/** 每条消息的当前反馈（按 llm.response 的 seq 索引）。 */
 	readonly feedbacks?: Readonly<Record<number, FeedbackRating>>;
 	readonly onFeedback?: (seq: number, rating: "up" | "down" | "none") => void;
-	/** 当前项目根，用于拼接文件完整路径的悬停提示。 */
+	/** 当前工作区根，用于拼接文件完整路径的悬停提示。 */
 	readonly projectRoot?: string;
-	readonly onApprovePlan: (plan: string) => void;
-	readonly onRevisePlan: () => void;
+	/** 点击计划卡 / 计划记录的虚线框：在右侧面板打开 Markdown 预览。 */
+	readonly onOpenPlan?: (input: PlanPreviewInput) => void;
+	/** 批准当前规格阶段：内核落盘并推进，指令由宿主作为下一条用户消息发出。 */
+	readonly onApproveSpec: () => void;
+	readonly onReviseSpec: () => void;
 	/** 将历史输入回填到底部 Composer。 */
 	readonly onEditUserMessage?: ((input: HistoricalUserMessage) => void) | undefined;
 	/** 当前是否允许编辑历史输入（会话空闲且无排队消息）；false 时不显示编辑入口。 */
 	readonly canEditUserMessage?: boolean;
-	/** 会话级提示（警告/无按钮错误），与消息条同源，在对话流末尾留一行摘要。 */
+	/** 会话级提示（过程性警告），与消息条同源：只在这里留档，错误走输入框上方的消息条。 */
 	readonly notices?: readonly InlineNotice[];
-	/** 运行错误条；仅非 LLM 来源在流内补摘要（LLM 失败已有 error 事件摘要）。 */
-	readonly runError?: RunError | undefined;
 	/** 被停止回合的「继续」入口：由宿主恢复上下文重发请求，不追加新输入。 */
-	readonly onRetry?: () => void;
+	readonly onRetry?: (() => void) | undefined;
 }
 
 /** 工作步骤设置的默认值，与 core 的 ConfigSchema.ui 默认值一致。 */
@@ -670,6 +771,7 @@ const DEFAULT_WORK_STEPS: WorkStepsConfig = {
 	detailLevel: "standard",
 	collapseTiming: "afterAnswer",
 	collapsedReplies: "all",
+	codeWorkspace: true,
 };
 
 interface TurnProps {
@@ -677,20 +779,27 @@ interface TurnProps {
 	readonly sessionId: string | undefined;
 	/** 是否最后一个且会话运行中：过程平铺、状态行只在这一轮显示。 */
 	readonly active: boolean;
-	/** 是否最后一个回合：中止分隔线的「继续」入口只在最后一轮有效。 */
+	/** 当前是否最后一个回合：中止分隔线的「继续」入口只在最后一轮有效。 */
 	readonly last: boolean;
 	readonly running: boolean;
 	readonly planning: boolean;
+	/** 当前待批准计划的 seq；它在输入框位置显示，不在对话流重复渲染。 */
+	readonly activePlanSeq: number | undefined;
+	/** 进行中 spec 的当前阶段；没有 spec 时为 undefined。 */
+	readonly specStage: SpecStage | undefined;
+	/** 当前阶段最后一份提交的 seq；只有它显示批准/修改按钮。 */
+	readonly specSeq: number | undefined;
 	readonly approvalPending: boolean;
 	readonly workSteps: WorkStepsConfig;
 	readonly feedbacks: Readonly<Record<number, FeedbackRating>>;
 	readonly projectRoot: string | undefined;
 	readonly onFeedback: ((seq: number, rating: "up" | "down" | "none") => void) | undefined;
-	readonly onApprovePlan: (plan: string) => void;
-	readonly onRevisePlan: () => void;
+	readonly onOpenPlan: ((input: PlanPreviewInput) => void) | undefined;
+	readonly onApproveSpec: () => void;
+	readonly onReviseSpec: () => void;
 	readonly onEditUserMessage: ((input: HistoricalUserMessage) => void) | undefined;
 	readonly canEditUserMessage: boolean;
-	readonly onRetry?: () => void;
+	readonly onRetry?: (() => void) | undefined;
 }
 
 /**
@@ -707,13 +816,17 @@ const Turn = memo(function Turn({
 	last,
 	running,
 	planning,
+	activePlanSeq,
+	specStage,
+	specSeq,
 	approvalPending,
 	workSteps,
 	feedbacks,
 	projectRoot,
 	onFeedback,
-	onApprovePlan,
-	onRevisePlan,
+	onOpenPlan,
+	onApproveSpec,
+	onReviseSpec,
 	onEditUserMessage,
 	canEditUserMessage,
 	onRetry,
@@ -730,6 +843,9 @@ const Turn = memo(function Turn({
 					{...(turn.durationMs === undefined ? {} : { durationMs: turn.durationMs })}
 					{...(turn.startedTs === undefined ? {} : { startedTs: turn.startedTs })}
 					planning={planning}
+					activePlanSeq={activePlanSeq}
+					specStage={specStage}
+					specSeq={specSeq}
 					running={running}
 					workSteps={workSteps}
 					feedbacks={feedbacks}
@@ -741,8 +857,9 @@ const Turn = memo(function Turn({
 					onRetry={onRetry}
 					compacting={turn.compacting === true}
 					approvalPending={approvalPending}
-					onApprovePlan={onApprovePlan}
-					onRevisePlan={onRevisePlan}
+					{...(onOpenPlan === undefined ? {} : { onOpenPlan })}
+					onApproveSpec={onApproveSpec}
+					onReviseSpec={onReviseSpec}
 				/>
 			</div>
 		</div>
@@ -753,25 +870,24 @@ export function Transcript({
 	turns,
 	sessionId,
 	planning,
+	activePlanSeq,
+	specStage,
+	specSeq,
 	running,
 	approvalPending = false,
 	workSteps = DEFAULT_WORK_STEPS,
 	feedbacks = {},
 	onFeedback,
 	projectRoot,
-	onApprovePlan,
-	onRevisePlan,
+	onOpenPlan,
+	onApproveSpec,
+	onReviseSpec,
 	onEditUserMessage,
 	canEditUserMessage = true,
 	notices = [],
-	runError,
 	onRetry,
 }: TranscriptProps): JSX.Element {
-	// 消息条的提示在对话流末尾也留一行：消息条会随会话切换/重启消失，流程里保留摘要。
-	const flowNotices: readonly InlineNotice[] = [
-		...notices,
-		...(runError === undefined || runError.source !== "run" ? [] : [{ tone: "error" as const, text: runError.text }]),
-	];
+	// 显示分区：对话流末尾只留过程性警告；操作错误与运行错误在输入框上方的消息条里处理。
 	if (turns.length === 0) {
 		return (
 			<div className="chat-empty">
@@ -796,23 +912,27 @@ export function Transcript({
 							last={index === turns.length - 1}
 							running={running}
 							planning={planning}
+							activePlanSeq={activePlanSeq}
+							specStage={specStage}
+							specSeq={specSeq}
 							// 审批状态只影响活跃回合的运行状态行；否则审批卡出现会让所有历史回合重渲染。
 							approvalPending={active && approvalPending}
 							workSteps={workSteps}
 							feedbacks={feedbacks}
 							projectRoot={projectRoot}
 							onFeedback={onFeedback}
-							onApprovePlan={onApprovePlan}
-							onRevisePlan={onRevisePlan}
+							onOpenPlan={onOpenPlan}
+							onApproveSpec={onApproveSpec}
+							onReviseSpec={onReviseSpec}
 							onEditUserMessage={onEditUserMessage}
 							canEditUserMessage={canEditUserMessage}
 							onRetry={onRetry}
 						/>
 					);
 				})}
-				{flowNotices.length === 0 ? null : (
+				{notices.length === 0 ? null : (
 					<div className="chat-notices">
-						{flowNotices.map((notice, index) => (
+						{notices.map((notice, index) => (
 							<div className={`inline-notice notice-${notice.tone}`} key={`chat-notice-${index}`}>
 								{notice.tone === "error" ? <CircleAlertIcon size={13} /> : <ClockIcon size={13} />}
 								<span>{notice.text}</span>
@@ -831,6 +951,7 @@ function BlockList({
 	durationMs,
 	startedTs,
 	planning,
+	activePlanSeq,
 	running,
 	workSteps,
 	feedbacks,
@@ -842,13 +963,19 @@ function BlockList({
 	onRetry,
 	compacting = false,
 	approvalPending = false,
-	onApprovePlan,
-	onRevisePlan,
+	onOpenPlan,
+	specStage,
+	specSeq,
+	onApproveSpec,
+	onReviseSpec,
 }: {
 	readonly blocks: readonly Block[];
 	readonly durationMs?: number;
 	readonly startedTs?: string;
 	readonly planning: boolean;
+	readonly activePlanSeq: number | undefined;
+	readonly specStage: SpecStage | undefined;
+	readonly specSeq: number | undefined;
 	readonly running: boolean;
 	readonly workSteps: WorkStepsConfig;
 	readonly feedbacks: Readonly<Record<number, FeedbackRating>>;
@@ -861,13 +988,14 @@ function BlockList({
 	/** 是否最后一个回合：中止分隔线的「继续」入口只在最后一轮有效。 */
 	readonly last?: boolean;
 	/** 被停止回合的「继续」入口：由宿主恢复上下文重发请求。 */
-	readonly onRetry?: () => void;
+	readonly onRetry?: (() => void) | undefined;
 	/** 本回合处于上下文压缩阶段。 */
 	readonly compacting?: boolean;
 	/** 当前会话有待处理的审批卡。 */
 	readonly approvalPending?: boolean;
-	readonly onApprovePlan: (plan: string) => void;
-	readonly onRevisePlan: () => void;
+	readonly onOpenPlan?: (input: PlanPreviewInput) => void;
+	readonly onApproveSpec: () => void;
+	readonly onReviseSpec: () => void;
 }): JSX.Element {
 	const rendered: JSX.Element[] = [];
 	/** 最终答案之前的过程（含中间正文、推理、工具、文件）压进摘要。 */
@@ -950,20 +1078,20 @@ function BlockList({
 		trail.push(element);
 	};
 
-	/** 最终答案下方的操作栏；正文为空白或已中止的部分回答不渲染。 */
+	/** 最终答案下方的操作栏；中止的部分回答仍保留复制，只隐藏反馈。 */
 	const renderAnswerActions = (
 		text: string,
 		seq: number | undefined,
 		ts: string | undefined,
 		stopped: boolean,
 	): JSX.Element | null => {
-		if (stopped || text.trim().length === 0) return null;
+		if (text.trim().length === 0) return null;
 		return (
 			<MessageActions
 				text={text}
 				{...(ts === undefined ? {} : { timestamp: ts })}
 				{...(seq === undefined ? {} : { rating: feedbacks[seq] })}
-				canFeedback={seq !== undefined}
+				canFeedback={!stopped && seq !== undefined}
 				onFeedback={
 					onFeedback === undefined || seq === undefined ? () => undefined : (rating) => onFeedback(seq, rating)
 				}
@@ -981,9 +1109,12 @@ function BlockList({
 		ts: string | undefined,
 		stopped: boolean,
 	): JSX.Element | null => {
-		const turnFiles = blocks
-			.filter((block): block is FileBlock => block.kind === "file")
-			.map((block) => ({ path: block.path, op: block.op, seq: block.seq }));
+		const turnFiles =
+			workSteps.codeWorkspace === false
+				? []
+				: blocks
+						.filter((block): block is FileBlock => block.kind === "file")
+						.map((block) => ({ path: block.path, op: block.op, seq: block.seq }));
 		const actions = renderAnswerActions(text, seq, ts, stopped);
 		if (turnFiles.length === 0 && actions === null) return null;
 		return (
@@ -1088,18 +1219,37 @@ function BlockList({
 				);
 				break;
 			case "plan":
-				// 计划卡片需要用户批准，属于交互内容，不折叠进过程摘要
+				// 当前待批准计划在输入框位置；对话流里只留只读记录。
+				if (planning && block.seq === activePlanSeq) break;
 				flushTools();
 				rendered.push(
-					<PlanCard
+					<PlanRecord
 						key={`plan-${key++}`}
 						plan={block.text}
-						planning={planning}
-						running={running}
-						onApprove={onApprovePlan}
-						onRevise={onRevisePlan}
+						{...(block.approvedPath === undefined ? {} : { approvedPath: block.approvedPath })}
+						{...(onOpenPlan === undefined ? {} : { onOpenPlan })}
 					/>,
 				);
+				break;
+			case "spec":
+				// 规格卡同样需要批准；只有当前阶段的最后一份提交带按钮
+				flushTools();
+				rendered.push(
+					<SpecCard
+						key={`spec-${key++}`}
+						stage={block.stage}
+						text={block.text}
+						actionable={specStage === block.stage && block.seq === specSeq}
+						running={running}
+						onApprove={onApproveSpec}
+						onRevise={onReviseSpec}
+					/>,
+				);
+				break;
+			case "question":
+				// 已回答的提问卡属于对话内容，始终展开、不折叠进过程摘要。
+				flushTools();
+				rendered.push(<QuestionAnswerCard key={`question-${key++}`} block={block} />);
 				break;
 			case "todo":
 				// 已收尾任务卡进「已工作」过程摘要；未收尾列表由底部 TodoPanel 常驻展示，避免重复。
@@ -1400,55 +1550,113 @@ function ToolRow({
 	);
 }
 
-function PlanCard({
+function PlanRecord({
 	plan,
-	planning,
+	approvedPath,
+	onOpenPlan,
+}: {
+	readonly plan: string;
+	readonly approvedPath?: string;
+	readonly onOpenPlan?: (input: PlanPreviewInput) => void;
+}): JSX.Element {
+	const { heading, body } = planDocumentParts(plan);
+	const open =
+		onOpenPlan === undefined
+			? undefined
+			: () => onOpenPlan({ text: plan, ...(approvedPath === undefined ? {} : { path: approvedPath }) });
+	return (
+		<div className="decision-card plan-card plan-record">
+			<div className="card-head">
+				<div className="card-title">{heading.length > 0 ? heading : tr("实施计划")}</div>
+				<span className={`plan-status ${approvedPath === undefined ? "" : "is-approved"}`}>
+					{approvedPath === undefined ? tr("计划") : tr("已批准")}
+				</span>
+			</div>
+			<div className="card-body">
+				<div
+					className="plan-steps is-preview"
+					{...(open === undefined ? {} : { role: "button", tabIndex: 0 })}
+					onClick={open}
+					onKeyDown={
+						open === undefined
+							? undefined
+							: (event) => {
+									if (event.key !== "Enter" && event.key !== " ") return;
+									event.preventDefault();
+									open();
+								}
+					}
+				>
+					<Markdown text={body.trim()} />
+				</div>
+			</div>
+		</div>
+	);
+}
+
+/**
+ * 规格卡：与计划卡同构，标题带阶段标注；requirements/design 批准后继续下一段，
+ * tasks 批准即进入实现。只有当前阶段最后一份提交（actionable）显示批准/修改按钮。
+ */
+function SpecCard({
+	stage,
+	text,
+	actionable,
 	running,
 	onApprove,
 	onRevise,
 }: {
-	readonly plan: string;
-	readonly planning: boolean;
+	readonly stage: SpecStage;
+	readonly text: string;
+	readonly actionable: boolean;
 	readonly running: boolean;
-	readonly onApprove: (plan: string) => void;
+	readonly onApprove: () => void;
 	readonly onRevise: () => void;
 }): JSX.Element {
-	// 计划正文通常以 Markdown `# 标题` 开头：把它提为卡片标题，正文不再重复渲染一级标题。
-	const lines = plan.split("\n");
+	// 与计划卡一致：正文通常以 Markdown `# 标题` 开头，把它提为卡片标题。
+	const lines = text.split("\n");
 	const headingIndex = lines.findIndex((line) => line.trim().length > 0);
 	const hasHeading = headingIndex >= 0 && /^#\s+/.test(lines[headingIndex] ?? "");
-	const heading = hasHeading ? (lines[headingIndex] ?? "").replace(/^#\s+/, "").trim() : tr("实施计划");
-	const body = hasHeading ? lines.slice(headingIndex + 1).join("\n") : plan;
+	const heading = hasHeading ? (lines[headingIndex] ?? "").replace(/^#\s+/, "").trim() : specStageTitle(stage);
+	const body = hasHeading ? lines.slice(headingIndex + 1).join("\n") : text;
+	const final = stage === "tasks";
 	return (
-		<div className="decision-card plan-card">
+		<div className="decision-card plan-card spec-card">
 			<div className="card-head">
-				<div className="card-title">{heading}</div>
-				<button className="card-close" aria-label={tr("拒绝计划")} onClick={onRevise}>
-					<XIcon size={14} />
-				</button>
+				<div className="card-title">
+					<span className="spec-stage">{specStageTitle(stage)}</span>
+					{heading}
+				</div>
+				{actionable ? (
+					<button className="card-close" aria-label={tr("要求修改规格")} onClick={onRevise}>
+						<XIcon size={14} />
+					</button>
+				) : null}
 			</div>
 			<div className="card-body">
 				<div className="plan-steps">
 					<Markdown text={body.trim()} />
 				</div>
-				{planning ? (
-					<div className="plan-verify">
-						<CircleCheckIcon size={14} />
-						<span>{tr("批准后按此计划执行；步骤可在对话中继续修改。")}</span>
-					</div>
-				) : null}
-				{planning ? (
+				{actionable ? (
 					<>
-						<button className="opt-row is-selected" disabled={running} onClick={() => onApprove(plan)}>
+						<div className="plan-verify">
+							<CircleCheckIcon size={14} />
+							<span>
+								{final
+									? tr("批准后将开始实现规格；进展由任务清单跟踪。")
+									: tr("批准后进入下一阶段；文档保存在工作区 .moros/specs/ 下。")}
+							</span>
+						</div>
+						<button className="opt-row is-selected" disabled={running} onClick={onApprove}>
 							<span className="opt-num">1.</span>
-							<span className="opt-label">{tr("批准并实施")}</span>
-							<span className="opt-desc" title={tr("按此计划开始执行")}>
-								{tr("按此计划开始执行")}
+							<span className="opt-label">{final ? tr("批准并实施") : tr("批准并继续")}</span>
+							<span className="opt-desc" title={final ? tr("按任务清单开始实现") : tr("进入下一阶段")}>
+								{final ? tr("按任务清单开始实现") : tr("进入下一阶段")}
 							</span>
 						</button>
 						<button className="opt-row" onClick={onRevise}>
 							<span className="opt-num">2.</span>
-							<span className="opt-label">{tr("继续修改计划")}</span>
+							<span className="opt-label">{tr("继续修改")}</span>
 							<span className="opt-desc" title={tr("回到输入框补充说明")}>
 								{tr("回到输入框补充说明")}
 							</span>
@@ -1460,6 +1668,80 @@ function PlanCard({
 	);
 }
 
+/**
+ * 已回答的提问卡：沿用提问卡的翻页结构，只读回显每题候选与用户选择；
+ * 自定义答案作为候选之外的额外一行（铅笔标记）。
+ */
+function QuestionAnswerCard({ block }: { readonly block: QuestionBlock }): JSX.Element {
+	const [page, setPage] = useState(0);
+	const questions = block.asked.questions;
+	const current = questions[page];
+	if (current === undefined) return <></>;
+	const answer = block.answers.find((entry) => entry.question === current.question);
+	const selected = new Set(answer?.selected ?? []);
+	const custom = answer?.custom?.trim() ?? "";
+	return (
+		<div className="question-answer-card">
+			<div className="card-head">
+				<div className="card-title">{current.question}</div>
+				{questions.length > 1 ? (
+					<div className="card-nav">
+						<button
+							disabled={page === 0}
+							aria-label={tr("上一题")}
+							onClick={() => setPage((value) => Math.max(0, value - 1))}
+						>
+							<ChevronLeftIcon size={14} />
+						</button>
+						<span>
+							{page + 1}/{questions.length}
+						</span>
+						<button
+							disabled={page === questions.length - 1}
+							aria-label={tr("下一题")}
+							onClick={() => setPage((value) => Math.min(questions.length - 1, value + 1))}
+						>
+							<ChevronRightIcon size={14} />
+						</button>
+					</div>
+				) : null}
+			</div>
+			<div className="card-body">
+				{current.options.map((option, index) => {
+					const chosen = selected.has(option.label);
+					return (
+						<div className={`opt-row ${chosen ? "is-selected" : ""}`} key={`${index}-${option.label}`}>
+							<span className="opt-num">{index + 1}</span>
+							<span className="opt-label">{option.label}</span>
+							{option.description === undefined ? null : (
+								<span className="opt-desc" title={option.description}>
+									{option.description}
+								</span>
+							)}
+							{chosen ? <CheckIcon size={15} className="answer-check" strokeWidth={2.2} /> : null}
+						</div>
+					);
+				})}
+				{custom.length > 0 ? (
+					<div className="opt-row is-selected">
+						<span className="opt-num">{current.options.length + 1}</span>
+						<span className="opt-label">{custom}</span>
+						<span className="opt-desc">{tr("自定义答案")}</span>
+						<PencilIcon size={15} className="answer-check is-pencil" />
+					</div>
+				) : null}
+				{answer === undefined ? <div className="answer-skipped">{tr("本题已跳过")}</div> : null}
+			</div>
+		</div>
+	);
+}
+
+/** 规格阶段的中文标签；卡片标题、工具行与查看页共用。 */
+function specStageTitle(stage: SpecStage): string {
+	if (stage === "requirements") return tr("需求文档");
+	if (stage === "design") return tr("设计文档");
+	return tr("任务清单");
+}
 function BranchMeta(): JSX.Element {
 	return <span className="branch-meta">{tr("子代理")}</span>;
 }
@@ -1470,7 +1752,7 @@ function iconForTool(name: string): JSX.Element {
 	if (name === "read" || name === "write" || name === "edit") return <FileIcon size={14} />;
 	if (name === "glob" || name === "grep") return <SearchIcon size={14} />;
 	if (name === "ask_user") return <CircleQuestionIcon size={14} />;
-	if (name === "plan" || name === "todo") return <ListChecksIcon size={14} />;
+	if (name === "plan" || name === "spec" || name === "todo") return <ListChecksIcon size={14} />;
 	if (name === "skill" || name === "task") return <SparklesIcon size={14} />;
 	if (name === "web_fetch") return <GlobeIcon size={14} />;
 	return <PuzzleIcon size={14} />;
@@ -1498,6 +1780,11 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 function stringField(record: Record<string, unknown> | undefined, key: string): string | undefined {
 	const value = record?.[key];
 	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+/** spec 提交的阶段字段；形状不对时按普通工具行处理，校验错误才有处可挂。 */
+function isSpecStage(value: string | undefined): value is SpecStage {
+	return value === "requirements" || value === "design" || value === "tasks";
 }
 
 function truncateText(text: string, limit: number): string {
@@ -1581,6 +1868,8 @@ function UserMessage({
 	const inputSeq = turn.inputSeq;
 	// 正文里可能带 <conversation_quote> 协议块：展示时还原成引用块 + 用户原文
 	const prompt = parseUserPrompt(turn.prompt);
+	// 批准计划后的实现指令是内核生成的合成输入：流里只留一句状态，不重复整份计划。
+	const implementation = isPlanImplementationPrompt(turn.prompt);
 	return (
 		<div className="user-message">
 			<div className="bubble">
@@ -1596,22 +1885,24 @@ function UserMessage({
 						label={tr("引用：{text}", { text: quote.replace(/\s+/g, " ").trim().slice(0, 10) })}
 					/>
 				))}
-				{prompt.text}
+				{implementation ? tr("已批准计划，开始实施") : prompt.text}
 			</div>
-			<UserMessageActions
-				text={userPromptText(turn.prompt)}
-				onEdit={
-					!canEdit ||
-					onEdit === undefined ||
-					sessionId === undefined ||
-					inputSeq === undefined ||
-					// 旧事件的图片只有数量、没有附件元数据，编辑会静默丢图；不提供入口。
-					(turn.images > 0 && turn.imageAttachments === undefined)
-						? undefined
-						: // 传原始正文：ChatPage 会把引用协议解析回 chip，编辑框里不会出现协议文本
-							() => onEdit({ inputSeq, text: turn.prompt, images: turn.imageAttachments ?? [] })
-				}
-			/>
+			{implementation ? null : (
+				<UserMessageActions
+					text={userPromptText(turn.prompt)}
+					onEdit={
+						!canEdit ||
+						onEdit === undefined ||
+						sessionId === undefined ||
+						inputSeq === undefined ||
+						// 旧事件的图片只有数量、没有附件元数据，编辑会静默丢图；不提供入口。
+						(turn.images > 0 && turn.imageAttachments === undefined)
+							? undefined
+							: // 传原始正文：ChatPage 会把引用协议解析回 chip，编辑框里不会出现协议文本
+								() => onEdit({ inputSeq, text: turn.prompt, images: turn.imageAttachments ?? [] })
+					}
+				/>
+			)}
 		</div>
 	);
 }

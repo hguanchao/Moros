@@ -1,0 +1,408 @@
+/* 全局关键帧：所有组件共用，避免动画定义在多个样式文件里各写一份。 */
+
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@keyframes blink {
+	50% {
+		opacity: 0;
+	}
+}
+
+@keyframes pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.4;
+	}
+}
+
+/* 遮罩淡入淡出：所有模态框/弹窗共用，与卡片退场同步。 */
+@keyframes overlay-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes overlay-out {
+	from {
+		opacity: 1;
+	}
+	to {
+		opacity: 0;
+	}
+}
+
+/* 模态卡片：上浮淡入 / 下沉淡出，所有弹窗共用。 */
+@keyframes modal-in {
+	from {
+		opacity: 0;
+		transform: translateY(12px) scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes modal-out {
+	from {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translateY(6px) scale(0.98);
+	}
+}
+
+/* 下拉 / 行菜单 */
+@keyframes menu-down-in {
+	from {
+		opacity: 0;
+		transform: translateY(-5px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@keyframes menu-up-in {
+	from {
+		opacity: 0;
+		transform: translateY(5px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+/* 方向不固定的浮层菜单：中性缩放淡入。 */
+@keyframes menu-pop-in {
+	from {
+		opacity: 0;
+		transform: scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+/* 浮层菜单退场：与入场方向相反，避免关闭时瞬间消失。 */
+@keyframes menu-down-out {
+	from {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	to {
+		opacity: 0;
+		transform: translateY(-5px);
+	}
+}
+
+@keyframes menu-up-out {
+	from {
+		opacity: 1;
+		transform: translateY(0);
+	}
+	to {
+		opacity: 0;
+		transform: translateY(5px);
+	}
+}
+
+@keyframes menu-pop-out {
+	from {
+		opacity: 1;
+		transform: scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: scale(0.97);
+	}
+}
+
+/* 骨架屏流光 */
+@keyframes skeleton-shimmer {
+	from {
+		background-position: 200% 0;
+	}
+	to {
+		background-position: -200% 0;
+	}
+}
+
+/* 页面切换：只淡入，不位移，避免 fixed 弹窗定位被 containing block 干扰。 */
+@keyframes page-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+/* 新挂载的消息回合 */
+@keyframes turn-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+/* 审批卡从右侧滑入 */
+@keyframes approval-in {
+	from {
+		opacity: 0;
+		transform: translateX(10px);
+	}
+	to {
+		opacity: 1;
+		transform: translateX(0);
+	}
+}
+
+/* 工具行失败抖动 */
+@keyframes tool-error-shake {
+	0%,
+	100% {
+		transform: translateX(0);
+	}
+	25% {
+		transform: translateX(-3px);
+	}
+	75% {
+		transform: translateX(3px);
+	}
+}
+
+@keyframes tool-rows-in {
+	from {
+		opacity: 0;
+		transform: translateY(-3px);
+	}
+}
+
+@keyframes typing-dot {
+	0%,
+	60%,
+	100% {
+		opacity: 0.3;
+		transform: translateY(0);
+	}
+
+	30% {
+		opacity: 1;
+		transform: translateY(-2px);
+	}
+}
+
+@keyframes slider-readout-in {
+	from {
+		opacity: 0.55;
+		transform: translateY(2px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@keyframes slider-particles-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+@keyframes slider-particle-float {
+	0% {
+		transform: translate(-50%, -50%) translate(0, 0);
+		opacity: 0;
+	}
+
+	20% {
+		opacity: var(--particle-opacity);
+	}
+
+	50% {
+		transform: translate(-50%, -50%) translate(var(--particle-drift-x), var(--particle-drift-y));
+		opacity: calc(var(--particle-opacity) * 0.8);
+	}
+
+	80% {
+		opacity: var(--particle-opacity);
+	}
+
+	100% {
+		transform: translate(-50%, -50%) translate(0, 0);
+		opacity: 0;
+	}
+}
+
+@keyframes slider-burst-flash {
+	0% {
+		transform: translate(-50%, -50%) scale(0.4);
+		opacity: 1;
+	}
+
+	100% {
+		transform: translate(-50%, -50%) scale(2.2);
+		opacity: 0;
+	}
+}
+
+@keyframes slider-burst-ring {
+	0% {
+		transform: translate(-50%, -50%) scale(0.4);
+		opacity: 1;
+	}
+
+	100% {
+		transform: translate(-50%, -50%) scale(2.8);
+		opacity: 0;
+	}
+}
+
+@keyframes slider-burst {
+	0% {
+		transform: translate(-50%, -50%) scale(1.3);
+		opacity: 1;
+	}
+
+	40% {
+		opacity: 1;
+	}
+
+	100% {
+		transform: translate(calc(-50% + var(--burst-x)), calc(-50% + var(--burst-y))) scale(0.3);
+		opacity: 0;
+	}
+}
+
+@keyframes slider-thumb-pop {
+	0% {
+		transform: translate(-50%, -50%) scale(1);
+	}
+
+	45% {
+		transform: translate(-50%, -50%) scale(1.45);
+	}
+
+	100% {
+		transform: translate(-50%, -50%) scale(1);
+	}
+}
+
+@keyframes session-marquee {
+	from {
+		transform: translateX(0);
+	}
+	to {
+		transform: translateX(-50%);
+	}
+}
+
+@keyframes scroll-bottom-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px) scale(0.9);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes capsule-pop-in {
+	from {
+		opacity: 0;
+		transform: translateX(-50%) translateY(6px) scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: translateX(-50%) translateY(0) scale(1);
+	}
+}
+
+@keyframes capsule-pop-out {
+	from {
+		opacity: 1;
+		transform: translateX(-50%) translateY(0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translateX(-50%) translateY(6px) scale(0.97);
+	}
+}
+
+@keyframes subagent-badge-pulse {
+	0%,
+	100% {
+		opacity: 1;
+	}
+	50% {
+		opacity: 0.5;
+	}
+}
+
+@keyframes tooltip-in-down {
+	from {
+		opacity: 0;
+		transform: translateY(-4px) scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes tooltip-in-up {
+	from {
+		opacity: 0;
+		transform: translateY(4px) scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+@keyframes tooltip-out-down {
+	from {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translateY(-4px) scale(0.96);
+	}
+}
+
+@keyframes tooltip-out-up {
+	from {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+	to {
+		opacity: 0;
+		transform: translateY(4px) scale(0.96);
+	}
+}

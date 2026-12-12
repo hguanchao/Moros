@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
 
 import micromatch from "micromatch";
 
@@ -9,7 +9,12 @@ import { DEFAULT_SPILL_THRESHOLD, OutputCollector, SPILL_READBACK_MAX_BYTES } fr
 import { splitCommandSegments, tokenizeCommandSegment } from "./command-text.ts";
 import { approvalScope } from "./approval-scope.ts";
 import { createPolicy } from "./policy.ts";
-import { isInsideSpillDirectory, resolveSandboxPath } from "./path-sandbox.ts";
+import {
+	isInsideSpillDirectory,
+	qualifyWorkspacePath,
+	resolveSandboxPath,
+	unqualifyWorkspacePath,
+} from "./path-sandbox.ts";
 import { assessCommandRisk, FILE_TOOL_RISK, isAutoApproved, type RiskAssessment } from "./risk.ts";
 import type {
 	ApprovalDecision,
@@ -80,6 +85,7 @@ export class ToolPipeline {
 		toolCallId?: string,
 	): Promise<ToolResult> {
 		const { events, sessionId, projectRoot } = this.#options;
+		const roots = this.#options.roots ?? [projectRoot];
 		const tool = this.#tools.get(name);
 		// 管线保证每个工具调用都有调用 ID：调用方没给就现场生成，事件流里不再出现无 ID 的记录
 		const callId = toolCallId ?? randomUUID();
@@ -101,7 +107,7 @@ export class ToolPipeline {
 			for (const path of tool.paths?.(args) ?? []) {
 				resolving = path;
 				resolvedPaths.push(
-					await resolveSandboxPath(projectRoot, path, {
+					await resolveSandboxPath(roots, path, {
 						allowMissingLeaf: tool.resource === "write",
 						// spill 豁免只给只读工具（ADR-9）：模型按结果里的路径回读超限输出的全文
 						...(tool.resource === "read" && this.#options.spillDirectory
@@ -118,7 +124,7 @@ export class ToolPipeline {
 
 		const executedArgs = tool.applyResolvedPaths ? tool.applyResolvedPaths(args, resolvedPaths) : args;
 		const command = tool.command?.(args);
-		const policy = createPolicy(this.#mode, this.#options.plan === true);
+		const policy = createPolicy(this.#mode, this.#options.plan ?? false);
 		// 工具可声明固定风险（MCP 工具无法从命令文本分级）；缺省按命令文本或文件写入推断
 		const risk = tool.risk ?? (command === undefined ? FILE_TOOL_RISK : assessCommandRisk(command));
 		// denylist 三档一律硬拦截：档位只放弃「问」，不放弃「拦」。审批档位不能把已知的
@@ -183,11 +189,15 @@ export class ToolPipeline {
 		});
 		let streamedOutput = false;
 		let result: ToolResult;
+		// 提问卡需要落盘：把宿主回调包一层，记录 question.asked / question.answered，
+		// 对话流才能把 ask_user 工具行还原成可回看的回答卡。
+		const requestUserInput = this.#options.requestUserInput;
 		try {
 			result = await tool.execute(executedArgs, {
 				toolCallId: callId,
 				sessionId,
 				projectRoot,
+				roots,
 				policy,
 				...(signal ? { signal } : {}),
 				writeOutput: async (chunk) => {
@@ -195,7 +205,46 @@ export class ToolPipeline {
 					this.#options.onToolOutput?.(callId, chunk);
 					await collector.write(chunk);
 				},
-				...(this.#options.requestUserInput ? { requestUserInput: this.#options.requestUserInput } : {}),
+				...(requestUserInput
+					? {
+							requestUserInput: async (request, requestSessionId, requestSignal) => {
+								const askedAt = this.#now();
+								await this.#options.events.append({
+									type: "question.asked",
+									corr,
+									payload: {
+										id: request.id,
+										toolCallId: request.toolCallId,
+										questions: request.questions.map((question) => ({
+											header: question.header,
+											question: question.question,
+											options: question.options.map((option) => ({
+												label: option.label,
+												...(option.description === undefined ? {} : { description: option.description }),
+											})),
+											multiSelect: question.multiSelect,
+										})),
+									},
+								});
+								const answer = await requestUserInput(request, requestSessionId, requestSignal);
+								await this.#options.events.append({
+									type: "question.answered",
+									corr,
+									payload: {
+										id: answer.id,
+										outcome: answer.outcome,
+										answers: answer.answers.map((entry) => ({
+											question: entry.question,
+											selected: [...entry.selected],
+											...(entry.custom === undefined ? {} : { custom: entry.custom }),
+										})),
+										durationMs: Math.max(0, this.#now() - askedAt),
+									},
+								});
+								return answer;
+							},
+						}
+					: {}),
 			});
 		} catch (error) {
 			result = { content: errorText(error), isError: true };
@@ -417,7 +466,7 @@ export class ToolPipeline {
 	async #snapshotBefore(paths: readonly string[]): Promise<SnapshotTarget[]> {
 		const snapshots: SnapshotTarget[] = [];
 		for (const absolutePath of paths) {
-			const relativePath = relative(this.#options.projectRoot, absolutePath);
+			const relativePath = qualifyWorkspacePath(this.#options.roots ?? [this.#options.projectRoot], absolutePath);
 			try {
 				const before = await this.#options.snapshots.put(await readFile(absolutePath));
 				snapshots.push({ absolutePath, relativePath, before });
@@ -439,7 +488,9 @@ export class ToolPipeline {
 		const allowedPaths = new Map(snapshots.map((snapshot) => [snapshot.absolutePath, snapshot]));
 		const changed: Array<{ snapshot: SnapshotTarget; after: string | null }> = [];
 		for (const changedPath of changedPaths) {
-			const absolutePath = await resolveSandboxPath(this.#options.projectRoot, changedPath, { allowMissingLeaf: true });
+			const absolutePath = await resolveSandboxPath(this.#options.roots ?? [this.#options.projectRoot], changedPath, {
+				allowMissingLeaf: true,
+			});
 			const snapshot = allowedPaths.get(absolutePath);
 			if (!snapshot) throw new Error("A write tool reported a path that was not snapshotted before execution");
 			let after: string | null = null;
@@ -494,8 +545,11 @@ export class ToolPipeline {
 			after: string | null;
 		}> = [];
 		const rollbackSnapshotId = randomUUID();
+		const roots = this.#options.roots ?? [this.#options.projectRoot];
 		for (const entry of entries) {
-			const path = await resolveSandboxPath(this.#options.projectRoot, entry.path, { allowMissingLeaf: true });
+			const path = await resolveSandboxPath(roots, unqualifyWorkspacePath(roots, entry.path), {
+				allowMissingLeaf: true,
+			});
 			let current: string | null = null;
 			try {
 				current = await this.#options.snapshots.put(await readFile(path));

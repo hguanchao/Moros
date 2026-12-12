@@ -14,13 +14,37 @@ export function workspaceRootsMatch(left: string, right: string, platform: NodeJ
 }
 
 /**
- * 将草稿的可选项目关联转换为明确的执行目标，不沿用当前打开的项目。
- * @param project 用户为草稿选择的项目；null 表示未关联。
- * @returns 供主进程校验并准备的任务或项目目标。
+ * 将草稿的可选工作区关联转换为明确的执行目标，不沿用当前打开的工作区。
+ * @param project 用户为草稿选择的工作区；null 表示未关联。
+ * @returns 供主进程校验并准备的任务或工作区目标。
  * @example workspaceTarget(null) // { kind: "tasks" }
  */
 export function workspaceTarget(project: ProjectRef | null): WorkspaceTarget {
-	return project === null ? { kind: "tasks" } : { kind: "project", root: project.root };
+	if (project === null) return { kind: "tasks" };
+	return {
+		kind: "project",
+		root: project.root,
+		...(project.roots === undefined ? {} : { roots: project.roots }),
+	};
+}
+
+/** 工作区的全部可读写目录；旧数据只有主根。 */
+export function projectRoots(project: ProjectRef): readonly string[] {
+	return project.roots ?? [project.root];
+}
+
+/** 比较两个工作区的完整目录集合；主根相同但附加目录不同也视为不同工作区。 */
+export function workspaceRootsSetMatch(
+	left: readonly string[] | undefined,
+	right: readonly string[] | undefined,
+	platform: NodeJS.Platform,
+): boolean {
+	const key = (roots: readonly string[] | undefined): string =>
+		(roots ?? [])
+			.map((root) => rootKey(root, platform))
+			.sort()
+			.join("|");
+	return key(left) === key(right);
 }
 
 /**

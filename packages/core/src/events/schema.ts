@@ -34,6 +34,8 @@ export const EventSchema = z.discriminatedUnion("type", [
 			 * projectRoot 仍是配置、分组与信任的边界。
 			 */
 			workspaceRoot: z.string().optional(),
+			/** 全部文件/沙箱根；首个为主根。旧事件缺省时等价于只有 projectRoot。 */
+			roots: z.array(z.string()).optional(),
 			mode: modeSchema,
 			forkedFrom: z
 				.string()
@@ -196,6 +198,14 @@ export const EventSchema = z.discriminatedUnion("type", [
 		}),
 	}),
 	EventBaseSchema.extend({
+		type: z.literal("plan.approved"),
+		payload: z.object({
+			toolCallId: z.string(),
+			/** 落盘后的计划文档项目相对路径。 */
+			path: z.string(),
+		}),
+	}),
+	EventBaseSchema.extend({
 		type: z.literal("file.changed"),
 		payload: z.object({
 			path: z.string(),
@@ -298,6 +308,7 @@ export const EVENT_TYPES = [
 	"approval.reviewed",
 	"question.asked",
 	"question.answered",
+	"plan.approved",
 	"file.changed",
 	"rollback.done",
 	"breakpoint.paused",

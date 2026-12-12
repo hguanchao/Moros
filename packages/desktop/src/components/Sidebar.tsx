@@ -12,6 +12,7 @@ import {
 	CircleAlertIcon,
 	CopyIcon,
 	DownloadIcon,
+	FileTextIcon,
 	FolderIcon,
 	FolderOpenIcon,
 	FolderPlusIcon,
@@ -41,11 +42,11 @@ type MenuKey = string;
 
 interface RowTarget {
 	readonly target: WorkspaceTarget;
-	/** 明确项目归属；任务根为 null。 */
+	/** 明确工作区归属；任务根为 null。 */
 	readonly project: ProjectRef | null;
 }
 
-/** 侧栏：新任务草稿、未关联项目的任务与项目会话；设置固定在底部。 */
+/** 侧栏：新任务草稿、未关联工作区的任务与工作区会话；设置固定在底部。 */
 export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 	const { state, dispatch } = useApp();
 	const { confirm } = useConfirm();
@@ -53,6 +54,8 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 	const t = useT();
 	const [expanded, setExpanded] = useState<Readonly<Record<string, boolean>>>({});
 	const [openMenu, setOpenMenu] = useState<MenuKey | undefined>(undefined);
+	const [menuClosing, setMenuClosing] = useState(false);
+	const menuCloseTimer = useRef<number | undefined>(undefined);
 	/** 菜单锚点：触发按钮的视口矩形，菜单经 portal 渲染到 body 后据此定位，避开侧栏折叠容器的 overflow 裁剪。 */
 	const [menuAnchor, setMenuAnchor] = useState<DOMRect | undefined>(undefined);
 	const [copiedRoot, setCopiedRoot] = useState<string | undefined>(undefined);
@@ -66,8 +69,8 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 	const [selection, setSelection] = useState<ReadonlyMap<string, WorkspaceTarget>>(new Map());
 	const platform = state.app?.platform ?? "win32";
 	const taskRoot = state.app?.taskRoot;
-	// 侧栏在流式输出期间会随全局状态重渲染（约 25Hz），分组与排序结果只随会话/置顶/项目变化，
-	// 缓存下来避免每次重渲染都对每个项目重排一遍。
+	// 侧栏在流式输出期间会随全局状态重渲染（约 25Hz），分组与排序结果只随会话/置顶/工作区变化，
+	// 缓存下来避免每次重渲染都对每个工作区重排一遍。
 	const sessions = useMemo(() => state.sessions.filter((meta) => !meta.archived), [state.sessions]);
 	const pinned = state.pinnedSessionIds;
 	const tasks = useMemo(
@@ -85,7 +88,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 		() => new Map(projects.map((project) => [project.root, orderedForRoot(sessions, project.root, platform, pinned)])),
 		[projects, sessions, platform, pinned],
 	);
-	// 项目默认跟随当前活动项目展开；显式切换过的项目以 expanded 为准。
+	// 工作区默认跟随当前活动工作区展开；显式切换过的工作区以 expanded 为准。
 	const isProjectExpanded = (root: string): boolean => {
 		const isActive =
 			state.project?.target.kind === "project" && workspaceRootsMatch(state.project.root, root, platform);
@@ -99,7 +102,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 		setExpanded(nextExpanded);
 	};
 
-	// 批量模式的候选集与下方渲染同源：任务根会话 + 各项目会话，每个 id 只归属一处。
+	// 批量模式的候选集与下方渲染同源：任务根会话 + 各工作区会话，每个 id 只归属一处。
 	const visibleTargets = new Map<string, WorkspaceTarget>();
 	if (taskRoot !== undefined) {
 		for (const meta of tasks) visibleTargets.set(meta.id, { kind: "tasks" });
@@ -117,11 +120,35 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 	}
 	const allSelected = visibleTargets.size > 0 && selectedEntries.length === visibleTargets.size;
 
-	useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+	useEffect(
+		() => () => {
+			window.clearTimeout(copyTimer.current);
+			window.clearTimeout(menuCloseTimer.current);
+		},
+		[],
+	);
+
+	const closeMenu = (): void => {
+		if (openMenu === undefined) return;
+		setMenuClosing(true);
+		window.clearTimeout(menuCloseTimer.current);
+		menuCloseTimer.current = window.setTimeout(() => {
+			menuCloseTimer.current = undefined;
+			setMenuClosing(false);
+			setOpenMenu(undefined);
+		}, 120);
+	};
+	const openMenuAt = (key: MenuKey, anchor: DOMRect): void => {
+		window.clearTimeout(menuCloseTimer.current);
+		menuCloseTimer.current = undefined;
+		setMenuClosing(false);
+		setMenuAnchor(anchor);
+		setOpenMenu(key);
+	};
 
 	useEffect(() => {
 		if (openMenu === undefined) return;
-		const close = (): void => setOpenMenu(undefined);
+		const close = (): void => closeMenu();
 		const onKeyDown = (event: KeyboardEvent): void => {
 			if (event.key === "Escape") close();
 		};
@@ -215,11 +242,10 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 
 	const toggleMenu = (key: MenuKey, button: HTMLButtonElement): void => {
 		if (openMenu === key) {
-			setOpenMenu(undefined);
+			closeMenu();
 			return;
 		}
-		setMenuAnchor(button.getBoundingClientRect());
-		setOpenMenu(key);
+		openMenuAt(key, button.getBoundingClientRect());
 	};
 	const select = (id: string): void => {
 		// 已选中的会话不再重复激活，避免重复拉取事件与刷新导致闪烁。
@@ -288,12 +314,12 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 					<MoreIcon size={14} />
 				</button>
 				{openMenu === menuKey ? (
-					<RowMenu anchor={menuAnchor}>
+					<RowMenu anchor={menuAnchor} closing={menuClosing}>
 						<MenuItem
 							icon={<PencilIcon size={14} />}
 							label={t("重命名")}
 							onClick={() => {
-								setOpenMenu(undefined);
+								closeMenu();
 								setRenaming({ meta, target: rowTarget.target, title: meta.title });
 							}}
 						/>
@@ -301,7 +327,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							icon={<BranchIcon size={14} />}
 							label={t("分叉会话")}
 							onClick={() => {
-								setOpenMenu(undefined);
+								closeMenu();
 								void mutate(() => call(window.moros.sessionsFork(meta.id)));
 							}}
 						/>
@@ -309,17 +335,17 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							icon={<DownloadIcon size={14} />}
 							label={t("导出会话")}
 							onClick={() => {
-								setOpenMenu(undefined);
+								closeMenu();
 								void mutate(() => call(window.moros.sessionsExport(meta.id)));
 							}}
 						/>
-						{/* 任务组会话有独立任务目录；项目会话的文件就是项目本身，不重复入口。 */}
+						{/* 任务组会话有独立任务目录；工作区会话的文件就是工作区本身，不重复入口。 */}
 						{meta.workspaceRoot === undefined ? null : (
 							<MenuItem
 								icon={<FolderOpenIcon size={14} />}
 								label={t("打开任务文件夹")}
 								onClick={() => {
-									setOpenMenu(undefined);
+									closeMenu();
 									void mutate(() => call(window.moros.sessionsOpenWorkspace(meta.id)));
 								}}
 							/>
@@ -328,7 +354,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							icon={isPinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />}
 							label={isPinned ? t("取消置顶") : t("置顶")}
 							onClick={() => {
-								setOpenMenu(undefined);
+								closeMenu();
 								void mutate(() => call(window.moros.sessionPin(meta.id, !isPinned)));
 							}}
 						/>
@@ -336,7 +362,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							icon={<ArchiveIcon size={14} />}
 							label={meta.archived ? t("取消归档") : t("归档")}
 							onClick={() => {
-								setOpenMenu(undefined);
+								closeMenu();
 								void mutate(() =>
 									call(window.moros.sessionsArchiveInTarget(meta.id, !meta.archived, rowTarget.target)),
 								);
@@ -347,7 +373,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							label={t("删除")}
 							danger
 							onClick={async () => {
-								setOpenMenu(undefined);
+								closeMenu();
 								const confirmed = await confirm({
 									title: t("删除会话"),
 									message: t("删除会话「{title}」？该操作不可恢复。", { title: meta.title }),
@@ -363,7 +389,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							icon={<ListChecksIcon size={14} />}
 							label={t("批量操作")}
 							onClick={() => {
-								setOpenMenu(undefined);
+								closeMenu();
 								setBatchMode(true);
 								setSelection(new Map([[meta.id, rowTarget.target]]));
 							}}
@@ -391,7 +417,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 					<span>{sidebarError}</span>
 					<button
 						type="button"
-						className="icon-button"
+						className="icon-button icon-close"
 						aria-label={t("关闭错误提示")}
 						onClick={() => setSidebarError(undefined)}
 					>
@@ -432,12 +458,12 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 				</div>
 
 				<div className="workspace-head">
-					<span>{t("项目")}</span>
+					<span>{t("工作区")}</span>
 					<div className="workspace-head-actions">
 						<button
 							className="group-add"
-							aria-label={allProjectsExpanded ? t("收起所有项目任务") : t("展开所有项目任务")}
-							data-tooltip={allProjectsExpanded ? t("收起所有项目任务") : t("展开所有项目任务")}
+							aria-label={allProjectsExpanded ? t("收起所有工作区任务") : t("展开所有工作区任务")}
+							data-tooltip={allProjectsExpanded ? t("收起所有工作区任务") : t("展开所有工作区任务")}
 							disabled={projects.length === 0}
 							onClick={toggleAllProjects}
 						>
@@ -445,15 +471,15 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 						</button>
 						<button
 							className="group-add"
-							aria-label={t("添加项目")}
-							data-tooltip={t("添加项目")}
+							aria-label={t("添加工作区")}
+							data-tooltip={t("添加工作区")}
 							onClick={() => void actions.openProjectDialog().catch(report)}
 						>
 							<FolderPlusIcon size={14} />
 						</button>
 					</div>
 				</div>
-				{projects.length === 0 ? <div className="side-empty">{t("暂无项目")}</div> : null}
+				{projects.length === 0 ? <div className="side-empty">{t("暂无工作区")}</div> : null}
 				{projects.map((project) => {
 					const target: WorkspaceTarget = { kind: "project", root: project.root };
 					const projectRef: ProjectRef = { root: project.root, name: project.name };
@@ -475,7 +501,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 								<button
 									className="project-add"
 									aria-label={t("在 {name} 中新建任务", { name: project.name })}
-									data-tooltip={t("在项目中新建任务")}
+									data-tooltip={t("在工作区中新建任务")}
 									onClick={() => actions.newTaskInProject(projectRef)}
 								>
 									<MessagePlusIcon size={14} />
@@ -492,12 +518,23 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 									<MoreIcon size={14} />
 								</button>
 								{openMenu === menuKey ? (
-									<RowMenu anchor={menuAnchor}>
+									<RowMenu anchor={menuAnchor} closing={menuClosing}>
+										<MenuItem
+											icon={<FileTextIcon size={14} />}
+											label={t("浏览文件")}
+											onClick={() => {
+												closeMenu();
+												void actions
+													.openProject(project.root, project.roots)
+													.then(() => dispatch({ type: "page", page: "files" }))
+													.catch(report);
+											}}
+										/>
 										<MenuItem
 											icon={<FolderOpenIcon size={14} />}
 											label={t("打开文件夹")}
 											onClick={() => {
-												setOpenMenu(undefined);
+												closeMenu();
 												void mutate(() => call(window.moros.openProjectFolder(project.root)));
 											}}
 										/>
@@ -510,7 +547,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 													window.clearTimeout(copyTimer.current);
 													copyTimer.current = window.setTimeout(() => {
 														setCopiedRoot(undefined);
-														setOpenMenu(undefined);
+														closeMenu();
 													}, 900);
 												}, report);
 											}}
@@ -520,7 +557,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 											label={t("从侧栏移除")}
 											danger
 											onClick={() => {
-												setOpenMenu(undefined);
+												closeMenu();
 												void mutate(async () => {
 													const recent = await call(window.moros.forgetProject(project.root));
 													dispatch({ type: "recent-projects", projects: recent });
@@ -550,7 +587,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 						</label>
 						<span className="batch-count">{t("已选 {count} 项", { count: selectedEntries.length })}</span>
 						<div className="batch-actions">
-							<button className="batch-action" data-tooltip={t("取消批量操作")} onClick={exitBatchMode}>
+							<button className="batch-action is-close" data-tooltip={t("取消批量操作")} onClick={exitBatchMode}>
 								<XIcon size={14} />
 							</button>
 							<button
@@ -622,10 +659,12 @@ function orderedForRoot(
 
 function RowMenu({
 	anchor,
+	closing,
 	children,
 }: {
 	/** 触发按钮的视口矩形；菜单渲染到 body 后据此定位。 */
 	readonly anchor: DOMRect | undefined;
+	readonly closing: boolean;
 	readonly children: ReactNode;
 }): JSX.Element {
 	// 菜单挂在 body 而非侧栏的折叠容器内，避免 overflow:hidden 裁掉下方菜单项。
@@ -646,8 +685,9 @@ function RowMenu({
 	return createPortal(
 		<div
 			ref={menuRef}
-			className="row-menu menu-portal"
+			className={`row-menu menu-portal menu-surface ${closing ? "is-closing" : ""}`}
 			role="menu"
+			data-menu-direction="down"
 			style={style}
 			onPointerDown={(event) => event.stopPropagation()}
 			onClick={(event) => event.stopPropagation()}
@@ -708,7 +748,7 @@ function InlineRename({
 			>
 				<div className="modal-head">
 					<h2>{t("重命名任务")}</h2>
-					<button className="icon-button" aria-label={t("关闭")} onClick={onCancel}>
+					<button className="icon-button icon-close" aria-label={t("关闭")} onClick={onCancel}>
 						<XIcon size={16} />
 					</button>
 				</div>

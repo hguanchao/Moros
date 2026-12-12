@@ -18,6 +18,7 @@ import {
 	menuOpen,
 	modalMenuOpen,
 	planning,
+	specStatus,
 	terminalRows,
 	terminalWidth,
 	todoPanelHeight,
@@ -25,7 +26,13 @@ import {
 import { currentTranscript, markTranscriptDirty } from "./runtime/transcript-state.ts";
 import { noticeText } from "./runtime/notice.ts";
 import { approvalPanelTop, moveApprovalSelection, resolveApproval, syncApprovalPrompt } from "./runtime/approval.ts";
-import { closePlanReviewAndResume, openPlanReview, pageLines } from "./runtime/pages.ts";
+import {
+	closePlanReviewAndResume,
+	closeSpecReviewAndResume,
+	openPlanReview,
+	openSpecReview,
+	pageLines,
+} from "./runtime/pages.ts";
 import { setStatus, clearStatus, resetStatusMeta, scheduleStatusClear, flashStatus } from "./runtime/status.ts";
 import { copyText } from "./runtime/copy.ts";
 import { closeThinking, appendLine, syncTurn, syncTurnFull } from "./runtime/turn.ts";
@@ -47,9 +54,12 @@ import { healthCheckMcp, moveMcpCursor, reconnectMcp } from "./runtime/mcp.ts";
 import {
 	applyConversation,
 	approvePlan,
+	approveSpec,
 	executeCommand,
 	leavePlan,
+	leaveSpec,
 	revisePlan,
+	reviseSpec,
 	switchSession,
 } from "./runtime/commands.ts";
 import {
@@ -153,6 +163,12 @@ export async function runTui(options: TuiOptions): Promise<number> {
 		appendCommandTurn: (prompt, response) => appendCommandTurn(host, prompt, response),
 		openPlanReview: (plan) => openPlanReview(host, plan),
 		closePlanReview: () => closePlanReviewAndResume(host),
+		openSpecReview: (spec) => openSpecReview(host, spec),
+		closeSpecReview: () => closeSpecReviewAndResume(host),
+		approveSpec: () => approveSpec(host),
+		reviseSpec: () => reviseSpec(host),
+		leaveSpec: () => leaveSpec(host),
+		activeSpec: () => specStatus(options),
 		clearAttachments: () => clearAttachments(host),
 		syncApprovalPrompt: () => syncApprovalPrompt(host),
 		resolveApproval: (answer) => resolveApproval(host, answer),

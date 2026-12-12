@@ -22,9 +22,18 @@ import {
 import { DesktopGitError } from "./_git.ts";
 import { DesktopWorkspaceError } from "./_workspace.ts";
 
+const WorkspaceRootsSchema = z.array(z.string().min(1).max(4096)).min(1).max(16);
+
 const WorkspaceTargetSchema = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("tasks") }).strict(),
-	z.object({ kind: z.literal("project"), root: z.string().min(1).max(4096) }).strict(),
+	z
+		.object({
+			kind: z.literal("project"),
+			root: z.string().min(1).max(4096),
+			roots: WorkspaceRootsSchema.optional(),
+		})
+		.strict()
+		.transform(({ kind, root, roots }) => (roots === undefined ? { kind, root } : { kind, root, roots })),
 ]);
 
 /** MCP server 名：与 core 的 SERVER_NAME_PATTERN 一致。 */
@@ -179,10 +188,22 @@ const TestModelSchema = z
 export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | undefined): void {
 	handle(IPC.appState, getWindow, z.tuple([]), () => host.initialize());
 	handle(IPC.appOpenProjectDialog, getWindow, z.tuple([]), () => host.openProjectDialog());
-	handle(IPC.appOpenProject, getWindow, z.tuple([z.string().min(1).max(4096)]), ([path]) => host.openProject(path));
+	handle(
+		IPC.appOpenProject,
+		getWindow,
+		z.tuple([z.string().min(1).max(4096), WorkspaceRootsSchema.optional()]),
+		([path, roots]) => host.openProject(path, roots),
+	);
 	handle(IPC.appSelectProjectDialog, getWindow, z.tuple([]), () => host.selectProjectDialog());
 	handle(IPC.appCreateProjectDialog, getWindow, z.tuple([z.string().min(1).max(255)]), ([name]) =>
 		host.createProjectDialog(name),
+	);
+	handle(IPC.appPickDirectory, getWindow, z.tuple([]), () => host.pickDirectory());
+	handle(
+		IPC.appRegisterProject,
+		getWindow,
+		z.tuple([z.string().min(1).max(4096), z.string().min(1).max(255).optional(), WorkspaceRootsSchema.optional()]),
+		([root, name, roots]) => host.registerProject(root, name, roots),
 	);
 	handle(IPC.appOpenProjectFolder, getWindow, z.tuple([z.string().min(1).max(4096)]), ([root]) =>
 		host.openProjectFolder(root),
@@ -403,10 +424,10 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		([path, includeHidden]) => host.workspaceList(path, includeHidden),
 	);
 	handle(IPC.workspaceRead, getWindow, z.tuple([z.string().min(1).max(4096)]), async ([path]) => {
-		return readTextFile(host.workspaceRoot(), path);
+		return readTextFile(host.workspaceRoots(), path);
 	});
 	handle(IPC.workspaceReadBinary, getWindow, z.tuple([z.string().min(1).max(4096)]), async ([path]) => {
-		const result = await readFileBytes(host.workspaceRoot(), path, { maxBytes: 2 * 1024 * 1024 });
+		const result = await readFileBytes(host.workspaceRoots(), path, { maxBytes: 2 * 1024 * 1024 });
 		const mime = mimeOf(path);
 		return {
 			path: result.path,
@@ -498,6 +519,11 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 	handle(IPC.sessionSelectEffort, getWindow, z.tuple([ReasoningEffortSchema]), ([effort]) => host.selectEffort(effort));
 	handle(IPC.sessionSelectApproval, getWindow, z.tuple([ApprovalModeSchema]), ([mode]) => host.selectApproval(mode));
 	handle(IPC.sessionSetPlan, getWindow, z.tuple([z.boolean()]), ([enabled]) => host.setPlan(enabled));
+	handle(IPC.sessionPlanApprove, getWindow, z.tuple([]), () => host.planApprove());
+	handle(IPC.sessionSpecStart, getWindow, z.tuple([z.string().min(1).max(2000)]), ([goal]) => host.specStart(goal));
+	handle(IPC.sessionSpecResume, getWindow, z.tuple([z.string().min(1).max(200)]), ([name]) => host.specResume(name));
+	handle(IPC.sessionSpecLeave, getWindow, z.tuple([]), () => host.specLeave());
+	handle(IPC.sessionSpecApprove, getWindow, z.tuple([]), () => host.specApprove());
 	handle(IPC.skillsList, getWindow, z.tuple([]), () => host.skills());
 	handle(IPC.skillUpsert, getWindow, z.tuple([SkillDraftSchema, SkillPathSchema.optional()]), ([draft, path]) =>
 		host.upsertSkill(draft, path),
@@ -524,7 +550,11 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		z.tuple([z.instanceof(Uint8Array), z.string().max(100).optional()]),
 		([bytes, mediaType]) => host.prepareImageFromBytes(bytes, mediaType),
 	);
-	handle(IPC.imagesFromUrl, getWindow, z.tuple([z.string().url().max(4096)]), ([url]) => host.prepareImageFromUrl(url));
+	handle(IPC.filesPick, getWindow, z.tuple([]), () => host.filesPick());
+	handle(IPC.fileReadPicked, getWindow, z.tuple([z.string().min(1).max(4096)]), ([path]) => host.readPickedFile(path));
+	handle(IPC.imagesFromWorkspace, getWindow, z.tuple([z.string().min(1).max(4096)]), ([path]) =>
+		host.prepareWorkspaceImage(path),
+	);
 	handle(
 		IPC.attachmentRead,
 		getWindow,

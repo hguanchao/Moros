@@ -22,6 +22,8 @@ const STDERR_TAIL_CHARS = 2_000;
 
 export interface McpManagerOptions {
 	readonly projectRoot: string;
+	/** 全部可访问的工作区根；缺省只有 projectRoot。stdio 的 cwd 仍用主根。 */
+	readonly roots?: readonly string[];
 	readonly servers: readonly McpServerConfig[];
 	readonly version: string;
 	/** `${ENV}` / `!command` 的解析来源；缺省 process.env。 */
@@ -69,6 +71,7 @@ export class McpManager {
 		const options = this.#options;
 		return new McpConnection(config, {
 			projectRoot: options.projectRoot,
+			...(options.roots === undefined ? {} : { roots: options.roots }),
 			version: options.version,
 			...(options.env ? { env: options.env } : {}),
 			...(options.fetch ? { fetch: options.fetch } : {}),
@@ -200,6 +203,7 @@ export class McpManager {
 
 interface McpConnectionOptions {
 	readonly projectRoot: string;
+	readonly roots?: readonly string[];
 	readonly version: string;
 	readonly env?: NodeJS.ProcessEnv;
 	readonly fetch?: typeof fetch;
@@ -292,7 +296,10 @@ class McpConnection {
 			version: this.#options.version,
 			callTimeoutMs:
 				this.#config.timeoutSeconds === undefined ? DEFAULT_CALL_TIMEOUT_MS : this.#config.timeoutSeconds * 1_000,
-			roots: [{ uri: pathToFileURL(this.#options.projectRoot).href, name: basename(this.#options.projectRoot) }],
+			roots: (this.#options.roots ?? [this.#options.projectRoot]).map((root) => ({
+				uri: pathToFileURL(root).href,
+				name: basename(root),
+			})),
 			onNotification: (method) => {
 				if (method === "notifications/tools/list_changed") void this.#refreshTools();
 			},

@@ -9,33 +9,38 @@ import {
 	type JSX,
 	type KeyboardEvent,
 } from "react";
-import { createPortal } from "react-dom";
 
 import type { SettingsPatch } from "@moros/core/config/settings.ts";
 
 import type { PreparedImage, SessionView } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { currentNavigationEpoch, useDesktopActions } from "../hooks/actions.ts";
+import { useMenuPresence } from "../hooks/use-menu-presence.ts";
+import { Modal } from "./Modal.tsx";
 import { effortText } from "../utils/labels.ts";
 import { Dropdown, type DropdownOption } from "./Dropdown.tsx";
 import { ProjectPicker } from "./ProjectPicker.tsx";
 import {
 	ArrowUpIcon,
 	ChevronLeftIcon,
+	ChevronRightIcon,
+	FileTextIcon,
 	FolderIcon,
+	FolderOpenIcon,
 	GlobeIcon,
-	ImageIcon,
 	LightbulbIcon,
-	LinkIcon,
 	PlugIcon,
 	PlusIcon,
 	PointerIcon,
 	ShieldAlertIcon,
 	ShieldCheckIcon,
+	SparklesIcon,
 	StopIcon,
 	TerminalIcon,
+	UploadIcon,
 	XIcon,
 } from "./Icons.tsx";
+import { WorkspaceFileMenu } from "./WorkspaceFileMenu.tsx";
 import { canEditUserMessages, useApp } from "../store/state.tsx";
 import type { DraftCommand, DraftMention, DraftQuote } from "../store/draft.ts";
 import { availableModel, clampEffortToModel, configuredModel } from "../utils/model.ts";
@@ -66,6 +71,11 @@ import { InlineCompletion, type CompletionOption, type CompletionTrigger } from 
 import { useT, t as tr } from "../i18n/index.tsx";
 
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+/** 绝对路径判定：盘符或根斜杠开头（工作区相对路径不会命中）。 */
+function isExternalPath(value: string): boolean {
+	return /^([A-Za-z]:[\\/]|\/)/.test(value);
+}
 
 /** MCP 连接状态的标签；连接器没有 detail 时作为说明文字。 */
 function mcpStatusLabel(status: "connecting" | "connected" | "unreachable" | "disabled"): string {
@@ -108,8 +118,10 @@ export function Composer(): JSX.Element {
 				: t("重发会移除后续对话，文件改动和外部操作不会撤销。");
 	const [dragging, setDragging] = useState(false);
 	const [attachMenu, setAttachMenu] = useState(false);
-	const [showUrlInput, setShowUrlInput] = useState(false);
-	const [imageUrl, setImageUrl] = useState("");
+	const { mounted: attachMounted, closing: attachClosing } = useMenuPresence(attachMenu);
+	/** 二级（上传/工作区）与三级（文件浏览面板）的常驻展开状态；鼠标悬停另由 CSS 负责。 */
+	const [attachSubOpen, setAttachSubOpen] = useState(false);
+	const [attachPanelOpen, setAttachPanelOpen] = useState(false);
 	const [yoloConfirmOpen, setYoloConfirmOpen] = useState(false);
 	const [submitError, setSubmitError] = useState<string | undefined>(undefined);
 	const editorRef = useRef<ComposerEditorHandle | null>(null);
@@ -200,7 +212,7 @@ export function Composer(): JSX.Element {
 		(!editingMessage || !hasMessage || canEditUserMessages(state));
 	const queued = state.queue[current?.meta.id ?? ""] ?? [];
 	// 草稿默认值用「草稿目标工作区的生效配置」（含 project.toml 且经过信任门控）；
-	// 尚未取回时回退全局设置。切换目标项目后由下方 effect 重新拉取。
+	// 尚未取回时回退全局设置。切换目标工作区后由下方 effect 重新拉取。
 	const draftConfig = state.draftConfig;
 	const projectDefaultModel =
 		draftConfig?.provider !== undefined && draftConfig.model !== undefined
@@ -273,7 +285,7 @@ export function Composer(): JSX.Element {
 	// ---------- 行内补全（/ @ $）----------
 	const IGNORED_DIRS = new Set(["node_modules", ".git", ".moros", "dist", "build", "coverage"]);
 
-	/** 递归列举项目文件（深度≤3、全局上限 2000、忽略常见目录），结果缓存复用。 */
+	/** 递归列举工作区文件（深度≤3、全局上限 2000、忽略常见目录），结果缓存复用。 */
 	const listProjectFiles = useCallback(async (): Promise<readonly string[]> => {
 		if (fileListCache.current !== undefined) return fileListCache.current;
 		const found: string[] = [];
@@ -300,7 +312,7 @@ export function Composer(): JSX.Element {
 		return found;
 	}, []);
 
-	/** 命令处理器：只保留桌面端没有专门 UI 入口的两条命令。 */
+	/** 命令处理器：只保留桌面端没有专门 UI 入口的命令。 */
 	const commandHandlers: CommandHandlers = {
 		compact: async () => {
 			const result = await call(window.moros.sessionsCompact());
@@ -315,6 +327,27 @@ export function Composer(): JSX.Element {
 		review: async (args) => {
 			await call(window.moros.sessionsReview(args));
 		},
+		spec: async (args) => {
+			if (current === undefined) throw new Error(t("当前没有会话，/spec 需要在一个会话里使用"));
+			const sessionId = current.meta.id;
+			const arg = args.trim();
+			if (arg === "leave" || arg === "off") {
+				await call(window.moros.sessionSpecLeave());
+				return;
+			}
+			const resume = /^resume\s+(\S.*)$/i.exec(arg);
+			if (resume !== null) {
+				const result = await call(window.moros.sessionSpecResume(resume[1]!.trim()));
+				await call(window.moros.chatSend({ sessionId, text: result.prompt }));
+				return;
+			}
+			// 空参数或只有 "resume" 没给名称：提示用法，别把它当成新规格的目标
+			if (arg.length === 0 || /^resume$/i.test(arg))
+				throw new Error(t("用法：/spec <目标> · /spec resume <名称> · /spec leave"));
+			// 目标原文作为首条用户输入；阶段与产出要求由系统提示词段承担
+			await call(window.moros.sessionSpecStart(arg));
+			await call(window.moros.chatSend({ sessionId, text: arg }));
+		},
 	};
 
 	/**
@@ -326,10 +359,18 @@ export function Composer(): JSX.Element {
 		let used = 0;
 		for (const mention of activeMentions) {
 			if (mention.kind !== "file") continue;
+			// 外部文件（系统对话框挑过的绝对路径）与工作区文件读取来源不同，预算与降级共用
+			const external = isExternalPath(mention.value);
 			try {
-				const result = await call(window.moros.workspaceRead(mention.value));
+				const result = external
+					? await call(window.moros.fileReadPicked(mention.value))
+					: await call(window.moros.workspaceRead(mention.value));
 				if (result.binary || result.text === null) {
-					files.push({ path: mention.value, text: "", note: `(binary or unreadable; use the Read tool)` });
+					files.push({
+						path: mention.value,
+						text: "",
+						note: external ? "(binary file; content not inlined)" : "(binary or unreadable; use the Read tool)",
+					});
 					continue;
 				}
 				const remaining = MAX_TOTAL_INLINE_BYTES - used;
@@ -342,7 +383,13 @@ export function Composer(): JSX.Element {
 				used += new TextEncoder().encode(clipped.text).length;
 				files.push({ path: mention.value, text: clipped.text, truncated: clipped.truncated || result.truncated });
 			} catch {
-				files.push({ path: mention.value, text: "", note: `(not found or unreadable; use the Read tool)` });
+				files.push({
+					path: mention.value,
+					text: "",
+					note: external
+						? "(unavailable; pick the file again to attach it)"
+						: `(not found or unreadable; use the Read tool)`,
+				});
 			}
 		}
 		return files;
@@ -594,15 +641,81 @@ export function Composer(): JSX.Element {
 		dispatch({ type: "draft-image-added", image, generation });
 	};
 
-	const attach = async (): Promise<void> => {
+	/** 关闭「+」菜单并收起所有级别的展开状态。 */
+	const closeAttachMenu = (): void => {
 		setAttachMenu(false);
+		setAttachSubOpen(false);
+		setAttachPanelOpen(false);
+	};
+
+	useEffect(() => {
+		if (!attachMenu) return;
+		const onKeyDown = (event: globalThis.KeyboardEvent): void => {
+			if (event.key !== "Escape") return;
+			event.preventDefault();
+			closeAttachMenu();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [attachMenu]);
+
+	/** 「上传文件」：系统对话框挑任意文件；图片进附件，其余文件插入 @ 引用（内容发送时内联）。 */
+	const pickAttachment = async (): Promise<void> => {
+		closeAttachMenu();
 		const generation = state.draftGeneration;
 		try {
-			const image = await call(window.moros.imagesPick());
-			if (image !== null) addImage(image, generation);
+			const picked = await call(window.moros.filesPick());
+			if (picked === null) return;
+			if (picked.kind === "image") {
+				addImage(picked.image, generation);
+				return;
+			}
+			insertFileMention(picked.path, picked.name);
 		} catch (error) {
 			report(error);
 		}
+	};
+
+	/** 把文件引用作为 @ chip 写进输入框；工作区相对路径与挑选过的外部绝对路径共用。 */
+	const insertFileMention = (value: string, label: string): void => {
+		editorRef.current?.insertChip({ id: crypto.randomUUID(), kind: "file", value, label });
+		editorRef.current?.focus();
+	};
+
+	/** 工作区文件浏览面板的点击：图片按附件准备，其余文件插入 @ 引用。 */
+	const pickWorkspaceFile = (path: string): void => {
+		closeAttachMenu();
+		if (/\.(png|jpe?g|webp|gif)$/i.test(path)) {
+			const generation = state.draftGeneration;
+			void call(window.moros.imagesFromWorkspace(path))
+				.then((image) => addImage(image, generation))
+				.catch(report);
+			return;
+		}
+		insertFileMention(path, path.split("/").filter(Boolean).at(-1) ?? path);
+	};
+
+	/**
+	 * 「+」菜单的插入入口：把 `$`/`/` 触发符写进输入框并聚焦，补全浮层随之展开。
+	 *
+	 * 程序化插入不一定带回选区矩形，下一帧显式重算一次补全；光标按文末处理
+	 * （菜单插入的常见场景），非末尾插入会在下一次按键时由真实选区自行对齐。
+	 */
+	const insertTrigger = (char: "$" | "/"): void => {
+		closeAttachMenu();
+		const editor = editorRef.current;
+		if (editor === null) return;
+		editor.insertPlainText(char);
+		editor.focus();
+		requestAnimationFrame(() => {
+			const value = editorRef.current?.getText() ?? "";
+			const selection = window.getSelection();
+			const caret =
+				selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0).getBoundingClientRect() : undefined;
+			const rect = caret ?? document.querySelector<HTMLElement>(".composer .composer-input")?.getBoundingClientRect();
+			completionDismissed.current = false;
+			updateCompletion(value, value.length, rect);
+		});
 	};
 
 	const addFiles = async (files: FileList | readonly File[]): Promise<void> => {
@@ -619,19 +732,6 @@ export function Composer(): JSX.Element {
 			} catch (error) {
 				report(error);
 			}
-		}
-	};
-
-	const addImageUrl = async (): Promise<void> => {
-		const url = imageUrl.trim();
-		if (url.length === 0) return;
-		const generation = state.draftGeneration;
-		try {
-			addImage(await call(window.moros.imagesFromUrl(url)), generation);
-			setImageUrl("");
-			setShowUrlInput(false);
-		} catch (error) {
-			report(error);
 		}
 	};
 
@@ -796,41 +896,7 @@ export function Composer(): JSX.Element {
 				)}
 				{current === undefined ? (
 					<div className="composer-project">
-						<ProjectPicker />
-					</div>
-				) : null}
-				{showUrlInput ? (
-					<div className="url-attach">
-						<LinkIcon size={14} />
-						<input
-							autoFocus
-							value={imageUrl}
-							placeholder="https://example.com/image.png"
-							onChange={(event) => setImageUrl(event.target.value)}
-							onKeyDown={(event) => {
-								if (event.key === "Enter") {
-									event.preventDefault();
-									void addImageUrl();
-								}
-								if (event.key === "Escape") {
-									setShowUrlInput(false);
-									setImageUrl("");
-								}
-							}}
-						/>
-						<button className="ghost-button small" onClick={() => void addImageUrl()}>
-							{t("添加")}
-						</button>
-						<button
-							className="icon-button"
-							aria-label={t("取消")}
-							onClick={() => {
-								setShowUrlInput(false);
-								setImageUrl("");
-							}}
-						>
-							<XIcon size={14} />
-						</button>
+						<ProjectPicker onError={report} />
 					</div>
 				) : null}
 				{images.length > 0 ? (
@@ -854,7 +920,7 @@ export function Composer(): JSX.Element {
 						<span>{submitError}</span>
 						<button
 							type="button"
-							className="icon-button"
+							className="icon-button icon-close"
 							aria-label={t("关闭错误提示")}
 							onClick={() => setSubmitError(undefined)}
 						>
@@ -908,34 +974,89 @@ export function Composer(): JSX.Element {
 						<div className="attach-wrap">
 							<button
 								className="add-button"
-								data-tooltip={t("添加附件")}
-								aria-label={t("添加附件")}
+								data-tooltip={t("添加附件与引用")}
+								aria-label={t("添加附件与引用")}
 								aria-expanded={attachMenu}
 								disabled={disabled}
-								onClick={() => setAttachMenu(!attachMenu)}
+								onClick={() => (attachMenu ? closeAttachMenu() : setAttachMenu(true))}
 							>
 								<PlusIcon size={16} />
 							</button>
-							{attachMenu ? (
+							{attachMounted ? (
 								<>
-									<div className="menu-backdrop" onClick={() => setAttachMenu(false)} />
-									<div className="attach-menu">
+									<div className={`menu-backdrop ${attachClosing ? "is-closing" : ""}`} onClick={closeAttachMenu} />
+									<div
+										className={`attach-menu menu-surface ${attachClosing ? "is-closing" : ""}`}
+										data-menu-direction="up"
+									>
+										<div className={`attach-file-group${attachSubOpen || attachPanelOpen ? " is-open" : ""}`}>
+											<button
+												className="attach-row"
+												aria-expanded={attachSubOpen || attachPanelOpen}
+												onClick={() => {
+													const next = !(attachSubOpen || attachPanelOpen);
+													setAttachSubOpen(next);
+													if (!next) setAttachPanelOpen(false);
+												}}
+											>
+												<FileTextIcon size={15} />
+												{t("添加文件")}
+												<span className="attach-row-arrow">
+													<ChevronRightIcon size={13} />
+												</span>
+											</button>
+											<div className="attach-submenu">
+												<button className="attach-row" onClick={() => void pickAttachment()}>
+													<UploadIcon size={15} />
+													{t("上传文件")}
+												</button>
+												<div className={`attach-sub-item${attachPanelOpen ? " is-open" : ""}`}>
+													<button
+														className="attach-row"
+														aria-expanded={attachPanelOpen}
+														onClick={() => {
+															setAttachSubOpen(true);
+															setAttachPanelOpen(!attachPanelOpen);
+														}}
+													>
+														<FolderOpenIcon size={15} />
+														{t("工作区文件")}
+														<span className="attach-row-arrow">
+															<ChevronRightIcon size={13} />
+														</span>
+													</button>
+													<WorkspaceFileMenu
+														loadFiles={listProjectFiles}
+														onPick={pickWorkspaceFile}
+														onRequestClose={closeAttachMenu}
+														onPin={() => {
+															setAttachSubOpen(true);
+															setAttachPanelOpen(true);
+														}}
+													/>
+												</div>
+											</div>
+										</div>
+										<div className="attach-menu-separator" />
 										<button
+											className="attach-row"
 											onClick={() => {
-												void attach();
+												insertTrigger("$");
 											}}
 										>
-											<ImageIcon size={15} />
-											{t("图片文件")}
+											<SparklesIcon size={15} />
+											{t("插入技能")}
+											<span className="attach-menu-hint">$</span>
 										</button>
 										<button
+											className="attach-row"
 											onClick={() => {
-												setAttachMenu(false);
-												setShowUrlInput(true);
+												insertTrigger("/");
 											}}
 										>
-											<LinkIcon size={15} />
-											{t("图片链接")}
+											<TerminalIcon size={15} />
+											{t("调用指令")}
+											<span className="attach-menu-hint">/</span>
 										</button>
 									</div>
 								</>
@@ -1006,61 +1127,65 @@ function YoloConfirmModal({
 }): JSX.Element {
 	const t = useT();
 	const [acknowledged, setAcknowledged] = useState(false);
-	return createPortal(
-		<div className="modal-backdrop" onClick={onCancel}>
-			<div
-				className="rename-dialog yolo-dialog"
-				role="dialog"
-				aria-label={t("确认切换到不逐条询问")}
-				onClick={(event) => event.stopPropagation()}
-			>
-				<div className="modal-head">
-					<h2>{t("启用不逐条询问模式？")}</h2>
-					<button className="icon-button" aria-label={t("关闭")} onClick={onCancel}>
-						<XIcon size={16} />
-					</button>
-				</div>
-				<p className="yolo-intro">
-					{t("此模式下 Agent 执行操作不再逐条征求确认，仅危险命令仍由策略拦截。请确认你了解以下影响：")}
-				</p>
-				<ul className="yolo-risk-list">
-					<li>
-						<FolderIcon size={15} />
-						<div>
-							<strong>{t("文件读写")}</strong>
-							<span>{t("可在工作区内外读取、修改或删除文件")}</span>
-						</div>
-					</li>
-					<li>
-						<TerminalIcon size={15} />
-						<div>
-							<strong>{t("Shell 命令")}</strong>
-							<span>{t("可直接执行终端命令、安装依赖、改动系统设置")}</span>
-						</div>
-					</li>
-					<li>
-						<GlobeIcon size={15} />
-						<div>
-							<strong>{t("联网与工具")}</strong>
-							<span>{t("可访问网络、调用已启用的 MCP 工具并向外发送数据")}</span>
-						</div>
-					</li>
-				</ul>
-				<label className="discover-check yolo-confirm-check">
-					<input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
-					<span>{t("我已知晓风险，愿意自行承担数据安全责任")}</span>
-				</label>
-				<div className="modal-actions">
-					<button className="ghost-button" onClick={onCancel}>
+	return (
+		<Modal
+			className="rename-dialog yolo-dialog"
+			title={t("允许 Moros 使用完全访问？")}
+			icon={<ShieldAlertIcon size={18} />}
+			headClassName="yolo-head"
+			onClose={onCancel}
+			footer={(close) => (
+				<>
+					<button className="ghost-button" autoFocus onClick={close}>
 						{t("取消")}
 					</button>
-					<button className="danger-button" disabled={!acknowledged} onClick={onConfirm}>
-						{t("仍要启用")}
+					<button
+						className="danger-button"
+						disabled={!acknowledged}
+						onClick={() => {
+							onConfirm();
+							close();
+						}}
+					>
+						{t("确认")}
 					</button>
+				</>
+			)}
+		>
+			<p className="yolo-intro">
+				{t("开启后，Agent 可在当前设备上直接执行高权限操作，包括文件处理、命令执行和联网访问。主要范围包括：")}
+			</p>
+			<div className="yolo-scope-card">
+				<div className="yolo-scope-row">
+					<FolderIcon size={16} />
+					<div>
+						<strong>{t("文件和文件夹")}</strong>
+						<span>{t("查看、新建、更新或移除工作区内外的文件与文件夹")}</span>
+					</div>
+				</div>
+				<div className="yolo-scope-row">
+					<TerminalIcon size={16} />
+					<div>
+						<strong>{t("Shell 命令")}</strong>
+						<span>{t("可直接执行终端命令、安装依赖、改动系统设置")}</span>
+					</div>
+				</div>
+				<div className="yolo-scope-row">
+					<GlobeIcon size={16} />
+					<div>
+						<strong>{t("互联网和已连接的应用")}</strong>
+						<span>{t("打开网页、传输数据，并调用已启用的 MCP 工具或连接应用")}</span>
+					</div>
 				</div>
 			</div>
-		</div>,
-		document.body,
+			<p className="yolo-warning">
+				{t("请只在信任当前任务和上下文时开启；该权限可能增加敏感数据暴露、误操作或提示注入风险，可随时关闭。")}
+			</p>
+			<label className="discover-check yolo-confirm-check">
+				<input type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} />
+				<span>{t("我已知晓风险，愿意自行承担数据安全责任")}</span>
+			</label>
+		</Modal>
 	);
 }
 
@@ -1180,6 +1305,7 @@ function ModelEffortPicker({
 			value={provider === undefined ? (model?.provider ?? "") : selectedValue}
 			options={provider === undefined ? providerOptions : [...modelOptions, ...effortOptions]}
 			scrollableGroup={provider === undefined ? t("供应商") : t("模型")}
+			menuAlign="right"
 			emptyState={
 				providers.length === 0 ? (
 					<div className="dropdown-empty">
@@ -1213,8 +1339,8 @@ function ModelEffortPicker({
 				) : (
 					<>
 						<span className="model-picker-model">{modelLabel}</span>
-						{/* 模型已不可用时（供应商下无此模型）不显示推理强度，档位依附于具体模型。 */}
-						{selectedEntry === undefined ? null : (
+						{/* 模型不可用或推理关闭时不显示档位，输入框只保留模型名。 */}
+						{selectedEntry === undefined || effort === "off" ? null : (
 							<span className="model-picker-effort">{` · ${effortLabel(effort)}`}</span>
 						)}
 					</>

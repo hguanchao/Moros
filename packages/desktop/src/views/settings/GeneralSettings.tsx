@@ -5,6 +5,7 @@ import type { SettingsPatch, SettingsSnapshot } from "@moros/core/config/setting
 import { call, errorMessage } from "../../api/api.ts";
 
 import { Dropdown } from "../../components/Dropdown.tsx";
+import { useSettingsRowLabel } from "../../components/settings-row-label.ts";
 
 import { NumberStepper, SettingsCard, SettingsRow, SettingsSection, Toggle } from "./primitives.tsx";
 
@@ -87,6 +88,7 @@ function AutoSaveInput({
 	readonly onCommit: (value: string) => void;
 	readonly placeholder?: string;
 }): JSX.Element {
+	const labelId = useSettingsRowLabel();
 	const [draft, setDraft] = useState(value);
 	const timer = useRef<number | undefined>(undefined);
 	useEffect(() => setDraft(value), [value]);
@@ -104,6 +106,7 @@ function AutoSaveInput({
 				className={`text-input general-input ${error === undefined ? "" : "is-invalid"}`}
 				value={draft}
 				placeholder={placeholder}
+				aria-labelledby={labelId}
 				aria-invalid={error !== undefined}
 				onChange={(event) => onChange(event.target.value)}
 				onBlur={() => {

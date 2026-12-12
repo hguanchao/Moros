@@ -29,10 +29,10 @@ describe("界面语言", () => {
 
 	it("工具函数标签跟随当前语言", () => {
 		setActiveLocale("en");
-		expect(effortText("off")).toBe("Off");
+		expect(effortText("off")).toBe("Reasoning off");
 		expect(riskText("high")).toBe("High risk");
 		setActiveLocale("zh-CN");
-		expect(effortText("off")).toBe("不启用");
+		expect(effortText("off")).toBe("推理关闭");
 	});
 });
 

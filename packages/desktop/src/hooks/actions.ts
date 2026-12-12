@@ -2,6 +2,7 @@ import { useCallback } from "react";
 
 import type {
 	ProjectRef,
+	ProjectSelection,
 	ProjectSnapshot,
 	SessionContext,
 	SessionCreateInput,
@@ -25,12 +26,18 @@ export function currentNavigationEpoch(): number {
 /** 共用桌面动作；异步错误向调用方传递，过时的导航或首发结果不覆盖后续用户操作。 */
 export interface DesktopActions {
 	readonly openProjectDialog: () => Promise<void>;
-	readonly openProject: (root: string) => Promise<void>;
+	readonly openProject: (root: string, roots?: readonly string[]) => Promise<void>;
 	readonly newTask: () => void;
-	/** 进入新任务草稿并关联明确项目归属（null 表示内部任务根），保留当前已输入内容。 */
+	/** 进入新任务草稿并关联明确工作区归属（null 表示内部任务根），保留当前已输入内容。 */
 	readonly newTaskInProject: (project: ProjectRef | null) => void;
-	readonly selectProjectDialog: () => Promise<void>;
-	readonly createProjectDialog: (name: string) => Promise<boolean>;
+	readonly selectProjectDialog: () => Promise<ProjectSelection | null>;
+	readonly createProjectDialog: (name: string) => Promise<ProjectSelection | null>;
+	readonly pickDirectory: () => Promise<readonly string[] | null>;
+	readonly registerProject: (
+		root: string,
+		name?: string,
+		roots?: readonly string[],
+	) => Promise<ProjectSelection | null>;
 	readonly prepareTask: (target: WorkspaceTarget, generation: number) => Promise<ProjectSnapshot | undefined>;
 	readonly createTask: (input: SessionCreateInput, generation: number) => Promise<SessionContext | undefined>;
 	readonly activateSession: (id: string) => Promise<void>;
@@ -44,7 +51,7 @@ export interface DesktopActions {
 }
 
 /**
- * 渲染层共用的任务动作；项目关联、草稿与实际执行工作区保持分离。
+ * 渲染层共用的任务动作；工作区关联、草稿与实际执行工作区保持分离。
  * @returns 稳定回调组成的动作集合；RPC 错误由界面统一展示。
  */
 export function useDesktopActions(): DesktopActions {
@@ -108,7 +115,7 @@ export function useDesktopActions(): DesktopActions {
 		if (epoch !== sessionRefreshEpoch) return;
 		const items = pages.flatMap((page, index) => {
 			if (page.status === "fulfilled") return page.value.items;
-			const label = index === 0 ? "任务" : (app.recentProjects[index - 1]?.name ?? "项目");
+			const label = index === 0 ? "任务" : (app.recentProjects[index - 1]?.name ?? "工作区");
 			console.warn(`[moros] 无法加载${label}会话：${errorMessage(page.reason)}`);
 			return [];
 		});
@@ -117,11 +124,11 @@ export function useDesktopActions(): DesktopActions {
 	}, [app, dispatch]);
 
 	const openProject = useCallback(
-		async (root: string): Promise<void> => {
+		async (root: string, roots?: readonly string[]): Promise<void> => {
 			const epoch = ++navigationEpoch;
 			dispatch({ type: "navigation-loading", isLoading: true });
 			try {
-				const project = await call(window.moros.openProject(root));
+				const project = await call(window.moros.openProject(root, roots));
 				if (epoch !== navigationEpoch) return;
 				dispatch({ type: "open-project", project });
 				if (project.session !== undefined) await loadSession(project.session, epoch);
@@ -134,7 +141,7 @@ export function useDesktopActions(): DesktopActions {
 
 	const openProjectDialog = useCallback(async (): Promise<void> => {
 		const epoch = ++navigationEpoch;
-		// 系统选择框是模态交互：等用户真正选定项目后再进入加载态，
+		// 系统选择框是模态交互：等用户真正选定工作区后再进入加载态，
 		// 否则浏览文件夹的整段时间里对话区会一直显示「正在打开会话」。
 		const project = await call(window.moros.openProjectDialog());
 		if (project === null || epoch !== navigationEpoch) return;
@@ -161,17 +168,32 @@ export function useDesktopActions(): DesktopActions {
 		[dispatch],
 	);
 
-	const selectProjectDialog = useCallback(async (): Promise<void> => {
+	const selectProjectDialog = useCallback(async (): Promise<ProjectSelection | null> => {
 		const selection = await call(window.moros.selectProjectDialog());
 		if (selection !== null) dispatch({ type: "project-selected", selection, generation });
+		return selection;
 	}, [dispatch, generation]);
 
 	const createProjectDialog = useCallback(
-		async (name: string): Promise<boolean> => {
+		async (name: string): Promise<ProjectSelection | null> => {
 			const selection = await call(window.moros.createProjectDialog(name));
-			if (selection === null) return false;
+			if (selection === null) return null;
 			dispatch({ type: "project-selected", selection, generation });
-			return true;
+			return selection;
+		},
+		[dispatch, generation],
+	);
+
+	const pickDirectory = useCallback(
+		async (): Promise<readonly string[] | null> => call(window.moros.pickDirectory()),
+		[],
+	);
+
+	const registerProject = useCallback(
+		async (root: string, name?: string, roots?: readonly string[]): Promise<ProjectSelection | null> => {
+			const selection = await call(window.moros.registerProject(root, name, roots));
+			dispatch({ type: "project-selected", selection, generation });
+			return selection;
 		},
 		[dispatch, generation],
 	);
@@ -256,6 +278,8 @@ export function useDesktopActions(): DesktopActions {
 		newTaskInProject,
 		selectProjectDialog,
 		createProjectDialog,
+		pickDirectory,
+		registerProject,
 		prepareTask,
 		createTask,
 		activateSession,

@@ -9,7 +9,7 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	height: 40px;
+	height: var(--titlebar-height);
 	padding: 0 0 0 10px;
 	background: var(--surface-sidebar);
 	justify-content: space-between;
@@ -59,6 +59,15 @@
 .icon-button:hover:not(:disabled) {
 	background: var(--fill-hover);
 	color: var(--text-primary);
+}
+
+/* 纯关闭 X 用圆形 hover 底与危险色图标，和普通图标按钮的方角区分。 */
+.icon-button.icon-close {
+	border-radius: var(--r-pill);
+}
+
+.icon-button.icon-close:hover:not(:disabled) {
+	color: var(--danger);
 }
 
 .icon-button.danger:hover:not(:disabled) {
@@ -118,7 +127,9 @@
 	border-color: var(--danger);
 }
 
-.ghost-button.small {
+.ghost-button.small,
+.primary-button.small,
+.danger-button.small {
 	height: 26px;
 	padding: 0 8px;
 	font-size: var(--text-small);
@@ -221,15 +232,6 @@
 /* 无停顿：加上 is-scrolling 立即开始移动，两端渐隐也同时由 class 切换出现。 */
 .session-title.is-marquee.is-scrolling .session-title-track {
 	animation: session-marquee 9s linear infinite;
-}
-
-@keyframes session-marquee {
-	from {
-		transform: translateX(0);
-	}
-	to {
-		transform: translateX(-50%);
-	}
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -638,6 +640,7 @@ html.is-resizing-sidebar .sidebar > * {
 
 /* 悬停时给行尾更多图标预留空间，标题扩展到图标前而非与它重叠。 */
 .sidebar-row:hover .row-main,
+.sidebar-row:has(.row-menu-trigger:focus) .row-main,
 .sidebar-row:has(.row-menu-trigger[aria-expanded="true"]) .row-main {
 	padding-right: 30px;
 }
@@ -666,6 +669,7 @@ html.is-resizing-sidebar .sidebar > * {
 
 /* 悬停/菜单展开：时间绝对定位脱离文档流，行尾塌缩，标题得以扩展到行尾。 */
 .sidebar-row:hover .row-trailing,
+.sidebar-row:has(.row-menu-trigger:focus) .row-trailing,
 .sidebar-row:has(.row-menu-trigger[aria-expanded="true"]) .row-trailing {
 	width: 0;
 	margin-right: 0;
@@ -729,6 +733,7 @@ html.is-resizing-sidebar .sidebar > * {
 }
 
 .sidebar-row:hover .row-trailing .session-time,
+.sidebar-row:has(.row-menu-trigger:focus) .row-trailing .session-time,
 .sidebar-row:has(.row-menu-trigger[aria-expanded="true"]) .row-trailing .session-time {
 	position: absolute;
 	right: 0;
@@ -746,11 +751,6 @@ html.is-resizing-sidebar .sidebar > * {
 	gap: 2px;
 	min-width: 136px;
 	padding: 5px;
-	border: 1px solid var(--line-strong);
-	border-radius: var(--r-xl);
-	background: var(--surface-chrome);
-	box-shadow: var(--shadow);
-	animation: menu-down-in var(--duration-fast) var(--ease-out);
 }
 
 /* 侧栏菜单经 portal 挂到 body，改用 fixed + 触发按钮矩形定位，避开折叠容器的 overflow 裁剪。
@@ -879,8 +879,12 @@ html.is-resizing-sidebar .sidebar > * {
 	cursor: pointer;
 }
 
+.batch-action.is-close {
+	border-radius: var(--r-pill);
+}
+
 .batch-action:hover:not(:disabled) {
-	background: var(--fill-strong);
+	background: var(--fill-hover);
 	color: var(--text-primary);
 }
 
@@ -1108,17 +1112,6 @@ html.is-resizing-sidebar .sidebar > * {
 	border-radius: inherit;
 	animation: spin 0.9s linear infinite;
 	pointer-events: none;
-}
-
-@keyframes scroll-bottom-in {
-	from {
-		opacity: 0;
-		transform: translateY(6px) scale(0.9);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0) scale(1);
-	}
 }
 
 /* 页面切换动画统一由 pages.css 的页面根规则（.chat-page 等）管理，

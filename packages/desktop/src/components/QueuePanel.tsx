@@ -4,6 +4,7 @@ import type { PreparedImage, QueueImageEditReference, QueuedImagePreview, Queued
 import { call, errorMessage } from "../api/api.ts";
 import { useT } from "../i18n/index.tsx";
 import { ArrowUpIcon, ImageIcon, PencilIcon, TrashIcon, XIcon } from "./Icons.tsx";
+import { Modal } from "./Modal.tsx";
 import { parseUserPrompt } from "../utils/user-prompt.ts";
 
 interface EditableImage {
@@ -28,6 +29,7 @@ export function QueuePanel({
 	const t = useT();
 	const [order, setOrder] = useState<readonly string[]>([]);
 	const [editing, setEditing] = useState<EditorState | undefined>(undefined);
+	const editCloseRef = useRef<() => void>(() => undefined);
 	const [busyId, setBusyId] = useState<string | undefined>(undefined);
 	// 同一 tick 内连续点击时 state 尚未刷新，用 ref 兜住重复操作。
 	const busyRef = useRef(false);
@@ -130,7 +132,7 @@ export function QueuePanel({
 					images: editing.images.map((image) => image.reference),
 				}),
 			);
-			setEditing(undefined);
+			editCloseRef.current();
 		} catch (cause) {
 			setError(errorMessage(cause));
 		} finally {
@@ -291,79 +293,67 @@ export function QueuePanel({
 			</div>
 
 			{editing === undefined ? null : (
-				<div className="modal-backdrop" onClick={() => (busyId === undefined ? setEditing(undefined) : undefined)}>
-					<div
-						className="modal queue-edit-modal"
-						role="dialog"
-						aria-label={t("编辑排队消息")}
-						onClick={(event) => event.stopPropagation()}
-					>
-						<div className="modal-head">
-							<h2>{t("编辑排队消息")}</h2>
-							<button
-								className="icon-button"
-								aria-label={t("关闭")}
-								disabled={busyId !== undefined}
-								onClick={() => setEditing(undefined)}
-							>
-								<XIcon size={16} />
-							</button>
-						</div>
-						<div className="queue-edit-body">
-							<label className="queue-edit-field">
-								<span>{t("消息内容")}</span>
-								<textarea
-									className="form-area"
-									rows={8}
-									value={editing.text}
-									onChange={(event) => setEditing({ ...editing, text: event.target.value })}
-								/>
-							</label>
-							<div className="queue-edit-images">
-								<div className="queue-edit-images-head">
-									<span>{t("图片附件")}</span>
-									<button
-										className="ghost-button small"
-										disabled={busyId !== undefined}
-										onClick={() => void addImage()}
-									>
-										{t("添加图片")}
-									</button>
-								</div>
-								{editing.images.length === 0 ? <span className="queue-edit-no-images">{t("没有图片附件")}</span> : null}
-								<div className="queue-edit-image-list">
-									{editing.images.map((image) => (
-										<div className="queue-edit-image" key={image.key}>
-											<img src={image.preview.dataUrl} alt="" />
-											<span>
-												{image.preview.width} × {image.preview.height}
-											</span>
-											<button
-												className="icon-button danger"
-												aria-label={t("移除图片")}
-												disabled={busyId !== undefined}
-												onClick={() =>
-													setEditing({ ...editing, images: editing.images.filter((entry) => entry.key !== image.key) })
-												}
-											>
-												<XIcon size={13} />
-											</button>
-										</div>
-									))}
-								</div>
+				<Modal
+					className="queue-edit-modal"
+					title={t("编辑排队消息")}
+					onClose={() => setEditing(undefined)}
+					closeDisabled={busyId !== undefined}
+					footer={(close) => {
+						editCloseRef.current = close;
+						return (
+							<>
+								<button className="ghost-button" disabled={busyId !== undefined} onClick={close}>
+									{t("取消")}
+								</button>
+								<button className="primary-button" disabled={busyId !== undefined} onClick={() => void saveEdit()}>
+									{busyId === editing.id ? t("保存中…") : t("保存")}
+								</button>
+							</>
+						);
+					}}
+				>
+					<div className="queue-edit-body">
+						<label className="queue-edit-field">
+							<span>{t("消息内容")}</span>
+							<textarea
+								className="form-area"
+								rows={8}
+								value={editing.text}
+								onChange={(event) => setEditing({ ...editing, text: event.target.value })}
+							/>
+						</label>
+						<div className="queue-edit-images">
+							<div className="queue-edit-images-head">
+								<span>{t("图片附件")}</span>
+								<button className="ghost-button small" disabled={busyId !== undefined} onClick={() => void addImage()}>
+									{t("添加图片")}
+								</button>
 							</div>
-							{error === undefined ? null : <div className="inline-notice notice-error">{error}</div>}
+							{editing.images.length === 0 ? <span className="queue-edit-no-images">{t("没有图片附件")}</span> : null}
+							<div className="queue-edit-image-list">
+								{editing.images.map((image) => (
+									<div className="queue-edit-image" key={image.key}>
+										<img src={image.preview.dataUrl} alt="" />
+										<span>
+											{image.preview.width} × {image.preview.height}
+										</span>
+										<button
+											className="icon-button danger"
+											aria-label={t("移除图片")}
+											disabled={busyId !== undefined}
+											onClick={() =>
+												setEditing({ ...editing, images: editing.images.filter((entry) => entry.key !== image.key) })
+											}
+										>
+											<XIcon size={13} />
+										</button>
+									</div>
+								))}
+							</div>
 						</div>
-						<div className="modal-actions">
-							<button className="ghost-button" disabled={busyId !== undefined} onClick={() => setEditing(undefined)}>
-								{t("取消")}
-							</button>
-							<button className="primary-button" disabled={busyId !== undefined} onClick={() => void saveEdit()}>
-								{busyId === editing.id ? t("保存中…") : t("保存")}
-							</button>
-						</div>
+						{error === undefined ? null : <div className="inline-notice notice-error">{error}</div>}
 					</div>
-				</div>
+				</Modal>
 			)}
 		</section>
 	);

@@ -41,6 +41,8 @@ export const FAILURE_ACTIONS = {
 	modelSwitch: "model switch",
 	effortSet: "effort change",
 	planSwitch: "plan mode switch",
+	spec: "spec",
+	specApprove: "spec approval",
 	sessionFork: "session fork",
 	approvalSwitch: "approval switch",
 	listFiles: "file listing",

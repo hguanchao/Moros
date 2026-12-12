@@ -1,15 +1,17 @@
 import { useState, type JSX } from "react";
-import { createPortal } from "react-dom";
 
 import { CircleAlertIcon, XIcon } from "./Icons.tsx";
+import { Modal } from "./Modal.tsx";
 import { useT } from "../i18n/index.tsx";
 import { runErrorHeadline } from "../shared/run-error.ts";
 import type { InlineNotice, RunError } from "../store/state.tsx";
 
 /**
- * 输入框上方的提示区：会话警告 + 最近一次运行错误条。
- * 运行错误按「状态码 → 上游错误类型 → 消息特征」给出一句话标题，
- * 详情按钮打开弹窗展示状态码、请求路由（供应商/模型/地址）与完整消息。
+ * 输入框上方的提示区：操作错误（会话内联提示的 error 档） + 最近一次运行错误条。
+ *
+ * 显示分区：操作错误与运行错误贴输入框显示、可逐条关闭——需要处理的动作就在视线焦点处；
+ * 过程性警告留在对话流末尾（chat-notices），不在两处重复。运行错误按「状态码 → 上游错误
+ * 类型 → 消息特征」给出一句话标题，详情按钮打开弹窗展示状态码、请求路由与完整消息。
  */
 export function NoticeBar({
 	error,
@@ -18,6 +20,7 @@ export function NoticeBar({
 	onRetry,
 	onSwitchModel,
 	onDismissError,
+	onDismissNotice,
 }: {
 	readonly error: RunError | undefined;
 	readonly notices: readonly InlineNotice[];
@@ -32,6 +35,8 @@ export function NoticeBar({
 	readonly onRetry: () => void;
 	readonly onSwitchModel: () => void;
 	readonly onDismissError: () => void;
+	/** 关闭一条会话内联提示（按文本定位）。 */
+	readonly onDismissNotice: (text: string) => void;
 }): JSX.Element | null {
 	const t = useT();
 	const [detailsOpen, setDetailsOpen] = useState(false);
@@ -56,6 +61,14 @@ export function NoticeBar({
 				<div className={`inline-notice notice-${notice.tone}`} key={`notice-${index}`}>
 					<CircleAlertIcon size={13} />
 					<span>{notice.text}</span>
+					<button
+						type="button"
+						className="icon-button icon-close"
+						aria-label={t("关闭错误提示")}
+						onClick={() => onDismissNotice(notice.text)}
+					>
+						<XIcon size={12} />
+					</button>
 				</div>
 			))}
 			{error === undefined ? null : (
@@ -80,43 +93,30 @@ export function NoticeBar({
 							{t("详情")}
 						</button>
 					</div>
-					<button type="button" className="icon-button" aria-label={t("关闭错误提示")} onClick={onDismissError}>
+					<button
+						type="button"
+						className="icon-button icon-close"
+						aria-label={t("关闭错误提示")}
+						onClick={onDismissError}
+					>
 						<XIcon size={12} />
 					</button>
 				</div>
 			)}
-			{detailsOpen && error !== undefined
-				? createPortal(
-						<div className="modal-backdrop" onClick={() => setDetailsOpen(false)}>
-							<div
-								className="modal error-details-modal"
-								role="dialog"
-								aria-modal="true"
-								aria-label={t("错误详情")}
-								onClick={(event) => event.stopPropagation()}
-							>
-								<div className="modal-head">
-									<h2>{t("错误详情")}</h2>
-									<button
-										type="button"
-										className="icon-button"
-										aria-label={t("关闭")}
-										onClick={() => setDetailsOpen(false)}
-									>
-										<XIcon size={16} />
-									</button>
-								</div>
-								<ErrorDetailsBody error={error} request={request} />
-								<div className="modal-actions">
-									<button type="button" className="ghost-button" onClick={() => setDetailsOpen(false)}>
-										{t("关闭")}
-									</button>
-								</div>
-							</div>
-						</div>,
-						document.body,
-					)
-				: null}
+			{detailsOpen && error !== undefined ? (
+				<Modal
+					className="error-details-modal"
+					title={t("错误详情")}
+					onClose={() => setDetailsOpen(false)}
+					footer={(close) => (
+						<button type="button" className="ghost-button" onClick={close}>
+							{t("关闭")}
+						</button>
+					)}
+				>
+					<ErrorDetailsBody error={error} request={request} />
+				</Modal>
+			) : null}
 		</div>
 	);
 }

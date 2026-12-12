@@ -1,9 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
+import {
+	forwardRef,
+	useCallback,
+	useEffect,
+	useImperativeHandle,
+	useMemo,
+	useRef,
+	useState,
+	type JSX,
+	type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 
 import type { ChangeStats } from "@moros/core/core.ts";
 import type { EventRecord } from "@moros/core/events/schema.ts";
-import type { FileChangeSummary, GitChangeGroup, GitWorkspaceStatus, SessionView } from "../shared/contract.ts";
+import type {
+	FileChangeSummary,
+	GitChangeGroup,
+	GitWorkspaceStatus,
+	PlanPreviewInput,
+	SessionView,
+} from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { displayPath } from "../utils/format.ts";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
@@ -17,6 +33,7 @@ import {
 	type TodoView,
 } from "../utils/task-view.ts";
 import { useT } from "../i18n/index.tsx";
+import { Markdown } from "./Markdown.tsx";
 import {
 	ChevronLeftIcon,
 	ChevronRightIcon,
@@ -37,12 +54,31 @@ import { TodoItemList } from "./TodoCard.tsx";
 import { SubagentMemberList } from "./SubagentGroupView.tsx";
 import { TracePage } from "../views/TracePage.tsx";
 
-/** 右侧面板页签类型；new 是新标签页启动器，其余是按需打开的内容页。 */
-type PanelTabKind = "new" | "overview" | "changes" | "artifacts" | "trace";
+/** 右侧面板页签类型；new 是新标签页启动器，plan 是计划 Markdown 预览，其余是按需打开的内容页。 */
+type PanelTabKind = "new" | "overview" | "changes" | "artifacts" | "trace" | "plan";
 
 interface PanelTabState {
 	readonly id: string;
 	readonly kind: PanelTabKind;
+	/** plan 页签的 Markdown 正文。 */
+	readonly text?: string;
+	/** plan 页签对应的文档相对路径；批准前缺省。 */
+	readonly path?: string | undefined;
+}
+
+/** 右侧面板对外暴露的命令式入口：计划卡点击虚线框时打开/更新计划预览页。 */
+export interface ConversationPanelHandle {
+	openPlanTab(input: PlanPreviewInput): void;
+}
+
+export interface ConversationPanelProps {
+	readonly current: SessionView;
+	readonly events: readonly EventRecord[];
+	readonly open: boolean;
+	readonly todo: TodoView | undefined;
+	readonly subagent: SubagentGroup | undefined;
+	readonly runError: RunError | undefined;
+	readonly onClose: () => void;
 }
 
 interface TabMenuState {
@@ -65,6 +101,7 @@ const CONTENT_TABS: readonly {
 
 function tabLabel(kind: PanelTabKind): string {
 	if (kind === "new") return "新标签页";
+	if (kind === "plan") return "计划";
 	return CONTENT_TABS.find((tab) => tab.kind === kind)?.label ?? kind;
 }
 
@@ -101,23 +138,10 @@ function fileTypeIcon(path: string): { icon: JSX.Element; colorClass: string } {
  * 对话区右侧审阅台：概览、变更、产物与执行轨迹。
  * 面板收起时不卸载，本地页签状态随收起/展开保留。
  */
-export function ConversationPanel({
-	current,
-	events,
-	open,
-	todo,
-	subagent,
-	runError,
-	onClose,
-}: {
-	readonly current: SessionView;
-	readonly events: readonly EventRecord[];
-	readonly open: boolean;
-	readonly todo: TodoView | undefined;
-	readonly subagent: SubagentGroup | undefined;
-	readonly runError: RunError | undefined;
-	readonly onClose: () => void;
-}): JSX.Element {
+export const ConversationPanel = forwardRef<ConversationPanelHandle, ConversationPanelProps>(function ConversationPanel(
+	{ current, events, open, todo, subagent, runError, onClose },
+	ref,
+): JSX.Element {
 	const { state } = useApp();
 	const t = useT();
 	const nextTabId = useRef(2);
@@ -129,6 +153,8 @@ export function ConversationPanel({
 	const [canScrollLeft, setCanScrollLeft] = useState(false);
 	const [canScrollRight, setCanScrollRight] = useState(false);
 	const [tabMenu, setTabMenu] = useState<TabMenuState | undefined>(undefined);
+	const [tabMenuClosing, setTabMenuClosing] = useState(false);
+	const tabMenuTimer = useRef<number | undefined>(undefined);
 	const root = state.project?.root;
 	const activeTab = tabs.find((tab) => tab.id === activeId) ?? tabs[0];
 	const activeKind = activeTab?.kind ?? "new";
@@ -139,6 +165,25 @@ export function ConversationPanel({
 		setTabs([{ id, kind: "new" }]);
 		setActiveId(id);
 	}, [open, tabs.length]);
+
+	// 计划预览是单例页签：已存在就更新正文/路径并激活，避免反复点击堆出多个相同页。
+	const openPlanTab = useCallback(
+		(input: PlanPreviewInput): void => {
+			const existing = tabs.find((tab) => tab.kind === "plan");
+			if (existing !== undefined) {
+				setTabs((current) =>
+					current.map((tab) => (tab.id === existing.id ? { ...tab, text: input.text, path: input.path } : tab)),
+				);
+				setActiveId(existing.id);
+				return;
+			}
+			const id = `plan-${nextTabId.current++}`;
+			setTabs((current) => [...current, { id, kind: "plan", text: input.text, path: input.path }]);
+			setActiveId(id);
+		},
+		[tabs],
+	);
+	useImperativeHandle(ref, () => ({ openPlanTab }), [openPlanTab]);
 	const tabNames = useMemo(() => {
 		const names = new Map<string, string>();
 		let newIndex = 0;
@@ -170,9 +215,22 @@ export function ConversationPanel({
 		return () => observer.disconnect();
 	}, [tabs, updateScrollButtons]);
 
+	useEffect(() => () => window.clearTimeout(tabMenuTimer.current), []);
+
+	const closeTabMenu = (): void => {
+		if (tabMenu === undefined) return;
+		setTabMenuClosing(true);
+		window.clearTimeout(tabMenuTimer.current);
+		tabMenuTimer.current = window.setTimeout(() => {
+			tabMenuTimer.current = undefined;
+			setTabMenuClosing(false);
+			setTabMenu(undefined);
+		}, 120);
+	};
+
 	useEffect(() => {
 		if (tabMenu === undefined) return;
-		const close = (): void => setTabMenu(undefined);
+		const close = (): void => closeTabMenu();
 		const onKeyDown = (event: KeyboardEvent): void => {
 			if (event.key === "Escape") close();
 		};
@@ -257,7 +315,7 @@ export function ConversationPanel({
 		if (remaining.length === 0) {
 			setTabs([]);
 			setActiveId("");
-			setTabMenu(undefined);
+			closeTabMenu();
 			onClose();
 			return;
 		}
@@ -273,13 +331,13 @@ export function ConversationPanel({
 		if (remaining.length === tabs.length) return;
 		setTabs(remaining);
 		if (!remaining.some((tab) => tab.id === activeId)) setActiveId(id);
-		setTabMenu(undefined);
+		closeTabMenu();
 	};
 
 	const closeAllTabs = (): void => {
 		setTabs([]);
 		setActiveId("");
-		setTabMenu(undefined);
+		closeTabMenu();
 		onClose();
 	};
 
@@ -382,16 +440,17 @@ export function ConversationPanel({
 					<ChangesPanel active={open && activeKind === "changes"} current={current} root={root} />
 				) : null}
 				{activeKind === "artifacts" ? <ArtifactsPanel artifacts={artifacts} root={root} /> : null}
+				{activeKind === "plan" ? <PlanPreview text={activeTab?.text ?? ""} path={activeTab?.path} /> : null}
 				{activeKind === "trace" ? <TracePage embedded /> : null}
 			</div>
 			{tabMenu === undefined ? null : (
-				<TabContextMenu x={tabMenu.x} y={tabMenu.y}>
+				<TabContextMenu x={tabMenu.x} y={tabMenu.y} closing={tabMenuClosing}>
 					<TabMenuItem
 						icon={<XIcon size={13} />}
 						label={t("关闭标签")}
 						onClick={() => {
 							closeTab(tabMenu.id);
-							setTabMenu(undefined);
+							closeTabMenu();
 						}}
 					/>
 					<TabMenuItem
@@ -404,15 +463,31 @@ export function ConversationPanel({
 			)}
 		</aside>
 	);
+});
+
+/** 计划 Markdown 预览：文件路径（批准前显示「计划预览」）+ 渲染后的正文。 */
+function PlanPreview({ text, path }: { readonly text: string; readonly path?: string | undefined }): JSX.Element {
+	const t = useT();
+	return (
+		<div className="plan-preview">
+			<div className="plan-preview-file">
+				<FileTextIcon size={13} />
+				<span>{path ?? t("计划预览")}</span>
+			</div>
+			<Markdown text={text} className="plan-preview-md" />
+		</div>
+	);
 }
 
 function TabContextMenu({
 	x,
 	y,
+	closing,
 	children,
 }: {
 	readonly x: number;
 	readonly y: number;
+	readonly closing: boolean;
 	readonly children: ReactNode;
 }): JSX.Element {
 	const menuRef = useRef<HTMLDivElement | null>(null);
@@ -427,8 +502,9 @@ function TabContextMenu({
 	return createPortal(
 		<div
 			ref={menuRef}
-			className="row-menu menu-portal"
+			className={`row-menu menu-portal menu-surface ${closing ? "is-closing" : ""}`}
 			role="menu"
+			data-menu-direction="down"
 			style={style}
 			onPointerDown={(event) => event.stopPropagation()}
 			onClick={(event) => event.stopPropagation()}
@@ -520,7 +596,7 @@ function OverviewPanel({
 	const metrics = current.metrics;
 	const todoStats = todo === undefined ? undefined : todoCounts(todo.items);
 	const subagentStats = subagent === undefined ? undefined : subagentGroupCounts(subagent);
-	const targetLabel = project?.target.kind === "tasks" ? t("任务") : t("项目");
+	const targetLabel = project?.target.kind === "tasks" ? t("任务") : t("工作区");
 
 	return (
 		<>
@@ -531,7 +607,7 @@ function OverviewPanel({
 						<strong>{targetLabel}</strong>
 					</div>
 					<div className="panel-detail-row" data-tooltip={root}>
-						<span>{t("项目")}</span>
+						<span>{t("工作区")}</span>
 						<strong>{project?.name ?? "—"}</strong>
 					</div>
 					<div className="panel-detail-row">
@@ -661,8 +737,8 @@ function ChangesPanel({
 			<PanelSection title={t("Moros 快照")}>
 				<div className="panel-metrics">
 					<PanelMetric label={t("文件")} value={String(stats?.files ?? 0)} />
-					<PanelMetric label={t("新增")} value={`+${stats?.added ?? 0}`} />
-					<PanelMetric label={t("删除")} value={`−${stats?.removed ?? 0}`} />
+					{(stats?.added ?? 0) > 0 ? <PanelMetric label={t("新增")} value={`+${stats?.added}`} /> : null}
+					{(stats?.removed ?? 0) > 0 ? <PanelMetric label={t("删除")} value={`−${stats?.removed}`} /> : null}
 				</div>
 				{recentChanges.length === 0 ? (
 					<div className="conv-wb-empty">{t("当前会话还没有文件变更")}</div>

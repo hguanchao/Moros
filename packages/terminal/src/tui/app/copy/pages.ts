@@ -13,6 +13,7 @@ export const PAGE = {
 	mcpsTitle: "Moros Harness · MCP servers",
 	trustTitle: "Moros Harness · workspace trust",
 	planTitle: "Moros Harness · plan",
+	specTitle: "Moros Harness · spec",
 	viewerTitlePrefix: "Moros Harness · ",
 	commandsSection: "Commands",
 	keysSection: "Keys",
@@ -112,5 +113,8 @@ export const ACTIONS = {
 	approveShort: "approve",
 	reviseShort: "revise",
 	leaveShort: "leave",
+	continueApprove: "approve & continue",
+	continueApproveShort: "approve",
+	leaveSpec: "leave spec",
 	back: "back",
 } as const;

@@ -275,17 +275,6 @@
 	animation: capsule-pop-in var(--duration-normal) var(--ease-out);
 }
 
-@keyframes capsule-pop-in {
-	from {
-		opacity: 0;
-		transform: translateX(-50%) translateY(6px) scale(0.97);
-	}
-	to {
-		opacity: 1;
-		transform: translateX(-50%) translateY(0) scale(1);
-	}
-}
-
 /* 胶囊弹层里清单不继承任务卡缩进；四边内边距完全由弹窗的 7px 统一控制。 */
 .todo-capsule-popover .todo-items {
 	padding: 0;
@@ -370,16 +359,6 @@
 /* 运行中：徽章轻微脉冲，强化"正在执行"的观感。 */
 .subagent-capsule-trigger.is-active .subagent-capsule-badge {
 	animation: subagent-badge-pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes subagent-badge-pulse {
-	0%,
-	100% {
-		opacity: 1;
-	}
-	50% {
-		opacity: 0.5;
-	}
 }
 
 .subagent-capsule-popover {

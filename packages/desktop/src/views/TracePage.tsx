@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX } from "react";
+import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import type { TraceStep, TraceTurn } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
@@ -98,6 +98,8 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 	const [query, setQuery] = useState("");
 	// 窄面板里列表与详情互斥：选中步骤后展示详情，返回再回到列表。全屏页保持左右分栏。
 	const [detailOpen, setDetailOpen] = useState(false);
+	const [loading, setLoading] = useState(false);
+	const pendingSelection = useRef<{ readonly turnId: string; readonly stepId: string } | undefined>(undefined);
 	const searchOpen = query.trim().length > 0;
 	const chooseStep = (turn: TraceTurn, step: TraceStep): void => {
 		setSelection({ turn, step });
@@ -107,11 +109,34 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 	// 事件流稳定 300ms 后再重读轨迹，避免每个工具事件都全量扫描历史。
 	const debouncedSeq = useDebouncedValue(lastSeq, 300);
 
+	// 切换会话时先清掉上一条会话的轨迹，避免新会话加载期间显示旧步骤。
+	useEffect(() => {
+		setTurns([]);
+		setSelection(undefined);
+		setDetailOpen(false);
+	}, [current?.meta.id]);
+
+	// 从嵌入面板进入全屏时，恢复筛选、搜索、视图和选中步骤。
+	useEffect(() => {
+		const focus = state.pendingFocus;
+		if (focus?.kind !== "trace") return;
+		setFilter(focus.filter as TraceFilter);
+		setQuery(focus.query);
+		setViewMode(focus.viewMode);
+		pendingSelection.current =
+			focus.turnId !== undefined && focus.stepId !== undefined
+				? { turnId: focus.turnId, stepId: focus.stepId }
+				: undefined;
+		dispatch({ type: "focus-consumed" });
+	}, [state.pendingFocus, dispatch]);
+
 	useEffect(() => {
 		if (current === undefined) {
 			setTurns([]);
+			setLoading(false);
 			return;
 		}
+		setLoading(true);
 		let cancelled = false;
 		void (async () => {
 			try {
@@ -119,6 +144,13 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 				if (cancelled) return;
 				setTurns(result);
 				setSelection((existing) => {
+					const pending = pendingSelection.current;
+					if (pending !== undefined) {
+						pendingSelection.current = undefined;
+						const turn = result.find((entry) => entry.id === pending.turnId);
+						const step = turn?.steps.find((entry) => entry.id === pending.stepId);
+						if (turn !== undefined && step !== undefined) return { turn, step };
+					}
 					if (existing !== undefined) {
 						const turn = result.find((entry) => entry.id === existing.turn.id);
 						const step = turn?.steps.find((entry) => entry.id === existing.step.id);
@@ -133,6 +165,8 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 				setError(undefined);
 			} catch (loadError) {
 				if (!cancelled) setError(errorMessage(loadError));
+			} finally {
+				if (!cancelled) setLoading(false);
 			}
 		})();
 		return () => {
@@ -194,7 +228,19 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 			className="icon-button"
 			data-tooltip={t("全屏查看")}
 			aria-label={t("全屏查看")}
-			onClick={() => dispatch({ type: "page", page: "trace" })}
+			onClick={() =>
+				dispatch({
+					type: "page",
+					page: "trace",
+					focus: {
+						kind: "trace",
+						filter,
+						query,
+						viewMode,
+						...(selection === undefined ? {} : { turnId: selection.turn.id, stepId: selection.step.id }),
+					},
+				})
+			}
 		>
 			<MaximizeIcon size={15} />
 		</button>
@@ -235,14 +281,15 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 
 	const listBody = (
 		<div className="trace-list">
-			{turns.length === 0 ? <div className="side-empty">{t("当前会话还没有可展示的轨迹")}</div> : null}
-			{turns.length > 0 && filteredTurns.length === 0 ? (
+			{loading && turns.length === 0 ? <div className="side-empty">{t("正在载入轨迹…")}</div> : null}
+			{!loading && turns.length === 0 ? <div className="side-empty">{t("当前会话还没有可展示的轨迹")}</div> : null}
+			{!loading && turns.length > 0 && filteredTurns.length === 0 ? (
 				<div className="side-empty">{t("没有匹配的轨迹步骤")}</div>
 			) : null}
 			{filteredTurns.map((turn) => (
 				<div className="trace-turn" key={turn.id}>
 					<div className="trace-turn-head">
-						<span className="turn-index">Turn {turn.index}</span>
+						<span className="turn-index">{t("第 {index} 轮", { index: turn.index })}</span>
 						<span className="turn-prompt">{firstLine(turn.prompt || t("(无输入)"), 90)}</span>
 						<small>{relativeTime(turn.startedAt)}</small>
 					</div>
@@ -284,7 +331,7 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 						) : null}
 						<span className={`trace-tag lane-${laneOf(selection.step.kind)}`}>{tagOf(selection.step.kind)}</span>
 						<h3>{highlight(summarizeTraceStep(selection.step), needle)}</h3>
-						<span className={`status-pill status-${selection.step.status}`}>{selection.step.status}</span>
+						<span className={`status-pill status-${selection.step.status}`}>{statusLabel(selection.step.status)}</span>
 						{selection.turn.anchorSeq !== undefined ? (
 							<button
 								type="button"
@@ -307,7 +354,7 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 						) : null}
 					</div>
 					<div className="trace-meta">
-						<span>Turn {selection.turn.index}</span>
+						<span>{t("第 {index} 轮", { index: selection.turn.index })}</span>
 						{selection.step.tool !== undefined ? <span>{selection.step.tool}</span> : null}
 						{selection.step.risk !== undefined ? <span>{riskText(selection.step.risk)}</span> : null}
 						{selection.step.ts !== undefined ? (
@@ -318,13 +365,15 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 					{selection.step.args !== undefined ? (
 						<div className="detail-block">
 							<div className="detail-label">{t("输入")}</div>
-							<pre>{selection.step.args}</pre>
+							<pre>{highlight(selection.step.args, needle)}</pre>
 						</div>
 					) : null}
 					{selection.step.result !== undefined ? (
 						<div className="detail-block">
 							<div className="detail-label">{t("输出")}</div>
-							<pre className={selection.step.status === "error" ? "is-error" : ""}>{selection.step.result}</pre>
+							<pre className={selection.step.status === "error" ? "is-error" : ""}>
+								{highlight(selection.step.result, needle)}
+							</pre>
 						</div>
 					) : null}
 				</>
@@ -435,7 +484,7 @@ function TraceGraph({
 							<span className="graph-node-meta">
 								{step.tool !== undefined ? <span className="graph-tool">{step.tool}</span> : null}
 								{step.status !== "ok" ? (
-									<span className={`status-pill status-${step.status}`}>{step.status}</span>
+									<span className={`status-pill status-${step.status}`}>{statusLabel(step.status)}</span>
 								) : null}
 								{step.durationMs !== undefined ? <small>{formatDuration(step.durationMs)}</small> : null}
 							</span>
@@ -450,21 +499,36 @@ function TraceGraph({
 function tagOf(kind: TraceStep["kind"]): string {
 	switch (kind) {
 		case "llm":
-			return "MODEL";
+			return tr("模型");
 		case "tool":
-			return "TOOL";
+			return tr("工具");
 		case "approval":
-			return "APPROVAL";
+			return tr("审批");
 		case "subagent":
-			return "TASK";
+			return tr("任务");
 		case "file":
-			return "FILE";
+			return tr("文件");
 		case "compaction":
-			return "CONTEXT";
+			return tr("上下文");
 		case "error":
-			return "ERROR";
+			return tr("错误");
 		case "system":
-			return "SYSTEM";
+			return tr("系统");
+	}
+}
+
+function statusLabel(status: TraceStep["status"]): string {
+	switch (status) {
+		case "ok":
+			return tr("成功");
+		case "error":
+			return tr("失败");
+		case "blocked":
+			return tr("已拦截");
+		case "running":
+			return tr("运行中");
+		case "pending":
+			return tr("等待中");
 	}
 }
 

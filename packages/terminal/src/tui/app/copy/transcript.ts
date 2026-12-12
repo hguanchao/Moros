@@ -4,6 +4,8 @@
  * 只放会显示给人看的词与句，排版与颜色留在渲染层。
  */
 
+import type { SpecStage } from "@moros/core";
+
 import { formatDuration } from "../contract/format.ts";
 
 // ── 对话流 ────────────────────────────────────────────────────────────────
@@ -29,6 +31,13 @@ export const TRANSCRIPT = {
 /** 子代理标签。 */
 export function subagentLabel(index: number): string {
 	return `Subagent ${index}`;
+}
+
+/** 规格阶段标签：规格卡、审批页标题与只读查看页共用。 */
+export function specStageLabel(stage: SpecStage): string {
+	if (stage === "requirements") return "Requirements";
+	if (stage === "design") return "Design";
+	return "Tasks";
 }
 
 /** 任务条目标签。 */

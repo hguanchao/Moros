@@ -1,3 +1,5 @@
+import type { SpecStage } from "@moros/core";
+
 import type { ToolGroupKind } from "../contract/describe.ts";
 import type { ResultDetailKind } from "../contract/result-detail.ts";
 import type { TranscriptTodo } from "../widget/todo-card.ts";
@@ -54,6 +56,18 @@ export interface TranscriptPlan {
 	readonly text: string;
 }
 
+/**
+ * 模型提交的一份规格文档（需求/设计/任务之一）。
+ *
+ * 与计划卡同构：对话流里只画标题行，完整 Markdown 留给审批页；历史回放从同一条
+ * spec 工具调用重建，不需要额外文件。
+ */
+export interface TranscriptSpec {
+	readonly kind: "spec";
+	readonly stage: SpecStage;
+	readonly text: string;
+}
+
 /** 对话流里的一行：字符串就是正文，对象形式用于需要区别样式或折叠的行。 */
 export type TranscriptLine =
 	| string
@@ -64,6 +78,7 @@ export type TranscriptLine =
 	| TranscriptSubagentGroup
 	| TranscriptTodo
 	| TranscriptPlan
+	| TranscriptSpec
 	| TranscriptMarkdown;
 
 /** 运行中的子代理清单行：渲染期按当前帧重建转圈与扫光。 */
@@ -226,6 +241,8 @@ export interface TranscriptView {
 	readonly todoHeaders: readonly { readonly start: number; readonly card: TranscriptTodo }[];
 	/** 每张计划卡的头行在 lines 里的起点，双击打开审批页 */
 	readonly planHeaders: readonly { readonly start: number; readonly plan: TranscriptPlan }[];
+	/** 每张规格卡的头行在 lines 里的起点，双击打开审批页或只读查看 */
+	readonly specHeaders: readonly { readonly start: number; readonly spec: TranscriptSpec }[];
 	/** 每个子代理组头在 lines 里的起点，双击收起/展开使用 */
 	readonly subagentHeaders: readonly {
 		readonly start: number;

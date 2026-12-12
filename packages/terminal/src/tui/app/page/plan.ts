@@ -16,7 +16,6 @@ import { ACTIONS, PAGE } from "../copy/index.ts";
 export const PLAN_ACTION_HEIGHT = 2;
 
 const TITLE = PAGE.planTitle;
-const COMPACT_ACTIONS = `a ${ACTIONS.approveShort}  r ${ACTIONS.reviseShort}  q ${ACTIONS.leaveShort}  Esc ${ACTIONS.close}`;
 const SCROLL_HINT = `↑/↓ ${ACTIONS.scroll}`;
 const ACTION_LABEL_COLOR = THEME.textSecondary;
 const KEY_COLOR = THEME.accent;
@@ -30,19 +29,13 @@ interface ActionKey {
 	readonly color: string;
 }
 
-const FULL_KEYS: readonly ActionKey[] = [
-	{ key: "a", label: ACTIONS.approve, color: KEY_COLOR },
-	{ key: "r", label: ACTIONS.revise, color: KEY_COLOR },
-	{ key: "q", label: ACTIONS.leave, color: LEAVE_KEY_COLOR },
-	{ key: "Esc", label: ACTIONS.close, color: CLOSE_KEY_COLOR },
-];
-
-const COMPACT_KEYS: readonly ActionKey[] = [
-	{ key: "a", label: ACTIONS.approveShort, color: KEY_COLOR },
-	{ key: "r", label: ACTIONS.reviseShort, color: KEY_COLOR },
-	{ key: "q", label: ACTIONS.leaveShort, color: LEAVE_KEY_COLOR },
-	{ key: "Esc", label: ACTIONS.close, color: CLOSE_KEY_COLOR },
-];
+/** 动作条的可变标签：spec 与计划共用版式，批准/离开的措辞不同。 */
+interface ReviewActionLabels {
+	readonly approve: string;
+	readonly approveShort: string;
+	readonly leave: string;
+	readonly leaveShort: string;
+}
 
 /** 审批页正文：标题、空行与完整计划。 */
 export function planReviewLines(plan: TranscriptPlan, width: number): readonly string[] {
@@ -50,13 +43,41 @@ export function planReviewLines(plan: TranscriptPlan, width: number): readonly s
 	return [pageTitle(TITLE, columns), " ".repeat(columns), ...renderMarkdown(plan.text, columns)];
 }
 
-/** 底部动作条：分隔线加固定按键提示；窄屏换成短标签，再窄就整段截断。 */
+/** 计划审批页的动作条。 */
 export function planActionLines(width: number): readonly string[] {
+	return reviewActionLines(width, {
+		approve: ACTIONS.approve,
+		approveShort: ACTIONS.approveShort,
+		leave: ACTIONS.leave,
+		leaveShort: ACTIONS.leaveShort,
+	});
+}
+
+/**
+ * 审批类页面共用的动作条：分隔线加固定按键提示（a/r/q/Esc）。
+ *
+ * 计划页与 spec 页共用同一套几何，动作条变化时不会各自偏移。窄屏换成短标签，
+ * 再窄就整段截断。
+ */
+export function reviewActionLines(width: number, labels: ReviewActionLabels): readonly string[] {
 	const columns = Math.max(0, width);
 	const rule = `${THEME.border}${"─".repeat(columns)}${RESET}`;
 	if (columns === 0) return ["", ""];
 
-	const full = actionLine(FULL_KEYS, "   ");
+	const fullKeys: readonly ActionKey[] = [
+		{ key: "a", label: labels.approve, color: KEY_COLOR },
+		{ key: "r", label: ACTIONS.revise, color: KEY_COLOR },
+		{ key: "q", label: labels.leave, color: LEAVE_KEY_COLOR },
+		{ key: "Esc", label: ACTIONS.close, color: CLOSE_KEY_COLOR },
+	];
+	const compactKeys: readonly ActionKey[] = [
+		{ key: "a", label: labels.approveShort, color: KEY_COLOR },
+		{ key: "r", label: ACTIONS.reviseShort, color: KEY_COLOR },
+		{ key: "q", label: labels.leaveShort, color: LEAVE_KEY_COLOR },
+		{ key: "Esc", label: ACTIONS.close, color: CLOSE_KEY_COLOR },
+	];
+
+	const full = actionLine(fullKeys, "   ");
 	if (full.width + 2 + displayWidth(SCROLL_HINT) <= columns) {
 		const gap = " ".repeat(columns - full.width - displayWidth(SCROLL_HINT));
 		return [rule, `${full.text}${gap}${THEME.textSubtle}${SCROLL_HINT}${RESET}`];
@@ -65,11 +86,12 @@ export function planActionLines(width: number): readonly string[] {
 		return [rule, `${full.text}${" ".repeat(columns - full.width)}`];
 	}
 
-	const compact = actionLine(COMPACT_KEYS, "  ");
+	const compact = actionLine(compactKeys, "  ");
 	if (compact.width <= columns) {
 		return [rule, `${compact.text}${" ".repeat(columns - compact.width)}`];
 	}
-	const plain = truncateToWidth(COMPACT_ACTIONS, columns);
+	const compactActions = `a ${labels.approveShort}  r ${ACTIONS.reviseShort}  q ${labels.leaveShort}  Esc ${ACTIONS.close}`;
+	const plain = truncateToWidth(compactActions, columns);
 	return [rule, `${plain}${" ".repeat(Math.max(0, columns - displayWidth(plain)))}`];
 }
 

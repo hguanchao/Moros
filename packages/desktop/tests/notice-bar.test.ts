@@ -18,15 +18,17 @@ function render(
 		  }
 		| undefined,
 	request?: { provider?: string; model?: string; endpoint?: string },
+	notices: readonly { tone: "warn" | "error"; text: string }[] = [],
 ): string {
 	return renderToStaticMarkup(
 		createElement(NoticeBar, {
 			error,
-			notices: [],
+			notices,
 			request,
 			onRetry: noop,
 			onSwitchModel: noop,
 			onDismissError: noop,
+			onDismissNotice: noop,
 		}),
 	);
 }
@@ -81,6 +83,14 @@ describe("输入框上方错误条", () => {
 
 	it("无错误也无警告时不渲染", () => {
 		expect(render(undefined)).toBe("");
+	});
+
+	it("会话错误提示逐条展示并带关闭按钮", () => {
+		const html = render(undefined, undefined, [
+			{ tone: "error", text: "操作失败：window.moros.filesPick is not a function" },
+		]);
+		expect(html).toContain("操作失败：window.moros.filesPick is not a function");
+		expect(html).toContain("关闭错误提示");
 	});
 });
 

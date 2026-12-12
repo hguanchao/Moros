@@ -1,10 +1,24 @@
-import { useEffect, useId, useRef, useState, type JSX } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type JSX } from "react";
+import { createPortal } from "react-dom";
 
 import { call, errorMessage } from "../api/api.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
+import { useMenuPresence } from "../hooks/use-menu-presence.ts";
 import { useApp } from "../store/state.tsx";
-import { Dropdown, type DropdownAction, type DropdownOption } from "./Dropdown.tsx";
-import { BranchIcon, FolderIcon, FolderOpenIcon, FolderPlusIcon, XIcon } from "./Icons.tsx";
+import { workspaceTarget } from "../utils/workspace.ts";
+import type { ProjectRef } from "../shared/contract.ts";
+import { Dropdown, type DropdownOption } from "./Dropdown.tsx";
+import {
+	BranchIcon,
+	CheckIcon,
+	ChevronDownIcon,
+	FolderIcon,
+	FolderPlusIcon,
+	MonitorIcon,
+	PlusIcon,
+	SearchIcon,
+	XIcon,
+} from "./Icons.tsx";
 import { useT } from "../i18n/index.tsx";
 
 const PROJECT_NAME_MAX_LENGTH = 100;
@@ -16,27 +30,35 @@ interface ProjectBranches {
 }
 
 /**
- * 新任务的项目选择器：选择结果只关联草稿，不激活旧会话；创建与选择目录作为下拉菜单动作。
+ * 新任务的工作区选择器：选择结果只关联草稿，不激活旧会话；创建与选择目录作为下拉菜单动作。
  * 目录校验、独占创建和权限检查均由主进程负责。
  */
-export function ProjectPicker(): JSX.Element {
+export function ProjectPicker({ onError }: { readonly onError: (error: unknown) => void }): JSX.Element {
 	const { state, dispatch } = useApp();
-	const actions = useDesktopActions();
 	const t = useT();
-	const [isSelecting, setIsSelecting] = useState(false);
 	const [isCreating, setIsCreating] = useState(false);
+	const [isPreparing, setIsPreparing] = useState(false);
+	const [menuOpen, setMenuOpen] = useState(false);
+	const { mounted: menuMounted, closing: menuClosing } = useMenuPresence(menuOpen);
+	const [menuUp, setMenuUp] = useState(false);
+	const [menuStyle, setMenuStyle] = useState<CSSProperties | undefined>(undefined);
+	const [search, setSearch] = useState("");
 	const [branches, setBranches] = useState<ProjectBranches | undefined>();
+	const rootRef = useRef<HTMLDivElement>(null);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const menuRef = useRef<HTMLDivElement>(null);
 	const project = state.draft.project;
 	const projects = state.app?.recentProjects ?? [];
-	const isDisabled = !state.ready || state.isSending || state.isNavigating || isSelecting;
-	const options: DropdownOption[] = projects.map((item) => ({
-		value: item.root,
-		label: item.name,
-		icon: <FolderIcon size={14} />,
-	}));
-	if (project !== null && !projects.some((item) => item.root === project.root)) {
-		options.push({ value: project.root, label: project.name, icon: <FolderIcon size={14} /> });
-	}
+	const allProjects =
+		project !== null && !projects.some((item) => item.root === project.root) ? [...projects, project] : projects;
+	const needle = search.trim().toLowerCase();
+	const filteredProjects =
+		needle.length === 0
+			? allProjects
+			: allProjects.filter(
+					(item) => item.name.toLowerCase().includes(needle) || item.root.toLowerCase().includes(needle),
+				);
+	const isDisabled = !state.ready || state.isSending || state.isNavigating || isPreparing;
 
 	useEffect(() => {
 		if (project === null) {
@@ -58,6 +80,67 @@ export function ProjectPicker(): JSX.Element {
 		};
 	}, [project?.root, dispatch]);
 
+	// 菜单定位：优先向下展开，空间不足时翻转到上方，并夹在窗口内。
+	useLayoutEffect(() => {
+		if (!menuMounted) {
+			setMenuStyle(undefined);
+			return;
+		}
+		const trigger = triggerRef.current;
+		const menu = menuRef.current;
+		if (trigger === null || menu === null) return;
+		const update = (): void => {
+			const rect = trigger.getBoundingClientRect();
+			const menuRect = menu.getBoundingClientRect();
+			const gap = 6;
+			const edge = 8;
+			const below = window.innerHeight - rect.bottom - gap - edge;
+			const above = rect.top - gap - edge;
+			const openUp = below < menuRect.height && above > below;
+			setMenuUp(openUp);
+			const available = openUp ? above : below;
+			const top = openUp ? rect.top - Math.min(menuRect.height, available) - gap : rect.bottom + gap;
+			const left = Math.max(edge, Math.min(rect.left, window.innerWidth - menuRect.width - edge));
+			setMenuStyle({
+				top,
+				left,
+				maxHeight: Math.max(180, available),
+				overflowY: "auto",
+			});
+		};
+		update();
+		window.addEventListener("resize", update);
+		window.addEventListener("scroll", update, true);
+		return () => {
+			window.removeEventListener("resize", update);
+			window.removeEventListener("scroll", update, true);
+		};
+	}, [menuMounted]);
+
+	// 点击外部或 Escape 关闭菜单。
+	useEffect(() => {
+		if (!menuOpen) return;
+		const close = (): void => setMenuOpen(false);
+		const onPointerDown = (event: PointerEvent): void => {
+			const target = event.target as Node;
+			if (rootRef.current?.contains(target) === true || menuRef.current?.contains(target) === true) return;
+			close();
+		};
+		const onKeyDown = (event: KeyboardEvent): void => {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				close();
+				triggerRef.current?.focus();
+			}
+		};
+		document.addEventListener("pointerdown", onPointerDown);
+		window.addEventListener("keydown", onKeyDown);
+		return () => {
+			document.removeEventListener("pointerdown", onPointerDown);
+			window.removeEventListener("keydown", onKeyDown);
+		};
+	}, [menuOpen]);
+
 	const branchInfo = branches !== undefined && branches.root === project?.root ? branches : undefined;
 	const branchOptions = (branchInfo?.branches ?? []).map((branch): DropdownOption => ({
 		value: branch,
@@ -66,54 +149,57 @@ export function ProjectPicker(): JSX.Element {
 	}));
 	const selectedBranch = state.draft.branch ?? branchInfo?.current;
 
-	const selectLocal = async (): Promise<void> => {
-		setIsSelecting(true);
+	/** 选中工作区即准备目标工作区：需要信任时，信任门会立刻出现，而不是等到首次发送。 */
+	const prepareDraftProject = async (next: ProjectRef): Promise<void> => {
+		setIsPreparing(true);
 		try {
-			await actions.selectProjectDialog();
-		} catch (error) {
-			console.error(`[moros] ${errorMessage(error)}`);
+			const prepared = await call(window.moros.prepareWorkspace(workspaceTarget(next)));
+			dispatch({ type: "prepare-workspace", project: prepared, generation: state.draftGeneration });
 		} finally {
-			setIsSelecting(false);
+			setIsPreparing(false);
 		}
 	};
 
-	const menuActions: DropdownAction[] = [
-		{ label: t("创建项目"), icon: <FolderPlusIcon size={14} />, onSelect: () => setIsCreating(true) },
-		{ label: t("选择本地项目"), icon: <FolderOpenIcon size={14} />, onSelect: () => void selectLocal() },
-	];
+	const chooseProject = (next: ProjectRef | null): void => {
+		setMenuOpen(false);
+		setSearch("");
+		dispatch({ type: "draft-project", project: next });
+		// 选完后把焦点交给输入框：避免触发器保持 :focus-within，清除按钮闪一下。
+		document.querySelector<HTMLElement>(".composer .composer-input")?.focus();
+		if (next !== null) void prepareDraftProject(next).catch(onError);
+	};
 
 	return (
 		<>
 			<div
 				className={`project-picker-wrap ${project === null ? "" : "has-project"} ${isDisabled ? "is-disabled" : ""}`}
 			>
-				<Dropdown
-					className="project-picker"
-					variant="inline"
-					tooltip={project?.root ?? t("选择或创建项目后，任务会归入该项目")}
+				<button
+					ref={triggerRef}
+					type="button"
+					className={`dropdown-trigger project-picker-trigger ${menuOpen ? "is-open" : ""}`}
+					data-tooltip={project?.root ?? t("选择或创建工作区后，任务会归入该工作区")}
+					aria-haspopup="listbox"
+					aria-expanded={menuOpen}
 					disabled={isDisabled}
-					value={project?.root ?? ""}
-					options={options}
-					actions={menuActions}
-					trigger={
-						<>
-							<FolderIcon size={16} />
-							<span>{project?.name ?? t("选择项目")}</span>
-						</>
-					}
-					onChange={(root) => {
-						const selected = projects.find((item) => item.root === root);
-						if (selected !== undefined) {
-							dispatch({ type: "draft-project", project: { root: selected.root, name: selected.name } });
+					onClick={() => {
+						if (menuOpen) setMenuOpen(false);
+						else {
+							setSearch("");
+							setMenuOpen(true);
 						}
 					}}
-				/>
+				>
+					<FolderIcon size={16} />
+					<span>{project?.name ?? t("不指定工作区")}</span>
+					<ChevronDownIcon size={12} />
+				</button>
 				{project === null ? null : (
 					<button
 						type="button"
 						className="project-clear"
-						data-tooltip={t("取消选择项目")}
-						aria-label={t("取消选择项目")}
+						data-tooltip={t("取消选择工作区")}
+						aria-label={t("取消选择工作区")}
 						disabled={isDisabled}
 						onClick={() => dispatch({ type: "draft-project", project: null })}
 					>
@@ -121,6 +207,87 @@ export function ProjectPicker(): JSX.Element {
 					</button>
 				)}
 			</div>
+			{menuMounted
+				? createPortal(
+						<div
+							ref={menuRef}
+							className={`project-menu menu-surface ${menuClosing ? "is-closing" : ""}`}
+							role="listbox"
+							data-menu-direction={menuUp ? "up" : "down"}
+							style={menuStyle}
+							onKeyDown={(event) => {
+								if (event.key === "Escape") setMenuOpen(false);
+							}}
+						>
+							<div className="project-menu-search">
+								<SearchIcon size={14} />
+								<input
+									autoFocus
+									value={search}
+									placeholder={t("在本机搜索名称或路径...")}
+									aria-label={t("在本机搜索名称或路径...")}
+									onChange={(event) => setSearch(event.target.value)}
+								/>
+							</div>
+							<div className="project-menu-list">
+								<button
+									type="button"
+									role="option"
+									aria-selected={project === null}
+									className={`dropdown-option ${project === null ? "is-selected" : ""}`}
+									onClick={() => chooseProject(null)}
+								>
+									<span className="dropdown-option-text">
+										<span className="dropdown-option-icon">
+											<FolderIcon size={14} />
+										</span>
+										<span>{t("不指定工作区")}</span>
+									</span>
+									{project === null ? <CheckIcon size={14} /> : null}
+								</button>
+								{filteredProjects.map((item) => (
+									<button
+										key={item.root}
+										type="button"
+										role="option"
+										aria-selected={project?.root === item.root}
+										className={`dropdown-option ${project?.root === item.root ? "is-selected" : ""}`}
+										data-tooltip={item.root}
+										onClick={() => chooseProject(item)}
+									>
+										<span className="dropdown-option-text">
+											<span className="dropdown-option-icon">
+												<FolderIcon size={14} />
+											</span>
+											<span>{item.name}</span>
+										</span>
+										{project?.root === item.root ? <CheckIcon size={14} /> : null}
+									</button>
+								))}
+								{needle.length > 0 && filteredProjects.length === 0 ? (
+									<div className="project-menu-empty">{t("没有匹配的工作区")}</div>
+								) : null}
+							</div>
+							<div className="project-menu-divider" />
+							<button
+								type="button"
+								className="dropdown-option"
+								onClick={() => {
+									setMenuOpen(false);
+									setIsCreating(true);
+								}}
+							>
+								<span className="dropdown-option-text">
+									<span className="dropdown-option-icon">
+										<PlusIcon size={14} />
+									</span>
+									<span>{t("新建工作区")}</span>
+								</span>
+							</button>
+						</div>,
+						document.body,
+					)
+				: null}
 			{project !== null && branchOptions.length > 0 ? (
 				<Dropdown
 					className="branch-picker"
@@ -139,33 +306,100 @@ export function ProjectPicker(): JSX.Element {
 					onChange={(branch) => dispatch({ type: "draft-branch", branch })}
 				/>
 			) : null}
-			{isCreating ? <CreateProjectDialog onClose={() => setIsCreating(false)} /> : null}
+			{isCreating ? (
+				<CreateProjectDialog
+					onClose={() => setIsCreating(false)}
+					onCreated={(project) => {
+						dispatch({ type: "draft-project", project });
+						void prepareDraftProject(project).catch(onError);
+					}}
+				/>
+			) : null}
 		</>
 	);
 }
 
-function CreateProjectDialog({ onClose }: { readonly onClose: () => void }): JSX.Element {
+function CreateProjectDialog({
+	onClose,
+	onCreated,
+}: {
+	readonly onClose: () => void;
+	readonly onCreated: (project: ProjectRef) => void;
+}): JSX.Element {
 	const actions = useDesktopActions();
 	const t = useT();
 	const dialog = useRef<HTMLDialogElement | null>(null);
 	const titleId = useId();
 	const nameId = useId();
 	const [name, setName] = useState("");
+	const [sources, setSources] = useState<readonly string[]>([]);
 	const [isCreating, setIsCreating] = useState(false);
 	const [error, setError] = useState<string | undefined>();
+	const closeTimer = useRef<number | undefined>(undefined);
 
 	useEffect(() => {
 		const element = dialog.current;
 		element?.showModal();
-		return () => element?.close();
+		return () => window.clearTimeout(closeTimer.current);
 	}, []);
+
+	const requestClose = (): void => {
+		const element = dialog.current;
+		if (element === null) {
+			onClose();
+			return;
+		}
+		element.classList.add("is-closing");
+		window.clearTimeout(closeTimer.current);
+		closeTimer.current = window.setTimeout(() => onClose(), 130);
+	};
+
+	const pickSource = async (): Promise<void> => {
+		setError(undefined);
+		try {
+			const picked = await actions.pickDirectory();
+			if (picked === null || picked.length === 0) return;
+			const additions = picked.filter((root) => !sources.includes(root));
+			if (additions.length === 0) return;
+			const next = [...sources, ...additions];
+			setSources(next);
+			const primary = next[0] as string;
+			const oldPrimary = sources[0];
+			const suggested =
+				primary
+					.split(/[\\/]/)
+					.filter((part) => part.length > 0)
+					.at(-1) ?? primary;
+			if (name.trim().length === 0 || (oldPrimary !== undefined && name === oldPrimary.split(/[\\/]/).at(-1))) {
+				setName(suggested);
+			}
+		} catch (cause) {
+			setError(errorMessage(cause));
+		}
+	};
+
+	const makePrimary = (root: string): void => {
+		setSources([root, ...sources.filter((item) => item !== root)]);
+	};
+
+	const removeSource = (root: string): void => {
+		setSources(sources.filter((item) => item !== root));
+	};
 
 	const create = async (): Promise<void> => {
 		if (isCreating || name.trim().length === 0) return;
 		setIsCreating(true);
 		setError(undefined);
 		try {
-			if (await actions.createProjectDialog(name)) onClose();
+			const primary = sources[0];
+			const selection =
+				primary === undefined
+					? await actions.createProjectDialog(name)
+					: await actions.registerProject(primary, name, sources);
+			if (selection !== null) {
+				onCreated(selection.project);
+				requestClose();
+			}
 		} catch (cause) {
 			setError(errorMessage(cause));
 		} finally {
@@ -176,11 +410,12 @@ function CreateProjectDialog({ onClose }: { readonly onClose: () => void }): JSX
 	return (
 		<dialog
 			ref={dialog}
-			className="project-create-dialog"
+			className="project-create-dialog workspace-create-dialog"
 			aria-labelledby={titleId}
 			onClose={onClose}
 			onCancel={(event) => {
-				if (isCreating) event.preventDefault();
+				event.preventDefault();
+				requestClose();
 			}}
 		>
 			<form
@@ -190,35 +425,120 @@ function CreateProjectDialog({ onClose }: { readonly onClose: () => void }): JSX
 				}}
 			>
 				<div className="modal-head">
-					<h2 id={titleId}>{t("创建项目")}</h2>
-					<button type="button" className="icon-button" aria-label={t("关闭")} onClick={onClose} disabled={isCreating}>
+					<h2 id={titleId}>{t("新建工作区")}</h2>
+					<button
+						type="button"
+						className="icon-button icon-close"
+						aria-label={t("关闭")}
+						onClick={requestClose}
+						disabled={isCreating}
+					>
 						<XIcon size={16} />
 					</button>
 				</div>
-				<p className="project-create-desc">
-					{t("选择父目录后，新建一个同名文件夹作为项目；不会初始化 Git 或添加模板。")}
-				</p>
-				<label htmlFor={nameId}>{t("项目名称")}</label>
-				<input
-					id={nameId}
-					autoFocus
-					value={name}
-					maxLength={PROJECT_NAME_MAX_LENGTH}
-					disabled={isCreating}
-					placeholder={t("例如 Ferry")}
-					onChange={(event) => setName(event.target.value)}
-				/>
+
+				<div className="workspace-create-body">
+					<div className="workspace-field">
+						<span className="workspace-label">{t("文件所在位置")}</span>
+						<div className="workspace-location">
+							<MonitorIcon size={15} />
+							<span>{t("此电脑")}</span>
+							<ChevronDownIcon size={14} />
+						</div>
+					</div>
+
+					<div className="workspace-field">
+						<span className="workspace-label">{t("源文件夹")}</span>
+						{sources.length === 0 ? (
+							<button
+								type="button"
+								className="workspace-source-drop"
+								disabled={isCreating}
+								onClick={() => void pickSource()}
+							>
+								<span className="workspace-source-icon">
+									<FolderPlusIcon size={18} />
+								</span>
+								<span className="workspace-source-title">{t("添加可读写文件夹")}</span>
+							</button>
+						) : (
+							<div className="workspace-source-list">
+								<div className="workspace-source-scroll">
+									{sources.map((root, index) => (
+										<div className="workspace-source-row" key={root}>
+											<span className="workspace-source-icon">
+												<FolderIcon size={16} />
+											</span>
+											<span className="workspace-source-path" data-tooltip={root}>
+												{root}
+											</span>
+											{index === 0 ? (
+												<span className="workspace-primary-badge">{t("主")}</span>
+											) : (
+												<button
+													type="button"
+													className="ghost-button workspace-source-primary"
+													disabled={isCreating}
+													onClick={() => makePrimary(root)}
+												>
+													{t("设为主要")}
+												</button>
+											)}
+											<button
+												type="button"
+												className="icon-button icon-close"
+												aria-label={t("移除文件夹")}
+												disabled={isCreating}
+												onClick={() => removeSource(root)}
+											>
+												<XIcon size={12} />
+											</button>
+										</div>
+									))}
+								</div>
+								<button
+									type="button"
+									className="workspace-source-drop is-compact"
+									disabled={isCreating}
+									onClick={() => void pickSource()}
+								>
+									<span className="workspace-source-icon">
+										<FolderPlusIcon size={16} />
+									</span>
+									<span className="workspace-source-title">{t("添加可读写文件夹")}</span>
+								</button>
+							</div>
+						)}
+					</div>
+
+					<div className="workspace-field">
+						<label className="workspace-label" htmlFor={nameId}>
+							{t("工作区名称")}
+						</label>
+						<input
+							id={nameId}
+							className="workspace-name-input"
+							autoFocus
+							value={name}
+							maxLength={PROJECT_NAME_MAX_LENGTH}
+							disabled={isCreating}
+							placeholder={t("输入名称...")}
+							onChange={(event) => setName(event.target.value)}
+						/>
+					</div>
+				</div>
+
 				{error === undefined ? null : (
 					<p className="project-create-error" role="alert">
 						{error}
 					</p>
 				)}
-				<div className="project-create-actions">
-					<button type="button" className="ghost-button" disabled={isCreating} onClick={onClose}>
+				<div className="modal-actions">
+					<button type="button" className="ghost-button" disabled={isCreating} onClick={requestClose}>
 						{t("取消")}
 					</button>
 					<button type="submit" className="primary-button" disabled={isCreating || name.trim().length === 0}>
-						{isCreating ? t("创建中…") : t("选择位置并创建")}
+						{isCreating ? t("创建中…") : t("创建")}
 					</button>
 				</div>
 			</form>

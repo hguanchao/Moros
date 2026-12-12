@@ -3,7 +3,7 @@ import { formatDuration } from "../contract/format.ts";
 import type { AgentEvent } from "../contract/events.ts";
 import { todoCardFinished, todoCardFromArgs } from "../widget/todo-card.ts";
 import { forgetStreamingMarkdown } from "../transcript/index.ts";
-import type { TranscriptLine, TranscriptPlan, TranscriptThinking } from "../transcript/index.ts";
+import type { TranscriptLine, TranscriptPlan, TranscriptSpec, TranscriptThinking } from "../transcript/index.ts";
 import {
 	appendToolLine,
 	attachToolFailure,
@@ -103,6 +103,31 @@ function handlePlanStart(
 	host.appendLine(active, plan);
 	state.latestPlan = plan;
 	state.pendingPlan = plan;
+	return true;
+}
+
+/**
+ * 规格提交：与计划卡同构，只放一张规格卡，完整正文留给审批页。
+ *
+ * 只认当前阶段且正文非空的提交；阶段错配或空正文落回普通工具行，工具返回的错误才有地方显示。
+ * 有效提交在回合结束时自动打开审批页。
+ */
+function handleSpecStart(
+	host: TuiHost,
+	state: TuiState,
+	active: ActiveTurn,
+	event: Extract<AgentEvent, { type: "tool_start" }>,
+): boolean {
+	if (event.name !== "spec") return false;
+	const spec = host.activeSpec();
+	if (spec === undefined) return false;
+	const stage = event.args["stage"];
+	const text = event.args["content"];
+	if (stage !== spec.stage || typeof text !== "string" || text.trim().length === 0) return false;
+
+	const card: TranscriptSpec = { kind: "spec", stage: spec.stage, text };
+	host.appendLine(active, card);
+	state.pendingSpec = card;
 	return true;
 }
 
@@ -254,6 +279,10 @@ export function createEventTarget(host: TuiHost): (event: AgentEvent) => void {
 					host.setStatus(STATUS.waitingForModel);
 					break;
 				}
+				if (handleSpecStart(host, state, active, event)) {
+					host.setStatus(STATUS.waitingForModel);
+					break;
+				}
 				if (handleTodoCardStart(host, state, active, event)) {
 					// 任务表不产生模型等待：这一行已经交给面板处理，状态只需离开响应阶段
 					host.setStatus(STATUS.runningTool);
@@ -277,8 +306,11 @@ export function createEventTarget(host: TuiHost): (event: AgentEvent) => void {
 				host.setStatus(isSubagentCall(active.lines, event.callId) ? STATUS.waitingForSubagent : STATUS.runningTool);
 				break;
 			case "tool_end":
-				// 有效计划没有普通工具行可挂结果；无效调用仍按失败行处理
-				if (event.name === "plan" && findTopLevelToolByCallId(active.lines, event.callId) === undefined) {
+				// 有效计划与规格提交没有普通工具行可挂结果；无效调用仍按失败行处理
+				if (
+					(event.name === "plan" || event.name === "spec") &&
+					findTopLevelToolByCallId(active.lines, event.callId) === undefined
+				) {
 					host.setStatus(STATUS.waitingForModel);
 					break;
 				}

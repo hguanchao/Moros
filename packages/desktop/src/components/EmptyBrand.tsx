@@ -34,7 +34,7 @@ export function EmptyBrand({
 	);
 }
 
-/** 示例按「本地 / 项目 / 代码」三类场景给，而不是三条同质提示。 */
+/** 示例按「本地 / 工作区 / 代码」三类场景给，而不是三条同质提示。 */
 function EXAMPLE_TASKS(t: (source: string) => string): readonly string[] {
-	return [t("总结这个项目的结构"), t("运行测试并修复失败"), t("把这个函数改成异步")];
+	return [t("总结这个工作区的结构"), t("运行测试并修复失败"), t("把这个函数改成异步")];
 }

@@ -68,6 +68,8 @@ export function auditSummary(event: EventRecord): Record<string, unknown> {
 			return { id: event.payload.id, toolCallId: event.payload.toolCallId, questions: event.payload.questions.length };
 		case "question.answered":
 			return { id: event.payload.id, outcome: event.payload.outcome, durationMs: event.payload.durationMs };
+		case "plan.approved":
+			return { toolCallId: event.payload.toolCallId, path: event.payload.path };
 		case "file.changed":
 			return { path: event.payload.path, op: event.payload.op, snapshotId: event.payload.snapshotId };
 		case "rollback.done":

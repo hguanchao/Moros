@@ -14,6 +14,7 @@ import {
 	SparklesIcon,
 } from "../../components/Icons.tsx";
 import { SettingsSection } from "./primitives.tsx";
+import { useMenuPresence } from "../../hooks/use-menu-presence.ts";
 
 import { useT, t as tr } from "../../i18n/index.tsx";
 
@@ -127,7 +128,7 @@ function PluginsEmpty(): JSX.Element {
 	);
 }
 
-/** Skills：按来源分组，用户技能可添加/导入/删除，项目与共享目录技能只读。 */
+/** Skills：按来源分组，用户技能可添加/导入/删除，工作区与共享目录技能只读。 */
 function SkillsPanel({
 	skills,
 	summary,
@@ -148,6 +149,7 @@ function SkillsPanel({
 	const t = useT();
 	const [query, setQuery] = useState("");
 	const [addMenuOpen, setAddMenuOpen] = useState(false);
+	const { mounted: addMenuMounted, closing: addMenuClosing } = useMenuPresence(addMenuOpen);
 	const addMenuRef = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
@@ -222,8 +224,11 @@ function SkillsPanel({
 					>
 						<PlusIcon size={16} />
 					</button>
-					{addMenuOpen ? (
-						<div className="ext-add-dropdown">
+					{addMenuMounted ? (
+						<div
+							className={`ext-add-dropdown menu-surface ${addMenuClosing ? "is-closing" : ""}`}
+							data-menu-direction="up"
+						>
 							<button
 								type="button"
 								onClick={() => {
@@ -260,7 +265,7 @@ function SkillsPanel({
 					{userSkills.map(renderRow)}
 					{readonlySkills.length > 0 ? (
 						<>
-							<div className="ext-group-title">{t("项目与共享技能（只读）")}</div>
+							<div className="ext-group-title">{t("工作区与共享技能（只读）")}</div>
 							{readonlySkills.map(renderRow)}
 						</>
 					) : null}

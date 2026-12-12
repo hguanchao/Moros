@@ -3,7 +3,11 @@
 	position: fixed;
 	z-index: var(--z-tooltip);
 	/* 位置（含水平钳制与上下翻转）由 TooltipHost 测量后直接写入 left/top。 */
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
 	width: max-content;
+	max-width: min(360px, calc(100vw - 16px));
 	padding: 6px 9px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-md);
@@ -15,19 +19,41 @@
 	text-align: left;
 	white-space: normal;
 	overflow-wrap: anywhere;
-	pointer-events: none;
-	animation: tooltip-in var(--duration-fast) var(--ease-out);
+	/* 允许鼠标移入提示并选中文字；移入时 TooltipHost 会取消关闭计时。 */
+	pointer-events: auto;
+	animation: tooltip-in-down var(--duration-fast) var(--ease-out) both;
+}
+
+.ui-tooltip[data-placement="up"] {
+	animation-name: tooltip-in-up;
+}
+
+.ui-tooltip.is-closing {
+	animation: tooltip-out-down var(--duration-fast) var(--ease-in) both;
+}
+
+.ui-tooltip.is-closing[data-placement="up"] {
+	animation-name: tooltip-out-up;
+}
+
+.ui-tooltip-shortcut {
+	flex: none;
+	padding: 1px 5px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-sm);
+	background: var(--fill-soft);
+	color: var(--text-faint);
+	font-family: var(--font-code);
+	font-size: var(--text-micro);
+	line-height: 1.4;
+	white-space: nowrap;
+}
+
+.ui-tooltip .ui-tooltip-source {
+	color: var(--text-primary);
+	font-weight: 600;
 }
 
 .ui-tooltip.text-help {
 	color: var(--text-help);
-}
-
-@keyframes tooltip-in {
-	from {
-		opacity: 0;
-	}
-	to {
-		opacity: 1;
-	}
 }

@@ -141,13 +141,6 @@
 	animation: tool-rows-in var(--duration-normal) var(--ease-out);
 }
 
-@keyframes tool-rows-in {
-	from {
-		opacity: 0;
-		transform: translateY(-3px);
-	}
-}
-
 /* 参数/结果面板展开收起：grid-rows 折叠，内容常驻挂载 */
 .tool-detail-wrap {
 	display: grid;
@@ -420,11 +413,9 @@ pre.is-error {
    占据输入框位置，外壳与输入框一致：圆角 + 边框 + surface-chrome + 阴影。
    =========================================================== */
 
-/* 审批/提问槽位：绝对定位覆盖在常驻输入框之上，与输入框同宽、同底边对齐。
-   用 grid-template-rows 0fr↔1fr 做真正的高度动画（卡片随高度长出来，不是遮罩揭示）：
-   入场「从下往上展开」、离场「从上往下收起」，漂移 + 透明度同步。
-   进场用 --ease-out（快起缓收），离场用 --ease-in（缓起快收），时长 --duration-slow。 */
-.approval-slot {
+/* 审批/提问卡统一容器：从输入框底边向上堆叠，避免多张卡绝对定位在同一位置互相覆盖。
+   容器本身不接收指针事件，卡片恢复 auto；无卡片时不占空间。 */
+.decision-slots {
 	position: absolute;
 	left: 0;
 	right: 0;
@@ -432,6 +423,19 @@ pre.is-error {
 	   视觉底边仍与输入框对齐（20px dock padding）。 */
 	bottom: 4px;
 	z-index: 5;
+	display: flex;
+	flex-direction: column-reverse;
+	gap: 8px;
+	pointer-events: none;
+}
+
+/* 审批/提问槽位：宽度随容器，卡片用 grid-template-rows 0fr↔1fr 做高度动画。
+   入场「从下往上展开」、离场「从上往下收起」，漂移 + 透明度同步。
+   进场用 --ease-out（快起缓收），离场用 --ease-in（缓起快收），时长 --duration-slow。 */
+.approval-slot {
+	position: relative;
+	width: 100%;
+	pointer-events: auto;
 	display: grid;
 	grid-template-rows: 1fr;
 	transition: grid-template-rows var(--duration-slow) var(--ease-out);
@@ -503,6 +507,29 @@ pre.is-error {
 	line-height: 1.5;
 }
 
+/* 非当前会话的审批/提问来源：单独一行弱化展示，避免抢占工具名。 */
+.decision-session {
+	display: block;
+	margin-bottom: 3px;
+	color: var(--text-faint);
+	font-size: var(--text-caption);
+	font-weight: var(--weight-regular);
+	line-height: 1.4;
+}
+
+/* 规格卡的阶段标注：标题前的小徽标，与标题同一行。 */
+.spec-card .spec-stage {
+	display: inline-block;
+	margin-right: 6px;
+	padding: 1px 7px;
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	color: var(--text-faint);
+	font-size: var(--text-small);
+	font-weight: var(--weight-regular);
+	vertical-align: 1px;
+}
+
 .card-nav {
 	display: inline-flex;
 	align-items: center;
@@ -541,14 +568,14 @@ pre.is-error {
 	align-items: center;
 	justify-content: center;
 	border: none;
-	border-radius: var(--r-md);
+	border-radius: var(--r-pill);
 	background: transparent;
 	color: var(--text-faint);
 }
 
 .card-close:hover {
 	background: var(--fill-hover);
-	color: var(--text-primary);
+	color: var(--danger);
 }
 
 .card-body {
@@ -597,6 +624,33 @@ pre.is-error {
 	color: var(--text-primary);
 }
 
+/* 提问卡 / 回答卡 / 计划卡的序号：Qoder 式圆形徽标；规格卡保持原有文本序号。 */
+.question-card .opt-num,
+.question-answer-card .opt-num,
+.plan-card .opt-num {
+	display: grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	min-width: 22px;
+	border-radius: 50%;
+	background: var(--fill-soft);
+	color: var(--text-muted);
+	font-size: var(--text-caption);
+}
+
+.question-card .opt-row.is-selected .opt-num,
+.question-answer-card .opt-row.is-selected .opt-num,
+.plan-card .opt-row.is-selected .opt-num {
+	background: var(--accent);
+	color: var(--accent-contrast);
+}
+
+.plan-card .opt-row {
+	gap: 10px;
+	padding-right: 8px;
+}
+
 .opt-label {
 	flex: 0 1 auto;
 	min-width: 0;
@@ -614,6 +668,25 @@ pre.is-error {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* 悬停选项时在行尾提示「可选择」；空间常驻，避免出现/消失时文字横向跳动。 */
+.opt-arrow {
+	flex: none;
+	margin-left: auto;
+	color: var(--text-faint);
+	opacity: 0;
+	transform: translateX(-3px);
+	transition:
+		opacity var(--duration-fast) var(--ease-out),
+		transform var(--duration-fast) var(--ease-out);
+	pointer-events: none;
+}
+
+.opt-row:hover:not(:disabled) .opt-arrow {
+	opacity: 1;
+	transform: translateX(0);
+	color: var(--text-secondary);
 }
 
 .other-row {
@@ -692,6 +765,52 @@ pre.is-error {
 	color: var(--danger);
 }
 
+/* 已回答的提问卡：留在对话流里，逐题回看候选与选择（只读，不参与审批）。 */
+.question-answer-card {
+	margin: 12px 0 14px;
+	padding: 8px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-xl);
+	background: var(--surface-chrome);
+}
+
+.question-answer-card .card-title {
+	font-size: var(--text-h6);
+	font-weight: var(--weight-semibold);
+}
+
+.question-answer-card .opt-row {
+	cursor: default;
+}
+
+.question-answer-card .opt-row:hover {
+	background: transparent;
+}
+
+.question-answer-card .opt-row.is-selected,
+.question-answer-card .opt-row.is-selected:hover {
+	background: var(--fill-soft);
+}
+
+.question-answer-card .opt-row:not(.is-selected) .opt-label {
+	color: var(--text-muted);
+}
+
+.question-answer-card .opt-row:not(.is-selected) .opt-desc {
+	color: var(--text-faint);
+}
+
+/* 选中的答案在行尾打勾；自定义答案用铅笔区分，不混入候选选项。 */
+.answer-check {
+	flex: none;
+	margin-left: auto;
+	color: var(--ok);
+}
+
+.answer-check.is-pencil {
+	color: var(--text-faint);
+}
+
 /* 审批卡：危险色内容区包住命令块 */
 .approval-body {
 	margin: 2px 4px;
@@ -763,6 +882,111 @@ pre.is-error {
 	flex: none;
 	margin-top: 1px;
 	color: var(--ok);
+}
+
+/* ---------- 计划卡：输入框位置 / 流内记录 ---------- */
+
+.plan-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	flex: none;
+	height: 22px;
+	padding: 0 9px;
+	border-radius: var(--r-pill);
+	background: var(--fill-soft);
+	color: var(--text-muted);
+	font-size: var(--text-caption);
+	font-weight: var(--weight-medium);
+	white-space: nowrap;
+}
+
+.plan-status.is-pending {
+	color: var(--warn);
+	background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.plan-status.is-approved {
+	color: var(--ok);
+	background: color-mix(in srgb, var(--ok) 12%, transparent);
+}
+
+.plan-card .card-title {
+	font-size: var(--text-h6);
+	font-weight: var(--weight-semibold);
+}
+
+.plan-actions {
+	padding: 0 4px 2px;
+}
+
+.plan-card .plan-verify {
+	margin-top: 0;
+}
+
+.plan-card .plan-steps .prose ol {
+	margin: 0;
+}
+
+/* 输入框位置的计划卡：步骤区限高，避免长计划盖满整个对话区。 */
+.decision-slots .plan-card .plan-steps {
+	max-height: 210px;
+	overflow-y: auto;
+}
+
+/* 虚线框：底部渐隐表示还有内容；有预览入口时整块可点击。 */
+.plan-steps.is-preview {
+	position: relative;
+}
+
+.plan-steps.is-preview[role="button"] {
+	cursor: pointer;
+	transition:
+		border-color var(--duration-fast) var(--ease-standard),
+		background var(--duration-fast) var(--ease-standard);
+}
+
+.plan-steps.is-preview[role="button"]:hover {
+	border-color: var(--line-strong);
+	background: var(--fill-soft);
+}
+
+.plan-steps.is-preview::after {
+	content: "";
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 52px;
+	border-radius: 0 0 var(--r-lg) var(--r-lg);
+	background: linear-gradient(to top, var(--surface-chrome), transparent);
+	pointer-events: none;
+}
+
+/* 批准后留在对话流里的只读计划记录 */
+.plan-record {
+	margin: 12px 0 14px;
+	border-radius: var(--r-xl);
+	box-shadow: none;
+}
+
+.plan-record .plan-steps {
+	max-height: 320px;
+	overflow-y: auto;
+}
+
+/* 「下一步」/「发送」按钮：文案 + 图标 */
+.next-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+/* 已回答卡里被跳过的题 */
+.answer-skipped {
+	padding: 6px 8px 4px;
+	color: var(--text-faint);
+	font-size: var(--text-small);
 }
 
 /* ---------- 下拉菜单 ---------- */

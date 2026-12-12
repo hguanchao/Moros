@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { TraceStep } from "../src/shared/contract.ts";
 import { matchesFilter, matchesQuery } from "../src/views/TracePage.tsx";
 
-function step(patch: Partial<TraceStep>): TraceStep {
+type StepPatch = Partial<Omit<TraceStep, "tool">> & { tool?: string | undefined };
+
+function step(patch: StepPatch): TraceStep {
+	const { tool, ...rest } = patch;
 	return {
 		id: "s-1",
 		kind: "tool",
@@ -11,7 +14,8 @@ function step(patch: Partial<TraceStep>): TraceStep {
 		tool: "bash",
 		status: "ok",
 		argsObject: { command: "pnpm test" },
-		...patch,
+		...rest,
+		...(tool === undefined ? {} : { tool }),
 	};
 }
 

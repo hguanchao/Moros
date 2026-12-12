@@ -1,10 +1,9 @@
 /* ---------- 弹窗 / 模态框（全局统一） ---------- */
 
-/* 遮罩层：所有弹窗共用。信任弹窗是阻塞式安全决策，遮罩不淡入，
-   避免半透明期间底下正文透出来与卡片文字叠在一起。 */
+/* 遮罩层：所有弹窗共用同一套淡入/淡出；顶部让出标题栏，窗口控制始终可用。 */
 .trust-overlay {
 	position: fixed;
-	inset: 0;
+	inset: var(--titlebar-height) 0 0;
 	z-index: var(--z-modal);
 	display: flex;
 	align-items: center;
@@ -12,11 +11,18 @@
 	padding: var(--modal-backdrop-padding);
 	background: rgba(0, 0, 0, 0.5);
 	backdrop-filter: blur(4px);
+	animation: overlay-in var(--duration-modal-in) var(--ease-emphasized);
+}
+
+.trust-overlay.is-closing {
+	animation: overlay-out var(--duration-modal-out) var(--ease-in) forwards;
+	pointer-events: none;
 }
 
 .modal-backdrop {
 	position: fixed;
-	inset: 0;
+	/* 与信任遮罩一致：顶部让出标题栏，窗口控制始终可用。 */
+	inset: var(--titlebar-height) 0 0;
 	z-index: var(--z-modal);
 	display: flex;
 	align-items: center;
@@ -45,16 +51,21 @@
 	animation: modal-in var(--duration-fast) var(--ease-out);
 }
 
-/* 退场：根节点挂 is-closing 后卡片下沉缩小、遮罩淡出，二者同步。
-   时长与 usePresence 的 exitMs 对齐（见各弹窗调用处）。 */
+/* 退场：根节点或卡片挂 is-closing 后统一播放 modal-out，遮罩同步淡出。 */
 .modal-backdrop.is-closing {
 	animation: overlay-out var(--duration-modal-out) var(--ease-in) forwards;
 	pointer-events: none;
 }
 
 .modal-backdrop.is-closing .modal,
-.modal-backdrop.is-closing .confirm-modal {
+.modal-backdrop.is-closing .confirm-modal,
+.modal.is-closing,
+.rename-dialog.is-closing,
+.trust-card.is-closing,
+.project-create-dialog.is-closing,
+.yolo-dialog.is-closing {
 	animation: modal-out var(--duration-modal-out) var(--ease-in) forwards;
+	pointer-events: none;
 }
 
 /* 容器：统一卡片材质、内边距与圆角 */
@@ -64,6 +75,7 @@
 .project-create-dialog {
 	max-height: min(80vh, 760px);
 	overflow: auto;
+	overscroll-behavior: contain;
 	padding: var(--modal-card-padding);
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-2xl);
@@ -90,20 +102,221 @@
 }
 
 .trust-card {
-	width: min(560px, 100%);
+	width: min(480px, calc(100% - 32px));
 }
 
 .project-create-dialog {
 	width: min(440px, calc(100% - 32px));
 }
 
-/* 标题头：统一排版与关闭按钮对齐 */
+.workspace-create-dialog {
+	width: min(520px, calc(100% - 32px));
+}
+
+/* 原生 dialog 复用全局 modal-in/out；关闭时先加 .is-closing，动画结束再卸载。 */
+.project-create-dialog[open] {
+	animation: modal-in var(--duration-modal-in) var(--ease-emphasized);
+}
+
+.project-create-dialog.is-closing {
+	animation: modal-out var(--duration-modal-out) var(--ease-in) forwards;
+	pointer-events: none;
+}
+
+.project-create-dialog.is-closing::backdrop {
+	animation: overlay-out var(--duration-modal-out) var(--ease-in) forwards;
+}
+
+/* 新建工作区表单：字段纵向节奏与 Qoder 参考图一致。 */
+.workspace-create-body {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.workspace-field {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.workspace-label {
+	color: var(--text-primary);
+	font-size: var(--text-small);
+	font-weight: 500;
+}
+
+.workspace-location {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 36px;
+	padding: 0 10px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: var(--control-bg);
+	color: var(--text-primary);
+	font-size: var(--text-ui);
+}
+
+.workspace-location > span {
+	flex: 1;
+}
+
+.workspace-location > svg:last-child {
+	color: var(--text-faint);
+}
+
+.workspace-source-drop {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 124px;
+	padding: 16px;
+	border: 1px dashed var(--line-strong);
+	border-radius: var(--r-lg);
+	background: var(--fill-soft);
+	color: var(--text-secondary);
+	cursor: pointer;
+	text-align: center;
+}
+
+.workspace-source-icon {
+	width: 40px;
+	height: 40px;
+	display: grid;
+	place-items: center;
+	flex: none;
+	border-radius: var(--r-pill);
+	background: var(--fill-strong);
+	color: var(--text-secondary);
+}
+
+.workspace-source-title {
+	max-width: 100%;
+	color: var(--text-primary);
+	font-size: var(--text-ui);
+	font-weight: var(--weight-medium);
+	overflow-wrap: anywhere;
+}
+
+.workspace-source-drop:hover:not(:disabled) {
+	border-color: var(--accent-ring);
+	background: var(--fill-hover);
+}
+
+.workspace-source-drop:hover:not(:disabled) .workspace-source-icon {
+	background: var(--accent-soft);
+	color: var(--text-primary);
+}
+
+.workspace-source-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 6px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: var(--fill-soft);
+}
+
+.workspace-source-scroll {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	max-height: 210px;
+	overflow-y: auto;
+	scrollbar-gutter: stable;
+}
+
+.workspace-source-row {
+	display: flex;
+	align-items: center;
+	flex: none;
+	gap: 8px;
+	min-height: 36px;
+	padding: 3px 6px;
+	border-radius: var(--r-md);
+	background: var(--control-bg);
+}
+
+.workspace-source-row .workspace-source-icon {
+	width: 28px;
+	height: 28px;
+}
+
+.workspace-source-row .icon-button.icon-close {
+	width: 20px;
+	height: 20px;
+}
+
+.workspace-source-path {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-primary);
+	font-size: var(--text-caption);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.workspace-primary-badge {
+	flex: none;
+	padding: 2px 6px;
+	border-radius: var(--r-pill);
+	background: var(--fill-strong);
+	color: var(--text-secondary);
+	font-size: var(--text-micro);
+}
+
+.workspace-source-primary {
+	flex: none;
+	height: 24px;
+	padding: 0 8px;
+	font-size: var(--text-caption);
+}
+
+.workspace-source-drop.is-compact {
+	flex: none;
+	min-height: 40px;
+	gap: 6px;
+	padding: 6px 10px;
+}
+
+.workspace-source-drop.is-compact .workspace-source-icon {
+	width: 26px;
+	height: 26px;
+}
+
+.workspace-name-input {
+	width: 100%;
+	height: 36px;
+	padding: 0 10px 2px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-lg);
+	background: var(--control-bg);
+	color: var(--text-primary);
+	font-size: var(--text-ui);
+	outline: none;
+}
+
+.workspace-name-input:focus {
+	border-color: var(--line-strong);
+}
+
+/* 标题头：统一排版与关闭按钮对齐；长内容滚动时固定在卡片顶部。 */
 .modal-head {
+	position: sticky;
+	top: 0;
+	z-index: 2;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
 	margin-bottom: 18px;
+	background: var(--modal-card-bg);
 }
 
 .modal-head h2,
@@ -117,53 +330,76 @@
 	color: var(--text-primary);
 }
 
-/* 信任弹窗标题栏：图标与标题同行 */
+/* 信任弹窗标题栏：警示图标与标题同行 */
 .trust-heading {
 	display: flex;
 	align-items: center;
 	justify-content: flex-start;
-	gap: 12px;
+	gap: 10px;
 }
 
 .trust-icon {
-	width: 40px;
-	height: 40px;
+	width: 36px;
+	height: 36px;
 	display: grid;
 	place-items: center;
 	flex: none;
-	border-radius: var(--r-xl);
+	border-radius: var(--r-lg);
 	background: var(--fill-soft);
 	color: var(--text-primary);
 }
 
-.trust-card p {
-	margin: 0 0 16px;
-	color: var(--text-help);
-	font-size: var(--text-ui);
+.trust-intro,
+.trust-warning {
+	margin: 0 0 14px;
+	color: var(--text-secondary);
+	font-size: var(--text-small);
+	line-height: 1.65;
 }
 
-/* 工作区根路径单独一行、可省略：长临时路径不应把标题挤成两行。 */
-.trust-workspace {
-	margin: -6px 0 14px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	direction: rtl;
-	text-align: left;
-	color: var(--text-faint);
+.trust-warning {
+	color: var(--text-help);
+}
+
+/* 被信任的目录单独成框，路径可换行，长路径也不会被裁掉。 */
+.trust-path {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	margin: 0 0 14px;
+	padding: 9px 11px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-lg);
+	background: var(--fill-soft);
+	color: var(--text-primary);
+	font-family: var(--font-code);
 	font-size: var(--text-caption);
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.trust-path > svg {
+	flex: none;
+	margin-top: 1px;
+	color: var(--text-dim);
+}
+
+.trust-files-hint {
+	margin: 0 0 5px;
+	color: var(--text-faint);
+	font-size: var(--text-micro);
 }
 
 .trust-files {
-	max-height: 180px;
+	max-height: 120px;
 	overflow: auto;
-	margin: 0 0 16px;
-	padding: 10px 12px 10px 28px;
+	margin: 0 0 14px;
+	padding: 8px 10px 8px 26px;
 	border-radius: var(--r-lg);
 	background: var(--code-bg);
 	color: var(--text-secondary);
 	font-size: var(--text-caption);
-	line-height: 1.7;
+	line-height: 1.6;
 }
 
 .trust-files li {
@@ -172,15 +408,19 @@
 	white-space: nowrap;
 }
 
-/* 底部操作区：统一间距与右对齐 */
+/* 底部操作区：统一间距与右对齐；长内容滚动时固定在卡片底部。 */
 .modal-actions,
 .trust-actions,
 .project-create-actions {
+	position: sticky;
+	bottom: 0;
+	z-index: 2;
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
 	gap: 10px;
 	margin-top: 20px;
+	background: var(--modal-card-bg);
 }
 
 .trust-actions {
@@ -215,11 +455,22 @@
 	border-color: var(--line-strong);
 }
 
-/* ---------- 完全访问二次确认（沿用重命名弹窗的朴素样式） ---------- */
+/* ---------- 完全访问二次确认（结构化列出授权范围与风险） ---------- */
 
-/* 确认类弹窗内容较紧凑，单独收窄内边距，不影响重命名弹窗 */
 .rename-dialog.yolo-dialog {
-	padding: var(--modal-card-padding-compact);
+	width: min(520px, calc(100% - 32px));
+	padding: var(--modal-card-padding);
+}
+
+.yolo-head h2 {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.yolo-head h2 > svg {
+	flex: none;
+	color: var(--warn);
 }
 
 .yolo-intro {
@@ -229,46 +480,68 @@
 	line-height: 1.6;
 }
 
-/* 风险列表：无卡片背景，仅用图标与文字，贴合主题 */
-.yolo-risk-list {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	margin: 0 0 16px;
-	padding: 0;
-	list-style: none;
+/* 授权范围卡片：三块能力用虚线分隔，标题+说明对齐，便于快速 scans。 */
+.yolo-scope-card {
+	margin-bottom: 14px;
+	border: 1px solid var(--line-strong);
+	border-radius: var(--r-lg);
+	background: var(--fill-soft);
+	overflow: hidden;
 }
 
-.yolo-risk-list li {
+.yolo-scope-row {
 	display: flex;
 	align-items: flex-start;
-	gap: 9px;
+	gap: 11px;
+	padding: 12px 14px;
 }
 
-.yolo-risk-list li > svg {
-	margin-top: 2px;
+.yolo-scope-row + .yolo-scope-row {
+	border-top: 1px dashed var(--line-strong);
+}
+
+.yolo-scope-row > svg {
 	flex: none;
+	margin-top: 2px;
 	color: var(--text-dim);
 }
 
-.yolo-risk-list li > div {
+.yolo-scope-row > div {
 	display: flex;
 	flex-direction: column;
-	gap: 2px;
+	gap: 3px;
 	min-width: 0;
 }
 
-.yolo-risk-list strong {
+.yolo-scope-row strong {
+	color: var(--text-primary);
 	font-size: var(--text-small);
 	font-weight: 600;
-	line-height: 1.5;
-	color: var(--text-primary);
+	line-height: 1.4;
 }
 
-.yolo-risk-list li > div > span {
+.yolo-scope-row span {
+	color: var(--text-muted);
 	font-size: var(--text-caption);
 	line-height: 1.5;
-	color: var(--text-faint);
+}
+
+.yolo-warning {
+	margin: 0 0 14px;
+	color: var(--text-secondary);
+	font-size: var(--text-small);
+	line-height: 1.6;
+}
+
+/* 确认按钮用固定深色红底，保证白色文字在明暗主题下都有足够对比。 */
+.yolo-dialog .danger-button {
+	background: var(--danger-solid);
+	border-color: transparent;
+	color: var(--on-overlay);
+}
+
+.yolo-dialog .danger-button:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--danger-solid) 88%, black);
 }
 
 label.yolo-confirm-check {

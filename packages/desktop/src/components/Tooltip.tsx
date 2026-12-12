@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
 import { createPortal } from "react-dom";
 
+import { useMenuPresence } from "../hooks/use-menu-presence.ts";
+
 interface TooltipAnchor {
 	readonly text: string;
+	readonly shortcut: string | undefined;
 	readonly help: boolean;
 	readonly left: number;
 	readonly right: number;
@@ -22,11 +25,21 @@ const SHOW_DELAY_MS = 400;
  */
 export function TooltipHost(): JSX.Element | null {
 	const [anchor, setAnchor] = useState<TooltipAnchor | undefined>(undefined);
+	const [open, setOpen] = useState(false);
+	const { mounted, closing } = useMenuPresence(open);
 	const bubbleRef = useRef<HTMLDivElement>(null);
 	const timer = useRef<number | undefined>(undefined);
+	const hideTimer = useRef<number | undefined>(undefined);
 	const activeTarget = useRef<HTMLElement | undefined>(undefined);
 	/** 点击后短暂抑制提示：点击常伴随聚焦/菜单展开，此时提示会与浮层重叠。 */
 	const suppressUntil = useRef(0);
+
+	const cancelHide = (): void => {
+		if (hideTimer.current !== undefined) {
+			window.clearTimeout(hideTimer.current);
+			hideTimer.current = undefined;
+		}
+	};
 
 	useEffect(() => {
 		const findTarget = (node: EventTarget | null): HTMLElement | undefined => {
@@ -39,10 +52,20 @@ export function TooltipHost(): JSX.Element | null {
 				timer.current = undefined;
 			}
 		};
-		const hide = (): void => {
+		/** delay>0 用于鼠标离开触发器：留出穿过间距进入气泡的时间，避免“消失又出现”的闪烁。 */
+		const hide = (delay = 0): void => {
 			clearTimer();
+			cancelHide();
+			if (delay > 0) {
+				hideTimer.current = window.setTimeout(() => {
+					hideTimer.current = undefined;
+					activeTarget.current = undefined;
+					setOpen(false);
+				}, delay);
+				return;
+			}
 			activeTarget.current = undefined;
-			setAnchor(undefined);
+			setOpen(false);
 		};
 		/** 目标是否仍挂在文档里且可见；脱离 DOM（如双击重命名把 h2 换成 input）时不再定位。 */
 		const isTargetValid = (target: HTMLElement): boolean => target.isConnected && target.getClientRects().length > 0;
@@ -68,8 +91,18 @@ export function TooltipHost(): JSX.Element | null {
 			);
 		};
 		const show = (target: HTMLElement, text: string): void => {
+			cancelHide();
 			const { left, right, top, bottom } = target.getBoundingClientRect();
-			setAnchor({ text, help: target.dataset.tooltipTone === "help", left, right, top, bottom });
+			setAnchor({
+				text,
+				shortcut: target.dataset.tooltipShortcut,
+				help: target.dataset.tooltipTone === "help",
+				left,
+				right,
+				top,
+				bottom,
+			});
+			setOpen(true);
 		};
 		/** 悬停：先取消旧计时，延迟后再显示，避免划过时逐个弹出。 */
 		const scheduleShow = (target: HTMLElement): void => {
@@ -108,8 +141,11 @@ export function TooltipHost(): JSX.Element | null {
 		};
 		const onOut = (event: PointerEvent): void => {
 			const target = findTarget(event.target);
-			const related = findTarget(event.relatedTarget);
-			if (target !== undefined && related !== target) hide();
+			const related = event.relatedTarget;
+			// 鼠标移进提示气泡时不关闭，允许选中提示文字。
+			if (related instanceof Node && bubbleRef.current?.contains(related) === true) return;
+			const relatedTarget = findTarget(related);
+			if (target !== undefined && relatedTarget !== target) hide(120);
 		};
 		const onMove = (event: PointerEvent): void => {
 			// 移到另一个带提示的元素时，重新计时显示对应的提示。
@@ -137,10 +173,15 @@ export function TooltipHost(): JSX.Element | null {
 
 		// 点击即隐藏：打开菜单/弹窗后鼠标仍停在触发器上，若不主动隐藏提示会一直盖在浮层上。
 		// 短暂抑制覆盖随后的 focusin/pointerover（菜单可能还在 React 渲染中）。
-		const onPointerDown = (): void => {
+		const onPointerDown = (event: PointerEvent): void => {
+			// 在提示内部按下（选中文字）不应关闭气泡。
+			if (event.target instanceof Node && bubbleRef.current?.contains(event.target) === true) return;
 			suppressUntil.current = Date.now() + 300;
 			hide();
 		};
+
+		const onBlur = (): void => hide();
+		const onScroll = (): void => hide();
 
 		document.addEventListener("pointerdown", onPointerDown, true);
 		document.addEventListener("pointerover", onOver);
@@ -148,10 +189,11 @@ export function TooltipHost(): JSX.Element | null {
 		document.addEventListener("pointerout", onOut);
 		document.addEventListener("focusin", onFocusIn);
 		document.addEventListener("focusout", onFocusOut);
-		window.addEventListener("blur", hide);
-		window.addEventListener("scroll", hide, true);
+		window.addEventListener("blur", onBlur);
+		window.addEventListener("scroll", onScroll, true);
 		return () => {
 			clearTimer();
+			cancelHide();
 			observer.disconnect();
 			document.removeEventListener("pointerdown", onPointerDown, true);
 			document.removeEventListener("pointerover", onOver);
@@ -159,14 +201,14 @@ export function TooltipHost(): JSX.Element | null {
 			document.removeEventListener("pointerout", onOut);
 			document.removeEventListener("focusin", onFocusIn);
 			document.removeEventListener("focusout", onFocusOut);
-			window.removeEventListener("blur", hide);
-			window.removeEventListener("scroll", hide, true);
+			window.removeEventListener("blur", onBlur);
+			window.removeEventListener("scroll", onScroll, true);
 		};
 	}, []);
 
 	// 气泡挂载后测量自身尺寸，据此把水平位置钳制在视口内、垂直方向决定上下翻转。
 	useLayoutEffect(() => {
-		if (anchor === undefined || bubbleRef.current === null) return;
+		if (!mounted || anchor === undefined || bubbleRef.current === null) return;
 		const bubble = bubbleRef.current;
 		const viewportWidth = window.innerWidth;
 		const viewportHeight = window.innerHeight;
@@ -185,19 +227,27 @@ export function TooltipHost(): JSX.Element | null {
 			: Math.min(below, Math.max(EDGE, viewportHeight - height - EDGE));
 		bubble.style.left = `${left}px`;
 		bubble.style.top = `${top}px`;
-		bubble.classList.toggle("is-above", placeAbove);
-		bubble.classList.toggle("is-below", !placeAbove);
-	}, [anchor]);
+		bubble.dataset.placement = placeAbove ? "up" : "down";
+	}, [mounted, anchor]);
 
-	if (anchor === undefined) return null;
+	if (!mounted || anchor === undefined) return null;
 	return createPortal(
 		<div
 			ref={bubbleRef}
-			className={anchor.help ? "ui-tooltip text-help" : "ui-tooltip"}
+			className={`ui-tooltip ${anchor.help ? "text-help" : ""} ${closing ? "is-closing" : ""}`}
 			role="tooltip"
 			style={{ top: -9999, left: -9999 }}
+			onPointerEnter={() => {
+				cancelHide();
+				setOpen(true);
+			}}
+			onPointerLeave={() => {
+				cancelHide();
+				setOpen(false);
+			}}
 		>
-			{anchor.text}
+			<span>{anchor.text}</span>
+			{anchor.shortcut === undefined ? null : <kbd className="ui-tooltip-shortcut">{anchor.shortcut}</kbd>}
 		</div>,
 		document.body,
 	);
