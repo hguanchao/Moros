@@ -79,6 +79,116 @@ describe("AgentLoop 中止与步数上限", () => {
 		expect((await events.read()).some((event) => event.type === "error")).toBe(true);
 	});
 
+	it("用户中止时在事件流里落一条 run.aborted，供界面显示停止提示", async () => {
+		const events = await makeEvents();
+		let started: (() => void) | undefined;
+		const requestStarted = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		const llm = {
+			complete: async (_request: ModelRequest, options?: { signal?: AbortSignal }): Promise<ModelResponse> => {
+				started?.();
+				await new Promise<void>((_resolve, reject) => {
+					options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+				});
+				throw new Error("unreachable");
+			},
+		} as unknown as LlmClient;
+		const loop = new AgentLoop({
+			llm,
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "ok" }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 0,
+		});
+
+		const running = loop.run("hello");
+		await requestStarted;
+		loop.abort("user");
+		const result = await running;
+
+		expect(result.paused).toBe(false);
+
+		const aborted = (await events.read()).find((event) => event.type === "run.aborted");
+		expect(aborted).toMatchObject({ type: "run.aborted", payload: { reason: "user" } });
+	});
+
+	it("会话关闭等原因映射到 session，供界面区分文案", async () => {
+		const events = await makeEvents();
+		let started: (() => void) | undefined;
+		const requestStarted = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		const llm = {
+			complete: async (_request: ModelRequest, options?: { signal?: AbortSignal }): Promise<ModelResponse> => {
+				started?.();
+				await new Promise<void>((_resolve, reject) => {
+					options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+				});
+				throw new Error("unreachable");
+			},
+		} as unknown as LlmClient;
+		const loop = new AgentLoop({
+			llm,
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "ok" }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 0,
+		});
+
+		const running = loop.run("hello");
+		await requestStarted;
+		loop.abort("session");
+		await running;
+
+		const aborted = (await events.read()).find((event) => event.type === "run.aborted");
+		expect(aborted).toMatchObject({ type: "run.aborted", payload: { reason: "session" } });
+	});
+
+	it("中止时把已流出的正文落成 stopReason=aborted 的部分响应", async () => {
+		const events = await makeEvents();
+		let started: (() => void) | undefined;
+		const requestStarted = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		const llm = {
+			complete: async (
+				_request: ModelRequest,
+				options?: { signal?: AbortSignal; onText?: (text: string) => void },
+			): Promise<ModelResponse> => {
+				options?.onText?.("已经生成的部分");
+				started?.();
+				await new Promise<void>((_resolve, reject) => {
+					options?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+				});
+				throw new Error("unreachable");
+			},
+		} as unknown as LlmClient;
+		const loop = new AgentLoop({
+			llm,
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "ok" }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 0,
+		});
+
+		const running = loop.run("hello");
+		await requestStarted;
+		loop.abort("user");
+		await running;
+
+		const recorded = await events.read();
+		const partial = recorded.find((event) => event.type === "llm.response");
+		expect(partial).toMatchObject({
+			type: "llm.response",
+			payload: { text: "已经生成的部分", stopReason: "aborted" },
+		});
+		expect(recorded.at(-1)?.type).toBe("run.aborted");
+	});
+
 	it("触顶后为未执行的 toolCalls 补取消结果，下一次运行不再被历史步数卡住", async () => {
 		const events = await makeEvents();
 		const toolCalls = [

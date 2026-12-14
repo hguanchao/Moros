@@ -9,6 +9,7 @@ import type {
 	AppSnapshot,
 	ApprovalCard,
 	QuestionCard,
+	GitChangeGroup,
 	LiveState,
 	PreparedImage,
 	ProjectConfigView,
@@ -32,9 +33,24 @@ import {
 	type DraftQuote,
 	type TaskDraft,
 } from "./draft.ts";
-import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
+import { workspaceRootsSetMatch, workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
 
 export type Page = "chat" | "files" | "changes" | "trace" | "settings";
+
+/** 右侧面板触发的跨页定位请求；由 FilesPage / ChangesPage / ChatPage 消费后清空。 */
+export type PanelFocus =
+	| { readonly kind: "file"; readonly path: string }
+	| { readonly kind: "snapshot"; readonly path: string }
+	| { readonly kind: "git"; readonly group: GitChangeGroup; readonly path: string }
+	| { readonly kind: "turn"; readonly sessionId: string; readonly turnKey: string }
+	| {
+			readonly kind: "trace";
+			readonly filter: string;
+			readonly query: string;
+			readonly viewMode: "graph" | "list";
+			readonly turnId?: string;
+			readonly stepId?: string;
+	  };
 
 /** 顶栏前进/后退记录：只保存可恢复的会话或新建任务视图。 */
 export type HistoryEntry = { readonly type: "new-task" } | { readonly type: "session"; readonly sessionId: string };
@@ -141,6 +157,8 @@ export interface AppState {
 	readonly settings: SettingsSnapshot | undefined;
 	/** 进入设置页时待定位的分组 key；由 SettingsApp 消费后清空。 */
 	readonly pendingSettingsSection: string | undefined;
+	/** 右侧面板触发的跨页定位；由目标页面消费后清空。 */
+	readonly pendingFocus: PanelFocus | undefined;
 	readonly models: ModelCatalog;
 	readonly theme: ThemeChoice;
 	readonly uiFontSize: number;
@@ -214,7 +232,7 @@ export type Action =
 	| {
 			readonly type: "open-project";
 			readonly project: ProjectSnapshot;
-			/** 会话激活与前进/后退保留历史；真正打开项目时重置。 */
+			/** 会话激活与前进/后退保留历史；真正打开工作区时重置。 */
 			readonly keepHistory?: boolean;
 	  }
 	| { readonly type: "project"; readonly project: ProjectSnapshot }
@@ -231,8 +249,9 @@ export type Action =
 			readonly queued: readonly QueuedMessage[];
 	  }
 	| { readonly type: "push"; readonly message: PushMessage }
-	| { readonly type: "page"; readonly page: Page; readonly settingsSection?: string }
+	| { readonly type: "page"; readonly page: Page; readonly settingsSection?: string; readonly focus?: PanelFocus }
 	| { readonly type: "settings-section-consumed" }
+	| { readonly type: "focus-consumed" }
 	| { readonly type: "sidebar"; readonly open: boolean }
 	| { readonly type: "sidebar-width"; readonly width: number }
 	| { readonly type: "panel-width"; readonly width: number }
@@ -248,6 +267,7 @@ export type Action =
 			readonly tone: InlineNotice["tone"];
 			readonly text: string;
 	  }
+	| { readonly type: "inline-notice-dismiss"; readonly sessionId: string; readonly text: string }
 	| { readonly type: "run-error-dismiss"; readonly sessionId: string }
 	| { readonly type: "clear-review" }
 	| { readonly type: "error"; readonly message: string };
@@ -278,6 +298,7 @@ export const initialState: AppState = {
 	current: undefined,
 	settings: undefined,
 	pendingSettingsSection: undefined,
+	pendingFocus: undefined,
 	review: undefined,
 	page: "chat",
 	sidebarOpen: true,
@@ -312,6 +333,17 @@ export function reducer(state: AppState, action: Action): AppState {
 			const settings = action.settings ?? state.settings;
 			const draft = state.draft;
 			const current = shouldRestore ? project?.session : state.current;
+			// 启动时打开的是普通工作区且没有可恢复会话：新建任务直接关联该工作区，
+			// 与「打开工作区」路径保持一致，避免输入框又退回「选择工作区」。
+			const draftProject =
+				shouldRestore &&
+				current === undefined &&
+				project !== undefined &&
+				project.target.kind === "project" &&
+				draft.project === null
+					? { root: project.root, name: project.name }
+					: draft.project;
+			const nextDraft = draftProject === draft.project ? draft : { ...draft, project: draftProject };
 			const restoredEntry: HistoryEntry =
 				current === undefined ? { type: "new-task" } : { type: "session", sessionId: current.meta.id };
 			const history = shouldRestore ? [restoredEntry] : state.history;
@@ -327,7 +359,7 @@ export function reducer(state: AppState, action: Action): AppState {
 				panelWidth: action.app.panelWidth,
 				project,
 				settings,
-				draft,
+				draft: nextDraft,
 				theme: themeFromSettings(settings) ?? state.theme,
 				uiFontSize: settings?.config.ui.fontSize ?? state.uiFontSize,
 				models: project?.models ?? state.models,
@@ -335,14 +367,14 @@ export function reducer(state: AppState, action: Action): AppState {
 				draftWorkspace:
 					current === undefined &&
 					project !== undefined &&
-					workspaceTargetsMatch(project.target, workspaceTarget(draft.project), action.app.platform)
+					workspaceTargetsMatch(project.target, workspaceTarget(nextDraft.project), action.app.platform)
 						? project.target
 						: undefined,
 				...(current === undefined ? {} : { live: { ...state.live, [current.meta.id]: current.live } }),
 			};
 		}
 		case "new-task":
-			// 已在新建草稿页时重复点击只回到聊天页，不清空已选项目、分支与输入。
+			// 已在新建草稿页时重复点击只回到聊天页，不清空已选工作区、分支与输入。
 			if (state.current === undefined) {
 				return state.page === "chat" ? state : { ...state, page: "chat" };
 			}
@@ -571,7 +603,15 @@ export function reducer(state: AppState, action: Action): AppState {
 			return {
 				...updateWorkspace(state, action.project),
 				current: action.project.session,
-				draft: state.messageEdit?.previousDraft ?? createTaskDraft(),
+				// 打开没有可恢复会话的工作区时，新建任务直接关联该工作区，
+				// 否则输入框会退回「选择工作区」，用户得再选一次刚添加的工作区。
+				draft: state.messageEdit?.previousDraft ?? {
+					...createTaskDraft(),
+					project:
+						action.project.session === undefined && action.project.target.kind === "project"
+							? { root: action.project.root, name: action.project.name }
+							: null,
+				},
 				draftConfig: undefined,
 				messageEdit: undefined,
 				draftGeneration: state.draftGeneration + 1,
@@ -660,9 +700,12 @@ export function reducer(state: AppState, action: Action): AppState {
 				...state,
 				page: action.page,
 				...(action.settingsSection === undefined ? {} : { pendingSettingsSection: action.settingsSection }),
+				pendingFocus: action.focus,
 			};
 		case "settings-section-consumed":
 			return { ...state, pendingSettingsSection: undefined };
+		case "focus-consumed":
+			return state.pendingFocus === undefined ? state : { ...state, pendingFocus: undefined };
 		case "sidebar":
 			return { ...state, sidebarOpen: action.open };
 		case "sidebar-width":
@@ -693,6 +736,18 @@ export function reducer(state: AppState, action: Action): AppState {
 				...state,
 				inlineNotices: appendInlineNotice(state.inlineNotices, action.sessionId, action.tone, action.text),
 			};
+		case "inline-notice-dismiss": {
+			const notices = state.inlineNotices[action.sessionId] ?? [];
+			const index = notices.findIndex((notice) => notice.text === action.text);
+			if (index < 0) return state;
+			return {
+				...state,
+				inlineNotices: {
+					...state.inlineNotices,
+					[action.sessionId]: [...notices.slice(0, index), ...notices.slice(index + 1)],
+				},
+			};
+		}
 		case "run-error-dismiss":
 			return { ...state, runErrors: withoutKey(state.runErrors, action.sessionId) };
 		case "clear-review":
@@ -905,7 +960,10 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 				inlineNotices: appendInlineNotice(state.inlineNotices, message.sessionId, message.tone, message.text),
 			};
 		case "project":
-			return state.project?.root === message.project.root ? updateWorkspace(state, message.project) : state;
+			return state.project !== undefined &&
+				workspaceRootsSetMatch(state.project.roots, message.project.roots, state.app?.platform ?? "win32")
+				? updateWorkspace(state, message.project)
+				: state;
 		case "trust":
 			return {
 				...state,
@@ -948,7 +1006,7 @@ function pushHistory(state: AppState, entry: HistoryEntry): Pick<AppState, "hist
 	return { history, historyIndex: history.length - 1 };
 }
 
-/** 切换项目或删除当前会话后，导航历史收敛为单条入口。 */
+/** 切换工作区或删除当前会话后，导航历史收敛为单条入口。 */
 function resetHistory(entry: HistoryEntry): Pick<AppState, "history" | "historyIndex"> {
 	return { history: [entry], historyIndex: 0 };
 }
@@ -1040,7 +1098,9 @@ function restoreMessageDraft(state: AppState): AppState {
 
 // 工作区信息与会话选择分离；配置推送不得覆盖用户正在编辑的新任务。
 function updateWorkspace(state: AppState, project: ProjectSnapshot): AppState {
-	const rootChanged = state.project?.root !== project.root;
+	const rootChanged =
+		state.project === undefined ||
+		!workspaceRootsSetMatch(state.project.roots, project.roots, state.app?.platform ?? "win32");
 	// 并行模型下 per-session 状态（events/live/queue/runStates/approvals）跨工作区共存，
 	// 根切换不再清空：审批卡与后台任务的实时流必须跨视图保留（events 按 seq 合并）。
 	return {
@@ -1099,6 +1159,20 @@ function appendInlineNotice(
 ): Readonly<Record<string, readonly InlineNotice[]>> {
 	const current = notices[sessionId] ?? [];
 	return { ...notices, [sessionId]: [...current, { tone, text }].slice(-MAX_INLINE_NOTICES) };
+}
+
+/**
+ * 提示的显示分区：错误（需要处理的操作失败）贴输入框的消息条，过程性警告留在对话流末尾；
+ * 同一条提示只会出现在其中一处。
+ */
+export function partitionNotices(notices: readonly InlineNotice[]): {
+	readonly errors: readonly InlineNotice[];
+	readonly flow: readonly InlineNotice[];
+} {
+	return {
+		errors: notices.filter((notice) => notice.tone === "error"),
+		flow: notices.filter((notice) => notice.tone === "warn"),
+	};
 }
 
 function upsertMeta(sessions: readonly SessionMeta[], meta: SessionMeta): readonly SessionMeta[] {

@@ -7,8 +7,10 @@ import { Collapse, DisclosureChevron } from "./Collapse.tsx";
 import { CircleAlertIcon, DiffIcon } from "./Icons.tsx";
 import { useT, t as tr } from "../i18n/index.tsx";
 
-/** 拼接项目根与相对路径为完整路径（渲染进程无 node:path，做简单规范化）。 */
+/** 拼接工作区根与相对路径为完整路径（渲染进程无 node:path，做简单规范化）。 */
 function fullPath(projectRoot: string | undefined, relative: string): string {
+	// 多根文件变更路径形如 root:2/path，由主进程按 roots 解析；这里按原样展示。
+	if (/^root:\d+\//.test(relative)) return relative;
 	if (projectRoot === undefined) return relative;
 	const sep = projectRoot.includes("\\") ? "\\" : "/";
 	return `${projectRoot.replace(/[\\/]+$/, "")}${sep}${relative.replace(/^[\\/]+/, "")}`;

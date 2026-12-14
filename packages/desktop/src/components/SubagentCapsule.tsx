@@ -5,6 +5,7 @@ import { formatSubagentCounts, subagentGroupCounts } from "../utils/task-view.ts
 import { BranchIcon, ChevronDownIcon } from "./Icons.tsx";
 import { SubagentMemberList } from "./SubagentGroupView.tsx";
 import { useT } from "../i18n/index.tsx";
+import { useMenuPresence } from "../hooks/use-menu-presence.ts";
 
 /**
  * 输入框上方悬浮的子代理胶囊：运行中显示进度，点击向上弹出成员清单。
@@ -20,6 +21,7 @@ export function SubagentCapsule({
 }): JSX.Element | null {
 	const t = useT();
 	const [open, setOpen] = useState(false);
+	const { mounted: popoverMounted, closing: popoverClosing } = useMenuPresence(open);
 	const manuallyToggled = useRef(false);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	// 有运行中成员时自动展开；用户手动切换后不再被状态变化覆盖。
@@ -45,8 +47,11 @@ export function SubagentCapsule({
 	return (
 		<div className={`subagent-capsule ${open ? "is-open" : ""}`} ref={rootRef}>
 			<div className="subagent-capsule-trigger-wrap">
-				{open ? (
-					<div className="subagent-capsule-popover">
+				{popoverMounted ? (
+					<div
+						className={`subagent-capsule-popover menu-surface ${popoverClosing ? "is-closing" : ""}`}
+						data-menu-direction="pop"
+					>
 						<div className="subagent-capsule-popover-head">
 							<span>{t("子任务")}</span>
 							<span className="subagent-capsule-counts">{formatSubagentCounts(counts)}</span>

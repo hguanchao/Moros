@@ -288,6 +288,8 @@ describe("Core input replacement", () => {
 				type: "user.input",
 				payload: expect.objectContaining({ replacesInputSeq: original.seq }),
 			}),
+			// 中止也会在事件流里留痕；界面据此显示停止提示。
+			expect.objectContaining({ type: "run.aborted", payload: { reason: "external" } }),
 		]);
 		expect(rawAfter).toContainEqual(compaction);
 		expect(rawAfter.some((event) => event.type === "tool.result" && event.payload.toolCallId === "old-write")).toBe(
@@ -297,7 +299,10 @@ describe("Core input replacement", () => {
 
 		const fresh = makeCore();
 		const reopened = await fresh.openSession(session.meta.id);
-		const revised = (await fresh.readConversationEvents(reopened)).at(-1)!;
+		// 中止事件也落在会话流末尾，这里取最后一条用户输入而不是最后一条事件。
+		const revised = (await fresh.readConversationEvents(reopened))
+			.filter((event) => event.type === "user.input")
+			.at(-1)!;
 		if (revised.type !== "user.input") throw new Error("Expected revised input");
 		const attachment = await fresh.readAttachment(reopened.meta.id, revised.payload.images![0]!.attachmentId);
 		expect(attachment).toMatchObject({ data: IMAGE.data, mediaType: IMAGE.mediaType, width: 1, height: 1 });

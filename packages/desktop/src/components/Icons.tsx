@@ -20,6 +20,7 @@ import {
 	Copy,
 	Database,
 	Diff,
+	Download,
 	Ellipsis,
 	Eye,
 	EyeOff,
@@ -43,8 +44,13 @@ import {
 	Monitor,
 	Moon,
 	Palette,
+	Pause,
 	PanelLeft,
+	PanelLeftClose,
+	PanelLeftOpen,
 	PanelRight,
+	PanelRightClose,
+	PanelRightOpen,
 	Pencil,
 	Pin,
 	PinOff,
@@ -69,6 +75,7 @@ import {
 	ThumbsUp,
 	Trash2,
 	Quote,
+	Upload,
 	UserCog,
 	Video,
 	X,
@@ -90,7 +97,11 @@ function wrap(Lucide: LucideIcon): (props: IconProps) => JSX.Element {
 
 export const PlusIcon = wrap(Plus);
 export const PanelIcon = wrap(PanelLeft);
+export const PanelLeftCloseIcon = wrap(PanelLeftClose);
+export const PanelLeftOpenIcon = wrap(PanelLeftOpen);
 export const PanelRightIcon = wrap(PanelRight);
+export const PanelRightCloseIcon = wrap(PanelRightClose);
+export const PanelRightOpenIcon = wrap(PanelRightOpen);
 export const FolderIcon = wrap(Folder);
 export const FolderOpenIcon = wrap(FolderOpen);
 export const FileIcon = wrap(File);
@@ -102,7 +113,10 @@ export const ChevronDownIcon = wrap(ChevronDown);
 export const SparklesIcon = wrap(Sparkles);
 export const LightbulbIcon = wrap(Lightbulb);
 export const TerminalIcon = wrap(Terminal);
+export const UploadIcon = wrap(Upload);
 export const BranchIcon = wrap(GitBranch);
+export const DownloadIcon = wrap(Download);
+export const PauseIcon = wrap(Pause);
 export const SearchIcon = wrap(Search);
 export const XIcon = wrap(X);
 export const RefreshIcon = wrap(RefreshCw);

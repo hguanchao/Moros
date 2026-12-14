@@ -14,11 +14,19 @@ import {
 	type RecentProject,
 } from "../shared/contract.ts";
 
-const RecentProjectSchema = z.object({
-	root: z.string().min(1),
-	name: z.string().min(1),
-	lastOpenedAt: z.string().datetime({ offset: true }),
-});
+const RecentProjectSchema = z
+	.object({
+		root: z.string().min(1),
+		name: z.string().min(1),
+		roots: z.array(z.string().min(1)).optional(),
+		lastOpenedAt: z.string().datetime({ offset: true }),
+	})
+	.transform((value): RecentProject => ({
+		root: value.root,
+		name: value.name,
+		lastOpenedAt: value.lastOpenedAt,
+		...(value.roots === undefined ? {} : { roots: value.roots }),
+	}));
 
 const BoundsSchema = z.object({
 	x: z.number().int(),
@@ -103,8 +111,13 @@ export class DesktopStore {
 	}
 
 	/** 记住项目并置顶；路径重复时更新时间而不是新增一条。 */
-	async rememberProject(root: string, name = basename(root)): Promise<void> {
-		const entry: RecentProject = { root, name, lastOpenedAt: new Date().toISOString() };
+	async rememberProject(root: string, name = basename(root), roots?: readonly string[]): Promise<void> {
+		const entry: RecentProject = {
+			root,
+			name,
+			...(roots === undefined ? {} : { roots }),
+			lastOpenedAt: new Date().toISOString(),
+		};
 		const recent = [entry, ...this.#state.recentProjects.filter((item) => item.root !== root)].slice(0, MAX_RECENT);
 		this.#state = { ...this.#state, recentProjects: recent };
 		await this.#save();

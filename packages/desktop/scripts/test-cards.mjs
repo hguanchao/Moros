@@ -4,9 +4,11 @@
  * 用法：pnpm --filter @moros/desktop test-cards
  *
  * 启动一个本地 mock LLM + 一个隔离的桌面端实例。在输入框输入下面口令：
- *   「提问卡」 → ask_user 工具 → 提问卡（占输入框位置，点选项即提交）
+ *   「提问卡」 → ask_user 工具 → 提问卡（占输入框位置，跳过 / 下一步 / 最后一题发送）
  *   「审批卡」 → powershell 工具 + approval=ask → 审批卡（危险内容区 + 三按钮）
- *   「计划卡」 → plan 工具 → 计划卡（对话流内，虚线框步骤 + 编号选项）
+ *   「计划卡」 → plan 工具 → 计划卡（先在权限菜单开「计划模式」；占输入框位置，虚线框可预览 MD）
+ *
+ * 三张卡都在输入框位置；回答 / 审批 / 批准后只在对话流里留只读记录。
  *
  * 退出：Ctrl+C 或关闭桌面端窗口。
  */
@@ -167,7 +169,7 @@ process.stdout.write(`在桌面端输入框输入以下口令触发卡片：\n`)
 process.stdout.write(`  提问卡  → ask_user 提问卡（占输入框位置，点选项即提交）\n`);
 process.stdout.write(`  审批卡  → 审批卡（危险内容区 + 三按钮）\n`);
 process.stdout.write(`  计划卡  → 计划卡（对话流内，虚线框步骤）\n\n`);
-process.stdout.write(`首次启动会弹「信任这个工作区」，点「信任并记住」即可。\n`);
+process.stdout.write(`首次启动会弹「信任此文件夹？」，点「信任并继续」即可。\n`);
 
 const env = { ...process.env, MOROS_HOME: home, MOROS_DESKTOP_USER_DATA: userData, MOROS_DESKTOP_PROJECT: project };
 delete env.ELECTRON_RUN_AS_NODE;

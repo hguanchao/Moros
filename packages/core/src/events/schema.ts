@@ -34,6 +34,8 @@ export const EventSchema = z.discriminatedUnion("type", [
 			 * projectRoot 仍是配置、分组与信任的边界。
 			 */
 			workspaceRoot: z.string().optional(),
+			/** 全部文件/沙箱根；首个为主根。旧事件缺省时等价于只有 projectRoot。 */
+			roots: z.array(z.string()).optional(),
 			mode: modeSchema,
 			forkedFrom: z
 				.string()
@@ -196,6 +198,14 @@ export const EventSchema = z.discriminatedUnion("type", [
 		}),
 	}),
 	EventBaseSchema.extend({
+		type: z.literal("plan.approved"),
+		payload: z.object({
+			toolCallId: z.string(),
+			/** 落盘后的计划文档项目相对路径。 */
+			path: z.string(),
+		}),
+	}),
+	EventBaseSchema.extend({
 		type: z.literal("file.changed"),
 		payload: z.object({
 			path: z.string(),
@@ -216,6 +226,13 @@ export const EventSchema = z.discriminatedUnion("type", [
 	EventBaseSchema.extend({
 		type: z.literal("breakpoint.resumed"),
 		payload: z.object({ reason: z.enum(["user", "circuit-break", "turn-limit"]) }),
+	}),
+	EventBaseSchema.extend({
+		type: z.literal("run.aborted"),
+		payload: z.object({
+			/** user=用户主动停止；session=会话关闭；external=宿主退出等其他外部中止。 */
+			reason: z.enum(["user", "session", "external"]).optional(),
+		}),
 	}),
 	EventBaseSchema.extend({
 		type: z.literal("compaction.start"),
@@ -291,10 +308,12 @@ export const EVENT_TYPES = [
 	"approval.reviewed",
 	"question.asked",
 	"question.answered",
+	"plan.approved",
 	"file.changed",
 	"rollback.done",
 	"breakpoint.paused",
 	"breakpoint.resumed",
+	"run.aborted",
 	"compaction.start",
 	"compaction.done",
 	"subagent.started",

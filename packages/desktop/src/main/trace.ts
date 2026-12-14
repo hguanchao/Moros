@@ -13,6 +13,7 @@ interface MutableStep {
 	durationMs?: number;
 	tool?: string;
 	args?: string;
+	argsObject?: unknown;
 	result?: string;
 	risk?: string;
 }
@@ -22,6 +23,7 @@ interface MutableTurn {
 	index: number;
 	prompt: string;
 	startedAt?: string;
+	anchorSeq?: number;
 	steps: MutableStep[];
 }
 
@@ -71,6 +73,8 @@ export function buildTrace(events: readonly EventRecord[]): readonly TraceTurn[]
 					index: turns.length + 1,
 					prompt: event.payload.text.trim().length > 0 ? event.payload.text : "[image]",
 					startedAt: event.ts,
+					// 对话里回合 DOM 的 id 就是 turn-<user.input seq>，轨迹据此跳回对应回合。
+					anchorSeq: event.seq,
 					steps: [],
 				};
 				turns.push(current);
@@ -120,6 +124,7 @@ export function buildTrace(events: readonly EventRecord[]): readonly TraceTurn[]
 					status: "running",
 					startedAt: event.ts,
 					args: truncate(formatJson(event.payload.args)),
+					argsObject: event.payload.args,
 				};
 				addStep(step);
 				toolSteps.set(event.payload.toolCallId, step);
@@ -238,6 +243,17 @@ export function buildTrace(events: readonly EventRecord[]): readonly TraceTurn[]
 				].join("\n");
 				break;
 			}
+			case "plan.approved": {
+				addStep({
+					id: `plan-${event.payload.toolCallId}`,
+					kind: "approval",
+					title: "Plan approved",
+					status: "ok",
+					startedAt: event.ts,
+					result: event.payload.path,
+				});
+				break;
+			}
 			case "file.changed": {
 				const path = event.payload.path.replaceAll("\\", "/");
 				addStep({
@@ -321,6 +337,7 @@ export function buildTrace(events: readonly EventRecord[]): readonly TraceTurn[]
 			index: turn.index,
 			prompt: turn.prompt,
 			...(turn.startedAt === undefined ? {} : { startedAt: turn.startedAt }),
+			...(turn.anchorSeq === undefined ? {} : { anchorSeq: turn.anchorSeq }),
 			steps: turn.steps.map((step) => ({
 				id: step.id,
 				kind: step.kind,
@@ -330,6 +347,7 @@ export function buildTrace(events: readonly EventRecord[]): readonly TraceTurn[]
 				...(step.startedAt === undefined ? {} : { ts: step.startedAt }),
 				...(step.durationMs === undefined ? {} : { durationMs: step.durationMs }),
 				...(step.args === undefined ? {} : { args: step.args }),
+				...(step.argsObject === undefined ? {} : { argsObject: step.argsObject }),
 				...(step.result === undefined ? {} : { result: step.result }),
 				...(step.risk === undefined ? {} : { risk: step.risk }),
 			})),

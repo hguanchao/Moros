@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-	MAX_PANEL_WIDTH,
-	MAX_SIDEBAR_WIDTH,
-	MIN_CONTENT_WIDTH,
-	MIN_PANEL_WIDTH,
-	MIN_SIDEBAR_WIDTH,
-} from "../src/shared/contract.ts";
+import { MAX_PANEL_WIDTH, MAX_SIDEBAR_WIDTH, MIN_CONTENT_WIDTH, MIN_SIDEBAR_WIDTH } from "../src/shared/contract.ts";
 import { clampPanelToViewport, clampSidebarToViewport } from "../src/utils/layout.ts";
 
 describe("clampSidebarToViewport", () => {
@@ -46,8 +40,15 @@ describe("clampPanelToViewport", () => {
 	});
 
 	it("窗口收窄导致内容不足保底时收窄面板", () => {
-		// 视口 1000 - 侧栏 280 - 保底 480 = 240，低于面板最小宽度 260，收到 260
-		expect(clampPanelToViewport(MAX_PANEL_WIDTH, 1000, true, 280, true)).toBe(MIN_PANEL_WIDTH);
+		// 视口 1200 - 侧栏 280 - 保底 480 = 440，当前 560 收到 440
+		expect(clampPanelToViewport(MAX_PANEL_WIDTH, 1200, true, 280, true)).toBe(440);
+	});
+
+	it("连最小面板宽度都放不下时要求收起面板", () => {
+		// 视口 1000 - 侧栏 280 = 720，小于 保底 480 + 面板最小 260
+		expect(clampPanelToViewport(MAX_PANEL_WIDTH, 1000, true, 280, true)).toBe("close");
+		// 最小窗口 860、侧栏 260 时同样放不下
+		expect(clampPanelToViewport(320, 860, true, 260, true)).toBe("close");
 	});
 
 	it("侧栏收起时面板上限更大", () => {

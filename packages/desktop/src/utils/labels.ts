@@ -15,7 +15,7 @@ const CORE_UNTITLED_TITLE = "Untitled session";
 
 /** 推理档位：出现在输入区、设置页与轨迹里。 */
 const EFFORT_LABELS: Readonly<Record<ReasoningEffort, string>> = {
-	off: "不启用",
+	off: "推理关闭",
 	minimal: "极低",
 	low: "低",
 	medium: "中",

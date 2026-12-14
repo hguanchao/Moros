@@ -1,3 +1,5 @@
+import type { SpecProgress, SpecStage } from "@moros/core";
+
 import type { AgentEventListener } from "./contract/events.ts";
 import type { TuiHost } from "./runtime/types.ts";
 import type { CheckpointPreview, CheckpointRestoreResult } from "./contract/checkpoint.ts";
@@ -157,6 +159,37 @@ interface PlanModeSource {
 	readonly select: (enabled: boolean) => void;
 }
 
+/** 进行中的 spec：目录名与当前阶段；徽标与审批页据此渲染。 */
+export interface SpecStatus {
+	readonly slug: string;
+	readonly stage: SpecStage;
+}
+
+/**
+ * spec 工作流的数据来源（规格驱动：需求 → 设计 → 任务逐段确认）。
+ *
+ * 与计划模式同为只读叠加层、互斥：宿主负责阶段推进与批准落盘，界面负责命令、徽标与
+ * 审批页。状态只在本次运行内有效；已批准的文档持久化在项目 `.moros/specs/` 下。
+ */
+interface SpecModeSource {
+	/** 当前会话进行中的 spec；徽标逐帧读取 */
+	readonly current: () => SpecStatus | undefined;
+	/** 开始一个新 spec；失败时抛错，由界面显示原因 */
+	readonly start: (goal: string) => Promise<{ readonly slug: string }>;
+	/** 恢复既有 spec：返回阶段与交给模型的继续指令 */
+	readonly resume: (
+		name: string,
+	) => Promise<{ readonly slug: string; readonly stage: SpecProgress; readonly prompt: string }>;
+	/** 离开编写叠加层；已批准的文档保留 */
+	readonly leave: () => void;
+	/** 批准当前阶段（内核落盘并推进）；返回下一阶段与继续指令 */
+	readonly approve: () => Promise<{
+		readonly slug: string;
+		readonly nextStage: SpecProgress;
+		readonly prompt: string;
+	}>;
+}
+
 /**
  * 检查点与回滚的数据来源。
  *
@@ -194,7 +227,7 @@ interface AgentRuntime {
 }
 
 /** 整屏页的内容；帮助、技能、MCP、计划与长内容查看共用同一套滚动。 */
-export type PageKind = "help" | "skills" | "mcps" | "plan" | "viewer";
+export type PageKind = "help" | "skills" | "mcps" | "plan" | "spec" | "viewer";
 
 /**
  * `/skills` 页的内容。
@@ -271,6 +304,8 @@ export interface TuiOptions {
 	readonly approvalMode?: ApprovalModeSource;
 	/** Plan 模式的数据来源；不提供时 /plan 不可用、页脚也不显示 PLAN */
 	readonly planMode?: PlanModeSource;
+	/** spec 工作流的数据来源；不提供时 /spec 不可用、页脚也不显示 SPEC */
+	readonly specMode?: SpecModeSource;
 	/** 检查点与回滚；不提供时 /undo 不可用 */
 	readonly checkpoints?: CheckpointSource;
 	/** /model 菜单的数据来源；不提供时 /model 按普通输入处理 */

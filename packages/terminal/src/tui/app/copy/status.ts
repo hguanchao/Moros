@@ -32,6 +32,7 @@ export const STATUS = {
 	sessionStorageUnavailable: "Session storage unavailable · this session won't be saved",
 	agentNotConnected: "Agent runtime isn't available",
 	pluginCommandsInPlan: "Plugin commands don't run in Plan mode",
+	pluginCommandsInSpec: "Plugin commands don't run while a spec is in progress",
 	skillsSkipped: "Workspace skills skipped · this workspace isn't trusted",
 	restoringCheckpoint: "Restoring checkpoint…",
 	readingCheckpoints: "Reading checkpoints…",
@@ -56,17 +57,21 @@ export const STATUS = {
 	copied: "Copied!",
 	nothingToView: "Nothing to view yet",
 	planReady: "Plan ready · double-click the plan card to review",
+	specReady: "Spec document ready · double-click the spec card to review",
 	reviewAlreadyRunning: "A review is already running",
 	/** 审查进行中又提交：告诉人怎么取消，而不是只说不能发。 */
 	reviewRunningCancel: "A review is running · press Ctrl+C to cancel it",
 	imagesUnsupported: "Image input isn't available · no image source configured",
 	/** 能力整体不可用：命令清单与状态行共用同一句，避免同一件事两种说法。 */
 	planUnavailable: "Plan mode isn't available in this session",
+	specUnavailable: "Specs aren't available in this session",
 	exportUnavailable: "Session export isn't available in this session",
 	reviewUnavailable: "Code review isn't available in this session",
 	checkpointsUnavailable: "Checkpoints aren't available in this workspace",
 	/** 计划已就绪但这一轮还没跑完，先把顺序说清楚。 */
 	approveWhileTurn: "Wait for the running turn to finish, then approve the plan",
+	/** spec 的同类提醒：批准动作同样只能在回合之间进行。 */
+	specApproveWhileTurn: "Wait for the running turn to finish, then approve the spec",
 	/** 第一次 Esc 只是武装：整段草稿不该被一下按掉。 */
 	clearArmed: "Esc again to clear",
 	/** 清空之后给出撤销路径，否则使用者只会以为字丢了。 */
@@ -129,6 +134,17 @@ export function commandFailed(name: string): string {
 
 /** 要求修改计划时预填的输入前缀。 */
 export const REVISE_PLAN_PREFIX = "Revise the plan: ";
+
+/** 要求修改规格时预填的输入前缀。 */
+export const REVISE_SPEC_PREFIX = "Revise the spec: ";
+
+/** /spec 的用法提示；无参数且没有进行中的 spec 时显示。 */
+export const SPEC_USAGE = "Usage: /spec <goal> · /spec resume <name> · /spec leave";
+
+/** /spec 无参数且有进行中 spec 时的现状提示。 */
+export function specInProgress(slug: string, stage: string): string {
+	return `Spec "${slug}" · ${stage} stage`;
+}
 
 /** 两段确认：键位在前、动作在后，键位只在这一处维护。 */
 /** 启动期 MCP 握手的状态行:带就绪进度,数字随刷新跳动。 */

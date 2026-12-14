@@ -1,5 +1,6 @@
 import {
 	planHeaderInView,
+	specHeaderInView,
 	subagentFailureRowInView,
 	subagentGroupHeaderInView,
 	thinkingBlockInView,
@@ -7,8 +8,9 @@ import {
 	toolBlockInView,
 	toolGroupHeaderInView,
 } from "../transcript/index.ts";
+import { specStageLabel } from "../copy/index.ts";
 import { invalidateTranscriptPrefix, markTranscriptDirty } from "./transcript-state.ts";
-import { openPlanReview } from "./pages.ts";
+import { openPlanReview, openSpecReview, showPage } from "./pages.ts";
 import type { TuiHost } from "./types.ts";
 
 /**
@@ -47,6 +49,23 @@ export function togglingTranscriptAt(
 		if (state.approvalPrompt === undefined) {
 			state.lastClick = undefined;
 			openPlanReview(host, plan);
+			host.render();
+		}
+		return true;
+	}
+
+	const spec = specHeaderInView(view, mainHeight, state.scrollTop, row);
+	if (spec !== undefined) {
+		if (state.approvalPrompt === undefined) {
+			state.lastClick = undefined;
+			const active = host.activeSpec();
+			// 只有当前阶段的提交能进审批；历史阶段的卡片退到只读查看，审批动作没有意义
+			if (active !== undefined && active.stage === spec.stage) {
+				openSpecReview(host, spec);
+			} else {
+				state.viewer = { title: `Spec · ${specStageLabel(spec.stage)}`, text: spec.text };
+				showPage(state, "viewer");
+			}
 			host.render();
 		}
 		return true;

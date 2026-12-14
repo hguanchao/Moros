@@ -27,6 +27,7 @@ import {
 	ServerIcon,
 	SlidersHorizontalIcon,
 	UserCogIcon,
+	XIcon,
 } from "../components/Icons.tsx";
 import { ComingSoon } from "./settings/primitives.tsx";
 import { AppearanceSettings } from "./settings/AppearanceSettings.tsx";
@@ -148,9 +149,10 @@ export function SettingsApp(): JSX.Element {
 		void refresh();
 	}, [refresh]);
 
-	// 切换设置标签时重置滚动，并让标题进入可见区；否则从长页面切到短页面会停在半空。
+	// 切换设置标签时重置滚动与页面提示；旧分组的“已保存”不应跟到新分组。
 	useEffect(() => {
 		settingsContentRef.current?.scrollTo({ top: 0 });
+		setPageNotice(undefined);
 	}, [active]);
 
 	const instructionDraftRef = useRef(instructionDraft);
@@ -291,13 +293,14 @@ export function SettingsApp(): JSX.Element {
 		}
 	};
 
-	const update = async (patch: SettingsPatch, _message?: string): Promise<SettingsSnapshot | undefined> => {
+	const update = async (patch: SettingsPatch, message?: string): Promise<SettingsSnapshot | undefined> => {
 		try {
 			const next = await call(window.moros.settingsUpdate(patch));
 			setSettings(next);
 			dispatch({ type: "settings", settings: next });
 			// updateSettings 已经返回完整快照，不必再发一次 settingsGet。
 			await refreshDerived();
+			if (message !== undefined) notice("info", message);
 			return next;
 		} catch (error) {
 			notice("error", t("保存设置失败：{message}", { message: errorMessage(error) }));
@@ -305,9 +308,20 @@ export function SettingsApp(): JSX.Element {
 		}
 	};
 
-	// 设置页操作反馈统一落在内容区顶部；错误同时保留 console 诊断。
+	// 设置页操作反馈统一落在内容区顶部；成功提示短暂停留，错误/警告保留到用户关闭或切页。
+	const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+	useEffect(
+		() => () => {
+			if (noticeTimer.current !== undefined) clearTimeout(noticeTimer.current);
+		},
+		[],
+	);
 	const notice = (level: "info" | "warn" | "error", message: string): void => {
 		setPageNotice({ level, message });
+		if (noticeTimer.current !== undefined) clearTimeout(noticeTimer.current);
+		if (level === "info") {
+			noticeTimer.current = setTimeout(() => setPageNotice(undefined), 2_500);
+		}
 		if (level === "error") console.error(`[moros] ${message}`);
 		else if (level === "warn") console.warn(`[moros] ${message}`);
 	};
@@ -330,7 +344,7 @@ export function SettingsApp(): JSX.Element {
 			!(await confirm({
 				title: t("永久删除已归档会话"),
 				message: t(
-					"永久删除「{title}」？\n项目：{project}\n这会永久删除 Moros 会话记录，无法恢复。项目文件不会被删除。",
+					"永久删除「{title}」？\n工作区：{project}\n这会永久删除 Moros 会话记录，无法恢复。工作区文件不会被删除。",
 					{
 						title,
 						project: projectRoot,
@@ -553,7 +567,12 @@ export function SettingsApp(): JSX.Element {
 		<>
 			<div className="settings-app">
 				<div className="settings-app-body">
-					<nav className={`settings-nav ${state.sidebarOpen ? "" : "is-collapsed"}`} aria-label={t("设置导航")}>
+					<nav
+						className={`settings-nav ${state.sidebarOpen ? "" : "is-collapsed"}`}
+						aria-label={t("设置导航")}
+						inert={!state.sidebarOpen}
+						aria-hidden={!state.sidebarOpen}
+					>
 						<button className="settings-back" onClick={() => dispatch({ type: "page", page: "chat" })}>
 							<ArrowLeftIcon size={15} />
 							<span>{t("返回工作区")}</span>
@@ -587,11 +606,11 @@ export function SettingsApp(): JSX.Element {
 									<span>{pageNotice.message}</span>
 									<button
 										type="button"
-										className="icon-button"
+										className="icon-button icon-close"
 										aria-label={t("关闭提示")}
 										onClick={() => setPageNotice(undefined)}
 									>
-										×
+										<XIcon size={12} />
 									</button>
 								</div>
 							) : null}
@@ -601,23 +620,27 @@ export function SettingsApp(): JSX.Element {
 					</main>
 				</div>
 			</div>
-			<McpServerDialog
-				open={mcpDialog !== undefined}
-				detail={mcpDialog?.detail ?? undefined}
-				onClose={() => setMcpDialog(undefined)}
-				onSave={async (name, draft: McpServerDraftInput) => {
-					await call(window.moros.mcpServerUpsert(name, draft));
-					await refresh();
-				}}
-			/>
-			<SkillDialog
-				open={skillDialogOpen}
-				onClose={() => setSkillDialogOpen(false)}
-				onSave={async (draft: SkillDraftInput) => {
-					await call(window.moros.skillUpsert(draft));
-					await refresh();
-				}}
-			/>
+			{mcpDialog === undefined ? null : (
+				<McpServerDialog
+					open
+					detail={mcpDialog.detail ?? undefined}
+					onClose={() => setMcpDialog(undefined)}
+					onSave={async (name, draft: McpServerDraftInput) => {
+						await call(window.moros.mcpServerUpsert(name, draft));
+						await refresh();
+					}}
+				/>
+			)}
+			{skillDialogOpen ? (
+				<SkillDialog
+					open
+					onClose={() => setSkillDialogOpen(false)}
+					onSave={async (draft: SkillDraftInput) => {
+						await call(window.moros.skillUpsert(draft));
+						await refresh();
+					}}
+				/>
+			) : null}
 		</>
 	);
 }

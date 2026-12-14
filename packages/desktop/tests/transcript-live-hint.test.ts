@@ -60,8 +60,8 @@ function render(
 			planning: props.planning === true,
 			running: true,
 			approvalPending: props.approvalPending === true,
-			onApprovePlan: () => {},
-			onRevisePlan: () => {},
+			onApproveSpec: () => {},
+			onReviseSpec: () => {},
 		}),
 	);
 }

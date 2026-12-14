@@ -107,6 +107,8 @@ export function startRun(
 			disarm(state);
 			const completedPlan = active.outcome === "done" ? state.pendingPlan : undefined;
 			state.pendingPlan = undefined;
+			const completedSpec = active.outcome === "done" ? state.pendingSpec : undefined;
+			state.pendingSpec = undefined;
 			options.agent?.refreshInfo();
 			if (active.outcome === "aborted") {
 				// 主动停下由对话流里的 Interrupted 说明，状态行不再留结局
@@ -130,15 +132,29 @@ export function startRun(
 					host.scheduleStatusClear();
 				}
 			}
+			if (completedSpec !== undefined) {
+				if (state.input.length === 0) {
+					host.openSpecReview(completedSpec);
+				} else {
+					// 同计划卡：草稿优先，规格卡留在对话流里等双击
+					host.setStatus(STATUS.specReady, "notice");
+					host.scheduleStatusClear();
+				}
+			}
 			host.render();
 			if (active.outcome !== "aborted") {
 				notify(host, active.outcome === "done" ? NOTIFY.done : NOTIFY.failed);
 			}
 			// 排队消息接上：中止是使用者的明确意图，默认不替他续发；只有 Esc 请求过立即发送才例外。
-			// 计划审批页打开时先暂停队列，否则排队消息会越过审批直接进入下一轮。
+			// 计划与规格审批页打开时先暂停队列，否则排队消息会越过审批直接进入下一轮。
 			const sendQueued = state.sendQueuedAfterAbort;
 			state.sendQueuedAfterAbort = false;
-			if (completedPlan === undefined && (active.outcome !== "aborted" || sendQueued) && state.queued.length > 0) {
+			if (
+				completedPlan === undefined &&
+				completedSpec === undefined &&
+				(active.outcome !== "aborted" || sendQueued) &&
+				state.queued.length > 0
+			) {
 				drainQueue(host);
 			}
 		});

@@ -161,6 +161,8 @@ function eventLabel(event: EventRecord): string {
 			return `Question asked: ${event.payload.questions.map((q) => q.header).join(", ")}`;
 		case "question.answered":
 			return `Question answered: ${event.payload.outcome}`;
+		case "plan.approved":
+			return `Plan approved: ${event.payload.path}`;
 		case "file.changed":
 			return `File change: ${event.payload.op} ${event.payload.path}`;
 		case "rollback.done":
@@ -169,6 +171,8 @@ function eventLabel(event: EventRecord): string {
 			return "Paused";
 		case "breakpoint.resumed":
 			return "Resumed";
+		case "run.aborted":
+			return "Run aborted";
 		case "compaction.start":
 			return "Context compaction started";
 		case "compaction.done":
@@ -233,6 +237,8 @@ function eventText(event: EventRecord): string {
 					.map((a) => `${a.question}: ${[...a.selected, ...(a.custom ? [a.custom] : [])].join(", ")}`)
 					.join("\n") || event.payload.outcome
 			);
+		case "plan.approved":
+			return event.payload.path;
 		case "file.changed":
 			return `${event.payload.op} ${event.payload.path}`;
 		case "rollback.done":
@@ -240,6 +246,8 @@ function eventText(event: EventRecord): string {
 		case "breakpoint.paused":
 		case "breakpoint.resumed":
 			return event.payload.reason;
+		case "run.aborted":
+			return event.payload.reason ?? "stopped";
 		case "compaction.start":
 			return `${event.payload.messageCount} messages`;
 		case "compaction.done":

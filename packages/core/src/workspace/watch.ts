@@ -1,6 +1,8 @@
 import { watch, type FSWatcher } from "node:fs";
+import { join } from "node:path";
 
-import { IGNORED_DIRECTORIES, toPosixPath } from "./files.ts";
+import { qualifyWorkspacePath } from "../harness/path-sandbox.ts";
+import { IGNORED_DIRECTORIES } from "./files.ts";
 
 /** 合并窗口：文件保存常触发多次事件，120ms 足够合并成一次刷新。 */
 const DEFAULT_DEBOUNCE_MS = 120;
@@ -29,10 +31,11 @@ export interface WorkspaceWatch {
  * @returns 可关闭的监听句柄。
  */
 export function watchWorkspace(
-	projectRoot: string,
+	projectRoot: string | readonly string[],
 	listener: (paths: readonly string[]) => void,
 	options: WorkspaceWatchOptions = {},
 ): WorkspaceWatch {
+	const roots = Array.isArray(projectRoot) ? projectRoot : [projectRoot];
 	const debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
 	const pending = new Set<string>();
 	let timer: NodeJS.Timeout | undefined;
@@ -46,27 +49,31 @@ export function watchWorkspace(
 		listener(batch);
 	};
 
-	let watcher: FSWatcher;
+	const watchers: FSWatcher[] = [];
 	try {
-		watcher = watch(projectRoot, { recursive: true }, (_event, filename) => {
-			if (!filename) {
-				// 部分平台不提供文件名时退化为「整个目录变了」，让界面刷新根。
-				pending.add("");
-			} else {
-				const posix = toPosixPath(filename);
-				if (isIgnored(posix)) return;
-				pending.add(posix);
-			}
-			if (timer === undefined) timer = setTimeout(flush, debounceMs);
-		});
+		for (const root of roots) {
+			const watcher = watch(root, { recursive: true }, (_event, filename) => {
+				if (!filename) {
+					// 部分平台不提供文件名时退化为「整个目录变了」，让界面刷新对应根。
+					pending.add(qualifyWorkspacePath(roots, root));
+				} else {
+					const absolute = join(root, filename);
+					const path = qualifyWorkspacePath(roots, absolute);
+					if (isIgnored(path)) return;
+					pending.add(path);
+				}
+				if (timer === undefined) timer = setTimeout(flush, debounceMs);
+			});
+			watcher.on("error", (error) => {
+				if (!closed) options.onError?.(error);
+			});
+			watchers.push(watcher);
+		}
 	} catch (error) {
+		for (const watcher of watchers) watcher.close();
 		options.onError?.(error instanceof Error ? error : new Error(String(error)));
 		return { close: () => undefined };
 	}
-
-	watcher.on("error", (error) => {
-		if (!closed) options.onError?.(error);
-	});
 
 	return {
 		close() {
@@ -74,7 +81,7 @@ export function watchWorkspace(
 			closed = true;
 			if (timer !== undefined) clearTimeout(timer);
 			timer = undefined;
-			watcher.close();
+			for (const watcher of watchers) watcher.close();
 		},
 	};
 }

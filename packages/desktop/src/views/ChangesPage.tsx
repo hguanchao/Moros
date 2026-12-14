@@ -1,8 +1,8 @@
-import { useEffect, useState, type JSX } from "react";
+import { useCallback, useEffect, useState, type JSX } from "react";
 
 import type { ChangeStats, FileChangeDiff } from "@moros/core/core.ts";
 import type { DiffHunk, DiffLine } from "@moros/core/diff/line-diff.ts";
-import type { CheckpointView, FileChangeSummary } from "../shared/contract.ts";
+import type { CheckpointView, FileChangeSummary, GitChangeDiff, GitWorkspaceStatus } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { displayPath, relativeTime } from "../utils/format.ts";
 import { PageHeader } from "../components/PageHeader.tsx";
@@ -15,7 +15,7 @@ import {
 	RotateCcwIcon,
 } from "../components/Icons.tsx";
 import { useConfirm } from "../components/ConfirmDialog.tsx";
-import { useApp } from "../store/state.tsx";
+import { useApp, type PanelFocus } from "../store/state.tsx";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
 import { useT, t as tr } from "../i18n/index.tsx";
 
@@ -24,9 +24,13 @@ export function ChangesPage(): JSX.Element {
 	const { confirm } = useConfirm();
 	const t = useT();
 	const current = state.current;
+	const project = state.project;
+	const [source, setSource] = useState<"snapshot" | "git">("snapshot");
+	const [focus, setFocus] = useState<PanelFocus | undefined>(undefined);
 	const [changes, setChanges] = useState<readonly FileChangeSummary[]>([]);
 	const [selected, setSelected] = useState<number | undefined>(undefined);
 	const [diff, setDiff] = useState<FileChangeDiff | undefined>(undefined);
+	const [diffLoading, setDiffLoading] = useState(false);
 	const [checkpoint, setCheckpoint] = useState<CheckpointView | null>(null);
 	const [stats, setStats] = useState<ChangeStats | undefined>(undefined);
 	const [error, setError] = useState<string | undefined>(undefined);
@@ -35,6 +39,16 @@ export function ChangesPage(): JSX.Element {
 	const lastSeq = current === undefined ? 0 : (state.eventCursors[current.meta.id]?.lastSeq ?? 0);
 	// 每个事件都重读全量历史代价太高；事件流稳定 300ms 后再刷新。
 	const debouncedSeq = useDebouncedValue(lastSeq, 300);
+	const clearFocus = useCallback(() => setFocus(undefined), []);
+
+	// 右侧面板点击变更文件后，先切到对应来源，再由列表/视图选中该文件。
+	useEffect(() => {
+		const pending = state.pendingFocus;
+		if (pending?.kind !== "snapshot" && pending?.kind !== "git") return;
+		setSource(pending.kind);
+		setFocus(pending);
+		dispatch({ type: "focus-consumed" });
+	}, [state.pendingFocus, dispatch]);
 
 	useEffect(() => {
 		if (current === undefined) {
@@ -49,6 +63,14 @@ export function ChangesPage(): JSX.Element {
 				if (cancelled) return;
 				setChanges(items);
 				setError(undefined);
+				if (focus?.kind === "snapshot") {
+					const matched = items.find((item) => item.path === focus.path);
+					if (matched !== undefined) {
+						setSelected(matched.seq);
+						setFocus(undefined);
+						return;
+					}
+				}
 				setSelected((existing) =>
 					existing !== undefined && items.some((item) => item.seq === existing) ? existing : items.at(-1)?.seq,
 				);
@@ -71,13 +93,17 @@ export function ChangesPage(): JSX.Element {
 		return () => {
 			cancelled = true;
 		};
-	}, [current?.meta.id, debouncedSeq, version]);
+	}, [current?.meta.id, debouncedSeq, version, focus]);
 
 	useEffect(() => {
 		if (current === undefined || selected === undefined) {
 			setDiff(undefined);
+			setDiffLoading(false);
 			return;
 		}
+		// 先清掉上一个 diff，避免新路径下短暂显示旧内容。
+		setDiff(undefined);
+		setDiffLoading(true);
 		let cancelled = false;
 		void (async () => {
 			try {
@@ -88,6 +114,8 @@ export function ChangesPage(): JSX.Element {
 				}
 			} catch (loadError) {
 				if (!cancelled) setError(errorMessage(loadError));
+			} finally {
+				if (!cancelled) setDiffLoading(false);
 			}
 		})();
 		return () => {
@@ -95,11 +123,32 @@ export function ChangesPage(): JSX.Element {
 		};
 	}, [current?.meta.id, selected, version]);
 
+	if (source === "git") {
+		return project === undefined ? (
+			<div className="page-empty">
+				<DiffIcon size={22} />
+				<p>{t("先打开一个工作区")}</p>
+			</div>
+		) : (
+			<GitChangesView
+				root={project.root}
+				onBack={() => setSource("snapshot")}
+				focus={focus?.kind === "git" ? focus : undefined}
+				onFocusConsumed={clearFocus}
+			/>
+		);
+	}
+
 	if (current === undefined) {
 		return (
 			<div className="page-empty">
 				<DiffIcon size={22} />
 				<p>{t("先打开一个会话")}</p>
+				{project === undefined ? null : (
+					<button className="ghost-button small" onClick={() => setSource("git")}>
+						{t("Git 工作区")}
+					</button>
+				)}
 			</div>
 		);
 	}
@@ -108,9 +157,15 @@ export function ChangesPage(): JSX.Element {
 		<div className="changes-page">
 			<PageHeader
 				title={t("变更")}
-				subtitle={t("文件工具产生的快照；shell 改动由审批与审计兜底。")}
+				subtitle={t("快照来源：文件工具产生的事件；不会自动包含 Shell 改动。")}
 				actions={
 					<>
+						<div className="view-toggle">
+							<button className="is-active" aria-pressed="true" onClick={() => setSource("snapshot")}>
+								{t("Moros 快照")}
+							</button>
+							<button onClick={() => setSource("git")}>{t("Git 工作区")}</button>
+						</div>
 						<button
 							className="icon-button"
 							data-tooltip={t("刷新")}
@@ -220,8 +275,8 @@ export function ChangesPage(): JSX.Element {
 					{stats !== undefined && stats.files > 0 ? (
 						<div className="change-summary">
 							<span className="change-summary-files">{t("{count} 个文件", { count: stats.files })}</span>
-							<span className="added">+{stats.added}</span>
-							<span className="removed">−{stats.removed}</span>
+							{stats.added > 0 ? <span className="added">+{stats.added}</span> : null}
+							{stats.removed > 0 ? <span className="removed">−{stats.removed}</span> : null}
 						</div>
 					) : null}
 					{changes.length === 0 ? <div className="side-empty">{t("当前会话还没有文件变更")}</div> : null}
@@ -239,65 +294,250 @@ export function ChangesPage(): JSX.Element {
 					))}
 				</div>
 				<div className="diff-pane">
-					{diff === undefined ? (
+					{diffLoading ? (
+						<div className="page-empty">
+							<span className="spinner" />
+							<p>{t("正在载入 Diff…")}</p>
+						</div>
+					) : diff === undefined ? (
 						<div className="page-empty">
 							<DiffIcon size={20} />
 							<p>{t("选择一条变更查看 Diff")}</p>
 						</div>
 					) : (
-						<>
-							<div className="diff-head">
-								<strong>{displayPath(diff.path)}</strong>
-								<div className="diff-head-right">
-									<div className="view-toggle">
-										<button
-											className={viewMode === "unified" ? "is-active" : ""}
-											onClick={() => setViewMode("unified")}
-										>
-											{t("统一")}
-										</button>
-										<button className={viewMode === "split" ? "is-active" : ""} onClick={() => setViewMode("split")}>
-											{t("并排")}
-										</button>
-									</div>
-									<span className="diff-stats">
-										<span className="added">+{diff.added}</span>
-										<span className="removed">−{diff.removed}</span>
-									</span>
+						<DiffViewer diff={diff} viewMode={viewMode} onViewModeChange={setViewMode} />
+					)}
+				</div>
+			</div>
+		</div>
+	);
+}
+
+interface DiffViewData {
+	readonly path: string;
+	readonly hunks: readonly DiffHunk[];
+	readonly added: number;
+	readonly removed: number;
+	readonly binary: boolean;
+	readonly degraded?: boolean;
+	readonly truncated?: boolean;
+}
+
+function DiffViewer({
+	diff,
+	viewMode,
+	onViewModeChange,
+}: {
+	readonly diff: DiffViewData;
+	readonly viewMode: "unified" | "split";
+	readonly onViewModeChange: (mode: "unified" | "split") => void;
+}): JSX.Element {
+	const t = useT();
+	return (
+		<>
+			<div className="diff-head">
+				<strong>{displayPath(diff.path)}</strong>
+				<div className="diff-head-right">
+					<div className="view-toggle">
+						<button className={viewMode === "unified" ? "is-active" : ""} onClick={() => onViewModeChange("unified")}>
+							{t("统一")}
+						</button>
+						<button className={viewMode === "split" ? "is-active" : ""} onClick={() => onViewModeChange("split")}>
+							{t("并排")}
+						</button>
+					</div>
+					<span className="diff-stats">
+						{diff.added > 0 ? <span className="added">+{diff.added}</span> : null}
+						{diff.removed > 0 ? <span className="removed">−{diff.removed}</span> : null}
+					</span>
+				</div>
+			</div>
+			{diff.binary ? (
+				<div className="inline-notice notice-warn">
+					<CircleAlertIcon size={14} /> {t("二进制文件，仅显示变更")}
+				</div>
+			) : null}
+			{diff.degraded === true ? (
+				<div className="inline-notice notice-warn">{t("文件过大，已降级为整段替换展示")}</div>
+			) : null}
+			{diff.truncated === true ? <div className="inline-notice notice-warn">{t("文件过大，已跳过 Diff")}</div> : null}
+			<div className="diff-content">
+				{diff.hunks.map((hunk, hunkIndex) => (
+					<div className="diff-hunk" key={hunkIndex}>
+						<div className="diff-hunk-head">
+							@@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},{hunk.newCount} @@
+						</div>
+						{viewMode === "unified" ? (
+							hunk.lines.map((line, lineIndex) => (
+								<div className={`diff-line ${line.kind}`} key={lineIndex}>
+									<span className="diff-number">{line.oldLine ?? ""}</span>
+									<span className="diff-number">{line.newLine ?? ""}</span>
+									<span className="diff-marker">{line.kind === "add" ? "+" : line.kind === "remove" ? "−" : " "}</span>
+									<span className="diff-text">{line.text.length > 0 ? line.text : " "}</span>
 								</div>
-							</div>
-							{diff.binary ? (
-								<div className="inline-notice notice-warn">
-									<CircleAlertIcon size={14} /> {t("二进制文件，仅记录变更")}
-								</div>
-							) : null}
-							{diff.degraded ? (
-								<div className="inline-notice notice-warn">{t("文件过大，已降级为整段替换展示")}</div>
-							) : null}
-							<div className="diff-content">
-								{diff.hunks.map((hunk, hunkIndex) => (
-									<div className="diff-hunk" key={hunkIndex}>
-										<div className="diff-hunk-head">
-											@@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},{hunk.newCount} @@
-										</div>
-										{viewMode === "unified" ? (
-											hunk.lines.map((line, lineIndex) => (
-												<div className={`diff-line ${line.kind}`} key={lineIndex}>
-													<span className="diff-number">{line.oldLine ?? ""}</span>
-													<span className="diff-number">{line.newLine ?? ""}</span>
-													<span className="diff-marker">
-														{line.kind === "add" ? "+" : line.kind === "remove" ? "−" : " "}
-													</span>
-													<span className="diff-text">{line.text.length > 0 ? line.text : " "}</span>
-												</div>
-											))
-										) : (
-											<SplitHunk hunk={hunk} />
-										)}
-									</div>
+							))
+						) : (
+							<SplitHunk hunk={hunk} />
+						)}
+					</div>
+				))}
+			</div>
+		</>
+	);
+}
+
+const GIT_GROUPS = [
+	{ group: "staged", label: "已暂存" },
+	{ group: "unstaged", label: "未暂存" },
+	{ group: "untracked", label: "未跟踪" },
+] as const;
+
+/** 只读 Git 工作区视图：与会话快照完全分开，不提供回滚或提交。 */
+function GitChangesView({
+	root,
+	onBack,
+	focus,
+	onFocusConsumed,
+}: {
+	readonly root: string;
+	readonly onBack: () => void;
+	readonly focus: Extract<PanelFocus, { kind: "git" }> | undefined;
+	readonly onFocusConsumed: () => void;
+}): JSX.Element {
+	const t = useT();
+	const [status, setStatus] = useState<GitWorkspaceStatus | undefined>(undefined);
+	const [selected, setSelected] = useState<
+		{ readonly group: GitChangeDiff["group"]; readonly path: string } | undefined
+	>(undefined);
+	const [diff, setDiff] = useState<GitChangeDiff | undefined>(undefined);
+	const [diffLoading, setDiffLoading] = useState(false);
+	const [error, setError] = useState<string | undefined>(undefined);
+	const [version, setVersion] = useState(0);
+	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
+
+	useEffect(() => {
+		if (focus === undefined) return;
+		setSelected({ group: focus.group, path: focus.path });
+		onFocusConsumed();
+	}, [focus, onFocusConsumed]);
+
+	useEffect(() => {
+		let cancelled = false;
+		void call(window.moros.gitWorkspaceStatus(root))
+			.then((next) => {
+				if (cancelled) return;
+				setStatus(next);
+				setError(undefined);
+				const first = GIT_GROUPS.flatMap(({ group }) => next[group].map((change) => ({ group, path: change.path })))[0];
+				setSelected((existing) => {
+					const valid =
+						existing !== undefined &&
+						GIT_GROUPS.some(
+							({ group }) => group === existing.group && next[group].some((item) => item.path === existing.path),
+						);
+					return valid ? existing : first;
+				});
+			})
+			.catch((loadError: unknown) => {
+				if (!cancelled) setError(errorMessage(loadError));
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [root, version]);
+
+	useEffect(() => {
+		if (selected === undefined) {
+			setDiff(undefined);
+			setDiffLoading(false);
+			return;
+		}
+		setDiff(undefined);
+		setDiffLoading(true);
+		let cancelled = false;
+		void call(window.moros.gitWorkspaceDiff(root, selected.group, selected.path))
+			.then((next) => {
+				if (!cancelled) {
+					setDiff(next);
+					setError(undefined);
+				}
+			})
+			.catch((loadError: unknown) => {
+				if (!cancelled) setError(errorMessage(loadError));
+			})
+			.finally(() => {
+				if (!cancelled) setDiffLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [root, selected, version]);
+
+	const count = status === undefined ? 0 : GIT_GROUPS.reduce((total, { group }) => total + status[group].length, 0);
+
+	return (
+		<div className="changes-page">
+			<PageHeader
+				title={t("变更")}
+				subtitle={t("Git 来源：当前工作区，只读。")}
+				actions={
+					<>
+						<div className="view-toggle">
+							<button onClick={onBack}>{t("Moros 快照")}</button>
+							<button className="is-active" aria-pressed="true">
+								{t("Git 工作区")}
+							</button>
+						</div>
+						<button
+							className="icon-button"
+							data-tooltip={t("刷新")}
+							aria-label={t("刷新")}
+							onClick={() => setVersion((value) => value + 1)}
+						>
+							<RefreshIcon size={16} />
+						</button>
+					</>
+				}
+			/>
+			{error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null}
+			<div className="changes-body">
+				<div className="change-list">
+					{status !== undefined && count > 0 ? (
+						<div className="change-summary">{t("{count} 个文件", { count })}</div>
+					) : null}
+					{status !== undefined && count === 0 ? <div className="side-empty">{t("工作区没有 Git 变更")}</div> : null}
+					{GIT_GROUPS.map(({ group, label }) =>
+						(status?.[group].length ?? 0) === 0 ? null : (
+							<div key={group}>
+								<div className="git-group-label">{t(label)}</div>
+								{status?.[group].map((change) => (
+									<button
+										key={`${group}:${change.path}`}
+										className={`change-row ${selected?.group === group && selected.path === change.path ? "is-selected" : ""}`}
+										onClick={() => setSelected({ group, path: change.path })}
+										data-tooltip={change.path}
+									>
+										<span className={`file-op op-${change.op}`}>{opLabel(change.op)}</span>
+										<span className="change-path">{displayPath(change.path)}</span>
+									</button>
 								))}
 							</div>
-						</>
+						),
+					)}
+				</div>
+				<div className="diff-pane">
+					{diffLoading ? (
+						<div className="page-empty">
+							<span className="spinner" />
+							<p>{t("正在载入 Diff…")}</p>
+						</div>
+					) : diff === undefined ? (
+						<div className="page-empty">
+							<DiffIcon size={20} />
+							<p>{t("选择一条变更查看 Diff")}</p>
+						</div>
+					) : (
+						<DiffViewer diff={diff} viewMode={viewMode} onViewModeChange={setViewMode} />
 					)}
 				</div>
 			</div>

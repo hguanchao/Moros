@@ -21,6 +21,10 @@ export const COMMAND_COPY: Readonly<Record<string, { readonly description: strin
 		description: "Plan in read-only mode, then approve to implement",
 		unavailable: STATUS.planUnavailable,
 	},
+	spec: {
+		description: "Author a spec · requirements, design, tasks · approve each stage before the next",
+		unavailable: STATUS.specUnavailable,
+	},
 	session: { description: "Switch to another session in this project", unavailable: STATUS.sessionStorageUnavailable },
 	export: {
 		description: "Export this session as JSON, Markdown, or HTML",

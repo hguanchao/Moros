@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeybo
 import { createPortal } from "react-dom";
 
 import { CheckIcon, ChevronDownIcon, XIcon } from "./Icons.tsx";
+import { useMenuPresence } from "../hooks/use-menu-presence.ts";
 import { useT } from "../i18n/index.tsx";
 
 /** 多选项：locked 项始终选中且不允许取消。 */
@@ -42,6 +43,7 @@ export function MultiSelect({
 	const t = useT();
 	const [open, setOpen] = useState(false);
 	const [position, setPosition] = useState<MenuPosition | undefined>(undefined);
+	const { mounted: menuMounted, closing: menuClosing } = useMenuPresence(open && position !== undefined);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLDivElement>(null);
 	const menuRef = useRef<HTMLDivElement>(null);
@@ -170,12 +172,13 @@ export function MultiSelect({
 				</div>
 				<ChevronDownIcon size={15} />
 			</div>
-			{open && position !== undefined
+			{menuMounted && position !== undefined
 				? createPortal(
 						<div
 							ref={menuRef}
-							className="multi-select-menu"
+							className={`multi-select-menu menu-surface ${menuClosing ? "is-closing" : ""}`}
 							role="listbox"
+							data-menu-direction={position.top === undefined ? "up" : "down"}
 							aria-label={ariaLabel}
 							aria-multiselectable="true"
 							style={{

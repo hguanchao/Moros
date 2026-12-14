@@ -47,6 +47,8 @@ export interface ToolContext {
 	readonly toolCallId?: string;
 	readonly sessionId: string;
 	readonly projectRoot: string;
+	/** 全部可访问的工作区根；首个为主根。缺省时等价于只有 projectRoot。 */
+	readonly roots?: readonly string[];
 	readonly policy: PolicyProfile;
 	readonly signal?: AbortSignal;
 	readonly writeOutput?: (chunk: string) => Promise<void>;
@@ -126,6 +128,8 @@ export interface PipelineOptions {
 	readonly sessionId: string;
 	readonly monotonicNow?: () => number;
 	readonly projectRoot: string;
+	/** 全部可访问的工作区根；首个为主根。缺省时等价于只有 projectRoot。 */
+	readonly roots?: readonly string[];
 	readonly mode: Mode;
 	readonly approval: "ask" | "auto" | "yolo";
 	readonly events: EventStore;
@@ -150,8 +154,8 @@ export interface PipelineOptions {
 	readonly now?: () => Date;
 	readonly spillThreshold?: number;
 	readonly spillDirectory?: string;
-	/** 计划模式：叠加只读闸门（write/shell 直接拒绝），不改变会话模式。 */
-	readonly plan?: boolean;
+	/** 只读叠加层：true 为计划模式，"spec" 为 spec 工作流；write/shell 直接拒绝，不改变会话模式。 */
+	readonly plan?: boolean | "spec";
 	/** 工具执行中的实时输出块；不落盘，仅供界面展示。 */
 	readonly onToolOutput?: (toolCallId: string, chunk: string) => void;
 	/** 宿主提问回调；签名与工具上下文一致，由管线补事件落盘。 */

@@ -100,6 +100,18 @@ export async function resolveWorkspaceTrust(
 	return null;
 }
 
+/** 多根工作区：任一根目录存在需信任资源即需要确认；全部已信任才算信任。 */
+export async function resolveWorkspaceTrustForRoots(
+	config: AppConfig,
+	projectRoots: readonly string[],
+	sessionTrusted?: ReadonlySet<string>,
+): Promise<boolean | null> {
+	const decisions = await Promise.all(projectRoots.map((root) => resolveWorkspaceTrust(config, root, sessionTrusted)));
+	if (decisions.includes(false)) return false;
+	if (decisions.includes(null)) return null;
+	return true;
+}
+
 /** 信任页要展示的 SKILL.md 清单：项目 skills 目录下含 SKILL.md 的技能（不递归进技能内部）。 */
 export async function trustPromptSkillFiles(skillsDirectory: string): Promise<readonly string[]> {
 	let entries: string[];

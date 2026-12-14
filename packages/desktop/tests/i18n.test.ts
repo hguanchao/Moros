@@ -19,6 +19,9 @@ describe("界面语言", () => {
 
 	it("英文表缺失时回退原文，并支持占位符替换", () => {
 		expect(translate("en", "设置")).toBe("Settings");
+		expect(translate("en", "模型与推理强度")).toBe("Model and reasoning effort");
+		expect(translate("en", "上一个匹配")).toBe("Previous match");
+		expect(translate("en", "下一个匹配")).toBe("Next match");
 		expect(translate("en", "已选 {count} 项", { count: 3 })).toBe("3 selected");
 		expect(translate("en", "未收录的文案")).toBe("未收录的文案");
 		expect(translate("zh-CN", "设置")).toBe("设置");
@@ -26,10 +29,10 @@ describe("界面语言", () => {
 
 	it("工具函数标签跟随当前语言", () => {
 		setActiveLocale("en");
-		expect(effortText("off")).toBe("Off");
+		expect(effortText("off")).toBe("Reasoning off");
 		expect(riskText("high")).toBe("High risk");
 		setActiveLocale("zh-CN");
-		expect(effortText("off")).toBe("不启用");
+		expect(effortText("off")).toBe("推理关闭");
 	});
 });
 

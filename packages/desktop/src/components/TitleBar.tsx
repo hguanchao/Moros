@@ -2,7 +2,16 @@ import { useEffect, type JSX } from "react";
 
 import { call, errorMessage } from "../api/api.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
-import { ArrowLeftIcon, ArrowRightIcon, MaximizeIcon, MinusIcon, PanelIcon, RestoreIcon, XIcon } from "./Icons.tsx";
+import {
+	ArrowLeftIcon,
+	ArrowRightIcon,
+	MaximizeIcon,
+	MinusIcon,
+	PanelLeftCloseIcon,
+	PanelLeftOpenIcon,
+	RestoreIcon,
+	XIcon,
+} from "./Icons.tsx";
 import { useApp } from "../store/state.tsx";
 import { useT } from "../i18n/index.tsx";
 
@@ -48,7 +57,7 @@ export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.E
 					data-tooltip={sidebarOpen ? t("收起侧栏") : t("展开侧栏")}
 					onClick={onToggleSidebar}
 				>
-					<PanelIcon size={16} />
+					{sidebarOpen ? <PanelLeftCloseIcon size={16} /> : <PanelLeftOpenIcon size={16} />}
 				</button>
 				{inSettings ? null : (
 					<div className="titlebar-nav">

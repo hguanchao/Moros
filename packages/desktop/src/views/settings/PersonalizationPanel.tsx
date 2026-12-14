@@ -49,7 +49,7 @@ export function PersonalizationPanel({
 	return (
 		<SettingsSection
 			title={t("用户级指令")}
-			description={t("这些规则会用于本机之后开始的所有回合。项目级 AGENTS.md 仍受工作区信任设置控制。")}
+			description={t("这些规则会用于本机之后开始的所有回合。工作区级 AGENTS.md 仍受工作区信任设置控制。")}
 		>
 			{loading && snapshot === undefined ? <div className="settings-loading">{t("正在载入个性化指令…")}</div> : null}
 			{snapshot?.oversized ? (

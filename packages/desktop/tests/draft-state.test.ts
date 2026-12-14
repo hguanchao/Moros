@@ -34,6 +34,7 @@ const SESSION: SessionView = {
 	effort: "off",
 	approval: "ask",
 	plan: false,
+	spec: null,
 	metrics: {
 		contextUsed: 0,
 		cacheHitRate: 0,
@@ -53,6 +54,7 @@ const TASK_META: SessionMeta = {
 };
 const PROJECT: ProjectSnapshot = {
 	...PROJECT_REF,
+	roots: [PROJECT_REF.root],
 	target: { kind: "project", root: PROJECT_REF.root },
 	recentProjects: [{ ...PROJECT_REF, lastOpenedAt: TIMESTAMP }],
 	trust: { required: false, decision: null, files: [], skillDirectories: [] },
@@ -64,6 +66,7 @@ const PROJECT: ProjectSnapshot = {
 const TASK_WORKSPACE: ProjectSnapshot = {
 	...PROJECT,
 	root: TASK_ROOT,
+	roots: [TASK_ROOT],
 	name: "Tasks",
 	target: { kind: "tasks" },
 };
@@ -128,6 +131,20 @@ describe("renderer task draft state", () => {
 		expect(next.current).toBeUndefined();
 		expect(next.project).toBe(PROJECT);
 		expect(next.ready).toBe(true);
+	});
+
+	it("init 打开没有会话的项目时，新建任务草稿自动关联该项目", () => {
+		const next = reducer(initialState, { type: "init", app: { ...APP, project: PROJECT } });
+
+		expect(next.current).toBeUndefined();
+		expect(next.draft.project).toEqual(PROJECT_REF);
+	});
+
+	it("init 打开任务工作区时不把草稿关联成普通项目", () => {
+		const next = reducer(initialState, { type: "init", app: { ...APP, project: TASK_WORKSPACE } });
+
+		expect(next.current).toBeUndefined();
+		expect(next.draft.project).toBeNull();
 	});
 
 	it("new-task 保留已输入的草稿内容与选项，不被会话值覆盖", () => {
@@ -264,6 +281,21 @@ describe("renderer task draft state", () => {
 			message: { type: "session-cleared", sessionId: SESSION.meta.id },
 		});
 		expect(cleared.history).toEqual([{ type: "new-task" }]);
+	});
+
+	it("打开没有会话的项目时，新建任务草稿自动关联该项目", () => {
+		const opened = reducer(activeState(), { type: "open-project", project: PROJECT });
+		expect(opened.current).toBeUndefined();
+		expect(opened.draft.project).toEqual(PROJECT_REF);
+
+		// tasks 工作区不作为普通项目展示，草稿保持未关联。
+		const tasks = reducer(opened, { type: "open-project", project: TASK_WORKSPACE });
+		expect(tasks.draft.project).toBeNull();
+
+		// 有可恢复会话时直接激活会话，不往草稿写关联。
+		const withSession = reducer(tasks, { type: "open-project", project: { ...PROJECT, session: SESSION } });
+		expect(withSession.current?.meta.id).toBe(SESSION.meta.id);
+		expect(withSession.draft.project).toBeNull();
 	});
 
 	it("new-task 已在草稿页时保留已选项目、分支和输入", () => {
@@ -956,5 +988,27 @@ describe("session-view 运行状态", () => {
 		expect(state.current?.meta.id).toBe("activated-session");
 		expect(state.runStates["activated-session"]).toBe("paused");
 		expect(state.history.at(-1)).toEqual({ type: "session", sessionId: "activated-session" });
+	});
+});
+
+describe("右侧面板定位请求", () => {
+	it("page action 写入 focus，focus-consumed 清空", () => {
+		const focus = { kind: "file" as const, path: "src/report.md" };
+		const withFocus = reducer(initialState, { type: "page", page: "files", focus });
+		expect(withFocus.page).toBe("files");
+		expect(withFocus.pendingFocus).toEqual(focus);
+
+		const consumed = reducer(withFocus, { type: "focus-consumed" });
+		expect(consumed.pendingFocus).toBeUndefined();
+	});
+
+	it("不带 focus 的 page action 会清掉旧请求", () => {
+		const withFocus = reducer(initialState, {
+			type: "page",
+			page: "changes",
+			focus: { kind: "git", group: "staged", path: "src/app.ts" },
+		});
+		const moved = reducer(withFocus, { type: "page", page: "chat" });
+		expect(moved.pendingFocus).toBeUndefined();
 	});
 });

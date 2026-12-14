@@ -2,6 +2,7 @@
    职责划分（新增样式按此归位，不要往别的文件里塞）：
      fonts.css        字体与字体度量覆盖
      base.css         token、排版基线、全局元素与滚动条
+     animations.css   全局关键帧（弹窗/菜单/页面/反馈动效）
      code-themes.css  代码高亮主题
      shell.css        窗口壳、侧栏、主区布局
      welcome.css      空会话欢迎区（EmptyBrand）
@@ -18,11 +19,13 @@
      responsive.css   响应式与窗口尺寸适配
      settings-app.css 设置应用（导航 + 分组）
      providers.css    供应商页
+     menu.css         浮层菜单统一退场
      tooltip.css      气泡提示
      a11y.css         可访问性兜底
    以下 @import 顺序即级联顺序，勿随意调整；同名选择器只应出现在归属文件里。 */
 @import "./fonts.css";
 @import "./base.css";
+@import "./animations.css";
 @import "./code-themes.css";
 @import "./shell.css";
 @import "./welcome.css";
@@ -39,5 +42,6 @@
 @import "./responsive.css";
 @import "./settings-app.css";
 @import "./providers.css";
+@import "./menu.css";
 @import "./tooltip.css";
 @import "./a11y.css";

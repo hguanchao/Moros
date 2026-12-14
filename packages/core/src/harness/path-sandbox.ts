@@ -16,17 +16,35 @@ export interface PathSandboxOptions {
 	readonly spillDirectory?: string;
 }
 
-/** 路径超出项目根、使用 UNC/跨盘符路径或触及受保护目录时抛错。 */
+/** 路径超出任一工作区根、使用 UNC/跨盘符路径或触及受保护目录时抛错。 */
 export async function resolveSandboxPath(
-	projectRoot: string,
+	projectRoot: string | readonly string[],
 	inputPath: string,
 	options: PathSandboxOptions = {},
 ): Promise<string> {
 	const platform = options.platform ?? process.platform;
 	const windows = platform === "win32";
-	const rootInput = windows ? win32.resolve(projectRoot) : resolve(projectRoot);
+	const roots = (Array.isArray(projectRoot) ? projectRoot : [projectRoot]).map((root) =>
+		windows ? win32.resolve(root) : resolve(root),
+	);
+	// 多根持久化的路径形如 `root:2/path`；先还原成绝对路径再走统一沙箱校验。
+	const lookup = /^root:\d+\//.test(inputPath) ? unqualifyWorkspacePath(roots, inputPath, platform) : inputPath;
 	// `~` 是模型常用的家目录写法；不展开会被当成根下的字面目录名
-	const expanded = expandHome(inputPath, options.homeDir ?? homedir(), windows);
+	const expanded = expandHome(lookup, options.homeDir ?? homedir(), windows);
+	let lastError: unknown;
+	for (const root of roots) {
+		try {
+			return await resolveAgainstRoot(root, expanded, options);
+		} catch (error) {
+			lastError = error;
+		}
+	}
+	throw lastError ?? new Error("No workspace roots configured");
+}
+
+async function resolveAgainstRoot(rootInput: string, expanded: string, options: PathSandboxOptions): Promise<string> {
+	const platform = options.platform ?? process.platform;
+	const windows = platform === "win32";
 	const targetInput = windows
 		? win32.isAbsolute(expanded)
 			? win32.resolve(expanded)
@@ -82,6 +100,55 @@ export async function resolveSandboxPath(
 			candidate = parent;
 		}
 	}
+}
+
+/**
+ * 把绝对路径转成事件与快照里持久化的路径：单根时保持原有相对路径，
+ * 多根时用 `root:<序号>/<相对路径>` 区分不同根下的同名文件。
+ */
+export function qualifyWorkspacePath(
+	roots: readonly string[],
+	absolutePath: string,
+	platform: NodeJS.Platform = process.platform,
+): string {
+	const windows = platform === "win32";
+	const target = windows ? win32.resolve(absolutePath) : resolve(absolutePath);
+	let bestIndex = -1;
+	let bestLength = -1;
+	roots.forEach((root, index) => {
+		const normalizedRoot = windows ? win32.resolve(root) : resolve(root);
+		if (!isContained(normalizedRoot, target, windows) || normalizedRoot.length <= bestLength) return;
+		bestIndex = index;
+		bestLength = normalizedRoot.length;
+	});
+	if (bestIndex < 0) throw new Error("Path is outside all workspace roots");
+	const root = roots[bestIndex];
+	if (root === undefined) throw new Error("Path is outside all workspace roots");
+	const normalizedRoot = windows ? win32.resolve(root) : resolve(root);
+	const relativePath = windows ? win32.relative(normalizedRoot, target) : relative(normalizedRoot, target);
+	const portable = relativePath.split(/[\\/]+/).join("/");
+	return roots.length === 1 ? portable : `root:${bestIndex + 1}/${portable}`;
+}
+
+/** {@link qualifyWorkspacePath} 的逆操作：兼容不带前缀的旧路径（相对主根）。 */
+export function unqualifyWorkspacePath(
+	roots: readonly string[],
+	path: string,
+	platform: NodeJS.Platform = process.platform,
+): string {
+	const windows = platform === "win32";
+	const match = /^root:(\d+)\/(.*)$/s.exec(path);
+	if (match) {
+		const index = Number(match[1]) - 1;
+		const root = roots[index];
+		if (!Number.isInteger(index) || index < 0 || root === undefined) {
+			throw new Error(`Unknown workspace root in path: ${path}`);
+		}
+		return windows ? win32.resolve(root, match[2] ?? "") : resolve(root, match[2] ?? "");
+	}
+	const primary = roots[0];
+	if (primary === undefined) throw new Error("No workspace roots configured");
+	return windows ? win32.resolve(primary, path) : resolve(primary, path);
 }
 
 /**

@@ -46,13 +46,17 @@ export interface WorkspaceInstructionFile {
 export interface WorkspaceInstructions {
 	/** 用户级全局指令；文件不存在或读取失败时省略。 */
 	readonly user?: WorkspaceInstructionFile;
-	/** 项目级指令；仅在已信任且文件存在时提供。 */
+	/** 主项目级指令；仅在已信任且文件存在时提供。 */
 	readonly project?: WorkspaceInstructionFile;
+	/** 全部工作区根的指令；缺省时等价于只有 project。 */
+	readonly projects?: readonly WorkspaceInstructionFile[];
 }
 
 export interface WorkspaceInstructionsOptions {
 	readonly homeDir: string;
 	readonly projectRoot: string;
+	/** 全部工作区根；主项目根始终包含在内。 */
+	readonly roots?: readonly string[];
 	/** 是否读取项目级指令（调用方已做信任判定）；false 时即使文件存在也不读。 */
 	readonly includeProject: boolean;
 	/** 条目被跳过时的诊断回调（读取失败、非文件等）。 */
@@ -189,11 +193,15 @@ async function readInstructionFile(
  */
 export async function loadWorkspaceInstructions(options: WorkspaceInstructionsOptions): Promise<WorkspaceInstructions> {
 	const user = await readInstructionFile(join(options.homeDir, ".moros", "AGENTS.md"), options.onSkip);
-	const project = options.includeProject
-		? await readInstructionFile(join(options.projectRoot, "AGENTS.md"), options.onSkip)
-		: undefined;
+	if (!options.includeProject) return user ? { user } : {};
+	const instructionPaths = [
+		...new Set([options.projectRoot, ...(options.roots ?? [])].map((root) => join(root, "AGENTS.md"))),
+	];
+	const files = await Promise.all(instructionPaths.map((path) => readInstructionFile(path, options.onSkip)));
+	const projects = files.filter((file): file is WorkspaceInstructionFile => file !== undefined);
 	return {
 		...(user ? { user } : {}),
-		...(project ? { project } : {}),
+		...(projects[0] ? { project: projects[0] } : {}),
+		...(projects.length > 0 ? { projects } : {}),
 	};
 }

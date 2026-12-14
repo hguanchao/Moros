@@ -60,7 +60,7 @@
 .field input,
 .field select {
 	height: 36px;
-	border: 1px solid var(--line-strong);
+	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--control-bg);
 	padding: 0 10px 2px;
@@ -70,7 +70,7 @@
 
 .field input:focus,
 .field select:focus {
-	border-color: var(--accent-ring);
+	border-color: var(--line-strong);
 }
 
 .field-grid {

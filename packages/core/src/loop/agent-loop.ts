@@ -12,6 +12,13 @@ import { createUserMessage, replayMessages, type ToolInvocation } from "./messag
 
 export type { ToolInvocation } from "./message-replay.ts";
 
+/** 中止原因归一：用户停止、会话关闭与其他外部中止分开，界面据此选择提示文案。 */
+function abortReason(reason: unknown): "user" | "session" | "external" {
+	if (reason === "user") return "user";
+	if (reason === "session") return "session";
+	return "external";
+}
+
 export interface ToolOutcome {
 	readonly content: string;
 	readonly isError?: boolean;
@@ -192,6 +199,37 @@ export class AgentLoop {
 			if (!text && images.length === 0) throw new Error("Replacement input must include text or images");
 		}
 		await this.#restoreContext(replacesInputSeq);
+		/**
+		 * 当前请求已流出的正文/推理。中止时落成一条 stopReason=aborted 的 llm.response，
+		 * 保留用户已经看到的部分回答；请求正常落盘后清空，避免中止时重复记录。
+		 */
+		let streamed: { text: string; reasoning: string } | undefined;
+		/** 最近一次请求的 corr，供中止时的部分响应关联到同一次请求。 */
+		let lastCorr: string | undefined;
+		/**
+		 * 中止收尾：先落部分响应（如果有），再落 run.aborted。
+		 * 模型请求中、工具执行中、回合开始前的所有中止路径都复用它，避免漏记。
+		 */
+		const recordAbort = async (): Promise<void> => {
+			if (streamed !== undefined && (streamed.text.length > 0 || streamed.reasoning.length > 0)) {
+				await events
+					.append({
+						type: "llm.response",
+						...(lastCorr === undefined ? {} : { corr: lastCorr }),
+						payload: {
+							text: streamed.text,
+							...(streamed.reasoning.length > 0 ? { reasoning: streamed.reasoning } : {}),
+							toolCalls: [],
+							usage: { inputTokens: 0, outputTokens: 0 },
+							stopReason: "aborted",
+						},
+					})
+					.catch(() => undefined);
+			}
+			await events
+				.append({ type: "run.aborted", payload: { reason: abortReason(this.#abort.signal.reason) } })
+				.catch(() => undefined);
+		};
 		if (text || images.length > 0) {
 			// 普通新回合先补齐历史上未执行的 toolCalls；替换只恢复目标之前已结清的对话。
 			if (replacesInputSeq === undefined) await this.#settlePendingCalls("Tool call was cancelled before execution.");
@@ -223,6 +261,7 @@ export class AgentLoop {
 				const toolResult = await this.#executePendingTools();
 				if (toolResult.paused || this.#abort.signal.aborted) {
 					await this.#settlePendingCalls("Tool call was cancelled.");
+					if (this.#abort.signal.aborted) await recordAbort();
 					return { messages: this.#messages, turns: this.#turns, paused: true };
 				}
 				continue;
@@ -255,7 +294,10 @@ export class AgentLoop {
 			const inputMessages =
 				system.length > 0 ? [{ role: "system" as const, content: system }, ...this.#messages] : this.#messages;
 			const corr = (this.#options.createId ?? randomUUID)();
+			lastCorr = corr;
 			const request = { ...this.#options.request, messages: inputMessages };
+			streamed = { text: "", reasoning: "" };
+			const currentStream = streamed;
 			this.#requestInFlight = true;
 			this.#requestStarting = true;
 			try {
@@ -279,9 +321,20 @@ export class AgentLoop {
 			try {
 				response = await this.#options.llm.complete(request, {
 					signal: this.#abort.signal,
-					...(this.#options.onText ? { onText: this.#options.onText } : {}),
-					...(this.#options.onReasoning ? { onReasoning: this.#options.onReasoning } : {}),
-					...(this.#options.onRetry ? { onRetry: this.#options.onRetry } : {}),
+					onText: (delta) => {
+						currentStream.text += delta;
+						this.#options.onText?.(delta);
+					},
+					onReasoning: (delta) => {
+						currentStream.reasoning += delta;
+						this.#options.onReasoning?.(delta);
+					},
+					// 流中断重试会从头重放：已累积的部分内容作废，界面同步清空。
+					onRetry: () => {
+						currentStream.text = "";
+						currentStream.reasoning = "";
+						this.#options.onRetry?.();
+					},
 				});
 			} catch (error) {
 				this.#requestInFlight = false;
@@ -317,6 +370,8 @@ export class AgentLoop {
 			this.#turns += 1;
 			this.#runTurns += 1;
 			await this.#recordResponse(response, corr);
+			// 请求已经完整落盘，之后的中止（如工具执行中）不应再补一份部分响应。
+			streamed = undefined;
 			this.#stepsSinceTodo += 1;
 			if (response.toolCalls.length === 0) {
 				if (this.#inputInbox.length > 0) continue;
@@ -328,7 +383,10 @@ export class AgentLoop {
 				invocation: { id: call.id, name: call.name, arguments: call.arguments },
 			}));
 		}
-		if (this.#abort.signal.aborted) await this.#settlePendingCalls("Tool call was cancelled.");
+		if (this.#abort.signal.aborted) {
+			await this.#settlePendingCalls("Tool call was cancelled.");
+			await recordAbort();
+		}
 		return { messages: this.#messages, turns: this.#turns, paused: this.#paused };
 	}
 

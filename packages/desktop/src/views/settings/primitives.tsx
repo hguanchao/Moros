@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { useT } from "../../i18n/index.tsx";
 import { MinusIcon, PlusIcon, SettingsIcon } from "../../components/Icons.tsx";
+import { SettingsRowLabelContext, useSettingsRowLabel } from "../../components/settings-row-label.ts";
 
 export function NumberStepper({
 	value,
@@ -24,6 +25,7 @@ export function NumberStepper({
 	readonly onChange: (value: number) => void;
 }): JSX.Element {
 	const t = useT();
+	const labelId = useSettingsRowLabel();
 	// 显示值：百分比模式下把 0–1 比例放大 100 倍，其余模式直接显示。
 	const toDisplay = (v: number): number => round(v * (percent ? 100 : 1));
 	const round = (n: number): number => Number(n.toFixed(decimals));
@@ -66,6 +68,7 @@ export function NumberStepper({
 				className="settings-stepper-input"
 				type="text"
 				inputMode={decimals > 0 || percent ? "decimal" : "numeric"}
+				aria-labelledby={labelId}
 				value={text}
 				onChange={(event) => setText(event.target.value)}
 				onBlur={commit}
@@ -136,6 +139,7 @@ export function SettingsRow({
 	readonly description: string;
 	readonly control: ReactNode;
 }): JSX.Element {
+	const labelId = useId();
 	const descRef = useRef<HTMLDivElement>(null);
 	const [overflowing, setOverflowing] = useState(false);
 
@@ -153,7 +157,9 @@ export function SettingsRow({
 	return (
 		<div className="settings-row">
 			<div className="settings-row-text">
-				<div className="settings-row-label">{label}</div>
+				<div className="settings-row-label" id={labelId}>
+					{label}
+				</div>
 				<div
 					ref={descRef}
 					className="settings-row-desc"
@@ -163,7 +169,9 @@ export function SettingsRow({
 					{description}
 				</div>
 			</div>
-			<div className="settings-row-control">{control}</div>
+			<div className="settings-row-control">
+				<SettingsRowLabelContext.Provider value={labelId}>{control}</SettingsRowLabelContext.Provider>
+			</div>
 		</div>
 	);
 }
@@ -179,11 +187,13 @@ export function Toggle({
 	readonly onChange?: (checked: boolean) => void;
 }): JSX.Element {
 	const readOnly = disabled === true || onChange === undefined;
+	const labelId = useSettingsRowLabel();
 	return (
 		<button
 			type="button"
 			role="switch"
 			aria-checked={checked}
+			aria-labelledby={labelId}
 			disabled={readOnly}
 			className={`settings-toggle ${checked ? "is-on" : ""} ${readOnly ? "is-disabled" : ""}`}
 			onClick={() => {

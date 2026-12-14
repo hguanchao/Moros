@@ -157,6 +157,8 @@ export function mapCoreEvent(event: EventRecord, state: CoreEventStreamState): r
 			return [notice(`Question: ${event.payload.questions.map((q) => q.header).join(", ")}`)];
 		case "question.answered":
 			return [notice(`Question ${event.payload.outcome}`)];
+		case "plan.approved":
+			return [notice(`Plan approved: ${event.payload.path}`)];
 		case "error":
 			return [
 				{
@@ -185,6 +187,9 @@ export function mapCoreEvent(event: EventRecord, state: CoreEventStreamState): r
 			return [notice(`Paused: ${event.payload.reason}`)];
 		case "breakpoint.resumed":
 			return [notice(`Resumed: ${event.payload.reason}`)];
+		case "run.aborted":
+			// 中止提示由 adapter 在 signal 上合成；这里忽略持久化事件，避免重复显示。
+			return [];
 		case "compaction.start":
 			return [notice(`Compacting context · ${event.payload.messageCount} messages`, { phase: "compaction" })];
 		case "compaction.done":

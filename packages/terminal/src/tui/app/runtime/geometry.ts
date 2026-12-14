@@ -9,7 +9,7 @@ import { sessionMenuHeight } from "../panel/session-menu.ts";
 import { MENU_MAX_VISIBLE } from "../panel/menu-panel.ts";
 import { DEFAULT_COLUMNS, terminalHeight } from "../../term/index.ts";
 import { todoCardFinished, TODO_PANEL_MAX_ITEMS } from "../widget/todo-card.ts";
-import type { TuiOptions } from "../options.ts";
+import type { SpecStatus, TuiOptions } from "../options.ts";
 import {
 	COMPACT_FOOTER_FIXED_LINES,
 	COMPACT_FOOTER_INPUT_ROW,
@@ -37,6 +37,11 @@ export function terminalRows(state: TuiState): number {
 /** 当前是否处于 Plan 模式；只读闸门在宿主，界面只负责显示与命令。 */
 export function planning(options: TuiOptions): boolean {
 	return options.planMode?.current() === true;
+}
+
+/** 当前进行中的 spec；只读叠加层在宿主，界面只负责显示与命令。 */
+export function specStatus(options: TuiOptions): SpecStatus | undefined {
+	return options.specMode?.current();
 }
 
 /** 审批面板的高度随详情展开变化；其余面板高度固定。 */
@@ -151,6 +156,7 @@ export function todoPanelHeight(state: TuiState, options: TuiOptions): number {
 		state.trustPrompt !== undefined ||
 		state.approvalPrompt !== undefined ||
 		planning(options) ||
+		specStatus(options) !== undefined ||
 		todo === undefined ||
 		todo.items.length === 0 ||
 		todoCardFinished(todo)

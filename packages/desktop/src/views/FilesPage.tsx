@@ -1,4 +1,4 @@
-import { useEffect, useState, type JSX } from "react";
+import { useEffect, useLayoutEffect, useState, type JSX } from "react";
 
 import type { WorkspaceEntry, ReadTextFileResult } from "@moros/core/workspace/files.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
@@ -10,6 +10,7 @@ import { SkeletonLine } from "../components/Skeleton.tsx";
 import {
 	ChevronDownIcon,
 	ChevronRightIcon,
+	CircleAlertIcon,
 	FileIcon,
 	FolderIcon,
 	FolderOpenIcon,
@@ -23,23 +24,37 @@ const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp", "i
 
 type Preview =
 	| { readonly kind: "empty" }
+	| { readonly kind: "loading" }
 	| { readonly kind: "text"; readonly data: ReadTextFileResult }
 	| { readonly kind: "image"; readonly dataUrl: string; readonly bytes: number; readonly truncated: boolean }
 	| { readonly kind: "binary"; readonly bytes: number }
 	| { readonly kind: "error"; readonly message: string };
 
 export function FilesPage(): JSX.Element {
-	const { state } = useApp();
+	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
 	const t = useT();
 	const project = state.project;
+	/** 「打开工作区」失败就地反馈：该空态没有会话上下文，够不到输入框上方的消息条。 */
+	const [openError, setOpenError] = useState<string | undefined>(undefined);
 	const [selected, setSelected] = useState<string | undefined>(undefined);
+	const [revealPath, setRevealPath] = useState<string | undefined>(undefined);
 	const [preview, setPreview] = useState<Preview>({ kind: "empty" });
 	const [localVersion, setLocalVersion] = useState(0);
 	const [query, setQuery] = useState("");
 	const [matches, setMatches] = useState<readonly string[]>([]);
 	const [searching, setSearching] = useState(false);
 	const version = state.workspaceVersion + localVersion;
+
+	// 右侧面板的产物条目跳到文件页时，选中目标文件并让目录树展开到它的位置。
+	useEffect(() => {
+		const focus = state.pendingFocus;
+		if (focus?.kind !== "file") return;
+		setSelected(focus.path);
+		setRevealPath(focus.path);
+		setQuery("");
+		dispatch({ type: "focus-consumed" });
+	}, [state.pendingFocus, dispatch]);
 
 	/** 文件名搜索：防抖后递归遍历工作区（忽略目录由 listDirectory 统一处理），大小写不敏感。 */
 	useEffect(() => {
@@ -70,6 +85,8 @@ export function FilesPage(): JSX.Element {
 			setPreview({ kind: "empty" });
 			return;
 		}
+		// 先清掉上一个文件的预览，避免新文件名下短暂显示旧内容。
+		setPreview({ kind: "loading" });
 		let cancelled = false;
 		void (async () => {
 			try {
@@ -105,17 +122,24 @@ export function FilesPage(): JSX.Element {
 		return (
 			<div className="page-empty">
 				<FolderIcon size={22} />
-				<p>{t("先打开一个项目")}</p>
+				<p>{t("先打开一个工作区")}</p>
 				<button
 					className="primary-button"
 					onClick={() => {
+						setOpenError(undefined);
 						void actions.openProjectDialog().catch((error: unknown) => {
-							console.error(`[moros] ${errorMessage(error)}`);
+							setOpenError(errorMessage(error));
 						});
 					}}
 				>
-					{t("打开项目")}
+					{t("打开工作区")}
 				</button>
+				{openError !== undefined ? (
+					<div className="inline-notice notice-error" role="alert">
+						<CircleAlertIcon size={13} />
+						<span>{openError}</span>
+					</div>
+				) : null}
 			</div>
 		);
 	}
@@ -124,7 +148,11 @@ export function FilesPage(): JSX.Element {
 		<div className="files-page">
 			<PageHeader
 				title={t("文件")}
-				subtitle={project.root}
+				subtitle={
+					(project.roots?.length ?? 1) > 1
+						? t("{root} 等 {count} 个文件夹", { root: project.root, count: project.roots?.length ?? 1 })
+						: project.root
+				}
 				actions={
 					<button
 						className="icon-button"
@@ -147,7 +175,7 @@ export function FilesPage(): JSX.Element {
 							onChange={(event) => setQuery(event.target.value)}
 						/>
 						{query.length > 0 ? (
-							<button className="icon-button" aria-label={t("清除搜索")} onClick={() => setQuery("")}>
+							<button className="icon-button icon-close" aria-label={t("清除搜索")} onClick={() => setQuery("")}>
 								<XIcon size={13} />
 							</button>
 						) : null}
@@ -179,6 +207,7 @@ export function FilesPage(): JSX.Element {
 							depth={0}
 							version={version}
 							selected={selected}
+							revealPath={revealPath}
 							onSelect={setSelected}
 							defaultOpen
 						/>
@@ -214,7 +243,7 @@ export function FilesPage(): JSX.Element {
 									) : null}
 								</div>
 								<button
-									className="icon-button"
+									className="icon-button icon-close"
 									data-tooltip={t("关闭预览")}
 									aria-label={t("关闭预览")}
 									onClick={() => setSelected(undefined)}
@@ -223,6 +252,7 @@ export function FilesPage(): JSX.Element {
 								</button>
 							</div>
 							<div className="file-preview-content">
+								{preview.kind === "loading" ? <div className="page-empty">{t("正在载入…")}</div> : null}
 								{preview.kind === "text" ? <TextPreview data={preview.data} /> : null}
 								{preview.kind === "image" ? <img src={preview.dataUrl} alt={selected} /> : null}
 								{preview.kind === "binary" ? <div className="page-empty">{t("二进制文件无法预览")}</div> : null}
@@ -242,6 +272,7 @@ function DirectoryNode({
 	depth,
 	version,
 	selected,
+	revealPath,
 	onSelect,
 	defaultOpen = false,
 }: {
@@ -250,6 +281,7 @@ function DirectoryNode({
 	readonly depth: number;
 	readonly version: number;
 	readonly selected: string | undefined;
+	readonly revealPath: string | undefined;
 	readonly onSelect: (path: string) => void;
 	readonly defaultOpen?: boolean;
 }): JSX.Element {
@@ -257,6 +289,13 @@ function DirectoryNode({
 	const [open, setOpen] = useState(defaultOpen);
 	const [entries, setEntries] = useState<readonly WorkspaceEntry[] | undefined>(undefined);
 	const [loading, setLoading] = useState(false);
+	const shouldReveal =
+		revealPath !== undefined && (path === "" || revealPath === path || revealPath.startsWith(`${path}/`));
+
+	// 布局阶段就展开目标目录，避免从产物跳转进来时先闪一下折叠态。
+	useLayoutEffect(() => {
+		if (shouldReveal) setOpen(true);
+	}, [shouldReveal]);
 
 	useEffect(() => {
 		if (!open) return;
@@ -312,6 +351,7 @@ function DirectoryNode({
 								depth={depth + 1}
 								version={version}
 								selected={selected}
+								revealPath={revealPath}
 								onSelect={onSelect}
 							/>
 						) : (

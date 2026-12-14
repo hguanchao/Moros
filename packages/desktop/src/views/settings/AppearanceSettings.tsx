@@ -125,14 +125,12 @@ export function AppearanceSettings({
 						}
 					/>
 					<SettingsRow
-						label={t("显示代码工作视图")}
-						description={t("开启后，在工作台显示轨迹与本轮代码差异入口，可切换 Agent 预设。")}
+						label={t("代码工作视图")}
+						description={t("显示右侧会话面板、轨迹与本轮代码差异入口。")}
 						control={
 							<Toggle
-								checked={ui.codeWorkspace}
-								onChange={(checked) => {
-									void onUpdate({ ui: { codeWorkspace: checked } }, t("代码工作视图已更新"));
-								}}
+								checked={ui.codeWorkspace !== false}
+								onChange={(checked) => void onUpdate({ ui: { codeWorkspace: checked } }, t("代码工作视图已更新"))}
 							/>
 						}
 					/>

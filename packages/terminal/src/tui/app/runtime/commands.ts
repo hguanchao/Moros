@@ -10,6 +10,8 @@ import {
 	FORK_WORKSPACE_NOTE,
 	NO_MODELS,
 	REVISE_PLAN_PREFIX,
+	REVISE_SPEC_PREFIX,
+	SPEC_USAGE,
 	STATUS,
 	commandFailed,
 	commandFinished,
@@ -18,6 +20,7 @@ import {
 	forkedSession,
 	reviewBlocks,
 	reviewResult,
+	specInProgress,
 	switchedSession,
 	unknownEffort,
 	unknownModel,
@@ -25,7 +28,13 @@ import {
 } from "../copy/index.ts";
 import { invalidateTranscriptPrefix, markTranscriptDirty } from "./transcript-state.ts";
 import { closeFileMenuState } from "./panels.ts";
-import { closePlanReview, closePlanReviewAndResume, showPage } from "./pages.ts";
+import {
+	closePlanReview,
+	closePlanReviewAndResume,
+	closeSpecReview,
+	closeSpecReviewAndResume,
+	showPage,
+} from "./pages.ts";
 import { openEffortMenu, openModelMenu, openSessionMenu, selectEffort, selectModel } from "./panels.ts";
 import { startRun } from "./run.ts";
 import { stripImageMarkers } from "../image.ts";
@@ -54,6 +63,7 @@ export function executeCommand(host: TuiHost, command: CommandMenuItem, args = "
 		review: () => executeReviewCommand(host, args),
 		compact: () => executeCompactCommand(host),
 		plan: () => executePlanCommand(host, args),
+		spec: () => executeSpecCommand(host, args),
 		undo: () => executeUndoCommand(host),
 		help: () => showPage(state, "help"),
 		skills: () => showPage(state, "skills"),
@@ -70,10 +80,15 @@ export function executeCommand(host: TuiHost, command: CommandMenuItem, args = "
 		return;
 	}
 
-	// 插件命令可能有任意副作用，Plan 模式下一律不执行
-	if (host.planning()) {
+	// 插件命令可能有任意副作用，只读叠加层（Plan 模式或 spec 撰写）下一律不执行
+	if (host.planning() || host.activeSpec() !== undefined) {
 		host.setInput("");
-		flashStatus(host, STATUS.pluginCommandsInPlan, "notice", host.render);
+		flashStatus(
+			host,
+			host.planning() ? STATUS.pluginCommandsInPlan : STATUS.pluginCommandsInSpec,
+			"notice",
+			host.render,
+		);
 		return;
 	}
 
@@ -218,15 +233,18 @@ export function applyConversation(host: TuiHost, result: SessionSwitchResult): v
 	for (const turn of result.history) {
 		state.turns.push({ prompt: turn.prompt, response: [...turn.response] });
 	}
-	// 任务表与计划都属于会话:随历史一起换成新位置的内容
+	// 任务表、计划与规格都属于会话:随历史一起换成新位置的内容
 	state.currentTodo = result.todo;
 	state.latestPlan = result.plan;
 	state.pendingPlan = undefined;
+	state.pendingSpec = undefined;
 	// Ctrl+G 的目标指向旧位置的工具行，留着只会打开一段已经不在界面上的内容
 	state.viewerTool = undefined;
 	state.selection = undefined;
 	if (state.openPage === "plan") closePlanReview(state);
+	else if (state.openPage === "spec") closeSpecReview(state);
 	else state.planReview = undefined;
+	state.specReview = undefined;
 	// viewer 指向旧会话的工具输出，切换后继续显示只会误导。
 	if (state.openPage === "viewer") {
 		state.openPage = undefined;
@@ -398,6 +416,78 @@ function executePlanCommand(host: TuiHost, args: string): void {
 	host.clearStatus();
 }
 
+/**
+ * /spec:规格驱动工作流。
+ *
+ * `goal` 开始一个新 spec 并直接跑第一段（需求）；`resume <name>` 从磁盘恢复既有 spec；
+ * `leave` 退出编写叠加层；无参数时显示现状或用法。一轮进行中不允许开始、恢复或离开，
+ * 否则提示词与工具清单会在同一轮里前后不一致。
+ */
+function executeSpecCommand(host: TuiHost, args: string): void {
+	const source = host.options.specMode;
+	host.setInput("");
+	if (source === undefined) {
+		flashStatus(host, STATUS.specUnavailable, "notice", host.render);
+		return;
+	}
+	const arg = args.trim();
+	if (arg.length === 0) {
+		const active = source.current();
+		flashStatus(
+			host,
+			active === undefined ? SPEC_USAGE : specInProgress(active.slug, active.stage),
+			"notice",
+			host.render,
+		);
+		return;
+	}
+	if (host.state.activeTurn !== undefined) {
+		flashStatus(host, waitForTurn("/spec"), "notice", host.render);
+		return;
+	}
+	if (arg === "leave" || arg === "off") {
+		try {
+			source.leave();
+		} catch (error) {
+			flashStatus(host, failure(FAILURE_ACTIONS.spec, describeError(error)), "error", host.render);
+			return;
+		}
+		host.clearStatus();
+		host.render();
+		return;
+	}
+	const resume = /^resume\s+(\S.*)$/i.exec(arg);
+	if (resume !== null) {
+		void source
+			.resume(resume[1]!.trim())
+			.then((result) => {
+				if (host.state.finished) return;
+				host.launch(result.prompt);
+			})
+			.catch((error: unknown) => {
+				if (host.state.finished) return;
+				flashStatus(host, failure(FAILURE_ACTIONS.spec, describeError(error)), "error", host.render);
+			});
+		return;
+	}
+	// 只有 "resume" 没给名称：提示用法，别把它当成新规格的目标
+	if (/^resume$/i.test(arg)) {
+		flashStatus(host, SPEC_USAGE, "notice", host.render);
+		return;
+	}
+	void source
+		.start(arg)
+		.then(() => {
+			if (host.state.finished) return;
+			// 目标原文作为首条用户输入；阶段与产出要求由系统提示词段承担
+			host.launch(arg);
+		})
+		.catch((error: unknown) => {
+			if (host.state.finished) return;
+			flashStatus(host, failure(FAILURE_ACTIONS.spec, describeError(error)), "error", host.render);
+		});
+}
+
 function executeUndoCommand(host: TuiHost): void {
 	host.setInput("");
 	host.runUndo();
@@ -479,6 +569,78 @@ export function leavePlan(host: TuiHost): void {
 		if (wasPlanning) host.options.planMode?.select(false);
 	} catch (error) {
 		flashStatus(host, failure(FAILURE_ACTIONS.planSwitch, describeError(error)), "error", host.render);
+		return;
+	}
+	host.clearStatus();
+	host.render();
+}
+
+/**
+ * 批准当前阶段：内核把提交落盘并推进阶段；批准后把继续指令作为新提示交给模型。
+ *
+ * requirements/design 阶段继续留在叠加层里产出下一段；tasks 阶段即「批准并实现」，
+ * 内核在返回前已关闭叠加层。提交的事实源是事件流，重启后重新提交前的旧卡不经这里。
+ */
+export function approveSpec(host: TuiHost): void {
+	const spec = host.state.specReview;
+	const source = host.options.specMode;
+	if (spec === undefined || source === undefined) {
+		closeSpecReviewAndResume(host);
+		host.render();
+		return;
+	}
+	// 一轮还在跑时不能再起一轮：批准动作只在回合之间进行
+	if (host.state.activeTurn !== undefined) {
+		closeSpecReviewAndResume(host);
+		flashStatus(host, STATUS.specApproveWhileTurn, "notice", host.render);
+		return;
+	}
+	const agent = host.options.agent;
+	if (agent === undefined) {
+		closeSpecReviewAndResume(host);
+		flashStatus(host, STATUS.agentNotConnected, "notice", host.render);
+		return;
+	}
+	closeSpecReview(host.state);
+	host.setInput("");
+	void source
+		.approve()
+		.then((result) => {
+			if (host.state.finished) return;
+			host.launch(result.prompt);
+		})
+		.catch((error: unknown) => {
+			if (host.state.finished) return;
+			flashStatus(host, failure(FAILURE_ACTIONS.specApprove, describeError(error)), "error", host.render);
+		});
+}
+
+/** 要求修改：关闭审批页，叠加层保持不变，回到输入框写修改意见。 */
+export function reviseSpec(host: TuiHost): void {
+	closeSpecReview(host.state);
+	// 与 /spec 同一条约束：提示词与工具清单会在同一轮里前后不一致，不能中途改
+	if (host.state.activeTurn !== undefined) {
+		flashStatus(host, waitForTurn("Spec mode"), "notice", host.render);
+		return;
+	}
+	if (host.state.input.length === 0) host.setInput(REVISE_SPEC_PREFIX);
+	host.clearStatus();
+	host.render();
+}
+
+/** 退出 spec：关闭审批页并离开叠加层；已批准的文档保留在磁盘上。 */
+export function leaveSpec(host: TuiHost): void {
+	// 同 /spec leave：一轮进行中切换会让这一轮后续的工具立刻越过只读闸门
+	if (host.state.activeTurn !== undefined) {
+		closeSpecReviewAndResume(host);
+		flashStatus(host, waitForTurn("Spec mode"), "notice", host.render);
+		return;
+	}
+	closeSpecReviewAndResume(host);
+	try {
+		host.options.specMode?.leave();
+	} catch (error) {
+		flashStatus(host, failure(FAILURE_ACTIONS.spec, describeError(error)), "error", host.render);
 		return;
 	}
 	host.clearStatus();

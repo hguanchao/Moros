@@ -349,16 +349,18 @@ try {
 	);
 	process.stdout.write(`sidebar toggle: ${sidebarOpen.width}px -> 0 -> back, width animated\n`);
 
+	// 打开项目即询问信任（信任遮罩从标题栏下方开始，上面的侧栏开关仍可用）。
+	const startupTrustDialog = page.getByRole("dialog", { name: "信任此文件夹？" });
+	if (await startupTrustDialog.isVisible().catch(() => false)) {
+		await page.screenshot({ path: join(shots, "01-trust.png") });
+		await page.getByRole("button", { name: "信任并继续" }).click();
+		await startupTrustDialog.waitFor({ state: "detached", timeout: 10_000 });
+	}
+
 	await page.screenshot({ path: join(shots, "01-chat-empty.png") });
 	await page.getByRole("button", { name: "在 project 中新建任务" }).click();
 	await page.fill(".composer .composer-input", "写一个说明文件");
 	await page.click(".send-button");
-	const workspaceTrustDialog = page.getByRole("dialog", { name: "信任这个工作区" });
-	await workspaceTrustDialog.waitFor({ state: "visible", timeout: 10_000 });
-	await page.screenshot({ path: join(shots, "01-trust.png") });
-	await page.getByRole("button", { name: "信任并记住" }).click();
-	await workspaceTrustDialog.waitFor({ state: "detached", timeout: 10_000 });
-	await page.getByRole("button", { name: "发送" }).click();
 	await page.waitForSelector(".approval-card", { timeout: 20_000 });
 	const sidebarHierarchy = await page.evaluate(() => {
 		const project = document.querySelector(".project-group .project-name");
@@ -372,6 +374,8 @@ try {
 	if (sidebarHierarchy === undefined || sidebarHierarchy.project !== sidebarHierarchy.session) {
 		throw new Error(`sidebar project/session typography should match: ${JSON.stringify(sidebarHierarchy)}`);
 	}
+	// 等卡片高度展开动画结束再截图，避免截到折叠中途的半张卡。
+	await page.waitForTimeout(400);
 	await page.screenshot({ path: join(shots, "02-approval.png") });
 	await page.getByRole("button", { name: "允许一次" }).click();
 	await page.waitForFunction(() => document.body.innerText.includes("文件已写入"), undefined, { timeout: 20_000 });
@@ -467,7 +471,8 @@ try {
 	if (typeof systemMessage !== "string" || !systemMessage.includes(SAVED_INSTRUCTION_MARKER)) {
 		throw new Error("the next model request did not include the newly saved user instructions");
 	}
-	await page.getByText("用户级说明已到达模型请求。", { exact: false }).waitFor({ timeout: 10_000 });
+	// 流式正文与最终事件可能短暂同时存在，同一段文字会出现两个节点。
+	await page.getByText("用户级说明已到达模型请求。", { exact: false }).first().waitFor({ timeout: 10_000 });
 	process.stdout.write("personalization: newly saved user instruction reached the next mock request\n");
 
 	await page.locator('.sidebar-footer button[aria-label="设置"]').click();
@@ -536,7 +541,10 @@ try {
 	}
 	await archiveProjectFilter.click();
 	await page.waitForSelector(".archive-project-select .dropdown-menu", { state: "visible", timeout: 10_000 });
-	await page.locator(".archive-project-select .dropdown-menu .dropdown-option").filter({ hasText: "所有项目" }).click();
+	await page
+		.locator(".archive-project-select .dropdown-menu .dropdown-option")
+		.filter({ hasText: "所有工作区" })
+		.click();
 	await page.waitForFunction(
 		(expected) => document.querySelectorAll(".archive-row").length === expected,
 		ARCHIVE_PAGE_SIZE,

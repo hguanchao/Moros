@@ -5,7 +5,7 @@ import type { TrustAnswer } from "../page/trust.ts";
 import type { ImageAttachment, PastedImage, PendingImage } from "../image.ts";
 import type { PasteStore } from "../paste.ts";
 import type { UndoEntry } from "../input/undo.ts";
-import type { TuiInput, TuiOptions, TuiOutput, PageKind, SessionSwitchResult } from "../options.ts";
+import type { TuiInput, TuiOptions, TuiOutput, PageKind, SessionSwitchResult, SpecStatus } from "../options.ts";
 import type { CommandMenuState, CommandMenuItem } from "../panel/command-menu.ts";
 import type { EffortMenuState } from "../panel/effort-menu.ts";
 import type { FileMenuState } from "../panel/file-menu.ts";
@@ -17,6 +17,7 @@ import type {
 	TranscriptLine,
 	TranscriptMarkdown,
 	TranscriptPlan,
+	TranscriptSpec,
 	TranscriptThinking,
 	TranscriptTool,
 	TranscriptTurn,
@@ -261,6 +262,10 @@ export interface TuiState {
 	latestPlan: TranscriptPlan | undefined;
 	/** 本轮刚提交、等回合结束后自动打开审批页的计划。 */
 	pendingPlan: TranscriptPlan | undefined;
+	/** 当前正在审批页里展示的规格阶段文档；为空时规格页没有内容。 */
+	specReview: TranscriptSpec | undefined;
+	/** 本轮刚提交、等回合结束后自动打开审批页的规格文档。 */
+	pendingSpec: TranscriptSpec | undefined;
 	/** 恢复期间拒绝新输入，避免在工作区变化时开始下一轮。 */
 	restoringCheckpoint: boolean;
 	/** /mcps 页的选中项；重连与健康检查作用在它上面 */
@@ -335,6 +340,13 @@ export interface TuiHost {
 	appendCommandTurn(prompt: string, response: readonly TranscriptLine[]): void;
 	openPlanReview(plan: TranscriptPlan): void;
 	closePlanReview(): void;
+	openSpecReview(spec: TranscriptSpec): void;
+	closeSpecReview(): void;
+	approveSpec(): void;
+	reviseSpec(): void;
+	leaveSpec(): void;
+	/** 当前会话进行中的 spec（徽标与规格卡重开判定用）。 */
+	activeSpec(): SpecStatus | undefined;
 	clearAttachments(): void;
 	syncApprovalPrompt(): boolean;
 	resolveApproval(answer: ApprovalAnswer): void;

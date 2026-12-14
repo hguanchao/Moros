@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from "node:util";
 
 import { sanitizeLine } from "../contract/describe.ts";
-import { TRANSCRIPT } from "../copy/index.ts";
+import { TRANSCRIPT, specStageLabel } from "../copy/index.ts";
 import { formatDuration } from "../contract/format.ts";
 import { highlightImageMarkers } from "../image.ts";
 import { renderMarkdown } from "../render/markdown.ts";
@@ -60,6 +60,7 @@ import type {
 	TranscriptMarkdown,
 	TranscriptMetrics,
 	TranscriptPlan,
+	TranscriptSpec,
 	TranscriptThinking,
 	TranscriptTool,
 	TranscriptToolGroup,
@@ -379,6 +380,17 @@ export function planHeaderInView(
 	return index === undefined ? undefined : view.planHeaders.find((header) => header.start === index)?.plan;
 }
 
+/** 命中规格卡；双击打开审批页（当前阶段）或只读查看（历史阶段）。 */
+export function specHeaderInView(
+	view: TranscriptView,
+	height: number,
+	scrollTop: number,
+	row: number,
+): TranscriptSpec | undefined {
+	const index = lineIndexAtRow(view, height, scrollTop, row);
+	return index === undefined ? undefined : view.specHeaders.find((header) => header.start === index)?.spec;
+}
+
 /** 命中子代理组头；双击在收起与展开之间切换。 */
 export function subagentGroupHeaderInView(
 	view: TranscriptView,
@@ -417,7 +429,8 @@ function responseBlockKind(line: TranscriptLine): ResponseBlockKind {
 	if (line.kind === "toolGroup") return "tools";
 	if (line.kind === "thinkingBlock") return "thinking";
 	if (line.kind === "todo") return "todo";
-	if (line.kind === "plan") return "plan";
+	// 规格卡与计划卡同类：都是等待审批的决策卡，独立成块
+	if (line.kind === "plan" || line.kind === "spec") return "plan";
 	// 子代理组与普通工具块同类:它是这一轮调用的过程,不该像警告那样自成一块
 	if (line.kind === "subagentGroup") return "tools";
 	return "notice";
@@ -503,6 +516,10 @@ function build(
 		start: number;
 		plan: TranscriptPlan;
 	}[];
+	const specHeaders = (reuse?.specHeaders ?? (base === undefined ? [] : [...base.view.specHeaders])) as {
+		start: number;
+		spec: TranscriptSpec;
+	}[];
 	const subagentHeaders = (reuse?.subagentHeaders ?? (base === undefined ? [] : [...base.view.subagentHeaders])) as {
 		start: number;
 		group: TranscriptView["subagentHeaders"][number]["group"];
@@ -523,6 +540,7 @@ function build(
 		toolHeaders.length = prefix.toolHeaders.length;
 		todoHeaders.length = prefix.todoHeaders.length;
 		planHeaders.length = prefix.planHeaders.length;
+		specHeaders.length = prefix.specHeaders.length;
 		subagentHeaders.length = prefix.subagentHeaders.length;
 		subagentFailureRows.length = prefix.subagentFailureRows.length;
 		liveLines.clear();
@@ -627,6 +645,12 @@ function build(
 				lines.push(planCardLine(line, width));
 				continue;
 			}
+			if (line.kind === "spec") {
+				const cardStart = lines.length;
+				specHeaders.push({ start: cardStart, spec: line });
+				lines.push(specCardLine(line, width));
+				continue;
+			}
 			if (line.kind === "subagentGroup") {
 				const groupStart = lines.length;
 				subagentHeaders.push({ start: groupStart, group: line });
@@ -681,6 +705,7 @@ function build(
 		liveLines,
 		todoHeaders,
 		planHeaders,
+		specHeaders,
 		subagentHeaders,
 		subagentFailureRows,
 	};
@@ -813,6 +838,31 @@ function buildLineMeta(
 function planCardLine(plan: TranscriptPlan, width: number): string {
 	const prefix = truncateToWidth(`${RESPONSE_INDENT}◇ Plan`, width);
 	const title = planTitle(plan.text);
+	const available = Math.max(0, width - displayWidth(prefix) - 2);
+	const shownTitle = truncateToWidth(title, available);
+	const hintFits = displayWidth(prefix) + 2 + displayWidth(shownTitle) + displayWidth(PLAN_CARD_HINT) <= width;
+
+	let used = displayWidth(prefix);
+	let line = `${PLAN_MARKER_COLOR}${prefix}${RESET}`;
+	if (shownTitle.length > 0) {
+		line += `${PLAN_TITLE_COLOR}  ${shownTitle}${RESET}`;
+		used += 2 + displayWidth(shownTitle);
+	}
+	if (hintFits) {
+		line += `${PLAN_HINT_COLOR}${PLAN_CARD_HINT}${RESET}`;
+		used += displayWidth(PLAN_CARD_HINT);
+	}
+	return `${line}${" ".repeat(Math.max(0, width - used))}`;
+}
+
+/**
+ * 规格卡：只占一行，当前阶段的完整正文在审批页里。
+ *
+ * 与计划卡同构：阶段标注在标记里，标题取正文第一个非空标题行。
+ */
+function specCardLine(spec: TranscriptSpec, width: number): string {
+	const prefix = truncateToWidth(`${RESPONSE_INDENT}◇ Spec · ${specStageLabel(spec.stage)}`, width);
+	const title = planTitle(spec.text);
 	const available = Math.max(0, width - displayWidth(prefix) - 2);
 	const shownTitle = truncateToWidth(title, available);
 	const hintFits = displayWidth(prefix) + 2 + displayWidth(shownTitle) + displayWidth(PLAN_CARD_HINT) <= width;

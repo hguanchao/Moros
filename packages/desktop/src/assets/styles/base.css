@@ -54,6 +54,8 @@
 	/* 深色徽标 / 红色关闭按钮上的固定前景，明暗主题同为白色 */
 	--on-overlay: #ffffff;
 	--danger: #ff7b72;
+	/* 实心危险按钮底色：与白色文字保持 5:1 以上对比，不随主题变亮。 */
+	--danger-solid: #c93c37;
 	--danger-soft: rgba(255, 123, 114, 0.12);
 	--ok: #72d69e;
 	--warn: #e6c07b;
@@ -98,9 +100,13 @@
 	--modal-card-padding-compact: 20px;
 	/* 卡片背景：弹窗统一底色，深色主题取自 surface-chrome */
 	--modal-card-bg: var(--surface-chrome);
+	/* 工具栏内联下拉的触发高度，避免因分支选择器是否出现而改变输入栏高度。 */
+	--control-inline-height: 28px;
 
 	/* 侧栏收起/展开动画 */
 	--sidebar-width: 260px;
+	/* 窗口标题栏高度：标题栏与信任遮罩共用，避免遮罩盖住窗口按钮。 */
+	--titlebar-height: 40px;
 	/* 右侧面板默认宽度；启动时由 JS 注入持久化值覆盖此兜底。 */
 	--panel-width: 320px;
 	--duration-sidebar: 220ms;
@@ -217,7 +223,7 @@
 	--syn-keyword: #a626a4;
 	--syn-string: #407a2c;
 	--syn-number: #986801;
-	--syn-comment: #8b8f98;
+	--syn-comment: #646a75;
 	--syn-function: #2f6fd0;
 	--syn-variable: #b23b3b;
 
@@ -423,19 +429,22 @@ html[data-theme-transition] *::after {
 	transition-timing-function: ease !important;
 }
 
-/* 全局滚动条：细轨 + 半透明滑块，悬停加深 */
+/* 全局滚动条：细轨 + 半透明滑块，滑块四周留透明间距，不贴着内容 */
 ::-webkit-scrollbar {
-	width: 5px;
-	height: 5px;
+	width: 9px;
+	height: 9px;
 }
 
 ::-webkit-scrollbar-thumb {
 	background: var(--scrollbar);
+	background-clip: padding-box;
+	border: 2px solid transparent;
 	border-radius: var(--r-pill);
 }
 
 ::-webkit-scrollbar-thumb:hover {
 	background: var(--text-faint);
+	background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-button {

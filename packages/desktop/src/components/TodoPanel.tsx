@@ -4,6 +4,7 @@ import { currentTaskText, formatCompletion, todoCounts, type TodoView } from "..
 import { ChevronDownIcon, CircleCheckIcon, CircleXIcon } from "./Icons.tsx";
 import { TodoItemList } from "./TodoCard.tsx";
 import { useT } from "../i18n/index.tsx";
+import { useMenuPresence } from "../hooks/use-menu-presence.ts";
 
 /** 胶囊的三种展示状态。 */
 type CapsuleState = "active" | "done" | "failed" | "partial";
@@ -38,6 +39,7 @@ export function TodoPanel({
 	const counts = view === undefined ? undefined : todoCounts(view.items);
 	const hasActive = counts === undefined ? false : counts.running > 0;
 	const [open, setOpen] = useState(false);
+	const { mounted: popoverMounted, closing: popoverClosing } = useMenuPresence(open);
 	const manuallyToggled = useRef(false);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	// 有任务进行中时自动展开；用户手动切换后不再被状态变化覆盖。
@@ -67,8 +69,11 @@ export function TodoPanel({
 	return (
 		<div className={`todo-capsule ${open ? "is-open" : ""}`} ref={rootRef}>
 			<div className="todo-capsule-trigger-wrap">
-				{open ? (
-					<div className="todo-capsule-popover">
+				{popoverMounted ? (
+					<div
+						className={`todo-capsule-popover menu-surface ${popoverClosing ? "is-closing" : ""}`}
+						data-menu-direction="pop"
+					>
 						<TodoItemList view={view} running={running} />
 					</div>
 				) : null}
