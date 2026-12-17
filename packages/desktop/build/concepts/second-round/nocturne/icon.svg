@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 160 160">
+	<title>Moros Harness — Nocturne</title>
+	<path fill="#18191e" fill-rule="evenodd" d="
+		M150 79 C155 122 122 148 79 148 C36 148 8 119 8 82
+		C8 52 24 29 46 18 C54 14 58 19 52 27 C28 61 46 103 84 108
+		C64 97 56 78 60 56 L66 26 Q68 18 75 24 L95 40 Q105 38 115 40
+		L136 23 Q143 18 144 28 Z
+		M106 68 A6 11 7 1 0 94 68 A6 11 7 1 0 106 68 Z
+		M130 68 A6 11 7 1 0 118 68 A6 11 7 1 0 130 68 Z
+	" />
+</svg>

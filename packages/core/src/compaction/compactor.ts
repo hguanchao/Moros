@@ -92,7 +92,8 @@ export class ContextCompactor {
 		}
 		const degraded = summaryFailed || summary === undefined || summary.trim().length === 0;
 
-		const compactedSeqs = eventSeqs.slice(0, firstRecent);
+		// 并行工具的消息按调用顺序排列，最后完成的结果可能在前面。
+		const toSeq = eventSeqs.slice(0, firstRecent).reduce((max, seq) => Math.max(max, seq), 0);
 		let result: CanonicalMessage[];
 		let resultSeqs: number[] | undefined;
 		let folded: string;
@@ -101,7 +102,7 @@ export class ContextCompactor {
 		if (summary?.trim()) {
 			folded = summary.trim();
 			result = [{ role: "system", content: `Earlier conversation summary:\n${folded}` }, ...recentMessages];
-			resultSeqs = seqsAligned ? [compactedSeqs.at(-1) ?? 0, ...eventSeqs.slice(firstRecent)] : undefined;
+			resultSeqs = seqsAligned ? [toSeq, ...eventSeqs.slice(firstRecent)] : undefined;
 		} else {
 			// 摘要失败时丢弃最旧消息保底；用固定说明作为折叠文本，重放时同样按它折叠
 			folded = "Earlier messages were dropped to fit the context window.";
@@ -124,8 +125,8 @@ export class ContextCompactor {
 		await this.#events.append({
 			type: "compaction.done",
 			payload: {
-				fromSeq: compactedSeqs[0] ?? 0,
-				toSeq: compactedSeqs.at(-1) ?? 0,
+				fromSeq: eventSeqs[0] ?? 0,
+				toSeq,
 				summaryChars: folded.length,
 				compactedTokens,
 				summary: folded,
@@ -138,8 +139,8 @@ export class ContextCompactor {
 			tokensBefore: currentTokens,
 			tokensAfter: estimateTokens(result),
 			covered: oldMessages.length,
-			fromSeq: compactedSeqs[0] ?? 0,
-			toSeq: compactedSeqs.at(-1) ?? 0,
+			fromSeq: eventSeqs[0] ?? 0,
+			toSeq,
 			summaryChars: folded.length,
 			...(degraded ? { degraded: true } : {}),
 		};

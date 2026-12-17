@@ -1,6 +1,7 @@
 export * from "./builtin.ts";
 export * from "./builtins/ask-user.ts";
 export * from "./builtins/bash.ts";
+export * from "./builtins/background-task.ts";
 export * from "./builtins/edit.ts";
 export * from "./builtins/glob.ts";
 export * from "./builtins/grep.ts";
@@ -8,6 +9,7 @@ export * from "./builtins/plan.ts";
 export * from "./builtins/read.ts";
 export * from "./builtins/skill.ts";
 export * from "./builtins/spec.ts";
+export * from "./builtins/subagent-task.ts";
 export * from "./builtins/task.ts";
 export * from "./builtins/todo.ts";
 export * from "./builtins/web-fetch.ts";

@@ -145,7 +145,7 @@ const TraceQuerySchema = z.string().min(1).max(200).optional();
 
 const DiscoverModelsSchema = z
 	.object({
-		api: z.enum(["anthropic-messages", "chat-completions", "responses"]),
+		api: z.enum(["anthropic-messages", "chat-completions", "responses", "google-generative-ai"]),
 		baseUrl: z.string().min(1).max(4096),
 		apiKey: z.string().max(8192).optional(),
 		providerName: z.string().min(1).max(100).optional(),
@@ -160,7 +160,7 @@ const DiscoverModelsSchema = z
 
 const TestModelSchema = z
 	.object({
-		api: z.enum(["anthropic-messages", "chat-completions", "responses"]),
+		api: z.enum(["anthropic-messages", "chat-completions", "responses", "google-generative-ai"]),
 		baseUrl: z.string().min(1).max(4096),
 		modelId: z.string().min(1).max(500),
 		apiKey: z.string().max(8192).optional(),

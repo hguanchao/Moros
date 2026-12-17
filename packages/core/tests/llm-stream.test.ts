@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { anthropicMessagesAdapter } from "@moros/core/llm/adapter/anthropic-messages.ts";
 import { chatCompletionsAdapter } from "@moros/core/llm/adapter/chat-completions.ts";
+import { googleGenerativeAiAdapter } from "@moros/core/llm/adapter/google-generative-ai.ts";
 import { responsesAdapter } from "@moros/core/llm/adapter/responses.ts";
 import type { ModelRequest } from "@moros/core/llm/types.ts";
 
@@ -25,6 +26,26 @@ const REQUEST: ModelRequest = {
 };
 
 describe("流式协议完成标记", () => {
+	it("Google Gemini 的 STOP finishReason 视为正常结束", async () => {
+		const body = 'data: {"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}\n\n';
+
+		const response = await googleGenerativeAiAdapter.parse(streamOf(body), {
+			...REQUEST,
+			api: "google-generative-ai",
+		});
+
+		expect(response.text).toBe("done");
+		expect(response.stopReason).toBe("end_turn");
+	});
+
+	it("Google Gemini 流缺少 finishReason 时按可重试错误处理", async () => {
+		const body = 'data: {"candidates":[{"content":{"parts":[{"text":"half"}]}}]}\n\n';
+
+		await expect(
+			googleGenerativeAiAdapter.parse(streamOf(body), { ...REQUEST, api: "google-generative-ai" }),
+		).rejects.toMatchObject({ retryable: true });
+	});
+
 	it("Anthropic 流在 message_stop 之前结束按可重试错误处理", async () => {
 		const body =
 			'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":1,"output_tokens":0}}}\n\n' +
@@ -58,6 +79,62 @@ describe("流式协议完成标记", () => {
 		await expect(responsesAdapter.parse(streamOf(body), { ...REQUEST, api: "responses" })).resolves.toMatchObject({
 			text: "done",
 		});
+	});
+});
+
+describe("Google Gemini 请求格式", () => {
+	const base: ModelRequest = {
+		...REQUEST,
+		api: "google-generative-ai",
+		baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+		model: "models/gemini-2.5-flash",
+		messages: [
+			{ role: "system", content: "system prompt" },
+			{ role: "user", content: "hi" },
+		],
+	};
+
+	it("拼接 /v1beta/models/{model}:streamGenerateContent 并使用 x-goog-api-key", () => {
+		expect(googleGenerativeAiAdapter.endpoint(base.baseUrl, base)).toBe(
+			"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse",
+		);
+		expect(googleGenerativeAiAdapter.headers(base).get("x-goog-api-key")).toBe("test");
+	});
+
+	it("系统提示放在顶层 systemInstruction，老模型使用 thinkingBudget", () => {
+		const body = googleGenerativeAiAdapter.body({ ...base, reasoningEffort: "high" });
+
+		expect(body.systemInstruction).toEqual({ parts: [{ text: "system prompt" }] });
+		expect(body.generationConfig).toMatchObject({ thinkingConfig: { includeThoughts: true, thinkingBudget: 24576 } });
+	});
+
+	it("Gemini 3 使用 thinkingLevel", () => {
+		const body = googleGenerativeAiAdapter.body({
+			...base,
+			model: "gemini-3-flash-preview",
+			reasoningEffort: "max",
+		});
+
+		expect(body.generationConfig).toMatchObject({ thinkingConfig: { thinkingLevel: "XHIGH" } });
+	});
+
+	it("解析思考、正文、工具调用与用量", async () => {
+		const body =
+			'data: {"candidates":[{"content":{"parts":[{"text":"thinking","thought":true}]}}]}\n\n' +
+			'data: {"candidates":[{"content":{"parts":[{"functionCall":{"id":"call_1","name":"bash","args":{"command":"ls"}}}]}}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":2,"thoughtsTokenCount":1}}\n\n' +
+			'data: {"candidates":[{"content":{"parts":[{"text":"done"}]},"finishReason":"STOP"}]}\n\n';
+		const reasoning: string[] = [];
+
+		const response = await googleGenerativeAiAdapter.parse(streamOf(body), base, undefined, undefined, (piece) =>
+			reasoning.push(piece),
+		);
+
+		expect(reasoning).toEqual(["thinking"]);
+		expect(response.reasoning).toBe("thinking");
+		expect(response.text).toBe("done");
+		expect(response.toolCalls).toEqual([{ id: "call_1", name: "bash", arguments: { command: "ls" } }]);
+		expect(response.usage).toEqual({ inputTokens: 5, outputTokens: 3 });
+		expect(response.stopReason).toBe("tool_use");
 	});
 });
 

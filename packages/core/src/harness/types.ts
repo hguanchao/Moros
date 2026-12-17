@@ -1,5 +1,8 @@
 import type { ZodType } from "zod";
 
+import type { UserInputImage } from "../events/schema.ts";
+import type { ImageMediaType } from "../llm/types.ts";
+import type { AttachmentStore } from "../session/attachment-store.ts";
 import type { EventStore } from "../session/event-store.ts";
 import type { SnapshotStore } from "../session/snapshot-store.ts";
 import type { PolicyProfile } from "./policy.ts";
@@ -86,6 +89,21 @@ export interface ToolResult {
 	readonly isError?: boolean;
 	readonly changedPaths?: readonly string[];
 	readonly paused?: boolean;
+	/** 工具返回的图片；管线写入附件目录，事件流只保留元数据。 */
+	readonly images?: readonly ToolImageInput[];
+}
+
+export interface ToolImageInput {
+	readonly mediaType: ImageMediaType;
+	/** 标准 Base64 图片字节。 */
+	readonly data: string;
+	readonly width: number;
+	readonly height: number;
+}
+
+/** 管线执行结果：图片已落盘，回传的是元数据而不是 Base64。 */
+export interface PipelineResult extends ToolResult {
+	readonly storedImages?: readonly UserInputImage[];
 }
 
 export interface ApprovalRequest {
@@ -134,6 +152,9 @@ export interface PipelineOptions {
 	readonly approval: "ask" | "auto" | "yolo";
 	readonly events: EventStore;
 	readonly snapshots: SnapshotStore;
+	/** 工具结果图片的落盘位置；未提供时禁止工具返回图片。 */
+	readonly attachments?: AttachmentStore;
+	readonly sessionDirectory?: string;
 	readonly tools: readonly ToolDefinition[];
 	/** 审批回调；`sessionId` 标识发起审批的会话，供宿主按会话路由审批卡。 */
 	readonly requestApproval?: (

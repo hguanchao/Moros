@@ -22,15 +22,15 @@ const APPROVAL_OPTIONS = (
 const CLIENT_IDENTITY_OPTIONS = (
 	t: Translate,
 ): ReadonlyArray<{
-	readonly value: "default" | "codex" | "claude-code" | "cline" | "opencode" | "zcode";
+	readonly value: "default" | "codex" | "claude-code" | "opencode" | "zcode" | "antigravity";
 	readonly label: string;
 }> => [
 	{ value: "default", label: t("保持默认") },
 	{ value: "codex", label: "Codex" },
 	{ value: "claude-code", label: "Claude Code" },
-	{ value: "cline", label: "Cline" },
 	{ value: "opencode", label: "OpenCode" },
 	{ value: "zcode", label: "ZCode" },
+	{ value: "antigravity", label: "Antigravity" },
 ];
 
 const NOTIFY_OPTIONS = (

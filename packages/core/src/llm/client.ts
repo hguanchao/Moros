@@ -1,5 +1,6 @@
 import { anthropicMessagesAdapter } from "./adapter/anthropic-messages.ts";
 import { chatCompletionsAdapter } from "./adapter/chat-completions.ts";
+import { googleGenerativeAiAdapter } from "./adapter/google-generative-ai.ts";
 import { HttpTransport } from "./http.ts";
 import { validateMessages } from "./messages.ts";
 import { withRetry } from "./retry.ts";
@@ -42,6 +43,7 @@ export class LlmClient {
 			[anthropicMessagesAdapter.id, anthropicMessagesAdapter],
 			[chatCompletionsAdapter.id, chatCompletionsAdapter],
 			[responsesAdapter.id, responsesAdapter],
+			[googleGenerativeAiAdapter.id, googleGenerativeAiAdapter],
 		]);
 		this.#runtime = options;
 		this.#defaultRetry = {

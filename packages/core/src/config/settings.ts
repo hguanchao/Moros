@@ -58,7 +58,7 @@ export const SettingsPatchSchema = z
 		model: z.string().min(1).optional(),
 		reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).optional(),
 		approval: z.enum(["ask", "auto", "yolo"]).optional(),
-		clientIdentity: z.enum(["default", "codex", "claude-code", "cline", "opencode", "zcode"]).optional(),
+		clientIdentity: z.enum(["default", "codex", "claude-code", "opencode", "zcode", "antigravity"]).optional(),
 		shellPath: z.string().nullable().optional(),
 		proxyMode: z.enum(["system", "direct", "manual"]).optional(),
 		httpProxy: optionalNullableUrl.optional(),

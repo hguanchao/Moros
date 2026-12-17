@@ -39,7 +39,7 @@ export async function resolveActiveProvider(
 	const model = provider.models.find((candidate) => candidate.id === config.model);
 	if (!model) throw new Error(`Unknown model configured: ${config.provider}/${config.model}`);
 	const env = options.env ?? process.env;
-	const fallbackKey = provider.api === "anthropic-messages" ? env.ANTHROPIC_API_KEY : env.OPENAI_API_KEY;
+	const fallbackKey = fallbackApiKey(provider.api, env);
 	const configuredKey = provider.apiKey || fallbackKey || "";
 	// 明文与 ${NAME}、!command 同等合法，选择权在使用者，不做告警或倾向性提示
 	const apiKey = configuredKey ? await resolveSecret(configuredKey, { ...options, env }) : "";
@@ -80,4 +80,11 @@ function hasCredentialHeader(headers: Readonly<Record<string, string>> | undefin
 	return Object.entries(headers ?? {}).some(
 		([name, value]) => /authorization|api.?key|token/i.test(name) && value.length > 0,
 	);
+}
+
+/** 按协议选择默认环境变量；Google 优先使用 GEMINI_API_KEY，并兼容 GOOGLE_API_KEY。 */
+export function fallbackApiKey(api: ProviderConfig["api"], env: NodeJS.ProcessEnv): string | undefined {
+	if (api === "anthropic-messages") return env.ANTHROPIC_API_KEY;
+	if (api === "google-generative-ai") return env.GEMINI_API_KEY ?? env.GOOGLE_API_KEY;
+	return env.OPENAI_API_KEY;
 }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 160 160">
+	<title>Moros Harness — Fold</title>
+	<path fill="#18191e" d="
+		M6 40 L40 20 L80 60 L120 20 L154 40 L80 114 Z
+		M6 54 L40 88 V140 L6 120 Z
+		M154 54 L120 88 V140 L154 120 Z
+	" />
+</svg>

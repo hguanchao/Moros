@@ -93,7 +93,12 @@ export function mapCoreEvent(event: EventRecord, state: CoreEventStreamState): r
 					name: event.payload.tool,
 					isError: event.payload.isError,
 					durationMs,
-					summary: firstLine(event.payload.result, 160),
+					summary: firstLine(
+						event.payload.images?.length
+							? `${event.payload.result} [${event.payload.images.length} image(s)]`
+							: event.payload.result,
+						160,
+					),
 					content: event.payload.result,
 					// 把 Core 已有的结构化字段原样带给界面；不从结果文本里反推业务语义，
 					// 那是内核的职责。折叠行、后台作业与耗时统计因此能拿到 details。
@@ -220,6 +225,20 @@ export function mapCoreEvent(event: EventRecord, state: CoreEventStreamState): r
 			return [notice(`Session renamed: ${event.payload.title}`)];
 		case "session.archived":
 			return [notice(event.payload.archived ? "Session archived" : "Session unarchived")];
+		case "team.created":
+			return [notice(`Team created: ${event.payload.name}`, event.payload)];
+		case "team.assigned":
+			return [notice(`Team task assigned: ${event.payload.role}`, event.payload)];
+		case "team.message":
+			return [notice(`Team ${event.payload.from} → ${event.payload.to}: ${event.payload.text}`, event.payload)];
+		case "team.finished":
+			return [notice(`Team finished: ${event.payload.ok ? "ok" : "stopped"}`, event.payload)];
+		case "background-task.started":
+			return [notice(`Background task started: ${event.payload.taskId}`, event.payload)];
+		case "background-task.finished": {
+			const { taskId, status, exitCode } = event.payload;
+			return [notice(`Background task ${taskId}: ${status} (exit ${exitCode})`, event.payload)];
+		}
 		case "subagent.started":
 			return [];
 		case "subagent.finished":

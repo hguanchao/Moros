@@ -5,12 +5,13 @@
  * UA，还可能检查配套 headers、会话 token 或服务端签名；切换标识不保证绕过限制。
  *
  * "default" 不写入 UA，由 HttpTransport 决定：provider.headers 有 UA 则沿用，否则用 Moros UA。
+ * 预设值参考 CLIProxyAPI 与 ZCode 官方仓库中的默认请求头。
  */
 export const CLIENT_IDENTITIES = {
 	default: "",
-	codex: "codex_cli_rs/0.104.0 (Windows 10.0.19045; x86_64)",
-	"claude-code": "claude-cli/2.1.353 (external, cli)",
-	cline: "Cline/3.18.0",
-	opencode: "opencode/1.0.0",
-	zcode: "zcode/1.0.0",
+	codex: "codex_cli_rs/0.177.1 (Mac OS 26.3.1; arm64) iTerm.app/3.6.9",
+	"claude-code": "claude-cli/2.1.321 (external, cli)",
+	opencode: "opencode/1.19.6",
+	zcode: "ZCode/4.2.0",
+	antigravity: "antigravity/hub/2.40.0 (aidev_client; os_type=darwin; arch=arm64; cl=1042482837)",
 } as const;

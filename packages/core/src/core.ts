@@ -24,7 +24,12 @@ import {
 	type TestModelResult,
 } from "./config/model-discovery.ts";
 import { parseModelRef } from "./config/model-ref.ts";
-import { isLocalEndpoint, resolveActiveProvider, type ResolvedProvider } from "./config/resolve-providers.ts";
+import {
+	fallbackApiKey,
+	isLocalEndpoint,
+	resolveActiveProvider,
+	type ResolvedProvider,
+} from "./config/resolve-providers.ts";
 import { resolveSecret, redactSecrets, runSecretCommand } from "./config/secrets.ts";
 import {
 	parseProvidersFile,
@@ -47,14 +52,19 @@ import {
 	type SettingsSnapshot,
 } from "./config/settings.ts";
 import {
+	BackgroundTaskManager,
 	createAskUserTool,
+	createBackgroundTaskTools,
 	createBuiltinTools,
 	createPlanTool,
 	createSkillTool,
 	createSpecTool,
+	createSubagentTaskTools,
 	detectEnvironment,
+	SubagentTaskManager,
+	type SubagentRunResult,
 } from "./tools/index.ts";
-import { ToolPipeline } from "./harness/pipeline.ts";
+import { ToolPipeline, type RollbackPlan } from "./harness/pipeline.ts";
 import { createPolicy } from "./harness/policy.ts";
 import type {
 	ApprovalDecision,
@@ -65,7 +75,6 @@ import type {
 	ReviewRequest,
 	ReviewVerdict,
 	ToolContext,
-	ToolResult,
 } from "./harness/types.ts";
 import { CLIENT_IDENTITIES } from "./llm/client-identity.ts";
 import { LlmClient } from "./llm/client.ts";
@@ -85,6 +94,7 @@ import { prepareImageBuffer, prepareImageFile, type SessionImageInput } from "./
 import { prepareImageUrl as prepareImageFromUrl } from "./session/image-url.ts";
 import { renderSessionExport, type SessionExportFormat, type SessionExportResult } from "./session/session-export.ts";
 import { createTitleGenerator } from "./session/title-generator.ts";
+import { createTeamTools, TeamManager } from "./teams.ts";
 import { readUserInstructions, writeUserInstructions, type UserInstructionsSnapshot } from "./instructions.ts";
 import { resolveSandboxPath } from "./harness/path-sandbox.ts";
 import { createCommandReviewer } from "./review.ts";
@@ -276,6 +286,9 @@ export interface RunSessionOptions {
 	readonly onRetry?: () => void;
 	/** 标记本次运行是一次性子代理会话：工具面不再注入 task，防止递归。 */
 	readonly subagent?: boolean;
+	/** 当前子代理所属团队；注入团队消息工具但不注入团队管理入口。 */
+	readonly teamId?: string;
+	readonly teamRole?: string;
 	/** 会话运行在内部任务工作区：系统提示词不披露工作区路径；项目会话不设置。 */
 	readonly internalWorkspace?: boolean;
 	/** 接收子代理实时进度（步数/耗时），不落盘。 */
@@ -374,6 +387,12 @@ export class Core {
 	readonly #sessions: SessionManager;
 	readonly #snapshots: SnapshotStore;
 	readonly #attachments: AttachmentStore;
+	readonly #backgroundTasks: BackgroundTaskManager;
+	readonly #subagentTasks: SubagentTaskManager;
+	readonly #teamManager: TeamManager;
+	readonly #leaseUses = new Map<string, number>();
+	readonly #deferredLeaseReleases = new Set<string>();
+	#leasesIdle: (() => void) | undefined;
 	readonly #loadedConfigs = new Map<string, LoadedConfig>();
 	readonly #sessionLoops = new Map<string, AgentLoop>();
 	/** 当前回合活跃的工具管线；审批/模式在运行中切换时据此即时推送新策略。 */
@@ -434,6 +453,130 @@ export class Core {
 			options.onWarning ? { onRecoveryWarning: options.onWarning } : undefined,
 		);
 		this.#attachments = new AttachmentStore();
+		this.#backgroundTasks = new BackgroundTaskManager({
+			onStarted: async ({ id, sessionId }) => {
+				const session = this.#sessionLeaseSessions.get(sessionId);
+				if (!session || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease is unavailable");
+				this.#retainLease(sessionId);
+				try {
+					await session.append({ type: "background-task.started", payload: { taskId: id } });
+				} catch (error) {
+					await this.#dropLeaseUse(sessionId);
+					throw error;
+				}
+			},
+			onFinished: async ({ id, sessionId, status, exitCode }) => {
+				try {
+					if (this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease heartbeat failed");
+					const session = this.#sessionLeaseSessions.get(sessionId)!;
+					await session.append({ type: "background-task.finished", payload: { taskId: id, status, exitCode } });
+					if (!this.#sessionLoops.has(sessionId)) await session.events.flushDurable();
+				} finally {
+					await this.#dropLeaseUse(sessionId);
+				}
+			},
+			...(options.onWarning ? { onWarning: options.onWarning } : {}),
+		});
+		this.#subagentTasks = new SubagentTaskManager({
+			run: async ({ id, sessionId, task, role, teamId, signal, log }) => {
+				const parent = this.#sessionLeaseSessions.get(sessionId);
+				if (!parent || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease is unavailable");
+				return await this.#runSubagent(
+					parent,
+					this.#workspaceRootOf(parent),
+					task,
+					{
+						sessionId,
+						projectRoot: this.#workspaceRootOf(parent),
+						roots: this.#workspaceRootsOf(parent),
+						policy: createPolicy(parent.meta.mode),
+						signal,
+					},
+					{
+						subagent: true,
+						signal,
+						onSubagent: (progress) =>
+							log(`steps=${progress.steps} tokens=${progress.totalTokens} elapsed=${progress.elapsedMs}ms`),
+					},
+					{
+						taskId: id,
+						deferEvents: true,
+						...(role === undefined ? {} : { role }),
+						...(teamId === undefined ? {} : { teamId }),
+					},
+				);
+			},
+			onStarted: async ({ id, sessionId, task, role, teamId }) => {
+				const session = this.#sessionLeaseSessions.get(sessionId);
+				if (!session || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease is unavailable");
+				this.#retainLease(sessionId);
+				try {
+					await session.append({
+						type: "subagent.started",
+						payload: {
+							toolCallId: id,
+							task: task.slice(0, 2_000),
+							taskId: id,
+							...(role === undefined ? {} : { role }),
+							...(teamId === undefined ? {} : { teamId }),
+						},
+					});
+				} catch (error) {
+					await this.#dropLeaseUse(sessionId);
+					throw error;
+				}
+			},
+			onFinished: async ({ id, sessionId, role, teamId, status, result }) => {
+				try {
+					const session = this.#sessionLeaseSessions.get(sessionId);
+					if (!session || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease heartbeat failed");
+					await session.append({
+						type: "subagent.finished",
+						payload: {
+							toolCallId: id,
+							steps: result.steps,
+							totalTokens: result.totalTokens,
+							durationMs: result.durationMs,
+							ok: status === "exited" && result.ok,
+							paused: result.paused,
+							preview: result.content.slice(0, 500),
+							taskId: id,
+							status,
+							...(role === undefined ? {} : { role }),
+							...(teamId === undefined ? {} : { teamId }),
+						},
+					});
+					if (teamId) this.#teamManager.updateTask(teamId, id, status === "exited" && result.ok ? "done" : "error");
+					if (!this.#sessionLoops.has(sessionId)) await session.events.flushDurable();
+				} finally {
+					await this.#dropLeaseUse(sessionId);
+				}
+			},
+			...(options.onWarning ? { onWarning: options.onWarning } : {}),
+		});
+		this.#teamManager = new TeamManager({
+			startSubagent: async (brief, { teamId, role, sessionId }) => {
+				const requester = this.#sessionLeaseSessions.get(sessionId);
+				if (!requester || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease is unavailable");
+				return await this.#subagentTasks.start(
+					brief,
+					{
+						sessionId,
+						projectRoot: this.#workspaceRootOf(requester),
+						roots: this.#workspaceRootsOf(requester),
+						policy: createPolicy(requester.meta.mode),
+					},
+					{ role, teamId },
+				);
+			},
+			stopSubagent: (sessionId, taskId) => this.#subagentTasks.stop(sessionId, taskId),
+			appendEvent: async (sessionId, event) => {
+				const session = this.#sessionLeaseSessions.get(sessionId);
+				if (!session || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease is unavailable");
+				await session.append(event);
+			},
+			...(options.now ? { now: options.now } : {}),
+		});
 		void this.#pruneSpillLogs();
 	}
 
@@ -575,9 +718,11 @@ export class Core {
 		const id = session.meta.id;
 		// 上一个租约正在释放：锁文件还没删掉，此时直接抢会撞上「自己占着自己」的锁，
 		// 同进程心跳又新鲜，isStale 判定为 busy，于是永远拿不到。先等释放收尾。
-		await this.#sessionLeaseReleases.get(id)?.catch(() => undefined);
+		const releasing = this.#sessionLeaseReleases.get(id);
+		if (releasing) await releasing.catch(() => undefined);
 		const existing = this.#sessionLeases.get(id);
 		if (existing) {
+			this.#deferredLeaseReleases.delete(id);
 			await existing;
 			return;
 		}
@@ -592,7 +737,7 @@ export class Core {
 					`Session lease heartbeat failed for ${id}: ${message}. Writes are blocked until the session is reopened.`,
 				);
 				// 心跳失败时本进程不能再安全追加事件：先中止当前回合，避免与其他窗口写出重复 seq。
-				this.abortSession(id, "lease-heartbeat");
+				this.#sessionLoops.get(id)?.abort("lease-heartbeat");
 			},
 		});
 		this.#sessionLeases.set(id, pending);
@@ -607,8 +752,27 @@ export class Core {
 		}
 	}
 
-	/** 释放会话租约；未持有时无操作，可重复调用。 */
+	#retainLease(id: string): void {
+		this.#leaseUses.set(id, (this.#leaseUses.get(id) ?? 0) + 1);
+	}
+
+	async #dropLeaseUse(id: string): Promise<void> {
+		const remaining = this.#leaseUses.get(id)! - 1;
+		if (remaining > 0) {
+			this.#leaseUses.set(id, remaining);
+			return;
+		}
+		this.#leaseUses.delete(id);
+		if (this.#deferredLeaseReleases.delete(id) && !this.#disposed) await this.releaseSessionLease(id);
+		if (this.#leaseUses.size === 0) this.#leasesIdle?.();
+	}
+
+	/** 释放会话租约；尚有写操作或后台任务时由最后一个使用者释放。 */
 	async releaseSessionLease(sessionId: string): Promise<void> {
+		if (this.#leaseUses.has(sessionId)) {
+			this.#deferredLeaseReleases.add(sessionId);
+			return;
+		}
 		const pending = this.#sessionLeases.get(sessionId);
 		if (!pending) {
 			// 另一次释放还在删锁文件：等它删完再返回，调用方才能立刻重新抢租约。
@@ -650,15 +814,19 @@ export class Core {
 		if (this.#disposed) throw new Error("Core is disposed");
 		if (this.#sessionLeaseFailures.has(id))
 			throw new Error("Session lease heartbeat failed; reopen the session to continue");
-		if (this.#sessionLeases.has(id)) return operation();
-		await this.acquireSessionLease(session, options);
+		const existing = this.#sessionLeases.get(id);
+		this.#retainLease(id);
 		try {
-			// 句柄可能在无租约期间被其他进程追加过事件；取得租约后必须重读，
-			// 否则用陈旧 lastSeq 追加会写出重复 seq，直接损坏事件流。
-			await this.#sessions.refresh(session);
+			if (existing) await existing;
+			else {
+				await this.acquireSessionLease(session, options);
+				this.#deferredLeaseReleases.add(id);
+				// 无租约期间其他进程可能已写入，必须先刷新 lastSeq。
+				await this.#sessions.refresh(session);
+			}
 			return await operation();
 		} finally {
-			await this.releaseSessionLease(id);
+			await this.#dropLeaseUse(id);
 		}
 	}
 
@@ -673,8 +841,20 @@ export class Core {
 		for (const loop of this.#sessionLoops.values()) loop.abort("session");
 		this.#sessionLoops.clear();
 		this.#sessionPipelines.clear();
+		await this.#backgroundTasks.dispose();
+		await this.#subagentTasks.dispose();
+		for (const [id, uses] of [...this.#leaseUses]) {
+			this.#leaseUses.set(id, uses - 1);
+			if (uses === 1 && this.#deferredLeaseReleases.delete(id)) this.#leaseUses.delete(id);
+		}
 		await Promise.allSettled([...this.#mcpManagers.values()].map((manager) => manager.close()));
 		this.#mcpManagers.clear();
+		// 回合返回时标题等写操作可能还在持有同一租约；等它们收尾后再关闭事件流。
+		if (this.#leaseUses.size > 0)
+			await new Promise<void>((resolve) => {
+				this.#leasesIdle = resolve;
+			});
+		await Promise.allSettled(this.#sessionLeaseReleases.values());
 		// 退出前把各会话的事件刷盘，避免最后一次合并窗口内的事件随进程一起丢。
 		await Promise.allSettled(
 			[...this.#sessionLeaseSessions.values()].map(async (session) => {
@@ -836,6 +1016,8 @@ export class Core {
 			if (!current.meta.archived) throw new SessionNotArchivedError();
 			await this.#sessions.delete(sessionId);
 			this.#sessionApprovedScopes.delete(sessionId);
+			this.#backgroundTasks.forgetSession(sessionId);
+			this.#subagentTasks.forgetSession(sessionId);
 			return current;
 		});
 		await this.releaseSessionLease(sessionId);
@@ -872,6 +1054,9 @@ export class Core {
 					async () => {
 						// 取租约期间别的入口可能启动了回合，落盘前再确认一次。
 						this.#assertSessionIdle(sessionId);
+						if (this.#backgroundTasks.hasRunning(sessionId) || this.#subagentTasks.hasRunning(sessionId)) {
+							throw new Error("Session has running background tasks");
+						}
 						await this.#sessions.refresh(session);
 						return await operation(session);
 					},
@@ -906,6 +1091,8 @@ export class Core {
 						await this.#closeSessionEvents(id);
 						await this.#sessions.delete(id);
 						this.#sessionApprovedScopes.delete(id);
+						this.#backgroundTasks.forgetSession(id);
+						this.#subagentTasks.forgetSession(id);
 					},
 					options,
 				);
@@ -931,6 +1118,8 @@ export class Core {
 			if (hasActivity) return false;
 			await this.#sessions.delete(sessionId);
 			this.#sessionApprovedScopes.delete(sessionId);
+			this.#backgroundTasks.forgetSession(sessionId);
+			this.#subagentTasks.forgetSession(sessionId);
 			return true;
 		});
 	}
@@ -944,6 +1133,8 @@ export class Core {
 			await this.#closeSessionEvents(sessionId);
 			await this.#sessions.delete(sessionId);
 			this.#sessionApprovedScopes.delete(sessionId);
+			this.#backgroundTasks.forgetSession(sessionId);
+			this.#subagentTasks.forgetSession(sessionId);
 		});
 		await this.releaseSessionLease(sessionId);
 	}
@@ -952,7 +1143,7 @@ export class Core {
 	 * 回滚会话最近一次文件变更（单步回滚）；回滚本身会追加反向快照，可再次回滚。
 	 * @throws 会话无快照记录或快照对象损坏时抛出错误。
 	 */
-	async rollbackStep(session: Session): Promise<void> {
+	async rollbackStep(session: Session, options: { readonly dryRun?: boolean } = {}): Promise<RollbackPlan> {
 		return this.#withSessionLease(session, async () => {
 			const pipeline = await this.createPipeline({
 				session,
@@ -960,7 +1151,7 @@ export class Core {
 				roots: this.#workspaceRootsOf(session),
 				mode: session.meta.mode,
 			});
-			await pipeline.rollbackStep();
+			return await pipeline.rollbackStep(options);
 		});
 	}
 
@@ -968,7 +1159,7 @@ export class Core {
 	 * 回滚整个会话的全部文件变更（整任务回滚）；回滚本身会追加反向快照，可再次回滚。
 	 * @throws 会话无快照记录或快照对象损坏时抛出错误。
 	 */
-	async rollbackTask(session: Session): Promise<void> {
+	async rollbackTask(session: Session, options: { readonly dryRun?: boolean } = {}): Promise<RollbackPlan> {
 		return this.#withSessionLease(session, async () => {
 			const pipeline = await this.createPipeline({
 				session,
@@ -976,7 +1167,7 @@ export class Core {
 				roots: this.#workspaceRootsOf(session),
 				mode: session.meta.mode,
 			});
-			await pipeline.rollbackTask();
+			return await pipeline.rollbackTask(options);
 		});
 	}
 
@@ -998,6 +1189,22 @@ export class Core {
 		};
 	}
 
+	/** 列出所有可恢复检查点（按事件顺序）。 */
+	async listCheckpoints(
+		session: Session,
+	): Promise<readonly { id: string; seq: number; ts?: string; phase: string; files: readonly SnapshotFile[] }[]> {
+		const records = await this.#snapshots.readRecords(session.meta.id);
+		return records
+			.filter((record) => record.phase !== "before")
+			.map((record) => ({
+				id: record.id,
+				seq: record.seq,
+				...(record.ts === undefined ? {} : { ts: record.ts }),
+				phase: record.phase,
+				files: record.files,
+			}));
+	}
+
 	/**
 	 * 恢复到指定检查点：把该记录涉及文件的 before 状态写回，并追加反向快照与 rollback.done 事件。
 	 * @param session 目标会话。
@@ -1005,7 +1212,11 @@ export class Core {
 	 * @returns 恢复与删除的文件数。
 	 * @throws 检查点不存在或快照对象损坏时抛出错误。
 	 */
-	async restoreCheckpoint(session: Session, id: string): Promise<{ restored: number; removed: number }> {
+	async restoreCheckpoint(
+		session: Session,
+		id: string,
+		options: { readonly dryRun?: boolean } = {},
+	): Promise<{ restored: number; removed: number }> {
 		return this.#withSessionLease(session, async () => {
 			const pipeline = await this.createPipeline({
 				session,
@@ -1013,7 +1224,7 @@ export class Core {
 				roots: this.#workspaceRootsOf(session),
 				mode: session.meta.mode,
 			});
-			return pipeline.restoreCheckpoint(id);
+			return await pipeline.restoreCheckpoint(id, options);
 		});
 	}
 
@@ -1030,8 +1241,11 @@ export class Core {
 			const limit = uptoSeq === undefined ? lastSeq : Math.max(0, Math.min(uptoSeq, lastSeq));
 			const attachmentIds = new Set(
 				events
-					.filter((event) => event.seq > 1 && event.seq <= limit && event.type === "user.input")
-					.flatMap((event) => (event.type === "user.input" ? (event.payload.images ?? []) : []))
+					.filter((event) => event.seq > 1 && event.seq <= limit)
+					.flatMap((event) => {
+						if (event.type === "user.input" || event.type === "tool.result") return event.payload.images ?? [];
+						return [];
+					})
 					.map((image) => image.attachmentId),
 			);
 			const forked = await this.#sessions.fork(source, uptoSeq);
@@ -1577,7 +1791,7 @@ export class Core {
 		const events = await session.events.read();
 		let meta: UserInputImage | undefined;
 		for (const event of events) {
-			if (event.type !== "user.input") continue;
+			if (event.type !== "user.input" && event.type !== "tool.result") continue;
 			meta = event.payload.images?.find((image) => image.attachmentId === attachmentId);
 			if (meta) break;
 		}
@@ -1639,6 +1853,8 @@ export class Core {
 			sessionApproved: this.#approvedScopesFor(options.session.meta.id),
 			events: options.session.events,
 			snapshots: this.#snapshots,
+			attachments: this.#attachments,
+			sessionDirectory: options.session.directory,
 			tools,
 			...(this.#options.requestApproval ? { requestApproval: this.#options.requestApproval } : {}),
 			...(this.#options.requestUserInput ? { requestUserInput: this.#options.requestUserInput } : {}),
@@ -1975,12 +2191,25 @@ export class Core {
 				});
 		const localTools = [
 			...baseTools,
+			...(options.subagent
+				? []
+				: [
+						...createBackgroundTaskTools({
+							manager: this.#backgroundTasks,
+							...(config.shellPath ? { shellPath: config.shellPath } : {}),
+						}),
+						...createSubagentTaskTools({ manager: this.#subagentTasks }),
+					]),
 			// 有技能才装配 skill 工具：模型按清单里的名字加载正文，绕开工作区外的路径沙箱。
 			...(skills.length > 0 ? [createSkillTool(skills)] : []),
 			...(plan ? [createPlanTool()] : []),
 			...(spec === undefined ? [] : [createSpecTool({ slug: spec.slug, stage: spec.stage })]),
 			// 提问工具只在宿主提供回调时装配：无 UI 环境不让它调用后失败
 			...(this.#options.requestUserInput ? [createAskUserTool()] : []),
+			...createTeamTools({
+				manager: this.#teamManager,
+				...(options.subagent === undefined ? {} : { memberOnly: options.subagent }),
+			}),
 		];
 		// 子代理不允许向用户提问：它是一次性收敛任务，提问会阻塞整条主会话。
 		const tools = [...localTools.filter((tool) => tool.name !== "ask_user" || !options.subagent), ...mcpTools];
@@ -2061,6 +2290,7 @@ export class Core {
 						content: result.content,
 						...(result.isError ? { isError: true } : {}),
 						...(result.paused ? { paused: true } : {}),
+						...(result.storedImages?.length ? { images: result.storedImages } : {}),
 					};
 				},
 			},
@@ -2181,9 +2411,15 @@ export class Core {
 		task: string,
 		context: ToolContext,
 		runOptions: RunSessionOptions,
-	): Promise<ToolResult> {
+		options: {
+			readonly taskId?: string;
+			readonly role?: string;
+			readonly teamId?: string;
+			readonly deferEvents?: boolean;
+		} = {},
+	): Promise<SubagentRunResult> {
 		const startedAt = Date.now();
-		const toolCallId = context.toolCallId ?? "task";
+		const toolCallId = options.taskId ?? context.toolCallId ?? "task";
 		// 普通工作区会话把可访问根传给子代理；任务组会话沿用各自独立的单根目录。
 		const inheritedRoots = parent.meta.workspaceRoot === undefined ? parent.meta.roots : undefined;
 		// 与主会话同挂 creator 档（ADR-14）：写动作沿用主会话审批档位；
@@ -2198,7 +2434,20 @@ export class Core {
 				`Subagent event write failed: ${error instanceof Error ? error.message : String(error)}`,
 			);
 		};
-		await parent.append({ type: "subagent.started", payload: { toolCallId, task: task.slice(0, 2_000) } }).catch(warn);
+		if (!options.deferEvents) {
+			await parent
+				.append({
+					type: "subagent.started",
+					payload: {
+						toolCallId,
+						task: task.slice(0, 2_000),
+						...(options.taskId === undefined ? {} : { taskId: options.taskId }),
+						...(options.role === undefined ? {} : { role: options.role }),
+						...(options.teamId === undefined ? {} : { teamId: options.teamId }),
+					},
+				})
+				.catch(warn);
+		}
 		const signal = context.signal;
 		// 进度按增量累加：每 500ms 全量扫一遍事件流会让长跑子代理的 CPU 随步数线性增长。
 		const progress = { steps: 0, totalTokens: 0 };
@@ -2222,6 +2471,8 @@ export class Core {
 		try {
 			const result = await this.runSession(session, task, {
 				subagent: true,
+				...(options.teamId === undefined ? {} : { teamId: options.teamId }),
+				...(options.role === undefined ? {} : { teamRole: options.role }),
 				...(runOptions.internalWorkspace === true ? { internalWorkspace: true } : {}),
 				...(signal ? { signal } : {}),
 			});
@@ -2235,20 +2486,26 @@ export class Core {
 			// abort 的语义由外层回合统一描述；模型失败要让主模型知道任务没有完成。
 			const aborted = signal?.aborted ?? false;
 			const failed = result.error !== undefined;
-			await parent
-				.append({
-					type: "subagent.finished",
-					payload: {
-						toolCallId,
-						steps: stats.steps,
-						totalTokens: stats.totalTokens,
-						durationMs: stats.durationMs,
-						ok: !aborted && !failed,
-						paused: stats.paused,
-						preview: finalText.slice(0, 500),
-					},
-				})
-				.catch(warn);
+			if (!options.deferEvents) {
+				await parent
+					.append({
+						type: "subagent.finished",
+						payload: {
+							toolCallId,
+							steps: stats.steps,
+							totalTokens: stats.totalTokens,
+							durationMs: stats.durationMs,
+							ok: !aborted && !failed,
+							paused: stats.paused,
+							preview: finalText.slice(0, 500),
+							...(options.taskId === undefined ? {} : { taskId: options.taskId }),
+							...(options.role === undefined ? {} : { role: options.role }),
+							...(options.teamId === undefined ? {} : { teamId: options.teamId }),
+							...(options.taskId === undefined ? {} : { status: aborted ? "stopped" : failed ? "error" : "exited" }),
+						},
+					})
+					.catch(warn);
+			}
 			const content = failed
 				? `Subagent failed: ${result.error}`
 				: aborted && finalText.length === 0
@@ -2260,24 +2517,43 @@ export class Core {
 			return {
 				content: `[subagent] steps: ${stats.steps} · tokens: ${stats.totalTokens} · ${(Date.now() - startedAt) / 1000}s\n\n${content}`,
 				...(failed || (aborted && finalText.length === 0) ? { isError: true } : {}),
+				steps: stats.steps,
+				totalTokens: stats.totalTokens,
+				durationMs: stats.durationMs,
+				ok: !aborted && !failed,
+				paused: stats.paused,
 			};
 		} catch (error) {
 			const message = error instanceof Error ? error.message : "Subagent failed";
-			await parent
-				.append({
-					type: "subagent.finished",
-					payload: {
-						toolCallId,
-						steps: 0,
-						totalTokens: 0,
-						durationMs: Date.now() - startedAt,
-						ok: false,
-						paused: false,
-						preview: message.slice(0, 500),
-					},
-				})
-				.catch(warn);
-			return { content: `Subagent failed: ${message}`, isError: true };
+			if (!options.deferEvents) {
+				await parent
+					.append({
+						type: "subagent.finished",
+						payload: {
+							toolCallId,
+							steps: 0,
+							totalTokens: 0,
+							durationMs: Date.now() - startedAt,
+							ok: false,
+							paused: false,
+							preview: message.slice(0, 500),
+							...(options.taskId === undefined ? {} : { taskId: options.taskId }),
+							...(options.role === undefined ? {} : { role: options.role }),
+							...(options.teamId === undefined ? {} : { teamId: options.teamId }),
+							...(options.taskId === undefined ? {} : { status: "error" as const }),
+						},
+					})
+					.catch(warn);
+			}
+			return {
+				content: `Subagent failed: ${message}`,
+				isError: true,
+				steps: 0,
+				totalTokens: 0,
+				durationMs: Date.now() - startedAt,
+				ok: false,
+				paused: false,
+			};
 		} finally {
 			if (progressTimer) clearInterval(progressTimer);
 			unsubscribeProgress();
@@ -3016,8 +3292,7 @@ function providerHasConfiguredCredential(provider: ProviderConfig, env: NodeJS.P
 		const envMatch = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(rawKey);
 		return envMatch ? Boolean(env[envMatch[1]!]) : true;
 	}
-	const fallbackName = provider.api === "anthropic-messages" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
-	if (env[fallbackName] || isLocalEndpoint(provider.baseUrl)) return true;
+	if (fallbackApiKey(provider.api, env) || isLocalEndpoint(provider.baseUrl)) return true;
 	return Object.entries(provider.headers ?? {}).some(([name, value]) => {
 		if (!/authorization|api.?key|token|secret|password/i.test(name)) return false;
 		const envMatch = /^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/.exec(value);

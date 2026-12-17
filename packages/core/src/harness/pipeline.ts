@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 
 import micromatch from "micromatch";
 
+import type { UserInputImage } from "../events/schema.ts";
+import { storeToolImages } from "../tools/tool-images.ts";
 import { DEFAULT_SPILL_THRESHOLD, OutputCollector, SPILL_READBACK_MAX_BYTES } from "../tools/output-collector.ts";
 import { splitCommandSegments, tokenizeCommandSegment } from "./command-text.ts";
 import { approvalScope } from "./approval-scope.ts";
@@ -21,11 +23,18 @@ import type {
 	ApprovalRequest,
 	Mode,
 	PipelineOptions,
+	PipelineResult,
 	ReviewVerdict,
 	ToolDefinition,
 	ToolResult,
 } from "./types.ts";
 import { isMissingPath, isNotFound } from "../fs-error.ts";
+
+export interface RollbackPlan {
+	readonly files: readonly string[];
+	readonly restored: number;
+	readonly removed: number;
+}
 
 const DENYLIST = [
 	"rm -rf /",
@@ -83,7 +92,7 @@ export class ToolPipeline {
 		corr: string,
 		signal?: AbortSignal,
 		toolCallId?: string,
-	): Promise<ToolResult> {
+	): Promise<PipelineResult> {
 		const { events, sessionId, projectRoot } = this.#options;
 		const roots = this.#options.roots ?? [projectRoot];
 		const tool = this.#tools.get(name);
@@ -136,7 +145,10 @@ export class ToolPipeline {
 				"Command blocked by built-in denylist",
 				corr,
 				"limit.blocked",
-				{ rule: "denylist", command: redactCommand(command) },
+				{
+					rule: "denylist",
+					...(name === "background_start" || name === "background_send" ? {} : { command: redactCommand(command) }),
+				},
 				callId,
 			);
 		}
@@ -181,14 +193,16 @@ export class ToolPipeline {
 		// 回读豁免：读的是已落盘的结果时不再二次落盘。否则「超限落盘 → 读回 → 读回又超限 →
 		// 又落盘」会层层套娃，一份网页要五六轮才读得到正文（真实会话复现，ADR-9 续）。
 		const readingSpill = resolvedPaths.some((path) => isInsideSpillDirectory(spillDirectory, path));
+		const transientOutput = name === "background_logs";
 		const collector = new OutputCollector({
-			threshold: readingSpill ? 0 : (this.#options.spillThreshold ?? DEFAULT_SPILL_THRESHOLD),
+			threshold: readingSpill || transientOutput ? 0 : (this.#options.spillThreshold ?? DEFAULT_SPILL_THRESHOLD),
 			...(readingSpill ? { maxBytes: SPILL_READBACK_MAX_BYTES } : {}),
 			directory: spillDirectory,
 			name: `${callEvent.seq}-${name}`,
 		});
 		let streamedOutput = false;
 		let result: ToolResult;
+		let storedImages: readonly UserInputImage[] = [];
 		// 提问卡需要落盘：把宿主回调包一层，记录 question.asked / question.answered，
 		// 对话流才能把 ask_user 工具行还原成可回看的回答卡。
 		const requestUserInput = this.#options.requestUserInput;
@@ -255,6 +269,7 @@ export class ToolPipeline {
 				if (!streamedOutput) await collector.write(result.content);
 				else await collector.write(`\n${result.content}`);
 			}
+			storedImages = await storeToolImages(result.images ?? [], this.#options);
 			const collected = await collector.finish();
 			if (snapshots.length > 0)
 				await this.#recordSnapshotAfter(
@@ -278,9 +293,10 @@ export class ToolPipeline {
 					toolCallId: callId,
 					...(collected.spillPath === undefined ? {} : { spillPath: collected.spillPath }),
 					...(collected.truncated ? { truncated: true } : {}),
+					...(storedImages.length > 0 ? { images: [...storedImages] } : {}),
 				},
 			});
-			return { ...result, content: collected.text };
+			return { ...result, content: collected.text, storedImages };
 		} catch (error) {
 			const collected = await collector.finish().catch(() => undefined);
 			return this.#failure(
@@ -296,13 +312,14 @@ export class ToolPipeline {
 	}
 
 	/** 回滚最近一次文件变更，并追加反向快照以支持再次回滚。 */
-	async rollbackStep(): Promise<void> {
+	async rollbackStep(options: { readonly dryRun?: boolean } = {}): Promise<RollbackPlan> {
 		const records = await this.#options.snapshots.readRecords(this.#options.sessionId);
 		const record = [...records].reverse().find((entry) => entry.phase !== "before");
-		if (!record) return;
-		await this.#rollback(
+		if (!record) return { files: [], restored: 0, removed: 0 };
+		return await this.#rollback(
 			record.files.map((file) => ({ path: file.path, target: file.before, current: file.after })),
 			"step",
+			options,
 		);
 	}
 
@@ -312,22 +329,23 @@ export class ToolPipeline {
 	 * @returns 恢复与删除的文件数。
 	 * @throws 记录不存在时抛出错误。
 	 */
-	async restoreCheckpoint(id: string): Promise<{ restored: number; removed: number }> {
+	async restoreCheckpoint(
+		id: string,
+		options: { readonly dryRun?: boolean } = {},
+	): Promise<{ restored: number; removed: number }> {
 		const records = await this.#options.snapshots.readRecords(this.#options.sessionId);
 		const record = records.find((entry) => entry.id === id);
 		if (!record) throw new Error(`Checkpoint ${id} does not exist`);
-		await this.#rollback(
+		const plan = await this.#rollback(
 			record.files.map((file) => ({ path: file.path, target: file.before, current: file.after })),
-			"step",
+			"checkpoint",
+			options,
 		);
-		return {
-			restored: record.files.filter((file) => file.before !== null).length,
-			removed: record.files.filter((file) => file.before === null).length,
-		};
+		return { restored: plan.restored, removed: plan.removed };
 	}
 
 	/** 按首次快照状态恢复本会话全部已改文件。 */
-	async rollbackTask(): Promise<void> {
+	async rollbackTask(options: { readonly dryRun?: boolean } = {}): Promise<RollbackPlan> {
 		const records = await this.#options.snapshots.readRecords(this.#options.sessionId);
 		const initial = new Map<string, { target: string | null; current: string | null }>();
 		for (const record of records) {
@@ -336,9 +354,10 @@ export class ToolPipeline {
 				if (!initial.has(file.path)) initial.set(file.path, { target: file.before, current: null });
 			}
 		}
-		await this.#rollback(
+		return await this.#rollback(
 			[...initial].map(([path, value]) => ({ path, ...value })),
 			"task",
+			options,
 		);
 	}
 
@@ -531,22 +550,20 @@ export class ToolPipeline {
 
 	async #rollback(
 		entries: readonly { path: string; target: string | null; current: string | null }[],
-		scope: "step" | "task",
-	): Promise<void> {
-		// 预检（ADR-15）：先确认全部快照对象可读，再做任何写操作——中途撞坏对象会把
-		// 工作区留在半恢复态，且反向记录与 rollback.done 都不会落盘
-		for (const entry of entries) {
-			if (entry.target !== null) await this.#options.snapshots.get(entry.target);
-		}
-		const inverseFiles: Array<{
-			path: string;
-			op: "create" | "modify" | "delete";
-			before: string | null;
-			after: string | null;
-		}> = [];
-		const rollbackSnapshotId = randomUUID();
+		scope: "step" | "task" | "checkpoint",
+		options: { readonly dryRun?: boolean } = {},
+	): Promise<RollbackPlan> {
 		const roots = this.#options.roots ?? [this.#options.projectRoot];
+		const prepared: Array<{
+			entry: { path: string; target: string | null; current: string | null };
+			path: string;
+			temporary?: string;
+			current: string | null;
+		}> = [];
+		const conflicts: string[] = [];
+		// 预检：快照对象全部可读、当前内容未偏离记录，且所有临时文件写完后才落盘。
 		for (const entry of entries) {
+			const target = entry.target === null ? null : await this.#options.snapshots.get(entry.target);
 			const path = await resolveSandboxPath(roots, unqualifyWorkspacePath(roots, entry.path), {
 				allowMissingLeaf: true,
 			});
@@ -556,20 +573,52 @@ export class ToolPipeline {
 			} catch (error) {
 				if (!isMissingPath(error)) throw error;
 			}
-			if (entry.target === null) {
-				await rm(path, { force: true });
-			} else {
-				await mkdir(dirname(path), { recursive: true });
-				const temporary = `${path}.${randomUUID()}.rollback`;
-				await writeFile(temporary, await this.#options.snapshots.get(entry.target), { flag: "wx" });
-				await rename(temporary, path);
-			}
-			const op = current === null ? "create" : entry.target === null ? "delete" : "modify";
-			inverseFiles.push({ path: entry.path, op, before: current, after: entry.target });
-			await this.#options.events.append({
-				type: "file.changed",
-				payload: { path: entry.path, op, before: current, after: entry.target, snapshotId: rollbackSnapshotId },
+			if (current !== entry.current) conflicts.push(entry.path);
+			prepared.push({
+				entry,
+				path,
+				current,
+				...(target === null ? {} : { temporary: await this.#stageRollback(path, target) }),
 			});
+		}
+		if (conflicts.length > 0) throw new Error(`Rollback conflicts: ${conflicts.join(", ")}`);
+		const plan: RollbackPlan = {
+			files: entries.map((entry) => entry.path),
+			restored: entries.filter((entry) => entry.target !== null).length,
+			removed: entries.filter((entry) => entry.target === null).length,
+		};
+		if (options.dryRun) {
+			await Promise.all(prepared.map((item) => (item.temporary ? rm(item.temporary, { force: true }) : undefined)));
+			return plan;
+		}
+
+		const inverseFiles: Array<{
+			path: string;
+			op: "create" | "modify" | "delete";
+			before: string | null;
+			after: string | null;
+		}> = [];
+		const rollbackSnapshotId = randomUUID();
+		try {
+			for (const item of prepared) {
+				if (item.entry.target === null) await rm(item.path, { force: true });
+				else if (item.temporary) await rename(item.temporary, item.path);
+				const op = item.current === null ? "create" : item.entry.target === null ? "delete" : "modify";
+				inverseFiles.push({ path: item.entry.path, op, before: item.current, after: item.entry.target });
+				await this.#options.events.append({
+					type: "file.changed",
+					payload: {
+						path: item.entry.path,
+						op,
+						before: item.current,
+						after: item.entry.target,
+						snapshotId: rollbackSnapshotId,
+					},
+				});
+			}
+		} catch (error) {
+			await Promise.all(prepared.map((item) => (item.temporary ? rm(item.temporary, { force: true }) : undefined)));
+			throw error;
 		}
 		if (inverseFiles.length > 0) {
 			await this.#options.snapshots.appendRecord(this.#options.sessionId, {
@@ -581,8 +630,16 @@ export class ToolPipeline {
 		}
 		await this.#options.events.append({
 			type: "rollback.done",
-			payload: { scope, files: entries.map((entry) => entry.path) },
+			payload: { scope, files: [...plan.files] },
 		});
+		return plan;
+	}
+
+	async #stageRollback(path: string, target: Buffer): Promise<string> {
+		await mkdir(dirname(path), { recursive: true });
+		const temporary = `${path}.${randomUUID()}.rollback`;
+		await writeFile(temporary, target, { flag: "wx" });
+		return temporary;
 	}
 
 	async #failure(

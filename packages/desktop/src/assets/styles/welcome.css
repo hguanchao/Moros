@@ -12,12 +12,8 @@
 .welcome-brand-logo {
 	width: 60px;
 	height: 60px;
-	display: grid;
-	place-items: center;
-	border-radius: var(--r-2xl);
-	background: var(--brand);
-	color: var(--brand-contrast);
-	box-shadow: var(--elevation-2);
+	background: var(--text-primary);
+	mask: url("../../../build/icon.svg") center / contain no-repeat;
 }
 
 .welcome-brand-name {

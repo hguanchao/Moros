@@ -32,7 +32,7 @@ export const ModelSchema = z.object({
 });
 
 export const ProviderSchema = z.object({
-	api: z.enum(["anthropic-messages", "chat-completions", "responses"]),
+	api: z.enum(["anthropic-messages", "chat-completions", "responses", "google-generative-ai"]),
 	baseUrl: z
 		.string()
 		.url()
@@ -61,7 +61,7 @@ const ConfigSchema = z.object({
 	reasoningEffort: z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]).default("off"),
 	approval: z.enum(["ask", "auto", "yolo"]).default("ask"),
 	/** 调用时呈现的客户端标识（UA 预设）；default 保持现有行为，不改 provider.headers。 */
-	clientIdentity: z.enum(["default", "codex", "claude-code", "cline", "opencode", "zcode"]).default("default"),
+	clientIdentity: z.enum(["default", "codex", "claude-code", "opencode", "zcode", "antigravity"]).default("default"),
 	shellPath: z.string().optional(),
 	/** 网络代理模式：system 跟随系统 HTTPS_PROXY；direct 强制直连；manual 使用 httpProxy 显式地址。 */
 	proxyMode: z.enum(["system", "direct", "manual"]).default("system"),

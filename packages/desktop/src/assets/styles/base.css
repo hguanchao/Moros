@@ -50,7 +50,6 @@
 	--close-press: #c50e1f;
 	/* 品牌 / 语义色：彩色独立于中性色阶，只用于标识、状态与能力提示，不撒到普通按钮上。 */
 	--brand: #3b8cff;
-	--brand-contrast: #ffffff;
 	/* 深色徽标 / 红色关闭按钮上的固定前景，明暗主题同为白色 */
 	--on-overlay: #ffffff;
 	--danger: #ff7b72;
@@ -196,7 +195,6 @@
 	--close-hover: #e81123;
 	--close-press: #c50e1f;
 	--brand: #086fe3;
-	--brand-contrast: #ffffff;
 	/* 深色徽标 / 红色关闭按钮上的固定前景，明暗主题同为白色 */
 	--on-overlay: #ffffff;
 	--danger: #c93c37;

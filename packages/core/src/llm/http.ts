@@ -37,7 +37,7 @@ export class HttpTransport {
 		let proxyAgent: ProxyAgent | undefined;
 
 		try {
-			const url = adapter.endpoint(request.baseUrl);
+			const url = adapter.endpoint(request.baseUrl, request);
 			const body = JSON.stringify(adapter.body(request));
 			const headers = adapter.headers(request);
 			// 客户端标识：未显式配置时补默认 UA，供应商 headers 里的同名头（大小写不敏感）优先

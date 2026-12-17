@@ -3,6 +3,38 @@ import { dirname } from "node:path";
 
 import { EventSchema, type EventRecord, type NewEvent } from "../events/schema.ts";
 import { isMissingPath } from "../fs-error.ts";
+import { isRecord } from "../guards.ts";
+
+function storedArguments(name: string, args: unknown): unknown {
+	if (name === "background_start") return {};
+	if (name === "background_send") return isRecord(args) ? { taskId: args.taskId } : {};
+	return args;
+}
+
+function omitBackgroundContent(event: EventRecord): void {
+	if (event.type === "llm.response") {
+		event.payload.toolCalls = event.payload.toolCalls.map((call) => {
+			if (!isRecord(call) || typeof call.name !== "string") return call;
+			const args = storedArguments(call.name, call.arguments);
+			return args === call.arguments ? call : { ...call, arguments: args };
+		});
+	} else if (event.type === "tool.call" || event.type === "approval.requested") {
+		event.payload.args = storedArguments(event.payload.tool, event.payload.args);
+		if (
+			event.type === "approval.requested" &&
+			(event.payload.tool === "background_start" || event.payload.tool === "background_send")
+		) {
+			event.payload.reason = `Tool requires approval: ${event.payload.tool}`;
+		}
+	} else if (
+		event.type === "approval.reviewed" &&
+		(event.payload.tool === "background_start" || event.payload.tool === "background_send")
+	) {
+		event.payload.reason = "Background command review";
+	} else if (event.type === "tool.result" && event.payload.tool === "background_logs" && !event.payload.isError) {
+		event.payload.result = "[Background output omitted]";
+	}
+}
 
 /**
  * 追加后多久把数据刷到磁盘。
@@ -128,6 +160,7 @@ export class EventStore {
 		const operation = this.#pending.then(async () => {
 			await this.load();
 			result = EventSchema.parse({ ...input, seq: this.lastSeq + 1, ts: input.ts ?? this.#now().toISOString() });
+			omitBackgroundContent(result);
 			try {
 				const file = await this.#appendHandle();
 				await file.writeFile(`${JSON.stringify(result)}\n`, "utf8");

@@ -1,4 +1,5 @@
 import type { ReasoningEffort } from "../llm/types.ts";
+import { googleBaseUrl, googleModelId } from "../llm/google-endpoint.ts";
 import type { ModelInputType, ProviderConfig } from "./schema.ts";
 import { resolveSecret } from "./secrets.ts";
 import { isRecord } from "../guards.ts";
@@ -82,7 +83,7 @@ export async function discoverProviderModels(
 	input: DiscoverProviderModelsInput,
 	options: DiscoverProviderModelsOptions = {},
 ): Promise<readonly DiscoveredModel[]> {
-	const endpoint = modelsEndpoint(input.baseUrl);
+	const endpoint = modelsEndpoint(input.api === "google-generative-ai" ? googleBaseUrl(input.baseUrl) : input.baseUrl);
 	const rawKey = input.apiKey.trim();
 	if (rawKey.length === 0) throw new Error("请先填写 API Key");
 	const apiKey = await resolveSecret(rawKey, options);
@@ -90,6 +91,8 @@ export async function discoverProviderModels(
 	if (input.api === "anthropic-messages") {
 		headers.set("x-api-key", apiKey);
 		headers.set("anthropic-version", "2023-06-01");
+	} else if (input.api === "google-generative-ai") {
+		headers.set("x-goog-api-key", apiKey);
 	} else {
 		headers.set("authorization", `Bearer ${apiKey}`);
 	}
@@ -111,7 +114,7 @@ export async function discoverProviderModels(
 		} catch {
 			throw new Error("模型列表响应不是有效 JSON");
 		}
-		const models = extractDiscoveredModels(payload);
+		const models = extractDiscoveredModels(payload, input.api === "google-generative-ai");
 		if (models.length === 0) throw new Error("供应商未返回可用模型");
 		return models;
 	} catch (error) {
@@ -142,7 +145,7 @@ function modelsEndpoint(value: string): string {
 }
 
 /** 兼容 OpenAI `data`、部分供应商的 `models` 字段以及裸数组响应。 */
-function extractDiscoveredModels(payload: unknown): readonly DiscoveredModel[] {
+function extractDiscoveredModels(payload: unknown, google = false): readonly DiscoveredModel[] {
 	const candidates = Array.isArray(payload)
 		? payload
 		: isRecord(payload) && Array.isArray(payload.data)
@@ -153,7 +156,7 @@ function extractDiscoveredModels(payload: unknown): readonly DiscoveredModel[] {
 	const models: DiscoveredModel[] = [];
 	const seen = new Set<string>();
 	for (const candidate of candidates) {
-		const item = normalizeModel(candidate);
+		const item = normalizeModel(candidate, google);
 		if (item === undefined || seen.has(item.id)) continue;
 		seen.add(item.id);
 		models.push(item);
@@ -161,7 +164,7 @@ function extractDiscoveredModels(payload: unknown): readonly DiscoveredModel[] {
 	return models;
 }
 
-function normalizeModel(candidate: unknown): DiscoveredModel | undefined {
+function normalizeModel(candidate: unknown, google = false): DiscoveredModel | undefined {
 	if (typeof candidate === "string") {
 		const id = candidate.trim();
 		return id.length === 0 ? undefined : { id };
@@ -169,12 +172,14 @@ function normalizeModel(candidate: unknown): DiscoveredModel | undefined {
 	if (!isRecord(candidate)) return undefined;
 	const idValue = candidate.id ?? candidate.model ?? candidate.name;
 	if (typeof idValue !== "string") return undefined;
-	const id = idValue.trim();
-	if (id.length === 0) return undefined;
-	const nameValue = candidate.display_name ?? (candidate.name === id ? undefined : candidate.name);
+	const rawId = idValue.trim();
+	if (rawId.length === 0) return undefined;
+	const id = google ? googleModelId(rawId) : rawId;
+	const nameValue =
+		candidate.displayName ?? candidate.display_name ?? (candidate.name === rawId ? undefined : candidate.name);
 	const name = typeof nameValue === "string" ? nameValue.trim() : "";
-	const contextWindow = positiveInt(candidate.context_window ?? candidate.context_length);
-	const maxTokens = positiveInt(candidate.max_output_tokens);
+	const contextWindow = positiveInt(candidate.inputTokenLimit ?? candidate.context_window ?? candidate.context_length);
+	const maxTokens = positiveInt(candidate.outputTokenLimit ?? candidate.max_output_tokens);
 	const input = extractInputs(candidate.modalities);
 	const reasoningEfforts = extractEfforts(candidate);
 	return {

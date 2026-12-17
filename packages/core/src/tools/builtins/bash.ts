@@ -5,6 +5,7 @@ import { StringDecoder } from "node:string_decoder";
 
 import { z } from "zod";
 
+import { assertSandboxCwd, sandboxEnvironment, terminateProcessTree } from "../../harness/system-sandbox.ts";
 import type { ToolContext, ToolDefinition, ToolResult } from "../../harness/types.ts";
 import { asToolArguments } from "../tool-utils.ts";
 
@@ -69,12 +70,14 @@ async function executeCommand(
 	options: BashToolOptions,
 ): Promise<ToolResult> {
 	if (context.signal?.aborted) throw abortError();
+	const roots = context.roots ?? [context.projectRoot];
+	await assertSandboxCwd(context.projectRoot, roots);
 	await access(context.projectRoot, constants.F_OK);
 	const timeoutMs = args.timeout === undefined ? (options.timeoutMs ?? 120_000) : (args.timeout as number) * 1000;
 	const shellArgs = createShellArguments(shellPath, args.command as string, platform);
 	const child = spawn(shellPath, shellArgs, {
 		cwd: context.projectRoot,
-		env: options.env ?? process.env,
+		env: sandboxEnvironment(options.env, { roots, cwd: context.projectRoot }),
 		stdio: ["ignore", "pipe", "pipe"],
 		windowsHide: true,
 		detached: platform !== "win32",
@@ -86,10 +89,10 @@ async function executeCommand(
 	let timedOut = false;
 	let outputError: unknown;
 	let pendingWrite: Promise<void> = Promise.resolve();
-	const abort = () => terminate(child, platform);
+	const abort = () => terminateProcessTree(child, platform);
 	const timeout = setTimeout(() => {
 		timedOut = true;
-		terminate(child, platform);
+		terminateProcessTree(child, platform);
 	}, timeoutMs);
 	context.signal?.addEventListener("abort", abort, { once: true });
 
@@ -110,7 +113,7 @@ async function executeCommand(
 			.then(() => context.writeOutput!(decoded))
 			.catch((error: unknown) => {
 				outputError = error;
-				terminate(child, platform);
+				terminateProcessTree(child, platform);
 			})
 			.finally(() => {
 				child.stdout.resume();
@@ -139,7 +142,7 @@ async function executeCommand(
 	}
 }
 
-function createShellArguments(shellPath: string, command: string, platform: NodeJS.Platform): string[] {
+export function createShellArguments(shellPath: string, command: string, platform: NodeJS.Platform): string[] {
 	if (platform === "win32" && isPowerShell(shellPath)) {
 		// Windows PowerShell 5.1 把管道输出按控制台 OEM 代码页编码（中文机器常为 936），
 		// Node 侧按 UTF-8 解码会得到乱码。执行前把控制台输出编码切到 UTF-8；命令文本
@@ -184,22 +187,6 @@ function waitForChild(child: ReturnType<typeof spawn>): Promise<number> {
 		child.once("error", reject);
 		child.once("close", (code) => resolve(code ?? 1));
 	});
-}
-
-function terminate(child: ReturnType<typeof spawn>, platform: NodeJS.Platform): void {
-	if (!child.pid) return;
-	if (platform === "win32") {
-		// child.kill 只结束 shell 本身；npm test 之类孙进程仍持有管道继续跑，
-		// close 要等它们全部退出，超时形同虚设。taskkill /T 结束整棵树。
-		const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-		killer.once("error", () => child.kill());
-		return;
-	}
-	try {
-		process.kill(-child.pid, "SIGTERM");
-	} catch {
-		child.kill();
-	}
 }
 
 function abortError(): Error {

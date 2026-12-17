@@ -98,6 +98,8 @@ export const EventSchema = z.discriminatedUnion("type", [
 			/** 模型推理链全文；供应商未回传或缺省时界面不渲染推理块。 */
 			reasoning: z.string().optional(),
 			toolCalls: z.array(z.unknown()),
+			// 随响应原子确认，失败或中止的请求不消耗任务通知。
+			consumedTaskIds: z.array(z.string()).optional(),
 			usage: z.object({
 				inputTokens: z.number(),
 				outputTokens: z.number(),
@@ -121,6 +123,7 @@ export const EventSchema = z.discriminatedUnion("type", [
 			elapsedMs: z.number().nonnegative().optional(),
 			spillPath: z.string().optional(),
 			truncated: z.boolean().optional(),
+			images: z.array(UserInputImageSchema).optional(),
 		}),
 	}),
 	EventBaseSchema.extend({
@@ -217,7 +220,7 @@ export const EventSchema = z.discriminatedUnion("type", [
 	}),
 	EventBaseSchema.extend({
 		type: z.literal("rollback.done"),
-		payload: z.object({ scope: z.enum(["step", "task"]), files: z.array(z.string()) }),
+		payload: z.object({ scope: z.enum(["step", "task", "checkpoint"]), files: z.array(z.string()) }),
 	}),
 	EventBaseSchema.extend({
 		type: z.literal("breakpoint.paused"),
@@ -253,7 +256,13 @@ export const EventSchema = z.discriminatedUnion("type", [
 	}),
 	EventBaseSchema.extend({
 		type: z.literal("subagent.started"),
-		payload: z.object({ toolCallId: z.string(), task: z.string() }),
+		payload: z.object({
+			toolCallId: z.string(),
+			task: z.string(),
+			taskId: z.string().uuid().optional(),
+			role: z.string().optional(),
+			teamId: z.string().uuid().optional(),
+		}),
 	}),
 	EventBaseSchema.extend({
 		type: z.literal("subagent.finished"),
@@ -265,6 +274,44 @@ export const EventSchema = z.discriminatedUnion("type", [
 			ok: z.boolean(),
 			paused: z.boolean(),
 			preview: z.string(),
+			taskId: z.string().uuid().optional(),
+			role: z.string().optional(),
+			teamId: z.string().uuid().optional(),
+			status: z.enum(["exited", "stopped", "error"]).optional(),
+		}),
+	}),
+	EventBaseSchema.extend({
+		type: z.literal("team.created"),
+		payload: z.object({ teamId: z.string().uuid(), name: z.string(), roles: z.array(z.string()) }),
+	}),
+	EventBaseSchema.extend({
+		type: z.literal("team.assigned"),
+		payload: z.object({ teamId: z.string().uuid(), taskId: z.string().uuid(), role: z.string(), brief: z.string() }),
+	}),
+	EventBaseSchema.extend({
+		type: z.literal("team.message"),
+		payload: z.object({
+			teamId: z.string().uuid(),
+			messageId: z.string().uuid(),
+			from: z.string(),
+			to: z.string(),
+			text: z.string(),
+		}),
+	}),
+	EventBaseSchema.extend({
+		type: z.literal("team.finished"),
+		payload: z.object({ teamId: z.string().uuid(), ok: z.boolean(), summary: z.string() }),
+	}),
+	EventBaseSchema.extend({
+		type: z.literal("background-task.started"),
+		payload: z.object({ taskId: z.string().uuid() }),
+	}),
+	EventBaseSchema.extend({
+		type: z.literal("background-task.finished"),
+		payload: z.object({
+			taskId: z.string().uuid(),
+			status: z.enum(["exited", "stopped", "timeout"]),
+			exitCode: z.number().int(),
 		}),
 	}),
 	EventBaseSchema.extend({
@@ -318,6 +365,12 @@ export const EVENT_TYPES = [
 	"compaction.done",
 	"subagent.started",
 	"subagent.finished",
+	"team.created",
+	"team.assigned",
+	"team.message",
+	"team.finished",
+	"background-task.started",
+	"background-task.finished",
 	"limit.blocked",
 	"error",
 ] as const;

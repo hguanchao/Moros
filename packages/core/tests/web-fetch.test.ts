@@ -5,7 +5,9 @@ import {
 	assertPublicDestination,
 	bodyToText,
 	createWebFetchTool,
+	createWebSearchTool,
 	isPrivateAddress,
+	parseWebSearchResults,
 } from "../src/tools/builtins/web-fetch.ts";
 
 const context = (): ToolContext => ({
@@ -155,19 +157,168 @@ describe("createWebFetchTool", () => {
 			"Fetch failed for https://8.8.8.8/news: fetch failed: connect ECONNREFUSED 8.8.8.8:443",
 		);
 	});
+});
 
-	it("manual/system 模式的代理不能被自定义 fetch 覆盖", async () => {
-		// 自定义 fetch 与代理互斥（与 HttpTransport 同一约束），避免测试里代理静默失效。
-		const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 })) as unknown as typeof fetch;
-		for (const options of [
-			{ proxyMode: "manual" as const, httpProxy: "http://127.0.0.1:7890" },
-			{ proxyMode: "system" as const, env: { HTTPS_PROXY: "http://127.0.0.1:7890" } },
-		]) {
-			const tool = createWebFetchTool({ ...options, fetch: fetchImpl });
-			await expect(tool.execute({ url: PUBLIC_URL }, context())).rejects.toThrow(
-				"Custom fetch implementations cannot be combined with a proxy",
-			);
-		}
+it.each([
+	{ proxyMode: "manual" as const, httpProxy: "http://127.0.0.1:7890" },
+	{ proxyMode: "system" as const, env: { HTTPS_PROXY: "http://127.0.0.1:7890" } },
+])("WebFetch 和 WebSearch 的 $proxyMode 代理不能被自定义 fetch 覆盖", async (options) => {
+	const fetch = vi.fn(async () => new Response("ok"));
+	const error = "Custom fetch implementations cannot be combined with a proxy";
+	const browse = createWebFetchTool({ ...options, fetch });
+	const search = createWebSearchTool({ ...options, fetch });
+	await expect(browse.execute({ url: "https://8.8.8.8/news" }, context())).rejects.toThrow(error);
+	await expect(search.execute({ query: "Moros" }, context())).rejects.toThrow(error);
+	expect(fetch).not.toHaveBeenCalled();
+});
+
+function searchResult(url: string, title: string, snippet: string): string {
+	return `<div class="result">
+		<a class="result__a" href="${url}">${title}</a>
+		<a class="result__snippet">${snippet}</a>
+	</div>`;
+}
+
+describe("parseWebSearchResults", () => {
+	it("unwraps URLs, parses result text, and only matches exact domains or subdomains", () => {
+		const guide = "https://docs.example.com/guide";
+		const html = [
+			searchResult(`/l/?uddg=${encodeURIComponent(guide)}`, "Guide <b>title</b>", "Useful &amp; safe summary"),
+			searchResult("https://example.com/home", "Home", "Root domain"),
+			searchResult("https://notexample.com/page", "No label boundary", "Excluded"),
+			searchResult("https://example.com.other.example/page", "Wrong suffix", "Excluded"),
+		].join("");
+		expect(parseWebSearchResults(html, ["EXAMPLE.COM"])).toEqual([
+			{ title: "Guide title", snippet: "Useful & safe summary", url: guide },
+			{ title: "Home", snippet: "Root domain", url: "https://example.com/home" },
+		]);
+	});
+
+	it("ignores private result URLs", () => {
+		const url = "https://example.com/guide";
+		const html = searchResult("http://127.0.0.1/private", "Private", "Excluded") + searchResult(url, "Guide", "Public");
+		expect(parseWebSearchResults(html)).toEqual([{ title: "Guide", snippet: "Public", url }]);
+	});
+});
+
+describe("createWebSearchTool", () => {
+	const direct = { proxyMode: "direct" as const, lookupHost: async () => [{ address: "8.8.8.8" }] };
+	const htmlResponse = (html: string) => new Response(html, { headers: { "content-type": "text/html" } });
+	const toolWithHtml = (html: string) => createWebSearchTool({ ...direct, fetch: async () => htmlResponse(html) });
+	const fetchUntilAborted: typeof fetch = async (_url, init) => {
+		const signal = init?.signal;
+		if (!signal) throw new Error("Missing request signal");
+		signal.throwIfAborted();
+		return await new Promise<Response>((_resolve, reject) => {
+			signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+		});
+	};
+
+	it("normalizes the query and passes domain and freshness filters to DuckDuckGo", async () => {
+		const fetchImpl = vi.fn(async (url: URL | RequestInfo) => {
+			const requestUrl = new URL(String(url));
+			expect(requestUrl.searchParams.get("q")).toBe("Moros (site:example.com)");
+			expect(requestUrl.searchParams.get("df")).toBe("w");
+			return htmlResponse(searchResult("https://example.com/guide", "Guide", "Summary"));
+		});
+		const tool = createWebSearchTool({ ...direct, fetch: fetchImpl });
+		const result = await tool.execute({ query: "  Moros  ", domains: ["example.com"], timeRange: "week" }, context());
+		expect(result.content).toContain("untrusted data");
+		expect(result.content).toContain("1. Guide\n   https://example.com/guide\n   Summary");
+	});
+
+	it("rejects invalid maxResults before making a request", async () => {
+		const fetchImpl = vi.fn(async () => htmlResponse('<div class="no-results">none</div>'));
+		const tool = createWebSearchTool({ ...direct, fetch: fetchImpl });
+		await expect(tool.execute({ query: "Moros", maxResults: 0 }, context())).rejects.toThrow("maxResults");
 		expect(fetchImpl).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		[undefined, 5],
+		[2, 2],
+		[6, 6],
+	])("returns results up to maxResults=%s (expected %i)", async (maxResults, expected) => {
+		const urls = Array.from({ length: 7 }, (_, index) => `https://example.com/${index}`);
+		const tool = toolWithHtml(urls.map((url) => searchResult(url, "Guide", "Summary")).join(""));
+		const args = maxResults === undefined ? { query: "Moros" } : { query: "Moros", maxResults };
+		const { content } = await tool.execute(args, context());
+		const resultUrls = content
+			.split("\n\n")
+			.slice(1)
+			.map((entry) => entry.split("\n")[1]?.trim());
+		expect(resultUrls).toEqual(urls.slice(0, expected));
+	});
+
+	it("truncates titles and snippets at UTF-8 boundaries without cutting any URL", async () => {
+		const url = `https://example.com/guide?value=${"x".repeat(1800)}&encoded=%E4%B8%AD#section`;
+		const html =
+			searchResult(`/l/?uddg=${encodeURIComponent(url)}`, "中".repeat(150), "文".repeat(250)) +
+			searchResult("https://example.com/next", "Next", "Summary");
+		const { content } = await toolWithHtml(html).execute({ query: "Moros" }, context());
+		// 256 和 512 字节的截断点均落在三字节字符中间。
+		expect(content.split("\n\n").slice(1)).toEqual([
+			`1. ${"中".repeat(85)}\n   ${url}\n   ${"文".repeat(170)}`,
+			"2. Next\n   https://example.com/next\n   Summary",
+		]);
+	});
+
+	it("returns no results for a recognized empty results page", async () => {
+		const tool = toolWithHtml('<div class="no-results">none</div>');
+		const { content } = await tool.execute({ query: "Moros" }, context());
+		expect(content.split("\n\n")[1]).toBe("No search results found.");
+	});
+
+	it.each([
+		[
+			"a challenge with an empty marker",
+			'<form id="challenge-form"></form><div class="no-results">none</div>',
+			"verification challenge",
+		],
+		["an unknown page", "<html>consent page</html>", "Unrecognized DuckDuckGo search results page"],
+	])("reports %s as an error, not as empty results", async (_page, html, message) => {
+		await expect(toolWithHtml(html).execute({ query: "Moros" }, context())).rejects.toThrow(message);
+	});
+
+	it.each([
+		["text/plain", 200, "Unexpected search response content type"],
+		["text/html", 403, "HTTP 403"],
+	])("rejects a %s response with status %i when search cannot use it", async (type, status, message) => {
+		const tool = createWebSearchTool({
+			...direct,
+			fetch: async () => new Response("denied", { status, headers: { "content-type": type } }),
+		});
+		await expect(tool.execute({ query: "Moros" }, context())).rejects.toThrow(message);
+	});
+
+	it.each(["before", "during"])("propagates cancellation %s the search request", async (when) => {
+		const controller = new AbortController();
+		const reason = new DOMException("Search cancelled", "AbortError");
+		const fetchImpl = vi.fn(fetchUntilAborted);
+		const tool = createWebSearchTool({ ...direct, fetch: fetchImpl });
+		if (when === "before") controller.abort(reason);
+		const result = tool.execute({ query: "Moros" }, { ...context(), signal: controller.signal });
+		const aborted = expect(result).rejects.toBe(reason);
+		if (when === "during") {
+			await vi.waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+			controller.abort(reason);
+		}
+		await aborted;
+	});
+
+	it("times out a pending search even with a caller signal", async () => {
+		const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+		const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementationOnce(() => nativeTimeout(1));
+		try {
+			const tool = createWebSearchTool({ ...direct, fetch: fetchUntilAborted });
+			const { signal } = new AbortController();
+			await expect(tool.execute({ query: "Moros" }, { ...context(), signal })).rejects.toMatchObject({
+				name: "TimeoutError",
+			});
+			expect(timeout).toHaveBeenCalledWith(20_000);
+			expect(signal.aborted).toBe(false);
+		} finally {
+			timeout.mockRestore();
+		}
 	});
 });

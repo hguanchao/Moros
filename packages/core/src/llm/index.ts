@@ -1,5 +1,6 @@
 export * from "./adapter/anthropic-messages.ts";
 export * from "./adapter/chat-completions.ts";
+export * from "./adapter/google-generative-ai.ts";
 export * from "./client.ts";
 export * from "./http.ts";
 export * from "./image-limits.ts";

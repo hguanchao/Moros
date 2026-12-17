@@ -47,6 +47,45 @@ describe("discoverProviderModels", () => {
 		expect(models).toEqual([{ id: "claude-sonnet-4", name: "Claude Sonnet 4" }]);
 	});
 
+	it("Google Gemini 使用 x-goog-api-key 并解析 /v1beta/models 列表", async () => {
+		let requestUrl = "";
+		const models = await discoverProviderModels(
+			{
+				api: "google-generative-ai",
+				baseUrl: "https://generativelanguage.googleapis.com",
+				apiKey: "gemini-secret",
+			},
+			{
+				fetch: async (input, init) => {
+					requestUrl = input.toString();
+					const headers = new Headers(init?.headers);
+					expect(headers.get("x-goog-api-key")).toBe("gemini-secret");
+					expect(headers.get("authorization")).toBeNull();
+					return jsonResponse({
+						models: [
+							{
+								name: "models/gemini-2.5-flash",
+								displayName: "Gemini 2.5 Flash",
+								inputTokenLimit: 1_048_576,
+								outputTokenLimit: 65_536,
+							},
+						],
+					});
+				},
+			},
+		);
+
+		expect(requestUrl).toBe("https://generativelanguage.googleapis.com/v1beta/models");
+		expect(models).toEqual([
+			{
+				id: "models/gemini-2.5-flash",
+				name: "Gemini 2.5 Flash",
+				contextWindow: 1_048_576,
+				maxTokens: 65_536,
+			},
+		]);
+	});
+
 	it("兼容 models 字段与裸数组响应", async () => {
 		const fromModels = await discoverProviderModels(
 			{ api: "responses", baseUrl: "https://api.example.com/v1", apiKey: "sk-test" },

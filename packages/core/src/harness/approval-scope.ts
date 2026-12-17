@@ -13,7 +13,7 @@ import { splitCommandSegments, tokenizeCommandSegment } from "./command-text.ts"
 
 /** shell 类工具名；它们的参数里有可比较的命令文本。 */
 export function isShellTool(tool: string): boolean {
-	return tool === "bash" || tool === "powershell";
+	return tool === "bash" || tool === "powershell" || tool === "background_start";
 }
 
 export interface ApprovalScope {
@@ -30,8 +30,11 @@ export interface ApprovalScope {
  * @returns 缓存键与展示短词；命令缺失或为空时退化为工具名。
  */
 export function approvalScope(tool: string, args: unknown): ApprovalScope {
-	if (!isShellTool(tool)) return { key: tool, label: tool };
 	const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
+	if ((tool === "background_send" || tool === "background_stop") && typeof record.taskId === "string") {
+		return { key: JSON.stringify([tool, record.taskId, record.input]), label: `${tool} · ${record.taskId}` };
+	}
+	if (!isShellTool(tool)) return { key: tool, label: tool };
 	const command = record["command"];
 	const prefix = typeof command === "string" ? commandPrefix(command) : "";
 	const label = truncate(prefix, 48);

@@ -23,6 +23,8 @@ export interface ToolOutcome {
 	readonly content: string;
 	readonly isError?: boolean;
 	readonly paused?: boolean;
+	/** 工具图片已由管线落盘，这里只带元数据。 */
+	readonly images?: readonly UserInputImage[];
 }
 
 export interface ToolExecutor {
@@ -122,6 +124,8 @@ export class AgentLoop {
 	#stepsSinceTodo = 0;
 	/** 当前 todo 提醒（系统提示）：不进 #messages，避免伪装成用户消息；重复触发只覆盖旧提醒。 */
 	#todoReminder = "";
+	readonly #taskNotices = new Map<string, string>();
+	#noticeSeq = 0;
 
 	constructor(options: LoopOptions) {
 		this.#options = options;
@@ -288,7 +292,11 @@ export class AgentLoop {
 			}
 			if (this.#inputInbox.length > 0) continue;
 			await this.#maybeInjectTodoReminder();
-			const system = [this.#options.systemMessage, this.#todoReminder]
+			const noticeBatch = await this.#pendingTaskNotices();
+			const noticeSystem = noticeBatch
+				.map(([id, text]) => `<system-reminder data-id="${id}">\n${text}\n</system-reminder>`)
+				.join("\n");
+			const system = [this.#options.systemMessage, noticeSystem, this.#todoReminder]
 				.filter((text) => text !== undefined && text.length > 0)
 				.join("\n\n");
 			const inputMessages =
@@ -369,7 +377,7 @@ export class AgentLoop {
 			this.#requestInFlight = false;
 			this.#turns += 1;
 			this.#runTurns += 1;
-			await this.#recordResponse(response, corr);
+			await this.#recordResponse(response, corr, response.stopReason === "error" ? [] : noticeBatch.map(([id]) => id));
 			// 请求已经完整落盘，之后的中止（如工具执行中）不应再补一份部分响应。
 			streamed = undefined;
 			this.#stepsSinceTodo += 1;
@@ -448,68 +456,153 @@ export class AgentLoop {
 		if (this.#pendingCalls.length === 0) return;
 		const pending = this.#pendingCalls;
 		this.#pendingCalls = [];
-		for (const call of pending) {
-			const event = await this.#options.events.append({
-				type: "tool.result",
-				corr: call.corr,
-				payload: {
-					tool: call.invocation.name,
-					result: reason,
-					isError: true,
-					elapsedMs: 0,
-					toolCallId: call.invocation.id,
-				},
-			});
-			this.#messages.push({ role: "tool", toolCallId: call.invocation.id, content: reason, isError: true });
-			this.#messageSeqs.push(event.seq);
+		for (const { corr, invocation } of pending) {
+			await this.#recordToolResult(corr, invocation, { content: reason, isError: true });
 		}
 	}
 
-	async #executePendingTools(): Promise<{ paused: boolean }> {
-		const next = this.#pendingCalls[0];
-		if (!next) return { paused: false };
-		await this.#checkpoint();
-		if (this.#abort.signal.aborted) return { paused: true };
-
-		let outcome: ToolOutcome;
-		try {
-			outcome = await this.#options.tools.execute(next.invocation, {
-				corr: next.corr,
-				signal: this.#abort.signal,
+	async #recordToolResult(corr: string, invocation: ToolInvocation, outcome: ToolOutcome, seq?: number): Promise<void> {
+		// Harness 通常已落盘，只有取消或执行器未写入结果时才补齐配对事件。
+		if (seq === undefined) {
+			const event = await this.#options.events.append({
+				type: "tool.result",
+				corr,
+				payload: {
+					tool: invocation.name,
+					result: outcome.content,
+					isError: outcome.isError ?? false,
+					elapsedMs: 0,
+					toolCallId: invocation.id,
+				},
 			});
-		} catch (error) {
-			outcome = { content: error instanceof Error ? error.message : "Tool execution failed", isError: true };
+			seq = event.seq;
 		}
-		this.#pendingCalls.shift();
-		this.#messages.push({
+		const toolMessage: CanonicalMessage = {
 			role: "tool",
-			toolCallId: next.invocation.id,
+			toolCallId: invocation.id,
 			content: outcome.content,
 			...(outcome.isError ? { isError: true } : {}),
-		});
-		this.#messageSeqs.push(this.#options.events.lastSeq);
-		this.#consecutiveFailures = outcome.isError ? this.#consecutiveFailures + 1 : 0;
-		// 成功写入 todo 后重置停滞计数并记下未完成条目；失败调用不改变 todo 状态。
-		if (!outcome.isError && next.invocation.name === "todo") {
-			this.#openTodos = parseOpenTodos(next.invocation.arguments);
-			this.#stepsSinceTodo = 0;
-			this.#todoReminder = "";
+		};
+		const appendImages = async (): Promise<void> => {
+			if (!outcome.images?.length) return;
+			this.#messages.push(
+				await createUserMessage(
+					`Tool ${invocation.name} returned ${outcome.images.length} image(s).`,
+					outcome.images,
+					this.#options.loadImage,
+				),
+			);
+			this.#messageSeqs.push(seq);
+		};
+		for (let index = this.#messages.length - 1; index >= 0; index -= 1) {
+			const assistant = this.#messages[index];
+			if (assistant?.role !== "assistant" || !assistant.toolCalls?.some((call) => call.id === invocation.id)) continue;
+			const callOrder = new Map(assistant.toolCalls.map((call, order) => [call.id, order]));
+			const order = callOrder.get(invocation.id)!;
+			let insertAt = index + 1;
+			while (insertAt < this.#messages.length) {
+				const next = this.#messages[insertAt];
+				if (next?.role !== "tool" || (callOrder.get(next.toolCallId) ?? Number.MAX_SAFE_INTEGER) > order) break;
+				insertAt += 1;
+			}
+			this.#messages.splice(insertAt, 0, toolMessage);
+			this.#messageSeqs.splice(insertAt, 0, seq);
+			await appendImages();
+			return;
 		}
+		this.#messages.push(toolMessage);
+		this.#messageSeqs.push(seq);
+		await appendImages();
+	}
 
-		const maxFailures = this.#options.maxConsecutiveFailures ?? 5;
-		if (outcome.paused) return { paused: true };
-		if (this.#consecutiveFailures >= maxFailures) {
-			await this.#options.events.append({
-				type: "breakpoint.paused",
-				corr: next.corr,
-				payload: { reason: "circuit-break" },
+	async #executePendingTools(): Promise<{ paused: boolean }> {
+		const { tools, events, maxConsecutiveFailures = 5 } = this.#options;
+		const { signal } = this.#abort;
+		const response = this.#messages.at(-1);
+		// 只对完整的只读响应并行，混合调用的只读尾段和中途恢复的调用仍串行。
+		const parallel =
+			response?.role === "assistant" &&
+			response.toolCalls?.length === this.#pendingCalls.length &&
+			response.toolCalls.every(({ name }) => name === "read" || name === "glob" || name === "grep");
+		const width = parallel ? 4 : 1;
+
+		while (this.#pendingCalls.length > 0) {
+			await this.#checkpoint();
+			if (signal.aborted) return { paused: true };
+			const batch = this.#pendingCalls.splice(0, width);
+			const seqs = new Map<string, number>();
+			const unsubscribe = events.subscribe((event) => {
+				if (event.type === "tool.result" && event.corr === batch[0]!.corr) {
+					seqs.set(event.payload.toolCallId, event.seq);
+				}
 			});
-			return { paused: true };
+			const outcomes = await Promise.all(
+				batch.map(async ({ invocation, corr }): Promise<ToolOutcome> => {
+					if (signal.aborted) return { content: "Tool call was cancelled.", isError: true };
+					try {
+						return await tools.execute(invocation, { corr, signal });
+					} catch (error) {
+						return { content: error instanceof Error ? error.message : "Tool execution failed", isError: true };
+					}
+				}),
+			).finally(unsubscribe);
+
+			let circuitBreak = false;
+			for (const [index, { invocation, corr }] of batch.entries()) {
+				const outcome = outcomes[index]!;
+				await this.#recordToolResult(corr, invocation, outcome, seqs.get(invocation.id));
+				this.#consecutiveFailures = outcome.isError ? this.#consecutiveFailures + 1 : 0;
+				circuitBreak ||= this.#consecutiveFailures >= maxConsecutiveFailures;
+				if (!outcome.isError && invocation.name === "todo") {
+					this.#openTodos = parseOpenTodos(invocation.arguments);
+					this.#stepsSinceTodo = 0;
+					this.#todoReminder = "";
+				}
+			}
+			if (signal.aborted || outcomes.some((outcome) => outcome.paused)) return { paused: true };
+			if (circuitBreak) {
+				await events.append({
+					type: "breakpoint.paused",
+					corr: batch[0]!.corr,
+					payload: { reason: "circuit-break" },
+				});
+				return { paused: true };
+			}
 		}
 		return { paused: false };
 	}
 
-	async #recordResponse(response: ModelResponse, corr: string): Promise<void> {
+	async #pendingTaskNotices(): Promise<[string, string][]> {
+		const events = await this.#options.events.snapshot();
+		for (; this.#noticeSeq < events.length; this.#noticeSeq += 1) {
+			const event = events[this.#noticeSeq]!;
+			if (event.type === "background-task.finished") {
+				const { taskId, status, exitCode } = event.payload;
+				this.#taskNotices.set(taskId, `Background task ${taskId}: ${status} (exit ${exitCode}).`);
+			} else if (event.type === "subagent.finished" && event.payload.taskId) {
+				const { taskId, status, preview, role } = event.payload;
+				const label = role ? `Subagent ${role}` : "Subagent";
+				this.#taskNotices.set(
+					taskId,
+					`${label} ${taskId}: ${status ?? (event.payload.ok ? "exited" : "error")}.\n${preview.slice(0, 200)}`,
+				);
+			} else if (event.type === "team.message") {
+				const { messageId, from, to, text } = event.payload;
+				this.#taskNotices.set(messageId, `Team message ${from} → ${to}: ${text.slice(0, 200)}`);
+			} else if (event.type === "team.finished") {
+				const noticeId = `team-${event.seq}`;
+				this.#taskNotices.set(
+					noticeId,
+					`Team finished: ${event.payload.ok ? "ok" : "stopped"}. ${event.payload.summary.slice(0, 200)}`,
+				);
+			} else if (event.type === "llm.response" && event.payload.consumedTaskIds) {
+				for (const id of event.payload.consumedTaskIds) this.#taskNotices.delete(id);
+			}
+		}
+		return [...this.#taskNotices];
+	}
+
+	async #recordResponse(response: ModelResponse, corr: string, consumedTaskIds: string[]): Promise<void> {
 		const responseEvent = await this.#options.events.append({
 			type: "llm.response",
 			corr,
@@ -518,6 +611,7 @@ export class AgentLoop {
 				// 推理链随响应落盘供对话流回放；不进入 #messages，回传 API 时不含推理内容
 				...(response.reasoning === undefined ? {} : { reasoning: response.reasoning }),
 				toolCalls: response.toolCalls,
+				...(consumedTaskIds.length > 0 ? { consumedTaskIds } : {}),
 				usage: response.usage ?? { inputTokens: 0, outputTokens: 0 },
 				stopReason: response.stopReason,
 			},

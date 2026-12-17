@@ -2,12 +2,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { ContextCompactor } from "@moros/core/compaction/compactor.ts";
+import { ContextCompactor } from "@moros/core/compaction/compactor.ts";
 import type { LlmClient } from "@moros/core/llm/client.ts";
 import type { CanonicalMessage, ModelRequest, ModelResponse } from "@moros/core/llm/types.ts";
-import { AgentLoop } from "@moros/core/loop/agent-loop.ts";
+import { AgentLoop, type ToolExecutor } from "@moros/core/loop/agent-loop.ts";
+import { replayMessages } from "@moros/core/loop/message-replay.ts";
 import { EventStore } from "@moros/core/session/event-store.ts";
 
 const roots: string[] = [];
@@ -54,6 +55,220 @@ class FakeLlm {
 function asLlm(llm: FakeLlm): LlmClient {
 	return llm as unknown as LlmClient;
 }
+
+describe("AgentLoop 后台通知", () => {
+	it("请求失败不确认；请求期间新到的结束事件留给下一次，重开后不重复", async () => {
+		const events = await makeEvents();
+		const first = "cf478a86-afd2-4bb4-8d7e-f5709d3050e8";
+		const second = "b802a957-215c-4a62-ba7a-d6e610a31367";
+		const finish = (taskId: string) =>
+			events.append({ type: "background-task.finished", payload: { taskId, status: "exited", exitCode: 3 } });
+		const done: ModelResponse = { text: "ok", toolCalls: [], usage: USAGE, stopReason: "end_turn" };
+		const model = new FakeLlm([done, done, done]);
+		const run = () =>
+			new AgentLoop({
+				llm: asLlm(model),
+				request: REQUEST,
+				events,
+				tools: { execute: vi.fn() },
+				contextWindow: 10000,
+				maxTurns: 3,
+			}).run("check");
+		await finish(first);
+		const complete = vi.spyOn(model, "complete").mockRejectedValueOnce(new Error("offline"));
+		expect((await run()).error).toBe("offline");
+		complete.mockImplementationOnce(async () => {
+			await finish(second);
+			return done;
+		});
+		await run();
+		await run();
+		await run();
+		const prompts = complete.mock.calls.map(([request]) =>
+			request.messages
+				.filter((m) => m.role === "system")
+				.map((m) => m.content)
+				.join(""),
+		);
+		expect(prompts[0]).toContain(first);
+		expect(prompts[1]).toBe(prompts[0]);
+		expect(prompts[1]).not.toContain(second);
+		expect(prompts[2]).toContain(second);
+		expect(prompts[2]).not.toContain(first);
+		expect(prompts[3]).toBe("");
+		const records = await events.read();
+		expect(records.filter((e) => e.type === "user.input")).toHaveLength(4);
+		expect(records.filter((e) => e.type === "llm.response").map((e) => e.payload.consumedTaskIds)).toEqual([
+			[first],
+			[second],
+			undefined,
+		]);
+	});
+});
+
+describe("AgentLoop 工具调度", () => {
+	function batch(events: EventStore, names: string[], execute: ToolExecutor["execute"], compactor?: ContextCompactor) {
+		const toolCalls = names.map((name, index) => ({ id: `call-${index}`, name, arguments: {} }));
+		const llm = new FakeLlm([
+			{ text: "", toolCalls, usage: USAGE, stopReason: "tool_use" },
+			{ text: "done", toolCalls: [], usage: USAGE, stopReason: "end_turn" },
+		]);
+		const loop = new AgentLoop({
+			llm: asLlm(llm),
+			request: REQUEST,
+			tools: { execute },
+			events,
+			...(compactor ? { compactor } : {}),
+			contextWindow: 10_000,
+			maxTurns: 3,
+			maxConsecutiveFailures: 2,
+		});
+		return { loop, llm };
+	}
+
+	it("只读调用并行执行，按调用顺序发送和重放，压缩覆盖最后完成的结果", async () => {
+		const events = await makeEvents();
+		const compactor = new ContextCompactor(
+			{ compactAt: 0, keepRecent: 0, summaryTimeoutSec: 0 },
+			{ summarize: async () => "summary" },
+			events,
+		);
+		const compact = vi.spyOn(compactor, "compact");
+		const names = ["read", "glob", "grep"];
+		const { loop, llm } = batch(
+			events,
+			names,
+			async ({ id, name }, { corr }) => {
+				if (name === "read") await Promise.resolve();
+				await events.append({
+					type: "tool.result",
+					corr,
+					payload: { tool: name, result: name, isError: name === "read", elapsedMs: 1, toolCallId: id },
+				});
+				return { content: name, isError: name === "read" };
+			},
+			compactor,
+		);
+		const result = await loop.run("start");
+		const records = await events.read();
+		const results = records.filter((event) => event.type === "tool.result");
+		expect(results.map((event) => event.payload.tool)).toEqual(["glob", "grep", "read"]);
+		expect(llm.calls[1]!.messages.slice(2).map((message) => message.content)).toEqual(names);
+		const replayed = await replayMessages(records);
+		expect(replayed.messages).toEqual(result.messages);
+		expect(replayed.consecutiveFailures).toBe(0);
+		const seqs = [results[2]!.seq, results[0]!.seq, results[1]!.seq];
+		expect(compact.mock.calls[1]![3]!.slice(2, 5)).toEqual(seqs);
+		expect(replayed.seqs.slice(2, 5)).toEqual(seqs);
+		const folded = await compactor.compact(replayed.messages, 100, undefined, replayed.seqs, { force: true });
+		expect(folded.toSeq).toBe(results[2]!.seq);
+		expect((await replayMessages(await events.read())).messages).toEqual(folded.messages);
+	});
+
+	it("恢复部分完成的并行响应后，按模型调用顺序结算工具结果", async () => {
+		const events = await makeEvents();
+		await events.append({ type: "user.input", payload: { text: "original" } });
+		await events.append({
+			type: "llm.response",
+			corr: "recovered-run",
+			payload: {
+				text: "",
+				toolCalls: [
+					{ id: "call-0", name: "read", arguments: {} },
+					{ id: "call-1", name: "grep", arguments: {} },
+				],
+				usage: USAGE,
+				stopReason: "tool_use",
+			},
+		});
+		await events.append({
+			type: "tool.result",
+			corr: "recovered-run",
+			payload: { tool: "grep", result: "second result", isError: false, elapsedMs: 1, toolCallId: "call-1" },
+		});
+		const llm = new FakeLlm([{ text: "done", toolCalls: [], usage: USAGE, stopReason: "end_turn" }]);
+		const loop = new AgentLoop({
+			llm: asLlm(llm),
+			request: REQUEST,
+			tools: { execute: async () => ({ content: "unexpected execution" }) },
+			events,
+			contextWindow: 10_000,
+			maxTurns: 3,
+		});
+
+		const result = await loop.run("resume");
+
+		expect(llm.calls[0]!.messages.map((message) => message.role)).toEqual([
+			"user",
+			"assistant",
+			"tool",
+			"tool",
+			"user",
+		]);
+		expect(llm.calls[0]!.messages.slice(2, 4)).toMatchObject([
+			{ role: "tool", toolCallId: "call-0", content: "Tool call was cancelled before execution.", isError: true },
+			{ role: "tool", toolCallId: "call-1", content: "second result" },
+		]);
+		expect((await replayMessages(await events.read())).messages).toEqual(result.messages);
+	});
+
+	it.each(["write", "edit", "bash", "mcp__demo__read", "todo", "ask_user", "unknown"])(
+		"混入 %s 时整组串行，包括末尾连续的只读调用",
+		async (tool) => {
+			const names = ["read", "glob", tool, "read", "grep"];
+			const trace: string[] = [];
+			const { loop } = batch(await makeEvents(), names, async ({ name }) => {
+				trace.push(name);
+				await Promise.resolve();
+				trace.push("done");
+				return { content: name };
+			});
+			await loop.run("start");
+			expect(trace).toEqual(names.flatMap((name) => [name, "done"]));
+		},
+	);
+
+	it("并行时单个异常不丢失其他结果，连续失败只触发一次熔断", async () => {
+		const events = await makeEvents();
+		const { loop, llm } = batch(events, ["read", "grep", "glob"], async ({ name }) => {
+			if (name !== "glob") throw new Error(name);
+			return { content: "ok" };
+		});
+		const result = await loop.run("start");
+		expect(result.paused).toBe(true);
+		expect(llm.calls).toHaveLength(1);
+		expect(result.messages.slice(2).map((message) => message.content)).toEqual(["read", "grep", "ok"]);
+		const records = await events.read();
+		expect(records.filter((event) => event.type === "breakpoint.paused")).toMatchObject([
+			{ payload: { reason: "circuit-break" } },
+		]);
+		expect((await replayMessages(records)).pendingCalls).toHaveLength(0);
+	});
+
+	it("中止通知所有并行调用，未启动的调用补取消结果，每个调用只结算一次", async () => {
+		const events = await makeEvents();
+		const started: string[] = [];
+		const stopped: string[] = [];
+		const names = Array<string>(8).fill("read");
+		const { loop, llm } = batch(events, names, async ({ id }, { signal }) => {
+			started.push(id);
+			await Promise.resolve();
+			if (id === "call-0") loop.abort("user");
+			if (signal?.aborted) stopped.push(id);
+			throw new Error("aborted");
+		});
+		await loop.run("start");
+		expect(started.length).toBeGreaterThan(1);
+		expect(started.length).toBeLessThan(names.length);
+		expect(stopped).toEqual(started);
+		expect(llm.calls).toHaveLength(1);
+		const records = await events.read();
+		const ids = records.filter((event) => event.type === "tool.result").map((event) => event.payload.toolCallId);
+		expect(ids.sort()).toEqual(names.map((_, index) => `call-${index}`));
+		expect(records.filter((event) => event.type === "breakpoint.paused")).toHaveLength(0);
+		expect(records.at(-1)).toMatchObject({ type: "run.aborted", payload: { reason: "user" } });
+	});
+});
 
 describe("AgentLoop 中止与步数上限", () => {
 	it("模型请求最终失败时返回 error，不伪装成正常完成", async () => {

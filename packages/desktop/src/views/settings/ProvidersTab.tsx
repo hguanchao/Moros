@@ -51,6 +51,7 @@ const API_OPTIONS: ReadonlyArray<readonly [ProviderView["api"], string]> = [
 	["anthropic-messages", "Anthropic Messages (/v1/messages)"],
 	["chat-completions", "OpenAI Chat Completions (/v1/chat/completions)"],
 	["responses", "OpenAI Responses (/v1/responses)"],
+	["google-generative-ai", "Google Gemini (/v1beta/models)"],
 ];
 
 interface ModelPreset {

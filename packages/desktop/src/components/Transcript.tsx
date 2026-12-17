@@ -67,6 +67,8 @@ export interface ToolBlock {
 	name: string;
 	args: unknown;
 	result?: string;
+	/** 工具结果附带的图片元数据；字节按需读取。 */
+	images?: readonly UserInputImage[];
 	isError?: boolean;
 	durationMs?: number;
 	output?: string;
@@ -388,6 +390,7 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 						...existing,
 						result: event.payload.result,
 						isError: event.payload.isError,
+						...(event.payload.images?.length ? { images: event.payload.images } : {}),
 						...(event.payload.elapsedMs === undefined ? {} : { durationMs: event.payload.elapsedMs }),
 					};
 					tools.set(next.callId, next);
@@ -400,6 +403,7 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 						args: {},
 						result: event.payload.result,
 						isError: event.payload.isError,
+						...(event.payload.images?.length ? { images: event.payload.images } : {}),
 						...(event.payload.elapsedMs === undefined ? {} : { durationMs: event.payload.elapsedMs }),
 					};
 					tools.set(block.callId, block);
@@ -583,6 +587,12 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 			case "approval.granted":
 			case "approval.denied":
 			case "approval.reviewed":
+			case "team.created":
+			case "team.assigned":
+			case "team.message":
+			case "team.finished":
+			case "background-task.started":
+			case "background-task.finished":
 			case "session.created":
 			case "session.renamed":
 			case "session.archived":
@@ -840,6 +850,7 @@ const Turn = memo(function Turn({
 			<div className="assistant-column">
 				<BlockList
 					blocks={turn.blocks}
+					sessionId={sessionId}
 					{...(turn.durationMs === undefined ? {} : { durationMs: turn.durationMs })}
 					{...(turn.startedTs === undefined ? {} : { startedTs: turn.startedTs })}
 					planning={planning}
@@ -948,6 +959,7 @@ export function Transcript({
 
 function BlockList({
 	blocks,
+	sessionId,
 	durationMs,
 	startedTs,
 	planning,
@@ -970,6 +982,7 @@ function BlockList({
 	onReviseSpec,
 }: {
 	readonly blocks: readonly Block[];
+	readonly sessionId: string | undefined;
 	readonly durationMs?: number;
 	readonly startedTs?: string;
 	readonly planning: boolean;
@@ -1068,7 +1081,7 @@ function BlockList({
 		}
 		const regular = group.filter((block) => block.subagent === undefined);
 		if (regular.length > 0) {
-			trail.push(<ToolGroup key={`tools-${key++}`} blocks={regular} detail={toolDetail} />);
+			trail.push(<ToolGroup key={`tools-${key++}`} blocks={regular} detail={toolDetail} sessionId={sessionId} />);
 		}
 		toolBuffer = [];
 	};
@@ -1399,9 +1412,11 @@ function TurnTrail({
 function ToolGroup({
 	blocks,
 	detail,
+	sessionId,
 }: {
 	readonly blocks: readonly ToolBlock[];
 	readonly detail: ReturnType<typeof resolveToolDetail>;
+	readonly sessionId: string | undefined;
 }): JSX.Element {
 	const hasRunning = blocks.some((block) => block.result === undefined);
 	const hasError = blocks.some((block) => block.isError === true);
@@ -1417,7 +1432,7 @@ function ToolGroup({
 	if (blocks.length === 1 && blocks[0] !== undefined) {
 		return (
 			<div className="tool-group" data-detail-level={detail.showRawEvent ? "full" : undefined}>
-				<ToolRow block={blocks[0]} detail={detail} />
+				<ToolRow block={blocks[0]} detail={detail} sessionId={sessionId} />
 			</div>
 		);
 	}
@@ -1446,7 +1461,7 @@ function ToolGroup({
 			<Collapse open={open}>
 				<div className="tool-rows">
 					{blocks.map((block) => (
-						<ToolRow key={block.callId} block={block} detail={detail} />
+						<ToolRow key={block.callId} block={block} detail={detail} sessionId={sessionId} />
 					))}
 				</div>
 			</Collapse>
@@ -1457,9 +1472,11 @@ function ToolGroup({
 function ToolRow({
 	block,
 	detail: policy,
+	sessionId,
 }: {
 	readonly block: ToolBlock;
 	readonly detail: ReturnType<typeof resolveToolDetail>;
+	readonly sessionId: string | undefined;
 }): JSX.Element {
 	const [open, setOpen] = useState(policy.defaultOpenDetail);
 	/** 详情内容是否已渲染：首次展开才序列化参数/结果，收起动画结束后卸载。 */
@@ -1540,6 +1557,12 @@ function ToolRow({
 									<pre ref={resultRef} className={block.isError === true ? "is-error" : ""}>
 										{truncateText(result, 6_000)}
 									</pre>
+								</>
+							) : null}
+							{block.images?.length ? (
+								<>
+									<div className="detail-label">{tr("图片")}</div>
+									<MessageImages sessionId={sessionId} images={block.images} />
 								</>
 							) : null}
 						</div>

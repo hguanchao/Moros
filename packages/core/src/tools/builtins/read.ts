@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { open, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -9,6 +9,7 @@ import type { ToolDefinition, ToolResult } from "../../harness/types.ts";
 import { READ_RESULT_MAX_BYTES } from "../output-collector.ts";
 import { asToolArguments, utf8BoundaryEnd } from "../tool-utils.ts";
 import { isMissingPath } from "../../fs-error.ts";
+import { prepareImageBuffer } from "../../session/image-file.ts";
 
 const READ_SCHEMA = z.object({
 	path: z.string().min(1).describe("Workspace-relative or absolute file path."),
@@ -47,7 +48,7 @@ export function createReadTool(): ToolDefinition {
 		description:
 			"Read a text file from the workspace, optionally restricted to a line range. " +
 			"Use it to inspect source, configuration, and documents; read before editing a file. " +
-			"Images and binary files return metadata instead of content.",
+			"Images are returned as multimodal attachments; other binary files return metadata.",
 		schema: READ_SCHEMA,
 		resource: "read",
 		paths: (args) => [asToolArguments(args).path as string],
@@ -72,8 +73,11 @@ async function readFileTool(args: Record<string, unknown>): Promise<ToolResult> 
 
 	const imageType = IMAGE_TYPES[extname(path).toLowerCase()];
 	if (imageType !== undefined) {
-		// 工具结果目前是纯文本，图片还不作为多模态部件回传；给出类型与体积，模型据此决定下一步。
-		return { content: `Image file (${imageType}, ${info.size} bytes): ${basename(path)}` };
+		const image = prepareImageBuffer(await readFile(path));
+		return {
+			content: `Image file (${image.mediaType}, ${info.size} bytes): ${basename(path)}`,
+			images: [image],
+		};
 	}
 	if (await startsBinary(path)) {
 		return { content: `Binary file (${info.size} bytes); inspect it with the shell` };

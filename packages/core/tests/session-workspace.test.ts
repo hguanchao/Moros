@@ -74,6 +74,111 @@ async function writeProviderFixture(homeDir: string): Promise<void> {
 	);
 }
 
+function toolCall(name: string, args: Record<string, unknown>): Response {
+	return sse(
+		{ tool_calls: [{ index: 0, id: `call-${name}`, function: { name, arguments: JSON.stringify(args) } }] },
+		"tool_calls",
+	);
+}
+
+describe("会话后台任务", () => {
+	it("实际进程使用独立工作目录，跨回合交互、通知、读取日志且原文不落盘", async () => {
+		const requests: { messages: { role: string; content: string }[]; tools: { function: { name: string } }[] }[] = [];
+		let taskId = "";
+		let finished!: () => void;
+		const closed = new Promise<void>((resolve) => {
+			finished = resolve;
+		});
+		const command = `node -e "process.stdin.once('data', b => process.stdout.write(process.cwd() + b.toString(), () => process.exit(0)))"`;
+		const { core, homeDir, projectRoot, workspaceRoot } = await fixture(async (_url, init) => {
+			requests.push(JSON.parse(String(init?.body)));
+			switch (requests.length) {
+				case 1:
+					return toolCall("background_start", { command, timeout: 10 });
+				case 3:
+					return toolCall("background_send", { taskId, input: "private-stdin\n" });
+				case 4:
+					await closed;
+					return toolCall("background_logs", { taskId });
+				default:
+					return sse({ content: "done" });
+			}
+		});
+		await writeProviderFixture(homeDir);
+		const session = await core.createSession(projectRoot, { workspaceRoot, title: "test" });
+		const off = core.subscribeEvents(session, (event) => {
+			if (event.type === "background-task.started") taskId = event.payload.taskId;
+			if (event.type === "background-task.finished") finished();
+		});
+		try {
+			await core.runSession(session, "start");
+			expect(taskId).not.toBe("");
+			expect(core.hasSessionLease(session.meta.id)).toBe(true);
+			await expect(core.deleteSession(session.meta.id)).rejects.toThrow("background tasks");
+			await core.runSession(session, "send");
+			expect(core.hasSessionLease(session.meta.id)).toBe(false);
+			const logs = requests[4]!.messages.at(-1)!;
+			expect(logs.role).toBe("tool");
+			expect(logs.content).toContain(workspaceRoot);
+			expect(logs.content).toContain("private-stdin");
+			const reopened = await core.openSession(session.meta.id);
+			await core.runSession(reopened, "next");
+			await core.runSession(reopened, "child", { subagent: true });
+			expect(requests.at(-1)!.tools.some((tool) => tool.function.name.startsWith("background_"))).toBe(false);
+			const systems = requests.flatMap((request) =>
+				request.messages.filter((m) => m.role === "system" && m.content.includes(taskId)),
+			);
+			expect(systems).toHaveLength(1);
+			expect(systems[0]!.content).toContain("exited (exit 0)");
+			const records = await reopened.events.read();
+			expect(records.filter((e) => e.type.startsWith("background-task.")).map((e) => e.payload)).toEqual([
+				{ taskId },
+				{ taskId, status: "exited", exitCode: 0 },
+			]);
+			expect(records.map((e) => e.seq)).toEqual(records.map((_, i) => i + 1));
+			expect(await readFile(join(session.directory, "stream.jsonl"), "utf8")).not.toMatch(
+				/process\.stdin|private-stdin/,
+			);
+			await reopened.events.close();
+		} finally {
+			off();
+			await session.events.close();
+		}
+	});
+
+	it("宿主重新取得租约后，销毁时先结束后台进程再释放锁；重开仅通知一次", async () => {
+		let calls = 0;
+		const { core, homeDir, projectRoot } = await fixture(async () =>
+			++calls === 1
+				? toolCall("background_start", { command: `node -e "setInterval(() => {}, 1000)"`, timeout: 15 })
+				: sse({ content: "done" }),
+		);
+		await writeProviderFixture(homeDir);
+		const session = await core.createSession(projectRoot, { title: "test" });
+		await core.runSession(session, "start");
+		await core.acquireSessionLease(session);
+		await core.dispose();
+		expect(core.hasSessionLease(session.meta.id)).toBe(false);
+		const prompts: string[] = [];
+		const next = new Core({
+			homeDir,
+			fetch: async (_url, init) => {
+				prompts.push(JSON.parse(String(init?.body)).messages[0].content);
+				return sse({ content: "done" });
+			},
+		});
+		cores.push(next);
+		const reopened = await next.openSession(session.meta.id);
+		const last = (await reopened.events.read()).at(-1)!;
+		expect(last).toMatchObject({ type: "background-task.finished", payload: { status: "stopped" } });
+		await next.runSession(reopened, "check");
+		await next.runSession(reopened, "again");
+		expect(prompts[0]).toContain("stopped (exit");
+		expect(prompts[1]).not.toContain("stopped (exit");
+		await reopened.events.close();
+	});
+});
+
 describe("会话独立工作目录", () => {
 	it("workspaceRoot 随 session.created 落盘并可重开读回；projectRoot 保持配置根", async () => {
 		const { core, projectRoot, workspaceRoot } = await fixture();

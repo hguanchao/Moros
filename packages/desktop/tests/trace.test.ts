@@ -13,6 +13,18 @@ function event(seq: number, type: EventRecord["type"], payload: unknown, ts?: st
 }
 
 describe("buildTrace", () => {
+	it("跨回合结束的后台任务更新启动时的步骤", () => {
+		const taskId = "a4d2f33e-4479-41ef-99ac-4cbf90e0db49";
+		const turns = buildTrace([
+			event(1, "user.input", { text: "start" }),
+			event(2, "background-task.started", { taskId }),
+			event(3, "user.input", { text: "check" }),
+			event(4, "background-task.finished", { taskId, status: "timeout", exitCode: 1 }),
+		]);
+		expect(turns[0]?.steps).toMatchObject([{ status: "error", durationMs: 2000, result: "timeout · exit 1" }]);
+		expect(turns[1]?.steps).toEqual([]);
+	});
+
 	it("按回合聚合模型、工具、审批、文件与子代理步骤", () => {
 		const events: EventRecord[] = [
 			event(1, "user.input", { text: "检查一下项目" }),

@@ -44,13 +44,44 @@ export async function replayMessages(
 ): Promise<ReplayedContext> {
 	const messages: CanonicalMessage[] = [];
 	const seqs: number[] = [];
-	const pending = new Map<string, { corr: string; invocation: ToolInvocation }>();
+	type PendingCall = ReplayedContext["pendingCalls"][number] & {
+		result?: Extract<EventRecord, { type: "tool.result" }>;
+	};
+	const pending = new Map<string, PendingCall>();
 	const retainedImages = planRetainedImages(records);
 	let turns = 0;
 	let consecutiveFailures = 0;
 
+	// 并行工具按完成顺序落盘，消息和连续失败计数都按模型的调用顺序还原。
+	async function flushResults(): Promise<void> {
+		for (const [id, { result }] of pending) {
+			if (!result) continue;
+			messages.push({
+				role: "tool",
+				toolCallId: id,
+				content: result.payload.result,
+				...(result.payload.isError ? { isError: true } : {}),
+			});
+			seqs.push(result.seq);
+			if (result.payload.images?.length) {
+				messages.push(
+					await createUserMessage(
+						`Tool ${result.payload.tool} returned ${result.payload.images.length} image(s).`,
+						result.payload.images,
+						loadImage,
+						(image) => retainedImages.has(image.attachmentId),
+					),
+				);
+				seqs.push(result.seq);
+			}
+			consecutiveFailures = result.payload.isError ? consecutiveFailures + 1 : 0;
+			pending.delete(id);
+		}
+	}
+
 	for (const event of records) {
 		if (event.type === "user.input") {
+			await flushResults();
 			messages.push(
 				await createUserMessage(event.payload.text, event.payload.images ?? [], loadImage, (image) =>
 					retainedImages.has(image.attachmentId),
@@ -58,6 +89,7 @@ export async function replayMessages(
 			);
 			seqs.push(event.seq);
 		} else if (event.type === "llm.response") {
+			await flushResults();
 			turns += 1;
 			const toolCalls = parseToolCalls(event.payload.toolCalls);
 			messages.push({ role: "assistant", content: event.payload.text, ...(toolCalls.length > 0 ? { toolCalls } : {}) });
@@ -65,21 +97,14 @@ export async function replayMessages(
 			for (const call of toolCalls) pending.set(call.id, { corr: event.corr ?? "", invocation: call });
 		} else if (event.type === "tool.result") {
 			const call = pending.get(event.payload.toolCallId);
-			if (call) {
-				messages.push({
-					role: "tool",
-					toolCallId: call.invocation.id,
-					content: event.payload.result,
-					...(event.payload.isError ? { isError: true } : {}),
-				});
-				seqs.push(event.seq);
-				pending.delete(call.invocation.id);
-			}
-			consecutiveFailures = event.payload.isError ? consecutiveFailures + 1 : 0;
+			if (call) call.result = event;
+			else consecutiveFailures = event.payload.isError ? consecutiveFailures + 1 : 0;
 		} else if (event.type === "breakpoint.paused" && event.payload.reason === "circuit-break") {
+			await flushResults();
 			consecutiveFailures = maxConsecutiveFailures;
 		}
 	}
+	await flushResults();
 
 	const folded = foldCompacted(messages, seqs, records);
 	return {
@@ -143,9 +168,11 @@ function foldCompacted(
  * 丢掉」的无效开销。
  */
 function planRetainedImages(records: readonly EventRecord[]): ReadonlySet<string> {
-	const images = records.flatMap((event) =>
-		event.type === "user.input" ? (event.payload.images ?? []) : ([] as UserInputImage[]),
-	);
+	const images = records.flatMap((event) => {
+		if (event.type === "user.input") return event.payload.images ?? [];
+		if (event.type === "tool.result") return event.payload.images ?? [];
+		return [] as UserInputImage[];
+	});
 	const keep = planImageRetention(images.map((image) => image.bytes));
 	const retained = new Set<string>();
 	for (const [index, image] of images.entries()) {
