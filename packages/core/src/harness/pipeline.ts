@@ -110,6 +110,31 @@ export class ToolPipeline {
 		if (!parsed.success)
 			return this.#failure(name, "invalid-arguments", parsed.error.message, corr, "error", {}, callId);
 		const args: unknown = parsed.data;
+		if (this.#options.hooks) {
+			const outcome = await this.#options.hooks.run(
+				"PreToolUse",
+				{
+					event: "PreToolUse",
+					sessionId,
+					projectRoot,
+					cwd: projectRoot,
+					timestamp: new Date().toISOString(),
+					tool: name,
+					toolInput: args,
+				},
+				signal,
+			);
+			if (outcome.denied)
+				return this.#failure(
+					name,
+					"hook",
+					outcome.reason ?? `Tool ${name} blocked by hook`,
+					corr,
+					"limit.blocked",
+					{ kind: "hook", message: outcome.reason ?? `Tool ${name} blocked by hook` },
+					callId,
+				);
+		}
 		const resolvedPaths: string[] = [];
 		let resolving = "";
 		try {
@@ -262,6 +287,25 @@ export class ToolPipeline {
 			});
 		} catch (error) {
 			result = { content: errorText(error), isError: true };
+		}
+		if (this.#options.hooks) {
+			await this.#options.hooks
+				.run(
+					"PostToolUse",
+					{
+						event: "PostToolUse",
+						sessionId,
+						projectRoot,
+						cwd: projectRoot,
+						timestamp: new Date().toISOString(),
+						tool: name,
+						toolInput: args,
+						toolResult: result.content,
+						...(result.isError ? { isError: true } : {}),
+					},
+					signal,
+				)
+				.catch(() => undefined);
 		}
 
 		try {

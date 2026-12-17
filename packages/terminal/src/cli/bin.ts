@@ -17,13 +17,22 @@ const needsBootstrap = !args.includes("--version") && !args.includes("--help") &
  */
 const boot = needsBootstrap ? ensureConfigFiles(homedir()) : Promise.resolve({ created: [], errors: [] });
 
+const abortController = new AbortController();
+const abort = () => abortController.abort("user");
+process.on("SIGINT", abort);
+process.on("SIGTERM", abort);
+
 void boot
-	.then(() => runCli(args))
+	.then(() => runCli(args, { signal: abortController.signal }))
 	.then((code) => {
-		if (code !== 0) process.exitCode = code;
+		process.exitCode = code;
 	})
 	.catch((error: unknown) => {
 		const message = error instanceof Error ? error.message : String(error);
 		process.stderr.write(`Error: ${message}\n`);
 		process.exitCode = 1;
+	})
+	.finally(() => {
+		process.off("SIGINT", abort);
+		process.off("SIGTERM", abort);
 	});

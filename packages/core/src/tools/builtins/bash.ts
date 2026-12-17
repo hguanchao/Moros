@@ -5,7 +5,15 @@ import { StringDecoder } from "node:string_decoder";
 
 import { z } from "zod";
 
-import { assertSandboxCwd, sandboxEnvironment, terminateProcessTree } from "../../harness/system-sandbox.ts";
+import {
+	assertSandboxCwd,
+	createSandboxProvider,
+	isSandboxDenied,
+	sandboxEnvironment,
+	terminateProcessTree,
+	type SandboxMode,
+	type SandboxProvider,
+} from "../../harness/system-sandbox.ts";
 import type { ToolContext, ToolDefinition, ToolResult } from "../../harness/types.ts";
 import { asToolArguments } from "../tool-utils.ts";
 
@@ -21,6 +29,9 @@ export interface BashToolOptions {
 	readonly env?: NodeJS.ProcessEnv;
 	readonly timeoutMs?: number;
 	readonly now?: () => number;
+	readonly sandboxProvider?: SandboxProvider;
+	readonly sandboxMode?: SandboxMode;
+	readonly additionalWritableRoots?: readonly string[];
 }
 
 /**
@@ -75,7 +86,20 @@ async function executeCommand(
 	await access(context.projectRoot, constants.F_OK);
 	const timeoutMs = args.timeout === undefined ? (options.timeoutMs ?? 120_000) : (args.timeout as number) * 1000;
 	const shellArgs = createShellArguments(shellPath, args.command as string, platform);
-	const child = spawn(shellPath, shellArgs, {
+	const provider = options.sandboxProvider ?? createSandboxProvider("process");
+	const confined = await provider.confine(
+		[shellPath, ...shellArgs],
+		{
+			mode: options.sandboxMode ?? "workspace-write",
+			workspaceRoot: context.projectRoot,
+			...(options.additionalWritableRoots?.length ? { additionalWritableRoots: options.additionalWritableRoots } : {}),
+			sessionId: context.sessionId,
+		},
+		context.signal,
+	);
+	const [program, ...programArgs] = confined.argv;
+	if (program === undefined) throw new Error("Sandbox returned an empty argv");
+	const child = spawn(program, programArgs, {
 		cwd: context.projectRoot,
 		env: sandboxEnvironment(options.env, { roots, cwd: context.projectRoot }),
 		stdio: ["ignore", "pipe", "pipe"],
@@ -85,6 +109,7 @@ async function executeCommand(
 	const decoder = new StringDecoder("utf8");
 	const startedAt = (options.now ?? Date.now)();
 	let outputBytes = 0;
+	let sandboxOutput = "";
 	let outputTruncated = false;
 	let timedOut = false;
 	let outputError: unknown;
@@ -106,6 +131,7 @@ async function executeCommand(
 		outputBytes += accepted.length;
 		if (accepted.length < chunk.length) outputTruncated = true;
 		const decoded = decoder.write(accepted);
+		sandboxOutput += decoded;
 		if (!decoded || !context.writeOutput) return;
 		child.stdout.pause();
 		child.stderr.pause();
@@ -129,9 +155,11 @@ async function executeCommand(
 		if (outputError) throw outputError;
 		if (context.signal?.aborted) throw abortError();
 		const finalChunk = decoder.end();
+		sandboxOutput += finalChunk;
 		if (finalChunk && context.writeOutput) await context.writeOutput(finalChunk);
 		const durationMs = Math.max(0, (options.now ?? Date.now)() - startedAt);
-		const status = timedOut ? "timeout" : `exit=${exitCode}`;
+		const denied = exitCode !== 0 && isSandboxDenied(sandboxOutput, confined);
+		const status = timedOut ? "timeout" : denied ? "sandbox-denied" : `exit=${exitCode}`;
 		return {
 			content: `${status} duration=${durationMs}ms${outputTruncated ? " output-truncated" : ""}`,
 			isError: timedOut || exitCode !== 0,

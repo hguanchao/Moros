@@ -116,7 +116,10 @@ describe("AgentLoop 工具调度", () => {
 		const loop = new AgentLoop({
 			llm: asLlm(llm),
 			request: REQUEST,
-			tools: { execute },
+			tools: {
+				execute,
+				isConcurrencySafe: (invocation) => ["read", "glob", "grep"].includes(invocation.name),
+			},
 			events,
 			...(compactor ? { compactor } : {}),
 			contextWindow: 10_000,
@@ -213,7 +216,7 @@ describe("AgentLoop 工具调度", () => {
 	});
 
 	it.each(["write", "edit", "bash", "mcp__demo__read", "todo", "ask_user", "unknown"])(
-		"混入 %s 时整组串行，包括末尾连续的只读调用",
+		"混入 %s 时安全调用分批并发，非安全调用独占屏障",
 		async (tool) => {
 			const names = ["read", "glob", tool, "read", "grep"];
 			const trace: string[] = [];
@@ -224,7 +227,10 @@ describe("AgentLoop 工具调度", () => {
 				return { content: name };
 			});
 			await loop.run("start");
-			expect(trace).toEqual(names.flatMap((name) => [name, "done"]));
+			expect(trace.slice(0, 4).sort()).toEqual(["done", "done", "glob", "read"]);
+			expect(trace[4]).toBe(tool);
+			expect(trace[5]).toBe("done");
+			expect(trace.slice(6).sort()).toEqual(["done", "done", "grep", "read"]);
 		},
 	);
 

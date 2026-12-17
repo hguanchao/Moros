@@ -191,10 +191,22 @@ const SECTION_KEYS = {
 		maxTurns: ["maxTurns", "max_turns"],
 		spillThreshold: ["spillThreshold", "spill_threshold"],
 		streamIdleTimeoutSec: ["streamIdleTimeoutSec", "stream_idle_timeout_sec"],
+		maxParallelToolCalls: ["maxParallelToolCalls", "max_parallel_tool_calls"],
 	},
 	retry: {
 		maxRetries: ["maxRetries", "max_retries"],
 		maxDelayMs: ["maxDelayMs", "max_delay_ms"],
+	},
+	memory: {
+		enabled: ["enabled"],
+		mode: ["mode"],
+		windowMessages: ["windowMessages", "window_messages"],
+		maxInjectChars: ["maxInjectChars", "max_inject_chars"],
+	},
+	sandbox: {
+		enabled: ["enabled"],
+		mode: ["mode"],
+		runner: ["runner"],
 	},
 	compaction: {
 		compactAt: ["compactAt", "compact_at"],
@@ -401,8 +413,15 @@ function SCALAR_CANONICAL_FOR_SECTION(section: SectionName, key: string): string
 }
 
 const SECTION_CANONICAL: Readonly<Record<SectionName, Readonly<Record<string, string>>>> = {
-	limits: { maxTurns: "max_turns", spillThreshold: "spill_threshold", streamIdleTimeoutSec: "stream_idle_timeout_sec" },
+	limits: {
+		maxTurns: "max_turns",
+		spillThreshold: "spill_threshold",
+		streamIdleTimeoutSec: "stream_idle_timeout_sec",
+		maxParallelToolCalls: "max_parallel_tool_calls",
+	},
 	retry: { maxRetries: "max_retries", maxDelayMs: "max_delay_ms" },
+	memory: { enabled: "enabled", mode: "mode", windowMessages: "window_messages", maxInjectChars: "max_inject_chars" },
+	sandbox: { enabled: "enabled", mode: "mode", runner: "runner" },
 	compaction: { compactAt: "compact_at", keepRecent: "keep_recent", summaryTimeoutSec: "summary_timeout_sec" },
 	ui: {
 		theme: "theme",

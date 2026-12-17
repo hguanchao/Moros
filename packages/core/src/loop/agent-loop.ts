@@ -29,6 +29,8 @@ export interface ToolOutcome {
 
 export interface ToolExecutor {
 	execute(invocation: ToolInvocation, options: { corr: string; signal?: AbortSignal }): Promise<ToolOutcome>;
+	/** 可选并发声明；未提供时视为独占。 */
+	isConcurrencySafe?(invocation: ToolInvocation): boolean;
 }
 
 export interface LoopOptions {
@@ -49,6 +51,8 @@ export interface LoopOptions {
 	/** 流因空闲超时或提前结束而重试时回调，用于清空 UI 中的未完成增量。 */
 	readonly onRetry?: () => void;
 	readonly maxConsecutiveFailures?: number;
+	/** 单个模型步骤中最多并发的安全工具调用数；默认 4。 */
+	readonly maxParallelToolCalls?: number;
 	readonly now?: () => number;
 	readonly createId?: () => string;
 	/** 将待注入输入中的预处理图片写入会话附件目录。 */
@@ -516,20 +520,19 @@ export class AgentLoop {
 	}
 
 	async #executePendingTools(): Promise<{ paused: boolean }> {
-		const { tools, events, maxConsecutiveFailures = 5 } = this.#options;
+		const { tools, events, maxConsecutiveFailures = 5, maxParallelToolCalls = 4 } = this.#options;
 		const { signal } = this.#abort;
-		const response = this.#messages.at(-1);
-		// 只对完整的只读响应并行，混合调用的只读尾段和中途恢复的调用仍串行。
-		const parallel =
-			response?.role === "assistant" &&
-			response.toolCalls?.length === this.#pendingCalls.length &&
-			response.toolCalls.every(({ name }) => name === "read" || name === "glob" || name === "grep");
-		const width = parallel ? 4 : 1;
+		const width = Math.max(1, maxParallelToolCalls);
 
 		while (this.#pendingCalls.length > 0) {
 			await this.#checkpoint();
 			if (signal.aborted) return { paused: true };
-			const batch = this.#pendingCalls.splice(0, width);
+			const batch = [this.#pendingCalls.shift()!];
+			if (this.#isSafe(batch[0]!)) {
+				while (batch.length < width && this.#pendingCalls.length > 0 && this.#isSafe(this.#pendingCalls[0]!)) {
+					batch.push(this.#pendingCalls.shift()!);
+				}
+			}
 			const seqs = new Map<string, number>();
 			const unsubscribe = events.subscribe((event) => {
 				if (event.type === "tool.result" && event.corr === batch[0]!.corr) {
@@ -570,6 +573,10 @@ export class AgentLoop {
 			}
 		}
 		return { paused: false };
+	}
+
+	#isSafe(pending: { invocation: ToolInvocation }): boolean {
+		return this.#options.tools.isConcurrencySafe?.(pending.invocation) === true;
 	}
 
 	async #pendingTaskNotices(): Promise<[string, string][]> {

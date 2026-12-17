@@ -11,16 +11,21 @@ import {
 } from "../tui/index.ts";
 import packageMetadata from "../../package.json" with { type: "json" };
 import { parseCliArguments } from "./arguments.ts";
+import { runExec } from "./exec.ts";
 
 const HELP_TEXT = `Usage: moros [options] [command]
 
 Commands:
+  exec, -p [prompt]      Run one prompt without TTY; read stdin when prompt is omitted
   doctor                 Check local configuration and development tools
 
 Options:
   --session <id|prefix>  Resume a session by full ID or unique prefix
   --resume [id|prefix]   With a value: alias of --session; without: resume the most recent
   --last                 Resume the most recent session in the current project
+  --format <text|json>   exec output format (default: text)
+  --approval <mode>      exec approval mode: ask, auto, yolo
+  --sandbox <mode>       exec sandbox: off, read-only, workspace-write, full-access
   --help                 Show this help
   --version              Show the CLI version`;
 
@@ -31,6 +36,8 @@ export interface CliDependencies {
 	readonly runTui?: (options: RunTuiOptions) => Promise<RunTuiResult>;
 	readonly stdout?: (text: string) => void;
 	readonly stderr?: (text: string) => void;
+	readonly readStdin?: () => Promise<string>;
+	readonly signal?: AbortSignal;
 }
 
 /**
@@ -59,6 +66,27 @@ export async function runCli(args: readonly string[], deps: CliDependencies = {}
 	if (cli.command === "version") {
 		output(`${packageMetadata.version}\n`);
 		return 0;
+	}
+	if (cli.command === "exec") {
+		const owned = deps.core === undefined;
+		const core =
+			deps.core ??
+			new Core({
+				onWarning: (message) => {
+					warnOutput(`Warning: ${message}\n`);
+				},
+			});
+		try {
+			return await runExec(cli, {
+				core,
+				output,
+				warnOutput,
+				...(deps.readStdin ? { readStdin: deps.readStdin } : {}),
+				...(deps.signal ? { signal: deps.signal } : {}),
+			});
+		} finally {
+			if (owned) await core.dispose();
+		}
 	}
 	if (cli.command === "doctor") {
 		// 非全屏命令可以直接把诊断写到 stderr；TUI 分支则由 WarningSink 送进界面

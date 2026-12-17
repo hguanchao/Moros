@@ -67,12 +67,28 @@ export const SettingsPatchSchema = z
 				maxTurns: z.number().int().nonnegative().optional(),
 				spillThreshold: z.number().int().nonnegative().optional(),
 				streamIdleTimeoutSec: z.number().nonnegative().optional(),
+				maxParallelToolCalls: z.number().int().min(1).max(32).optional(),
 			})
 			.optional(),
 		retry: z
 			.object({
 				maxRetries: z.number().int().nonnegative().optional(),
 				maxDelayMs: z.number().int().nonnegative().optional(),
+			})
+			.optional(),
+		memory: z
+			.object({
+				enabled: z.boolean().optional(),
+				mode: z.enum(["incremental", "explicit_only", "off"]).optional(),
+				windowMessages: z.number().int().min(1).max(500).optional(),
+				maxInjectChars: z.number().int().min(512).max(25_000).optional(),
+			})
+			.optional(),
+		sandbox: z
+			.object({
+				enabled: z.boolean().optional(),
+				mode: z.enum(["read-only", "workspace-write", "full-access"]).optional(),
+				runner: z.enum(["process", "bwrap", "sandbox-exec"]).optional(),
 			})
 			.optional(),
 		compaction: z

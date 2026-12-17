@@ -1,6 +1,7 @@
 import type { ZodType } from "zod";
 
 import type { UserInputImage } from "../events/schema.ts";
+import type { HookRunner } from "./hooks.ts";
 import type { ImageMediaType } from "../llm/types.ts";
 import type { AttachmentStore } from "../session/attachment-store.ts";
 import type { EventStore } from "../session/event-store.ts";
@@ -81,6 +82,8 @@ export interface ToolDefinition {
 	readonly paths?: (args: unknown) => readonly string[];
 	readonly applyResolvedPaths?: (args: unknown, paths: readonly string[]) => unknown;
 	readonly command?: (args: unknown) => string | undefined;
+	/** 纯函数：声明本次调用能否与其他调用并发；默认独占并形成排序屏障。 */
+	readonly isConcurrencySafe?: (args: unknown) => boolean;
 	execute(args: unknown, context: ToolContext): Promise<ToolResult>;
 }
 
@@ -179,6 +182,8 @@ export interface PipelineOptions {
 	readonly plan?: boolean | "spec";
 	/** 工具执行中的实时输出块；不落盘，仅供界面展示。 */
 	readonly onToolOutput?: (toolCallId: string, chunk: string) => void;
+	/** 工具与审批生命周期 hooks；缺省时不触发。 */
+	readonly hooks?: HookRunner;
 	/** 宿主提问回调；签名与工具上下文一致，由管线补事件落盘。 */
 	readonly requestUserInput?: (
 		request: QuestionRequest,

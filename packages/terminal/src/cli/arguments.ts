@@ -3,7 +3,21 @@ export type CliArguments =
 	| { readonly command: "help" }
 	| { readonly command: "version" }
 	| { readonly command: "tui"; readonly sessionId?: string; readonly lastSession?: boolean }
+	| {
+			readonly command: "exec";
+			readonly prompt?: string;
+			readonly format: ExecOutputFormat;
+			readonly sessionId?: string;
+			readonly lastSession?: boolean;
+			readonly approval?: ExecApprovalMode;
+			readonly sandbox?: ExecSandboxMode;
+	  }
 	| { readonly command: "doctor" };
+
+export type ExecArguments = Extract<CliArguments, { readonly command: "exec" }>;
+export type ExecOutputFormat = "text" | "json";
+export type ExecApprovalMode = "ask" | "auto" | "yolo";
+export type ExecSandboxMode = "off" | "read-only" | "workspace-write" | "full-access";
 
 /**
  * 解析命令行参数，不执行命令或触碰 Core 状态。
@@ -14,16 +28,51 @@ export type CliArguments =
 export function parseCliArguments(args: readonly string[]): CliArguments {
 	if (args.includes("--help")) return { command: "help" };
 	if (args.includes("--version")) return { command: "version" };
-	let command: "tui" | "doctor" = "tui";
+	let command: "tui" | "exec" | "doctor" = "tui";
 	let commandSpecified = false;
 	let sessionId: string | undefined;
 	let lastSession = false;
 	let sessionOptionSpecified = false;
+	let format: ExecOutputFormat = "text";
+	let approval: ExecApprovalMode | undefined;
+	let sandbox: ExecSandboxMode | undefined;
+	let printSpecified = false;
+	let literalPrompt = false;
+	const promptParts: string[] = [];
 	const combined = "Options --session/--resume/--last cannot be combined or repeated";
+	const execOnly = "Options --format/--approval/--sandbox can only be used with exec";
 
 	for (let index = 0; index < args.length; index += 1) {
 		const argument = args[index];
 		if (argument === undefined) continue;
+
+		if (literalPrompt) {
+			promptParts.push(argument);
+			continue;
+		}
+		if (argument === "--") {
+			if (command !== "exec") throw new Error("-- can only be used with exec");
+			literalPrompt = true;
+			continue;
+		}
+		if (argument === "-p" || argument === "--print") {
+			if (printSpecified || commandSpecified) throw new Error("Print mode specified more than once");
+			printSpecified = true;
+			command = "exec";
+			continue;
+		}
+		if (argument === "exec") {
+			if (commandSpecified || printSpecified) throw new Error("Exec command specified more than once");
+			command = "exec";
+			commandSpecified = true;
+			continue;
+		}
+		if (argument === "doctor") {
+			if (commandSpecified || printSpecified) throw new Error("Only one command can be specified");
+			command = "doctor";
+			commandSpecified = true;
+			continue;
+		}
 
 		if (argument === "--last") {
 			if (sessionOptionSpecified) throw new Error(combined);
@@ -52,23 +101,65 @@ export function parseCliArguments(args: readonly string[]): CliArguments {
 			continue;
 		}
 
-		if (argument.startsWith("-")) throw new Error(`Unknown option: ${argument}`);
-		if (commandSpecified) throw new Error(`Unexpected argument: ${argument}`);
-		if (argument !== "doctor") {
-			throw new Error(`Unknown command: ${argument}`);
+		if (argument === "--format") {
+			if (command !== "exec") throw new Error(execOnly);
+			const value = requireValue(args, index, argument);
+			if (value !== "text" && value !== "json") throw new Error(`Invalid format: ${value}`);
+			format = value;
+			index += 1;
+			continue;
 		}
-		command = argument;
-		commandSpecified = true;
+		if (argument === "--approval") {
+			if (command !== "exec") throw new Error(execOnly);
+			const value = requireValue(args, index, argument);
+			if (value !== "ask" && value !== "auto" && value !== "yolo") throw new Error(`Invalid approval mode: ${value}`);
+			approval = value;
+			index += 1;
+			continue;
+		}
+		if (argument === "--sandbox") {
+			if (command !== "exec") throw new Error(execOnly);
+			const value = requireValue(args, index, argument);
+			if (!SANDBOX_MODES.has(value)) throw new Error(`Invalid sandbox mode: ${value}`);
+			sandbox = value as ExecSandboxMode;
+			index += 1;
+			continue;
+		}
+
+		if (argument.startsWith("-")) throw new Error(`Unknown option: ${argument}`);
+		if (command !== "exec") throw new Error(`Unexpected argument: ${argument}`);
+		promptParts.push(argument);
 	}
 
 	if (command === "doctor") {
 		if (sessionId !== undefined || lastSession)
-			throw new Error("Options --session/--resume/--last can only be used with the TUI");
+			throw new Error("Options --session/--resume/--last can only be used with the TUI or exec");
 		return { command };
 	}
+	if (command === "exec") {
+		return {
+			command,
+			...(promptParts.length > 0 ? { prompt: promptParts.join(" ") } : {}),
+			format,
+			...(sessionId !== undefined ? { sessionId } : {}),
+			...(lastSession ? { lastSession: true } : {}),
+			...(approval === undefined ? {} : { approval }),
+			...(sandbox === undefined ? {} : { sandbox }),
+		};
+	}
+	if (approval !== undefined || sandbox !== undefined) throw new Error(execOnly);
 	return {
 		command,
 		...(sessionId !== undefined ? { sessionId } : {}),
 		...(lastSession ? { lastSession: true } : {}),
 	};
+}
+
+const SANDBOX_MODES = new Set<string>(["off", "read-only", "workspace-write", "full-access"]);
+
+function requireValue(args: readonly string[], index: number, option: string): string {
+	const value = args[index + 1];
+	if (value === undefined || value.startsWith("--") || value.length === 0)
+		throw new Error(`Missing value for ${option}`);
+	return value;
 }

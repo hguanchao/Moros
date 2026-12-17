@@ -35,6 +35,7 @@ export function createGrepTool(): ToolDefinition {
 		resource: "read",
 		paths: (args) => [asToolArguments(args).path as string],
 		applyResolvedPaths: (args, paths) => ({ ...asToolArguments(args), path: paths[0] }),
+		isConcurrencySafe: () => true,
 		execute: async (args) => searchFiles(asToolArguments(args)),
 	};
 }

@@ -182,6 +182,7 @@ export function buildSystemMessage(input: {
 	readonly plan: boolean;
 	readonly spec?: { readonly slug: string; readonly stage: SpecStage } | undefined;
 	readonly skillsSection: string | undefined;
+	readonly memorySection?: string | undefined;
 	readonly workingDirectory: string | undefined;
 	/** 全部可访问工作区根；缺省时等价于只有 workingDirectory。 */
 	readonly workingDirectories?: readonly string[];
@@ -206,6 +207,7 @@ export function buildSystemMessage(input: {
 		...(toolsSection === undefined ? [] : [toolsSection]),
 		...(mcpSection === undefined ? [] : [mcpSection]),
 		...(input.skillsSection ? [input.skillsSection] : []),
+		...(input.memorySection ? [input.memorySection] : []),
 		...(workspaceSection === undefined ? [] : [workspaceSection]),
 		...(input.constraintSection ? [input.constraintSection] : []),
 	];

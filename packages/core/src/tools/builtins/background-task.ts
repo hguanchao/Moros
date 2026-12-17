@@ -4,7 +4,14 @@ import { StringDecoder } from "node:string_decoder";
 
 import { z } from "zod";
 
-import { sandboxEnvironment, terminateProcessTree } from "../../harness/system-sandbox.ts";
+import {
+	createSandboxProvider,
+	isSandboxDenied,
+	sandboxEnvironment,
+	terminateProcessTree,
+	type SandboxMode,
+	type SandboxProvider,
+} from "../../harness/system-sandbox.ts";
 import type { ToolContext, ToolDefinition } from "../../harness/types.ts";
 import { createShellArguments } from "./bash.ts";
 import { asToolArguments, utf8BoundaryStart } from "../tool-utils.ts";
@@ -56,6 +63,9 @@ export interface BackgroundTaskOptions {
 	readonly shellPath?: string;
 	readonly platform?: NodeJS.Platform;
 	readonly env?: NodeJS.ProcessEnv;
+	readonly sandboxProvider?: SandboxProvider;
+	readonly sandboxMode?: SandboxMode;
+	readonly additionalWritableRoots?: readonly string[];
 }
 
 export class BackgroundTaskManager {
@@ -89,7 +99,22 @@ export class BackgroundTaskManager {
 		const env = sandboxEnvironment(options.env, { roots, cwd: context.projectRoot });
 		const shellPath =
 			options.shellPath ?? env.MOROS_SHELL ?? (platform === "win32" ? "powershell.exe" : (env.SHELL ?? "/bin/sh"));
-		const child = this.#spawnProcess(shellPath, createShellArguments(shellPath, command, platform), {
+		const provider = options.sandboxProvider ?? createSandboxProvider("process");
+		const confined = await provider.confine(
+			[shellPath, ...createShellArguments(shellPath, command, platform)],
+			{
+				mode: options.sandboxMode ?? "workspace-write",
+				workspaceRoot: context.projectRoot,
+				...(options.additionalWritableRoots?.length
+					? { additionalWritableRoots: options.additionalWritableRoots }
+					: {}),
+				sessionId: context.sessionId,
+			},
+			context.signal,
+		);
+		const [program, ...programArgs] = confined.argv;
+		if (program === undefined) throw new Error("Sandbox returned an empty argv");
+		const child = this.#spawnProcess(program, programArgs, {
 			cwd: context.projectRoot,
 			env,
 			stdio: ["pipe", "pipe", "pipe"],
@@ -126,6 +151,13 @@ export class BackgroundTaskManager {
 			this.#append(task, stderrDecoder.end());
 			const status = task.status === "running" ? "exited" : task.status;
 			const exitCode = code ?? 1;
+			if (
+				status === "exited" &&
+				exitCode !== 0 &&
+				isSandboxDenied(this.logs(context.sessionId, id, 0).text, confined)
+			) {
+				this.#append(task, "\nsandbox-denied");
+			}
 			task.status = status;
 			task.exitCode = exitCode;
 			if (task.timer) clearTimeout(task.timer);

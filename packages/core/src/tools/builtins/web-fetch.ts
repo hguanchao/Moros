@@ -414,6 +414,7 @@ export function createWebFetchTool(options: WebFetchOptions = {}): ToolDefinitio
 		schema: WEB_FETCH_SCHEMA,
 		resource: "shell",
 		risk: { level: "medium", rule: "web-fetch" },
+		isConcurrencySafe: () => true,
 		execute: async (args, context) => await fetchWebPage(asToolArguments(args), context, options),
 	};
 }
@@ -428,6 +429,7 @@ export function createWebSearchTool(options: WebFetchOptions = {}): ToolDefiniti
 		schema: WEB_SEARCH_SCHEMA,
 		resource: "shell",
 		risk: { level: "medium", rule: "web-search" },
+		isConcurrencySafe: () => true,
 		execute: async (args, context) => await searchWeb(WEB_SEARCH_SCHEMA.parse(args), context, options),
 	};
 }

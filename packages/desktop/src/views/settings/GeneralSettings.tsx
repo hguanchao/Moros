@@ -214,6 +214,101 @@ export function GeneralSettings({
 				</SettingsCard>
 			</SettingsSection>
 
+			<SettingsSection title={t("长期记忆")} description={t("按项目保存偏好、反馈与决策；只注入索引，主题按需读取。")}>
+				<SettingsCard>
+					<SettingsRow
+						label={t("启用长期记忆")}
+						description={t("关闭后不注入索引，也不提供记忆工具；已有记忆不会删除。")}
+						control={
+							<Toggle
+								checked={config.memory.enabled}
+								onChange={(checked) => void onUpdate({ memory: { enabled: checked } }, t("记忆设置已更新"))}
+							/>
+						}
+					/>
+					<SettingsRow
+						label={t("写入方式")}
+						description={t("增量：定期后台提取；仅显式：模型明确调用记忆工具时写入；关闭：不写入。")}
+						control={
+							<Dropdown
+								value={config.memory.mode}
+								options={[
+									{ value: "incremental", label: t("增量") },
+									{ value: "explicit_only", label: t("仅显式") },
+									{ value: "off", label: t("关闭") },
+								]}
+								onChange={(value) =>
+									void onUpdate(
+										{ memory: { mode: value as NonNullable<SettingsPatch["memory"]>["mode"] } },
+										t("记忆设置已更新"),
+									)
+								}
+							/>
+						}
+					/>
+				</SettingsCard>
+			</SettingsSection>
+
+			<SettingsSection
+				title={t("沙箱与并发")}
+				description={t("工具执行边界与单次模型步骤的并行上限；修改后自动保存。")}
+			>
+				<SettingsCard>
+					<SettingsRow
+						label={t("沙箱模式")}
+						description={t("只读、仅工作区可写或完全访问；完全访问会移除沙箱限制。")}
+						control={
+							<Dropdown
+								value={config.sandbox.mode}
+								options={[
+									{ value: "read-only", label: t("只读") },
+									{ value: "workspace-write", label: t("仅工作区可写") },
+									{ value: "full-access", label: t("完全访问") },
+								]}
+								onChange={(value) =>
+									void onUpdate(
+										{ sandbox: { mode: value as NonNullable<SettingsPatch["sandbox"]>["mode"] } },
+										t("沙箱设置已更新"),
+									)
+								}
+							/>
+						}
+					/>
+					<SettingsRow
+						label={t("沙箱后端")}
+						description={t("进程级基线、Linux bwrap 或 macOS Seatbelt；系统后端不可用时命令会直接失败。")}
+						control={
+							<Dropdown
+								value={config.sandbox.runner}
+								options={[
+									{ value: "process", label: t("进程级基线") },
+									{ value: "bwrap", label: "bwrap" },
+									{ value: "sandbox-exec", label: "Seatbelt" },
+								]}
+								onChange={(value) =>
+									void onUpdate(
+										{ sandbox: { runner: value as NonNullable<SettingsPatch["sandbox"]>["runner"] } },
+										t("沙箱设置已更新"),
+									)
+								}
+							/>
+						}
+					/>
+					<SettingsRow
+						label={t("并行工具上限")}
+						description={t("单个模型步骤中最多同时执行多少个声明为并发安全的工具。")}
+						control={
+							<NumberStepper
+								value={config.limits.maxParallelToolCalls}
+								min={1}
+								max={32}
+								onChange={(value) => void onUpdate({ limits: { maxParallelToolCalls: value } })}
+							/>
+						}
+					/>
+				</SettingsCard>
+			</SettingsSection>
+
 			<SettingsSection
 				title={t("运行环境")}
 				description={t("Shell 与网络代理；修改代理后需重启应用生效，修改后自动保存。")}

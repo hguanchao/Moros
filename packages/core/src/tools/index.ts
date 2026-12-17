@@ -5,6 +5,7 @@ export * from "./builtins/background-task.ts";
 export * from "./builtins/edit.ts";
 export * from "./builtins/glob.ts";
 export * from "./builtins/grep.ts";
+export * from "./builtins/memory.ts";
 export * from "./builtins/plan.ts";
 export * from "./builtins/read.ts";
 export * from "./builtins/skill.ts";

@@ -104,6 +104,7 @@ describe("后台 Shell", () => {
 		const onFinished = vi.fn();
 		const { manager, children, terminateProcess } = fixture({ onStarted: () => gate, onFinished });
 		const pending = manager.start("fast", context, {});
+		await Promise.resolve();
 		children[0]!.emit("close", 0);
 		await Promise.resolve();
 		expect(onFinished).not.toHaveBeenCalled();

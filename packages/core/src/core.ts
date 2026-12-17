@@ -56,6 +56,7 @@ import {
 	createAskUserTool,
 	createBackgroundTaskTools,
 	createBuiltinTools,
+	createMemoryTools,
 	createPlanTool,
 	createSkillTool,
 	createSpecTool,
@@ -65,6 +66,14 @@ import {
 	type SubagentRunResult,
 } from "./tools/index.ts";
 import { ToolPipeline, type RollbackPlan } from "./harness/pipeline.ts";
+import {
+	HookManager,
+	type HookEventName,
+	type HookInput,
+	type HookOutcome,
+	type HookTriggerInput,
+} from "./harness/hooks.ts";
+import { createSandboxProvider, type SandboxMode } from "./harness/system-sandbox.ts";
 import { createPolicy } from "./harness/policy.ts";
 import type {
 	ApprovalDecision,
@@ -95,6 +104,8 @@ import { prepareImageUrl as prepareImageFromUrl } from "./session/image-url.ts";
 import { renderSessionExport, type SessionExportFormat, type SessionExportResult } from "./session/session-export.ts";
 import { createTitleGenerator } from "./session/title-generator.ts";
 import { createTeamTools, TeamManager } from "./teams.ts";
+import { MEMORY_TYPES, MemoryStore, type MemoryType } from "./memory.ts";
+import { isRecord } from "./guards.ts";
 import { readUserInstructions, writeUserInstructions, type UserInstructionsSnapshot } from "./instructions.ts";
 import { resolveSandboxPath } from "./harness/path-sandbox.ts";
 import { createCommandReviewer } from "./review.ts";
@@ -299,6 +310,8 @@ export interface RunSessionOptions {
 	readonly onInputConsumed?: (inputId: string) => void;
 }
 
+type InternalRunSessionOptions = RunSessionOptions & { readonly hookContext?: string };
+
 /** 子代理运行进度；界面卡片实时展示，结构化完成态另落 subagent.finished 事件。 */
 export interface SubagentProgress {
 	readonly toolCallId: string;
@@ -327,8 +340,16 @@ const REASONING_EFFORTS = new Set<string>(["off", "minimal", "low", "medium", "h
 /** 会话内审批档位覆盖；与 config.toml 的 approval 同一组值（ask|auto|yolo）。 */
 export type ApprovalMode = "ask" | "auto" | "yolo";
 
+/** 会话内沙箱覆盖；只影响当前进程内的运行，不写回配置文件。 */
+export interface SessionSandboxOverride {
+	readonly enabled: boolean;
+	readonly mode: SandboxMode;
+}
+
 /** 与 config schema 的 approval 枚举一致；用于运行时校验外部传入的档位。 */
 const APPROVAL_MODES = new Set<string>(["ask", "auto", "yolo"]);
+
+const SANDBOX_MODES = new Set<string>(["read-only", "workspace-write", "full-access"]);
 
 /** spill 目录：执行副产物易失，放系统临时目录借其生命周期管理。 */
 const SPILL_DIRECTORY = join(tmpdir(), "moros-spill");
@@ -390,6 +411,9 @@ export class Core {
 	readonly #backgroundTasks: BackgroundTaskManager;
 	readonly #subagentTasks: SubagentTaskManager;
 	readonly #teamManager: TeamManager;
+	readonly #memory: MemoryStore;
+	readonly #memoryTasks = new Set<Promise<void>>();
+	readonly #memoryActive = new Set<string>();
 	readonly #leaseUses = new Map<string, number>();
 	readonly #deferredLeaseReleases = new Set<string>();
 	#leasesIdle: (() => void) | undefined;
@@ -405,6 +429,8 @@ export class Core {
 	readonly #sessionEfforts = new Map<string, ReasoningEffort>();
 	/** 会话内审批档位切换；覆盖后续工具调用的审批策略，不写配置文件。 */
 	readonly #sessionApprovals = new Map<string, ApprovalMode>();
+	readonly #sessionSandboxes = new Map<string, SessionSandboxOverride>();
+	readonly #hooks: HookManager;
 	/**
 	 * 会话级的 `allow-session` 放行作用域；跨管线实例保留，换一轮对话不再重问。
 	 * 值为 approval-scope.ts 产出的缓存键，会话删除时一并清理。
@@ -440,7 +466,36 @@ export class Core {
 	constructor(options: CoreOptions = {}) {
 		this.#homeDir = resolveHomeDir(options.homeDir);
 		this.#dataDir = join(this.#homeDir, ".moros");
-		this.#options = options;
+		const hooks = new HookManager({
+			homeDir: this.#homeDir,
+			...(options.onWarning ? { onWarning: options.onWarning } : {}),
+			...(options.env ? { env: options.env } : {}),
+			isTrusted: async (root) => !(await this.#isTrustGated(root)),
+		});
+		this.#hooks = hooks;
+		const hostApproval = options.requestApproval;
+		this.#options = {
+			...options,
+			requestApproval: async (request, sessionId, signal) => {
+				const outcome = await hooks.run(
+					"PermissionRequest",
+					{
+						event: "PermissionRequest",
+						sessionId,
+						projectRoot: this.#sessionLeaseSessions.get(sessionId)?.meta.projectRoot ?? process.cwd(),
+						cwd: process.cwd(),
+						timestamp: new Date().toISOString(),
+						tool: request.tool,
+						toolInput: request.args,
+						reason: request.reason,
+					},
+					signal,
+				);
+				if (outcome.denied) return "deny";
+				if (outcome.decisions.some((decision) => decision.decision === "allow")) return "allow";
+				return hostApproval ? hostApproval(request, sessionId, signal) : "deny";
+			},
+		};
 		this.#sessions = new SessionManager(this.#dataDir, {
 			...(options.now ? { now: options.now } : {}),
 			// 恢复诊断接线（ADR-15）：会话目录跳过、事件流截断等恢复告警经宿主的 onWarning 通道显示，
@@ -453,6 +508,7 @@ export class Core {
 			options.onWarning ? { onRecoveryWarning: options.onWarning } : undefined,
 		);
 		this.#attachments = new AttachmentStore();
+		this.#memory = new MemoryStore(this.#homeDir);
 		this.#backgroundTasks = new BackgroundTaskManager({
 			onStarted: async ({ id, sessionId }) => {
 				const session = this.#sessionLeaseSessions.get(sessionId);
@@ -841,6 +897,7 @@ export class Core {
 		for (const loop of this.#sessionLoops.values()) loop.abort("session");
 		this.#sessionLoops.clear();
 		this.#sessionPipelines.clear();
+		await Promise.allSettled([...this.#memoryTasks]);
 		await this.#backgroundTasks.dispose();
 		await this.#subagentTasks.dispose();
 		for (const [id, uses] of [...this.#leaseUses]) {
@@ -1395,6 +1452,33 @@ export class Core {
 		return this.#sessionApprovals.get(session.meta.id);
 	}
 
+	/** 覆盖会话沙箱配置；只影响当前进程中的后续运行，不写回配置文件。 */
+	setSessionSandbox(session: Session, override: SessionSandboxOverride): void {
+		if (!SANDBOX_MODES.has(override.mode)) throw new Error(`Unknown sandbox mode: ${override.mode}`);
+		this.#sessionSandboxes.set(session.meta.id, {
+			enabled: override.enabled,
+			mode: override.mode,
+		});
+	}
+
+	/** 读取会话内沙箱覆盖；未覆盖时返回 undefined。 */
+	getSelectedSandbox(session: Session): SessionSandboxOverride | undefined {
+		return this.#sessionSandboxes.get(session.meta.id);
+	}
+
+	/** 手动触发生命周期 hooks；CLI 用它包住会话启动与结束。 */
+	async runHooks(event: HookEventName, input: HookTriggerInput): Promise<HookOutcome> {
+		const projectRoot = input.projectRoot;
+		const hookInput: HookInput = {
+			...input,
+			event,
+			projectRoot,
+			cwd: input.cwd ?? projectRoot,
+			timestamp: input.timestamp ?? new Date().toISOString(),
+		};
+		return this.#hooks.run(event, hookInput, input.signal);
+	}
+
 	/**
 	 * 打开或关闭会话的计划模式：只读叠加层，write/shell 工具直接拒绝，并注入 plan 工具。
 	 * 仅作用于当前进程内的该会话，不写入会话元数据。
@@ -1579,6 +1663,7 @@ export class Core {
 			reasoningEffort: loaded.config.reasoningEffort,
 			shellPath: loaded.config.shellPath,
 			httpProxy: loaded.config.httpProxy,
+			memory: loaded.config.memory,
 			limits: loaded.config.limits,
 			retry: loaded.config.retry,
 			compaction: loaded.config.compaction,
@@ -1856,6 +1941,7 @@ export class Core {
 			attachments: this.#attachments,
 			sessionDirectory: options.session.directory,
 			tools,
+			hooks: this.#hooks,
 			...(this.#options.requestApproval ? { requestApproval: this.#options.requestApproval } : {}),
 			...(this.#options.requestUserInput ? { requestUserInput: this.#options.requestUserInput } : {}),
 			...(reviewCommand === undefined ? {} : { reviewCommand }),
@@ -2121,7 +2207,44 @@ export class Core {
 	 */
 	async runSession(session: Session, text = "", options: RunSessionOptions = {}): Promise<LoopResult> {
 		if (options.replacesInputSeq !== undefined) options.signal?.throwIfAborted();
-		return this.#withSessionRun(session, (current) => this.#runSessionUnlocked(current, text, options));
+		return this.#withSessionRun(session, (current) => this.#runSessionWithHooks(current, text, options));
+	}
+
+	async #runSessionWithHooks(session: Session, text: string, options: RunSessionOptions): Promise<LoopResult> {
+		const promptHook = await this.#hooks.run(
+			"UserPromptSubmit",
+			{
+				event: "UserPromptSubmit",
+				sessionId: session.meta.id,
+				projectRoot: session.meta.projectRoot,
+				cwd: process.cwd(),
+				timestamp: new Date().toISOString(),
+				prompt: text,
+			},
+			options.signal,
+		);
+		if (promptHook.denied) throw new Error(promptHook.reason ?? "Prompt blocked by UserPromptSubmit hook");
+		const runOptions: InternalRunSessionOptions = {
+			...options,
+			...(promptHook.additionalContext ? { hookContext: promptHook.additionalContext } : {}),
+		};
+		const result = await this.#runSessionUnlocked(session, text, runOptions);
+		const stopHook = await this.#hooks
+			.run(
+				"Stop",
+				{
+					event: "Stop",
+					sessionId: session.meta.id,
+					projectRoot: session.meta.projectRoot,
+					cwd: process.cwd(),
+					timestamp: new Date().toISOString(),
+					finalText: lastAssistantText(result.messages),
+				},
+				options.signal,
+			)
+			.catch(() => undefined);
+		if (stopHook?.denied) this.#options.onWarning?.(stopHook.reason ?? "Stop hook blocked completion");
+		return result;
 	}
 
 	async #withSessionRun<T>(session: Session, operation: (current: Session) => Promise<T>): Promise<T> {
@@ -2137,7 +2260,7 @@ export class Core {
 		}
 	}
 
-	async #runSessionUnlocked(session: Session, text: string, options: RunSessionOptions): Promise<LoopResult> {
+	async #runSessionUnlocked(session: Session, text: string, options: InternalRunSessionOptions): Promise<LoopResult> {
 		const sessionId = session.meta.id;
 		if (this.#sessionLoops.has(sessionId)) throw new Error("Agent loop is already running");
 		const { projectRoot, config, active, llm, request, compactor } = await this.#resolveRuntime(
@@ -2179,24 +2302,37 @@ export class Core {
 			proxyMode: config.proxyMode,
 			...(config.httpProxy ? { httpProxy: config.httpProxy } : {}),
 		} as const;
+		const sandboxOverride = this.#sessionSandboxes.get(sessionId);
+		const sandbox = sandboxOverride ? { ...config.sandbox, ...sandboxOverride } : config.sandbox;
+		const sandboxToolOptions = {
+			sandboxProvider: createSandboxProvider(config.sandbox.runner),
+			sandboxMode: sandbox.enabled ? sandbox.mode : ("full-access" as const),
+			additionalWritableRoots: config.sandbox.additionalWritableRoots,
+		};
 		const baseTools = options.subagent
 			? createBuiltinTools({
 					...(config.shellPath ? { shellPath: config.shellPath } : {}),
 					...webFetchOptions,
+					...sandboxToolOptions,
 				})
 			: createBuiltinTools({
 					...(config.shellPath ? { shellPath: config.shellPath } : {}),
 					...webFetchOptions,
+					...sandboxToolOptions,
 					taskRunner: (task, context) => this.#runSubagent(session, projectRoot, task, context, options),
 				});
 		const localTools = [
 			...baseTools,
+			...(options.subagent || !config.memory.enabled || config.memory.mode === "off"
+				? []
+				: createMemoryTools({ store: this.#memory, projectRoot: session.meta.projectRoot })),
 			...(options.subagent
 				? []
 				: [
 						...createBackgroundTaskTools({
 							manager: this.#backgroundTasks,
 							...(config.shellPath ? { shellPath: config.shellPath } : {}),
+							...sandboxToolOptions,
 						}),
 						...createSubagentTaskTools({ manager: this.#subagentTasks }),
 					]),
@@ -2241,17 +2377,30 @@ export class Core {
 			// 本次运行的回调优先；旧实现声明了 RunSessionOptions.onWarning 却从不消费
 			onSkip: (message) => (options.onWarning ?? this.#options.onWarning)?.(message),
 		});
+		const memoryEnabled = config.memory.enabled && config.memory.mode !== "off";
+		const trustedProject = !trustGates.some(Boolean);
+		const memoryEntries =
+			memoryEnabled && trustedProject && !options.subagent ? await this.#memory.list(session.meta.projectRoot) : [];
+		const memorySection = this.#memory.formatSection(
+			session.meta.projectRoot,
+			memoryEntries,
+			config.memory.maxInjectChars,
+		);
 		// ADR-15：探测不注入提示词，模型按需探索；提示词由 system-prompt.ts 追加式组装
-		const systemMessage = buildSystemMessage({
+		const baseSystemMessage = buildSystemMessage({
 			tools: localTools,
 			mcpTools,
 			constraintSection: formatConstraintSection(instructions),
 			skillsSection: formatSkillsSection(skills),
+			memorySection,
 			workingDirectory: options.internalWorkspace === true ? undefined : workspaceRoot,
 			...(options.internalWorkspace === true ? {} : { workingDirectories: workspaceDirectories }),
 			plan,
 			...(spec === undefined ? {} : { spec: { slug: spec.slug, stage: spec.stage } }),
 		});
+		const systemMessage = options.hookContext
+			? `${baseSystemMessage}\n\n## Hook context\n${options.hookContext}`
+			: baseSystemMessage;
 		const loop = new AgentLoop({
 			llm,
 			request: { ...request, tools: toolSchemas },
@@ -2260,6 +2409,7 @@ export class Core {
 			compactor,
 			contextWindow: active.contextWindow,
 			maxTurns: config.limits.maxTurns,
+			maxParallelToolCalls: config.limits.maxParallelToolCalls,
 			breakpoint: createPolicy(session.meta.mode, readOnlyOverlay).breakpoint,
 			...(options.onText ? { onText: options.onText } : {}),
 			...(options.onReasoning ? { onReasoning: options.onReasoning } : {}),
@@ -2278,6 +2428,8 @@ export class Core {
 			loadImage: async (image) =>
 				(await this.#attachments.get(session.directory, image.attachmentId)).toString("base64"),
 			tools: {
+				isConcurrencySafe: (invocation) =>
+					tools.find((tool) => tool.name === invocation.name)?.isConcurrencySafe?.(invocation.arguments) === true,
 				execute: async (invocation, execution) => {
 					const result = await pipeline.run(
 						invocation.name,
@@ -2305,7 +2457,17 @@ export class Core {
 				if (signal.aborted) abortLoop();
 				else signal.addEventListener("abort", abortLoop, { once: true });
 			}
-			return await running;
+			const result = await running;
+			this.#scheduleMemoryExtraction({
+				session,
+				llm,
+				request,
+				trusted: trustedProject,
+				enabled: memoryEnabled && config.memory.mode === "incremental",
+				windowMessages: config.memory.windowMessages,
+				explicit: /记住|remember/i.test(text),
+			});
+			return result;
 		} finally {
 			signal?.removeEventListener("abort", abortLoop);
 			if (this.#sessionLoops.get(sessionId) === loop) this.#sessionLoops.delete(sessionId);
@@ -2392,6 +2554,107 @@ export class Core {
 				await this.#sessions.rename(session, title);
 			});
 		});
+	}
+
+	#scheduleMemoryExtraction(input: {
+		readonly session: Session;
+		readonly llm: LlmClient;
+		readonly request: Omit<ModelRequest, "messages">;
+		readonly trusted: boolean;
+		readonly enabled: boolean;
+		readonly windowMessages: number;
+		readonly explicit: boolean;
+	}): void {
+		const projectRoot = resolve(input.session.meta.projectRoot);
+		if (this.#disposed || !input.enabled || !input.trusted || this.#memoryActive.has(projectRoot)) return;
+		this.#memoryActive.add(projectRoot);
+		const task = this.#extractMemory(input, projectRoot)
+			.catch((error: unknown) => {
+				const message = error instanceof Error ? error.message : String(error);
+				this.#options.onWarning?.(`Memory extraction failed: ${message}`);
+			})
+			.finally(() => {
+				this.#memoryActive.delete(projectRoot);
+				this.#memoryTasks.delete(task);
+			});
+		this.#memoryTasks.add(task);
+	}
+
+	async #extractMemory(
+		input: {
+			readonly session: Session;
+			readonly llm: LlmClient;
+			readonly request: Omit<ModelRequest, "messages">;
+			readonly windowMessages: number;
+			readonly explicit: boolean;
+		},
+		projectRoot: string,
+	): Promise<void> {
+		const events = await input.session.events.read();
+		const currentLast = events.at(-1)?.seq ?? 0;
+		const lastSeq = await this.#memory.getLastSeq(projectRoot);
+		if (lastSeq === 0 && !input.explicit) {
+			await this.#memory.setLastSeq(projectRoot, currentLast);
+			return;
+		}
+		const window = events.filter((event) => event.seq > lastSeq);
+		const userCount = window.filter((event) => event.type === "user.input").length;
+		if (!input.explicit && userCount < input.windowMessages) return;
+		const transcript = window
+			.slice(-40)
+			.map((event) => {
+				if (event.type === "user.input") return `User: ${event.payload.text}`;
+				if (event.type === "llm.response") return `Assistant: ${event.payload.text.slice(0, 500)}`;
+				return "";
+			})
+			.filter(Boolean)
+			.join("\n");
+		if (!transcript) return;
+
+		const { provider, model, api, baseUrl, apiKey, headers, timeoutMs, streamIdleTimeoutSec, proxyMode, httpProxy } =
+			input.request;
+		const response = await input.llm.complete({
+			provider,
+			model,
+			api,
+			baseUrl,
+			apiKey,
+			...(headers === undefined ? {} : { headers }),
+			...(timeoutMs === undefined ? {} : { timeoutMs }),
+			...(streamIdleTimeoutSec === undefined ? {} : { streamIdleTimeoutSec }),
+			...(proxyMode === undefined ? {} : { proxyMode }),
+			...(httpProxy === undefined ? {} : { httpProxy }),
+			maxTokens: 1024,
+			reasoningEffort: "off",
+			messages: [
+				{
+					role: "system",
+					content:
+						"Extract durable memories from the conversation. Return only a JSON array of objects with title, type, summary, body. Types: user, feedback, project, reference. Skip secrets, raw commands, tool logs, and facts derivable from code. Return [] when nothing is worth keeping.",
+				},
+				{ role: "user", content: transcript },
+			],
+		});
+		const raw = response.text.replace(/^```(?:json)?\s*\n?|\n?```\s*$/g, "").trim();
+		const parsed: unknown = raw ? JSON.parse(raw) : [];
+		if (!Array.isArray(parsed)) return;
+		const existing = await this.#memory.list(projectRoot);
+		for (const item of parsed.slice(0, 8)) {
+			if (!isRecord(item)) continue;
+			if (typeof item["title"] !== "string" || typeof item["summary"] !== "string" || typeof item["body"] !== "string")
+				continue;
+			const type = (MEMORY_TYPES as readonly string[]).includes(String(item["type"]))
+				? (item["type"] as MemoryType)
+				: "project";
+			const title = item["title"].slice(0, 120);
+			const summary = item["summary"].slice(0, 240);
+			const body = item["body"].slice(0, 8192);
+			if (!title || !summary || !body) continue;
+			const found = existing.find((entry) => entry.title === title);
+			if (found) await this.#memory.update(projectRoot, found.id, { type, summary, body });
+			else await this.#memory.write(projectRoot, { type, title, summary, body });
+		}
+		await this.#memory.setLastSeq(projectRoot, currentLast);
 	}
 
 	/**

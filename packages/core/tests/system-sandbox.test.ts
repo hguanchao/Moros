@@ -6,7 +6,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { EventStore } from "../src/session/event-store.ts";
 import { SnapshotStore } from "../src/session/snapshot-store.ts";
-import { sandboxEnvironment } from "../src/harness/system-sandbox.ts";
+import {
+	createSandboxProvider,
+	isSandboxDenied,
+	SandboxUnavailableError,
+	sandboxEnvironment,
+} from "../src/harness/system-sandbox.ts";
 import { ToolPipeline } from "../src/harness/pipeline.ts";
 
 const roots: string[] = [];
@@ -25,6 +30,28 @@ describe("进程级沙箱", () => {
 		expect(env.OPENAI_API_KEY).toBeUndefined();
 		expect(env.DB_PASSWORD).toBeUndefined();
 		expect(env.AUTH_TOKEN).toBeUndefined();
+	});
+});
+
+describe("沙箱策略与 provider", () => {
+	it("按模式包装 argv 并区分拒绝与 runner 失败", async () => {
+		const provider = createSandboxProvider("process");
+		const policy = { mode: "workspace-write" as const, workspaceRoot: "/tmp/project", sessionId: "session-1" };
+		const confined = await provider.confine(["bash", "-lc", "pwd"], policy);
+		expect(confined.argv).toEqual(["bash", "-lc", "pwd"]);
+		expect(confined.enforcement).toBe("partial");
+		expect(isSandboxDenied("touch: Operation not permitted", confined)).toBe(true);
+		expect(isSandboxDenied("exit=1", confined)).toBe(false);
+		const full = await provider.confine(["bash"], { ...policy, mode: "full-access" });
+		expect(full.enforcement).toBe("none");
+	});
+
+	it("不可用的系统后端 fail closed", async () => {
+		if (process.platform === "darwin") return;
+		const provider = createSandboxProvider("sandbox-exec");
+		await expect(
+			provider.confine(["bash"], { mode: "workspace-write", workspaceRoot: "/tmp/project" }),
+		).rejects.toBeInstanceOf(SandboxUnavailableError);
 	});
 });
 

@@ -53,6 +53,7 @@ export function createReadTool(): ToolDefinition {
 		resource: "read",
 		paths: (args) => [asToolArguments(args).path as string],
 		applyResolvedPaths: (args, paths) => ({ ...asToolArguments(args), path: paths[0] }),
+		isConcurrencySafe: () => true,
 		execute: async (args) => readFileTool(asToolArguments(args)),
 	};
 }

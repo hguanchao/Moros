@@ -78,8 +78,36 @@ const ConfigSchema = z.object({
 			streamIdleTimeoutSec: z.number().nonnegative().default(0),
 			/** auto 档高风险审查的单次模型调用时限；推理模型偏慢，过短会频繁超时退回人工。 */
 			reviewTimeoutSec: z.number().int().positive().max(600).default(90),
+			maxParallelToolCalls: z.number().int().min(1).max(32).default(4),
 		})
-		.default({ maxTurns: 0, spillThreshold: 32 * 1024, streamIdleTimeoutSec: 0, reviewTimeoutSec: 90 }),
+		.default({
+			maxTurns: 0,
+			spillThreshold: 32 * 1024,
+			streamIdleTimeoutSec: 0,
+			reviewTimeoutSec: 90,
+			maxParallelToolCalls: 4,
+		}),
+	sandbox: z
+		.object({
+			enabled: z.boolean().default(true),
+			mode: z.enum(["read-only", "workspace-write", "full-access"]).default("workspace-write"),
+			runner: z.enum(["process", "bwrap", "sandbox-exec"]).default("process"),
+			additionalWritableRoots: z.array(z.string().min(1)).default([]),
+		})
+		.default({
+			enabled: true,
+			mode: "workspace-write",
+			runner: "process",
+			additionalWritableRoots: [],
+		}),
+	memory: z
+		.object({
+			enabled: z.boolean().default(true),
+			mode: z.enum(["incremental", "explicit_only", "off"]).default("incremental"),
+			windowMessages: z.number().int().min(1).max(500).default(50),
+			maxInjectChars: z.number().int().min(512).max(25_000).default(4_000),
+		})
+		.default({ enabled: true, mode: "incremental", windowMessages: 50, maxInjectChars: 4_000 }),
 	retry: z
 		.object({
 			maxRetries: z.number().int().nonnegative().default(3),
@@ -260,6 +288,8 @@ export function parseConfig(
 		"httpProxy",
 		"limits",
 		"retry",
+		"memory",
+		"sandbox",
 		"compaction",
 		"ui",
 		"trusts",
@@ -270,8 +300,10 @@ export function parseConfig(
 		if (!knownTop.has(key)) skipped.push({ path: key, reason: "Unknown config key (stripped)" });
 	}
 	const groups: ReadonlyArray<readonly [string, readonly string[]]> = [
-		["limits", ["maxTurns", "spillThreshold", "streamIdleTimeoutSec", "reviewTimeoutSec"]],
+		["limits", ["maxTurns", "spillThreshold", "streamIdleTimeoutSec", "reviewTimeoutSec", "maxParallelToolCalls"]],
 		["retry", ["maxRetries", "maxDelayMs"]],
+		["memory", ["enabled", "mode", "windowMessages", "maxInjectChars"]],
+		["sandbox", ["enabled", "mode", "runner", "additionalWritableRoots"]],
 		["compaction", ["compactAt", "keepRecent", "summaryTimeoutSec"]],
 		[
 			"ui",
