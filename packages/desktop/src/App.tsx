@@ -151,16 +151,14 @@ export function App(): JSX.Element {
 		document.documentElement.style.setProperty("--ui-scale", String(state.uiFontSize / 14));
 	}, [state.uiFontSize]);
 
-	// 代码区设置：主题随当前生效的浅/深外观选择，字号/行号/换行以 CSS 变量与 data 属性下发。
+	// 代码区样式固定：主题随当前生效的浅/深外观选择，字号/行号/换行以 CSS 变量与 data 属性下发。
 	useEffect(() => {
-		const ui = state.settings?.config.ui;
-		if (ui === undefined) return;
 		const root = document.documentElement;
-		root.style.setProperty("--code-font-size", `${ui.codeFontSize}px`);
-		root.dataset.codeLineNumbers = String(ui.codeLineNumbers);
-		root.dataset.codeWrap = String(ui.codeWrap);
-		root.dataset.codeTheme = state.resolvedTheme === "dark" ? ui.codeThemeDark : ui.codeThemeLight;
-	}, [state.settings, state.resolvedTheme]);
+		root.style.setProperty("--code-font-size", "12px");
+		root.dataset.codeLineNumbers = "true";
+		root.dataset.codeWrap = "false";
+		root.dataset.codeTheme = state.resolvedTheme === "dark" ? "github-dark" : "github-light";
+	}, [state.resolvedTheme]);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent): void => {

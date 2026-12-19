@@ -203,10 +203,10 @@ const SECTION_KEYS = {
 		windowMessages: ["windowMessages", "window_messages"],
 		maxInjectChars: ["maxInjectChars", "max_inject_chars"],
 	},
-	sandbox: {
+	lsp: {
 		enabled: ["enabled"],
-		mode: ["mode"],
-		runner: ["runner"],
+		requestTimeoutMs: ["requestTimeoutMs", "request_timeout_ms"],
+		maxResults: ["maxResults", "max_results"],
 	},
 	compaction: {
 		compactAt: ["compactAt", "compact_at"],
@@ -216,18 +216,9 @@ const SECTION_KEYS = {
 	ui: {
 		theme: ["theme"],
 		language: ["language"],
-		llmTitle: ["llmTitle", "llm_title"],
 		notify: ["notify"],
 		fontSize: ["fontSize", "font_size"],
 		workStepDetail: ["workStepDetail", "work_step_detail"],
-		collapseTiming: ["collapseTiming", "collapse_timing"],
-		collapsedReplies: ["collapsedReplies", "collapsed_replies"],
-		codeWorkspace: ["codeWorkspace", "code_workspace"],
-		codeThemeLight: ["codeThemeLight", "code_theme_light"],
-		codeThemeDark: ["codeThemeDark", "code_theme_dark"],
-		codeLineNumbers: ["codeLineNumbers", "code_line_numbers"],
-		codeWrap: ["codeWrap", "code_wrap"],
-		codeFontSize: ["codeFontSize", "code_font_size"],
 	},
 } as const;
 
@@ -267,7 +258,7 @@ const SCALAR_CANONICAL: Readonly<Record<keyof ScalarSettingsPatch, string>> = {
 	httpProxy: "http_proxy",
 };
 
-/** 可写入 TOML 的设置值；布尔用于 ui.codeWorkspace 等开关。 */
+/** 可写入 TOML 的设置值；布尔用于 limits/memory/lsp 等开关。 */
 type SettingValue = string | number | boolean;
 
 /** `[mcp_servers]` 补丁：按 server 名设置或删除整个表。 */
@@ -421,23 +412,14 @@ const SECTION_CANONICAL: Readonly<Record<SectionName, Readonly<Record<string, st
 	},
 	retry: { maxRetries: "max_retries", maxDelayMs: "max_delay_ms" },
 	memory: { enabled: "enabled", mode: "mode", windowMessages: "window_messages", maxInjectChars: "max_inject_chars" },
-	sandbox: { enabled: "enabled", mode: "mode", runner: "runner" },
+	lsp: { enabled: "enabled", requestTimeoutMs: "request_timeout_ms", maxResults: "max_results" },
 	compaction: { compactAt: "compact_at", keepRecent: "keep_recent", summaryTimeoutSec: "summary_timeout_sec" },
 	ui: {
 		theme: "theme",
 		language: "language",
-		llmTitle: "llm_title",
 		notify: "notify",
 		fontSize: "font_size",
 		workStepDetail: "work_step_detail",
-		collapseTiming: "collapse_timing",
-		collapsedReplies: "collapsed_replies",
-		codeWorkspace: "code_workspace",
-		codeThemeLight: "code_theme_light",
-		codeThemeDark: "code_theme_dark",
-		codeLineNumbers: "code_line_numbers",
-		codeWrap: "code_wrap",
-		codeFontSize: "code_font_size",
 	},
 };
 

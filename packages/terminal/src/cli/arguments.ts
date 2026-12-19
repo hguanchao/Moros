@@ -10,14 +10,12 @@ export type CliArguments =
 			readonly sessionId?: string;
 			readonly lastSession?: boolean;
 			readonly approval?: ExecApprovalMode;
-			readonly sandbox?: ExecSandboxMode;
 	  }
 	| { readonly command: "doctor" };
 
 export type ExecArguments = Extract<CliArguments, { readonly command: "exec" }>;
 export type ExecOutputFormat = "text" | "json";
 export type ExecApprovalMode = "ask" | "auto" | "yolo";
-export type ExecSandboxMode = "off" | "read-only" | "workspace-write" | "full-access";
 
 /**
  * 解析命令行参数，不执行命令或触碰 Core 状态。
@@ -35,12 +33,11 @@ export function parseCliArguments(args: readonly string[]): CliArguments {
 	let sessionOptionSpecified = false;
 	let format: ExecOutputFormat = "text";
 	let approval: ExecApprovalMode | undefined;
-	let sandbox: ExecSandboxMode | undefined;
 	let printSpecified = false;
 	let literalPrompt = false;
 	const promptParts: string[] = [];
 	const combined = "Options --session/--resume/--last cannot be combined or repeated";
-	const execOnly = "Options --format/--approval/--sandbox can only be used with exec";
+	const execOnly = "Options --format/--approval can only be used with exec";
 
 	for (let index = 0; index < args.length; index += 1) {
 		const argument = args[index];
@@ -117,15 +114,6 @@ export function parseCliArguments(args: readonly string[]): CliArguments {
 			index += 1;
 			continue;
 		}
-		if (argument === "--sandbox") {
-			if (command !== "exec") throw new Error(execOnly);
-			const value = requireValue(args, index, argument);
-			if (!SANDBOX_MODES.has(value)) throw new Error(`Invalid sandbox mode: ${value}`);
-			sandbox = value as ExecSandboxMode;
-			index += 1;
-			continue;
-		}
-
 		if (argument.startsWith("-")) throw new Error(`Unknown option: ${argument}`);
 		if (command !== "exec") throw new Error(`Unexpected argument: ${argument}`);
 		promptParts.push(argument);
@@ -144,18 +132,15 @@ export function parseCliArguments(args: readonly string[]): CliArguments {
 			...(sessionId !== undefined ? { sessionId } : {}),
 			...(lastSession ? { lastSession: true } : {}),
 			...(approval === undefined ? {} : { approval }),
-			...(sandbox === undefined ? {} : { sandbox }),
 		};
 	}
-	if (approval !== undefined || sandbox !== undefined) throw new Error(execOnly);
+	if (approval !== undefined) throw new Error(execOnly);
 	return {
 		command,
 		...(sessionId !== undefined ? { sessionId } : {}),
 		...(lastSession ? { lastSession: true } : {}),
 	};
 }
-
-const SANDBOX_MODES = new Set<string>(["off", "read-only", "workspace-write", "full-access"]);
 
 function requireValue(args: readonly string[], index: number, option: string): string {
 	const value = args[index + 1];

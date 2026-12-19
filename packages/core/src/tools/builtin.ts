@@ -1,8 +1,10 @@
 import type { ToolDefinition } from "../harness/types.ts";
+import type { LspManager } from "../lsp/manager.ts";
 import { createShellToolForPlatform, type BashToolOptions } from "./builtins/bash.ts";
 import { createEditTool } from "./builtins/edit.ts";
 import { createGlobTool } from "./builtins/glob.ts";
 import { createGrepTool } from "./builtins/grep.ts";
+import { createLspTools } from "./builtins/lsp.ts";
 import { createReadTool } from "./builtins/read.ts";
 import { createTaskTool, type TaskRunner } from "./builtins/task.ts";
 import { createTodoTool } from "./builtins/todo.ts";
@@ -19,6 +21,8 @@ export interface BuiltinToolOptions extends BashToolOptions {
 	readonly proxyMode?: "system" | "direct" | "manual";
 	/** manual 模式的代理地址。 */
 	readonly httpProxy?: string;
+	/** LSP 代码智能；提供时才装配 lsp_* 工具。 */
+	readonly lspManager?: LspManager;
 }
 
 /**
@@ -37,6 +41,7 @@ export function createBuiltinTools(options: BuiltinToolOptions = {}): readonly T
 		createShellToolForPlatform(options),
 		createWebFetchTool(options),
 		createWebSearchTool(options),
+		...(options.lspManager ? createLspTools(options.lspManager) : []),
 	];
 	// task 工具只在执行通道就绪时装配：Core 运行态注入通道，未注入执行通道的调用点保持原工具面
 	if (options.taskRunner !== undefined) tools.push(createTaskTool(options.taskRunner));

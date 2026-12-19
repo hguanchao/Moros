@@ -1,5 +1,6 @@
 import { inputView, queueHeight } from "../widget/footer.ts";
 import { approvalPanelHeight } from "../panel/approval-panel.ts";
+import { questionPanelHeight } from "../panel/question-panel.ts";
 import { commandMenuHeight } from "../panel/command-menu.ts";
 import { effortMenuHeight } from "../panel/effort-menu.ts";
 import { fileMenuHeight } from "../panel/file-menu.ts";
@@ -51,6 +52,13 @@ function approvalHeight(state: TuiState): number {
 	return approvalPanelHeight(prompt, state.approvalExpanded, terminalWidth(state), terminalRows(state));
 }
 
+/** 问卷面板逐行渲染后取行数，保证几何与绘制始终一致。 */
+function questionHeight(state: TuiState): number {
+	const prompt = state.questionPrompt;
+	if (prompt === undefined) return 0;
+	return questionPanelHeight(terminalWidth(state), prompt);
+}
+
 /**
  * 面板注册表。
  *
@@ -100,9 +108,10 @@ function activePanel(state: TuiState): PanelRule | undefined {
 	return PANEL_RULES.find((rule) => rule.active(state));
 }
 
-/** 审批面板、选择面板占用的行数；没开面板为 0。 */
+/** 审批面板、问卷面板与选择面板占用的行数；没开面板为 0。 */
 function menuHeight(state: TuiState): number {
 	if (state.approvalPrompt !== undefined) return approvalHeight(state);
+	if (state.questionPrompt !== undefined) return questionHeight(state);
 	const panel = activePanel(state);
 	return panel === undefined ? 0 : panel.height(state, menuVisibleLimit(state));
 }
@@ -121,7 +130,7 @@ export function menuVisibleLimit(state: TuiState): number {
 }
 
 export function menuOpen(state: TuiState): boolean {
-	return state.approvalPrompt !== undefined || activePanel(state) !== undefined;
+	return state.approvalPrompt !== undefined || state.questionPrompt !== undefined || activePanel(state) !== undefined;
 }
 
 /** 抢输入焦点的面板:命令补全不抢(输入还在打字),模型/推理等级/会话面板是模态的。 */
@@ -136,6 +145,7 @@ export function compactFooter(state: TuiState): boolean {
 
 export function footerHeight(state: TuiState, _options: TuiOptions): number {
 	if (state.approvalPrompt !== undefined) return approvalHeight(state);
+	if (state.questionPrompt !== undefined) return questionHeight(state);
 	// 信任页与整屏页一样独占画面：输入框与常驻信息都让给内容
 	if (state.openPage !== undefined || state.trustPrompt !== undefined) return 0;
 	const lines = inputView(state.input, terminalWidth(state), state.inputCursor).lines.length;
@@ -155,6 +165,7 @@ export function todoPanelHeight(state: TuiState, options: TuiOptions): number {
 		state.openPage !== undefined ||
 		state.trustPrompt !== undefined ||
 		state.approvalPrompt !== undefined ||
+		state.questionPrompt !== undefined ||
 		planning(options) ||
 		specStatus(options) !== undefined ||
 		todo === undefined ||

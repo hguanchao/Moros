@@ -30,15 +30,15 @@ describe("异步子代理", () => {
 		const onStarted = vi.fn();
 		const onFinished = vi.fn();
 		const manager = new SubagentTaskManager({ run, onStarted, onFinished });
-		const id = await manager.start("brief", context, { role: "researcher", teamId: "team-1" });
-		expect(onStarted).toHaveBeenCalledWith(expect.objectContaining({ id, role: "researcher", teamId: "team-1" }));
+		const id = await manager.start("brief", context);
+		expect(onStarted).toHaveBeenCalledWith(expect.objectContaining({ id }));
 		expect(onFinished).not.toHaveBeenCalled();
 		manager.appendLog("session-1", id, "hello");
 		expect(manager.logs("session-1", id, 0)).toEqual({ text: "hello\n", nextOffset: 6, truncated: false });
 		release(result("done"));
 		await vi.waitFor(() => expect(onFinished).toHaveBeenCalledTimes(1));
 		expect(onFinished).toHaveBeenCalledWith(expect.objectContaining({ id, status: "exited" }));
-		expect(manager.list("session-1")).toEqual([{ id, status: "exited", role: "researcher", teamId: "team-1" }]);
+		expect(manager.list("session-1")).toEqual([{ id, status: "exited" }]);
 		await manager.dispose();
 	});
 

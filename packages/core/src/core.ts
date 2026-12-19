@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, stat, unlink, writeFile } from "node:fs/promises";
+import { readdir, stat, unlink } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { extname, isAbsolute, join, resolve } from "node:path";
 
@@ -73,7 +73,7 @@ import {
 	type HookOutcome,
 	type HookTriggerInput,
 } from "./harness/hooks.ts";
-import { createSandboxProvider, type SandboxMode } from "./harness/system-sandbox.ts";
+import { LspManager } from "./lsp/index.ts";
 import { createPolicy } from "./harness/policy.ts";
 import type {
 	ApprovalDecision,
@@ -102,8 +102,6 @@ import { AttachmentStore } from "./session/attachment-store.ts";
 import { prepareImageBuffer, prepareImageFile, type SessionImageInput } from "./session/image-file.ts";
 import { prepareImageUrl as prepareImageFromUrl } from "./session/image-url.ts";
 import { renderSessionExport, type SessionExportFormat, type SessionExportResult } from "./session/session-export.ts";
-import { createTitleGenerator } from "./session/title-generator.ts";
-import { createTeamTools, TeamManager } from "./teams.ts";
 import { MEMORY_TYPES, MemoryStore, type MemoryType } from "./memory.ts";
 import { isRecord } from "./guards.ts";
 import { readUserInstructions, writeUserInstructions, type UserInstructionsSnapshot } from "./instructions.ts";
@@ -208,13 +206,6 @@ export interface DiagnosticReport {
 	readonly errors: readonly string[];
 }
 
-/** 交给报告总结器的会话对话、文件变更与 Shell 命令。 */
-export interface ReportInput {
-	readonly messages: readonly CanonicalMessage[];
-	readonly fileChanges: readonly { path: string; op: "create" | "modify" | "delete" }[];
-	readonly commands: readonly { tool: string; command: string }[];
-}
-
 export type { SessionImageInput } from "./session/image-file.ts";
 
 /** 会话用量指标；统计口径由 Core 定义，端侧只负责显示。 */
@@ -297,9 +288,6 @@ export interface RunSessionOptions {
 	readonly onRetry?: () => void;
 	/** 标记本次运行是一次性子代理会话：工具面不再注入 task，防止递归。 */
 	readonly subagent?: boolean;
-	/** 当前子代理所属团队；注入团队消息工具但不注入团队管理入口。 */
-	readonly teamId?: string;
-	readonly teamRole?: string;
 	/** 会话运行在内部任务工作区：系统提示词不披露工作区路径；项目会话不设置。 */
 	readonly internalWorkspace?: boolean;
 	/** 接收子代理实时进度（步数/耗时），不落盘。 */
@@ -340,16 +328,8 @@ const REASONING_EFFORTS = new Set<string>(["off", "minimal", "low", "medium", "h
 /** 会话内审批档位覆盖；与 config.toml 的 approval 同一组值（ask|auto|yolo）。 */
 export type ApprovalMode = "ask" | "auto" | "yolo";
 
-/** 会话内沙箱覆盖；只影响当前进程内的运行，不写回配置文件。 */
-export interface SessionSandboxOverride {
-	readonly enabled: boolean;
-	readonly mode: SandboxMode;
-}
-
 /** 与 config schema 的 approval 枚举一致；用于运行时校验外部传入的档位。 */
 const APPROVAL_MODES = new Set<string>(["ask", "auto", "yolo"]);
-
-const SANDBOX_MODES = new Set<string>(["read-only", "workspace-write", "full-access"]);
 
 /** spill 目录：执行副产物易失，放系统临时目录借其生命周期管理。 */
 const SPILL_DIRECTORY = join(tmpdir(), "moros-spill");
@@ -377,10 +357,6 @@ const ToolSchema = z.object({
 	description: z.string(),
 	parameters: z.record(z.string(), z.unknown()),
 });
-
-/** 变更总结报告的系统提示；作为独立请求运行，不影响会话上下文。 */
-const REPORT_SYSTEM_PROMPT =
-	"Write a concise Markdown session report with sections: Changes (grouped by operation), Commands, Decisions, Risks, Follow-ups. Use only the supplied data; never invent files, commands, or changes.";
 
 /** 校验供应商与模型都存在于注册表；两处「选择模型」共用同一套报错。 */
 function assertRegisteredModel(loaded: LoadedConfig, provider: string, model: string): void {
@@ -410,7 +386,6 @@ export class Core {
 	readonly #attachments: AttachmentStore;
 	readonly #backgroundTasks: BackgroundTaskManager;
 	readonly #subagentTasks: SubagentTaskManager;
-	readonly #teamManager: TeamManager;
 	readonly #memory: MemoryStore;
 	readonly #memoryTasks = new Set<Promise<void>>();
 	readonly #memoryActive = new Set<string>();
@@ -429,7 +404,6 @@ export class Core {
 	readonly #sessionEfforts = new Map<string, ReasoningEffort>();
 	/** 会话内审批档位切换；覆盖后续工具调用的审批策略，不写配置文件。 */
 	readonly #sessionApprovals = new Map<string, ApprovalMode>();
-	readonly #sessionSandboxes = new Map<string, SessionSandboxOverride>();
 	readonly #hooks: HookManager;
 	/**
 	 * 会话级的 `allow-session` 放行作用域；跨管线实例保留，换一轮对话不再重问。
@@ -461,6 +435,7 @@ export class Core {
 	#settingsWrites: Promise<void> = Promise.resolve();
 	/** 每个项目一份 MCP 连接管理；键是归一化项目根。 */
 	readonly #mcpManagers = new Map<string, McpManager>();
+	readonly #lspManagers = new Map<string, LspManager>();
 	#disposed = false;
 
 	constructor(options: CoreOptions = {}) {
@@ -534,7 +509,7 @@ export class Core {
 			...(options.onWarning ? { onWarning: options.onWarning } : {}),
 		});
 		this.#subagentTasks = new SubagentTaskManager({
-			run: async ({ id, sessionId, task, role, teamId, signal, log }) => {
+			run: async ({ id, sessionId, task, signal, log }) => {
 				const parent = this.#sessionLeaseSessions.get(sessionId);
 				if (!parent || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease is unavailable");
 				return await this.#runSubagent(
@@ -554,15 +529,10 @@ export class Core {
 						onSubagent: (progress) =>
 							log(`steps=${progress.steps} tokens=${progress.totalTokens} elapsed=${progress.elapsedMs}ms`),
 					},
-					{
-						taskId: id,
-						deferEvents: true,
-						...(role === undefined ? {} : { role }),
-						...(teamId === undefined ? {} : { teamId }),
-					},
+					{ taskId: id, deferEvents: true },
 				);
 			},
-			onStarted: async ({ id, sessionId, task, role, teamId }) => {
+			onStarted: async ({ id, sessionId, task }) => {
 				const session = this.#sessionLeaseSessions.get(sessionId);
 				if (!session || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease is unavailable");
 				this.#retainLease(sessionId);
@@ -573,8 +543,6 @@ export class Core {
 							toolCallId: id,
 							task: task.slice(0, 2_000),
 							taskId: id,
-							...(role === undefined ? {} : { role }),
-							...(teamId === undefined ? {} : { teamId }),
 						},
 					});
 				} catch (error) {
@@ -582,7 +550,7 @@ export class Core {
 					throw error;
 				}
 			},
-			onFinished: async ({ id, sessionId, role, teamId, status, result }) => {
+			onFinished: async ({ id, sessionId, status, result }) => {
 				try {
 					const session = this.#sessionLeaseSessions.get(sessionId);
 					if (!session || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease heartbeat failed");
@@ -598,40 +566,14 @@ export class Core {
 							preview: result.content.slice(0, 500),
 							taskId: id,
 							status,
-							...(role === undefined ? {} : { role }),
-							...(teamId === undefined ? {} : { teamId }),
 						},
 					});
-					if (teamId) this.#teamManager.updateTask(teamId, id, status === "exited" && result.ok ? "done" : "error");
 					if (!this.#sessionLoops.has(sessionId)) await session.events.flushDurable();
 				} finally {
 					await this.#dropLeaseUse(sessionId);
 				}
 			},
 			...(options.onWarning ? { onWarning: options.onWarning } : {}),
-		});
-		this.#teamManager = new TeamManager({
-			startSubagent: async (brief, { teamId, role, sessionId }) => {
-				const requester = this.#sessionLeaseSessions.get(sessionId);
-				if (!requester || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease is unavailable");
-				return await this.#subagentTasks.start(
-					brief,
-					{
-						sessionId,
-						projectRoot: this.#workspaceRootOf(requester),
-						roots: this.#workspaceRootsOf(requester),
-						policy: createPolicy(requester.meta.mode),
-					},
-					{ role, teamId },
-				);
-			},
-			stopSubagent: (sessionId, taskId) => this.#subagentTasks.stop(sessionId, taskId),
-			appendEvent: async (sessionId, event) => {
-				const session = this.#sessionLeaseSessions.get(sessionId);
-				if (!session || this.#sessionLeaseFailures.has(sessionId)) throw new Error("Session lease is unavailable");
-				await session.append(event);
-			},
-			...(options.now ? { now: options.now } : {}),
 		});
 		void this.#pruneSpillLogs();
 	}
@@ -906,6 +848,8 @@ export class Core {
 		}
 		await Promise.allSettled([...this.#mcpManagers.values()].map((manager) => manager.close()));
 		this.#mcpManagers.clear();
+		await Promise.allSettled([...this.#lspManagers.values()].map((manager) => manager.close()));
+		this.#lspManagers.clear();
 		// 回合返回时标题等写操作可能还在持有同一租约；等它们收尾后再关闭事件流。
 		if (this.#leaseUses.size > 0)
 			await new Promise<void>((resolve) => {
@@ -1452,20 +1396,6 @@ export class Core {
 		return this.#sessionApprovals.get(session.meta.id);
 	}
 
-	/** 覆盖会话沙箱配置；只影响当前进程中的后续运行，不写回配置文件。 */
-	setSessionSandbox(session: Session, override: SessionSandboxOverride): void {
-		if (!SANDBOX_MODES.has(override.mode)) throw new Error(`Unknown sandbox mode: ${override.mode}`);
-		this.#sessionSandboxes.set(session.meta.id, {
-			enabled: override.enabled,
-			mode: override.mode,
-		});
-	}
-
-	/** 读取会话内沙箱覆盖；未覆盖时返回 undefined。 */
-	getSelectedSandbox(session: Session): SessionSandboxOverride | undefined {
-		return this.#sessionSandboxes.get(session.meta.id);
-	}
-
 	/** 手动触发生命周期 hooks；CLI 用它包住会话启动与结束。 */
 	async runHooks(event: HookEventName, input: HookTriggerInput): Promise<HookOutcome> {
 		const projectRoot = input.projectRoot;
@@ -1891,6 +1821,26 @@ export class Core {
 		};
 	}
 
+	/** 按项目复用 LSP 连接集合；配置关闭时不装配代码智能工具。 */
+	#getLspManager(projectRoot: string, config: AppConfig): LspManager | undefined {
+		if (!config.lsp.enabled) return undefined;
+		const key = `${projectRoot}\u0000${config.lsp.requestTimeoutMs}\u0000${config.lsp.maxResults}`;
+		let manager = this.#lspManagers.get(key);
+		if (!manager) {
+			manager = new LspManager({
+				homeDir: this.#homeDir,
+				projectRoot,
+				requestTimeoutMs: config.lsp.requestTimeoutMs,
+				maxResults: config.lsp.maxResults,
+				...(this.#options.env ? { env: this.#options.env } : {}),
+				isTrusted: async (root) => !(await this.#isTrustGated(root)),
+				...(this.#options.onWarning ? { onWarning: this.#options.onWarning } : {}),
+			});
+			this.#lspManagers.set(key, manager);
+		}
+		return manager;
+	}
+
 	/** 创建共享统一管线的工具执行器。 */
 	async createPipeline(options: {
 		readonly session: Session;
@@ -1915,12 +1865,14 @@ export class Core {
 			...config.config,
 			...(selected === undefined ? {} : { provider: selected.provider, model: selected.model }),
 		};
+		const lspManager = this.#getLspManager(projectRoot, effective);
 		const tools =
 			options.tools ??
 			createBuiltinTools({
 				...(effective.shellPath ? { shellPath: effective.shellPath } : {}),
 				proxyMode: effective.proxyMode,
 				...(effective.httpProxy ? { httpProxy: effective.httpProxy } : {}),
+				...(lspManager ? { lspManager } : {}),
 			});
 		const approval = options.approval ?? effective.approval;
 		// 只有 auto 档会把高危动作送审；其余档位省掉这次供应商解析
@@ -2302,23 +2254,17 @@ export class Core {
 			proxyMode: config.proxyMode,
 			...(config.httpProxy ? { httpProxy: config.httpProxy } : {}),
 		} as const;
-		const sandboxOverride = this.#sessionSandboxes.get(sessionId);
-		const sandbox = sandboxOverride ? { ...config.sandbox, ...sandboxOverride } : config.sandbox;
-		const sandboxToolOptions = {
-			sandboxProvider: createSandboxProvider(config.sandbox.runner),
-			sandboxMode: sandbox.enabled ? sandbox.mode : ("full-access" as const),
-			additionalWritableRoots: config.sandbox.additionalWritableRoots,
-		};
+		const lspManager = this.#getLspManager(projectRoot, config);
 		const baseTools = options.subagent
 			? createBuiltinTools({
 					...(config.shellPath ? { shellPath: config.shellPath } : {}),
 					...webFetchOptions,
-					...sandboxToolOptions,
+					...(lspManager ? { lspManager } : {}),
 				})
 			: createBuiltinTools({
 					...(config.shellPath ? { shellPath: config.shellPath } : {}),
 					...webFetchOptions,
-					...sandboxToolOptions,
+					...(lspManager ? { lspManager } : {}),
 					taskRunner: (task, context) => this.#runSubagent(session, projectRoot, task, context, options),
 				});
 		const localTools = [
@@ -2332,7 +2278,6 @@ export class Core {
 						...createBackgroundTaskTools({
 							manager: this.#backgroundTasks,
 							...(config.shellPath ? { shellPath: config.shellPath } : {}),
-							...sandboxToolOptions,
 						}),
 						...createSubagentTaskTools({ manager: this.#subagentTasks }),
 					]),
@@ -2342,10 +2287,6 @@ export class Core {
 			...(spec === undefined ? [] : [createSpecTool({ slug: spec.slug, stage: spec.stage })]),
 			// 提问工具只在宿主提供回调时装配：无 UI 环境不让它调用后失败
 			...(this.#options.requestUserInput ? [createAskUserTool()] : []),
-			...createTeamTools({
-				manager: this.#teamManager,
-				...(options.subagent === undefined ? {} : { memberOnly: options.subagent }),
-			}),
 		];
 		// 子代理不允许向用户提问：它是一次性收敛任务，提问会阻塞整条主会话。
 		const tools = [...localTools.filter((tool) => tool.name !== "ask_user" || !options.subagent), ...mcpTools];
@@ -2418,8 +2359,7 @@ export class Core {
 				options.onInputCommitted?.();
 				// 只为已落盘的文本设置标题；替换校验失败不会写标题。
 				if (text.length === 0) return;
-				if (config.ui.llmTitle) this.#scheduleTitleGeneration(session, llm, request, text);
-				else this.#scheduleDerivedTitle(session, text);
+				this.#scheduleDerivedTitle(session, text);
 			},
 			...(options.onInputConsumed ? { onInputConsumed: options.onInputConsumed } : {}),
 			// 未完成任务停滞提醒：8 次模型响应未更新 todo 时注入一次柔性提醒。
@@ -2523,37 +2463,6 @@ export class Core {
 				if (this.#titleTasks.get(sessionId) === task) this.#titleTasks.delete(sessionId);
 			});
 		this.#titleTasks.set(sessionId, task);
-	}
-
-	/**
-	 * 调度后台会话标题生成（fire-and-forget）。
-	 *
-	 * 仅当会话仍无显式命名（`isAutoTitleable`）时接管；生成与写回全部后台完成，
-	 * 失败只经 onWarning 留诊断痕迹，绝不影响主回合。写回前在租约内复查接管条件——
-	 * 用户在生成期间手动改名则放弃写入，等价于对改名竞态的 CAS。
-	 * 在飞任务按会话串行（见 `#scheduleTitleTask`），失败后下回合自然重试。
-	 */
-	#scheduleTitleGeneration(
-		session: Session,
-		llm: LlmClient,
-		request: Omit<ModelRequest, "messages">,
-		text: string,
-	): void {
-		const generateTitle = createTitleGenerator({
-			llm,
-			request,
-			...(this.#options.onWarning === undefined ? {} : { onWarning: this.#options.onWarning }),
-		});
-		this.#scheduleTitleTask(session, "Session title generation failed", async () => {
-			if (!(await this.#sessions.isAutoTitleable(session))) return;
-			const title = await generateTitle(text);
-			// dispose 已释放全部租约后才恢复的后台任务不能再取租约，否则会留下无人释放的锁。
-			if (title === undefined || this.#disposed) return;
-			await this.#withSessionLease(session, async () => {
-				if (!(await this.#sessions.isAutoTitleable(session))) return;
-				await this.#sessions.rename(session, title);
-			});
-		});
 	}
 
 	#scheduleMemoryExtraction(input: {
@@ -2676,8 +2585,6 @@ export class Core {
 		runOptions: RunSessionOptions,
 		options: {
 			readonly taskId?: string;
-			readonly role?: string;
-			readonly teamId?: string;
 			readonly deferEvents?: boolean;
 		} = {},
 	): Promise<SubagentRunResult> {
@@ -2705,8 +2612,6 @@ export class Core {
 						toolCallId,
 						task: task.slice(0, 2_000),
 						...(options.taskId === undefined ? {} : { taskId: options.taskId }),
-						...(options.role === undefined ? {} : { role: options.role }),
-						...(options.teamId === undefined ? {} : { teamId: options.teamId }),
 					},
 				})
 				.catch(warn);
@@ -2734,8 +2639,6 @@ export class Core {
 		try {
 			const result = await this.runSession(session, task, {
 				subagent: true,
-				...(options.teamId === undefined ? {} : { teamId: options.teamId }),
-				...(options.role === undefined ? {} : { teamRole: options.role }),
 				...(runOptions.internalWorkspace === true ? { internalWorkspace: true } : {}),
 				...(signal ? { signal } : {}),
 			});
@@ -2762,8 +2665,6 @@ export class Core {
 							paused: stats.paused,
 							preview: finalText.slice(0, 500),
 							...(options.taskId === undefined ? {} : { taskId: options.taskId }),
-							...(options.role === undefined ? {} : { role: options.role }),
-							...(options.teamId === undefined ? {} : { teamId: options.teamId }),
 							...(options.taskId === undefined ? {} : { status: aborted ? "stopped" : failed ? "error" : "exited" }),
 						},
 					})
@@ -2801,8 +2702,6 @@ export class Core {
 							paused: false,
 							preview: message.slice(0, 500),
 							...(options.taskId === undefined ? {} : { taskId: options.taskId }),
-							...(options.role === undefined ? {} : { role: options.role }),
-							...(options.teamId === undefined ? {} : { teamId: options.teamId }),
 							...(options.taskId === undefined ? {} : { status: "error" as const }),
 						},
 					})
@@ -3158,56 +3057,6 @@ export class Core {
 	}
 
 	/**
-	 * 汇总会话消息、文件变更与 Shell 命令并保存 Markdown 报告。
-	 * @param sessionId 目标会话 ID。
-	 * @param summarize 自定义总结器；缺省时通过当前激活模型以独立请求生成总结。
-	 * @throws 未配置激活模型且未提供总结器时抛出错误。
-	 */
-	async generateReport(sessionId: string, summarize?: (input: ReportInput) => Promise<string>): Promise<string> {
-		return (await this.generateReportResult(sessionId, summarize)).text;
-	}
-
-	/**
-	 * 与会话 generateReport 相同，但额外返回报告文件路径，供宿主直接打开。
-	 */
-	async generateReportResult(
-		sessionId: string,
-		summarize?: (input: ReportInput) => Promise<string>,
-	): Promise<{ text: string; path: string }> {
-		const session = await this.#sessions.open(sessionId);
-		return this.#withSessionLease(session, () => this.#generateReportUnlocked(session, summarize));
-	}
-
-	async #generateReportUnlocked(
-		session: Session,
-		summarize?: (input: ReportInput) => Promise<string>,
-	): Promise<{ text: string; path: string }> {
-		const summarizer = summarize ?? (await this.#createModelSummarizer(resolve(session.meta.projectRoot)));
-		const events = await session.events.read();
-		const messages = events
-			.filter((event) => event.type === "user.input" || event.type === "llm.response")
-			.map((event): CanonicalMessage =>
-				event.type === "user.input"
-					? { role: "user", content: event.payload.text }
-					: { role: "assistant", content: event.payload.text },
-			);
-		const fileChanges = events
-			.filter((event) => event.type === "file.changed")
-			.map((event) => ({ path: event.payload.path, op: event.payload.op }));
-		const commands = events.flatMap((event) => {
-			if (event.type !== "tool.call" || (event.payload.tool !== "bash" && event.payload.tool !== "powershell"))
-				return [];
-			const args = asRecordOrEmpty(event.payload.args);
-			return typeof args.command === "string" ? [{ tool: event.payload.tool, command: args.command }] : [];
-		});
-		const report = await summarizer({ messages, fileChanges, commands });
-		const reportPath = join(session.directory, "report.md");
-		await mkdir(session.directory, { recursive: true });
-		await writeFile(reportPath, report, { flag: "w" });
-		return { text: report, path: reportPath };
-	}
-
-	/**
 	 * 读取工作区信任状态与需要展示的资源清单。
 	 * @param projectRoot 项目根目录。
 	 * @returns required 是否存在需要信任的资源；decision true/false/null（null 待询问）；
@@ -3476,48 +3325,6 @@ export class Core {
 			...(this.#options.sleep ? { sleep: this.#options.sleep } : {}),
 		});
 	}
-
-	/**
-	 * 构建基于当前激活模型的报告总结器；作为独立请求运行，不污染会话上下文。
-	 * @throws 未配置激活供应商或密钥解析失败时抛出错误。
-	 */
-	async #createModelSummarizer(projectRoot: string): Promise<(input: ReportInput) => Promise<string>> {
-		const loaded = await this.#getConfig(projectRoot);
-		const active = await resolveActiveProvider(loaded.config, loaded.providers, {
-			runCommand: runSecretCommand,
-			...(this.#options.env ? { env: this.#options.env } : {}),
-		});
-		if (!active) throw new Error("No active provider and model are configured");
-		const llm = this.#createLlmClient(loaded.config.retry);
-		return async (input) => {
-			const response = await llm.complete(
-				{
-					provider: active.name,
-					model: active.modelId,
-					api: active.api,
-					baseUrl: active.baseUrl,
-					apiKey: active.apiKey,
-					...requestClientHeaders(active.headers, loaded.config.clientIdentity),
-					proxyMode:
-						loaded.config.proxyMode === "manual" && loaded.config.httpProxy === undefined
-							? "direct"
-							: loaded.config.proxyMode,
-					...(loaded.config.proxyMode === "manual" && loaded.config.httpProxy
-						? { httpProxy: loaded.config.httpProxy }
-						: {}),
-					timeoutMs: active.timeoutMs,
-					maxTokens: active.maxTokens,
-					reasoningEffort: loaded.config.reasoningEffort,
-					messages: [
-						{ role: "system", content: REPORT_SYSTEM_PROMPT },
-						{ role: "user", content: JSON.stringify(input) },
-					],
-				},
-				{},
-			);
-			return response.text;
-		};
-	}
 }
 
 /** 取消息数组里最后一条助手消息的纯文本；没有助手消息或正文为空时返回空串。 */
@@ -3581,10 +3388,6 @@ function omitTools<T extends { tools?: unknown }>(value: T): Omit<T, "tools"> {
 	const result: Record<string, unknown> = { ...value };
 	delete result.tools;
 	return result as Omit<T, "tools">;
-}
-
-function asRecordOrEmpty(value: unknown): Record<string, unknown> {
-	return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 /** 读取事件里的用量字段；缓存字段由协议可选，缺省按 0 计。 */

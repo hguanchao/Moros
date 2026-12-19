@@ -587,10 +587,6 @@ export function buildTimelineBase(events: readonly EventRecord[], translate: Tra
 			case "approval.granted":
 			case "approval.denied":
 			case "approval.reviewed":
-			case "team.created":
-			case "team.assigned":
-			case "team.message":
-			case "team.finished":
 			case "background-task.started":
 			case "background-task.finished":
 			case "session.created":
@@ -731,7 +727,7 @@ interface MutableTurn {
 	durationMs?: number;
 }
 
-/** 工作步骤相关设置（来自 ui.workStepDetail / collapseTiming / collapsedReplies）。 */
+/** 工作步骤相关设置（来自 ui.workStepDetail；折叠时机、回复保留与代码工作视图固定为默认值）。 */
 export interface WorkStepsConfig {
 	readonly detailLevel: WorkStepDetail;
 	readonly collapseTiming: CollapseTiming;

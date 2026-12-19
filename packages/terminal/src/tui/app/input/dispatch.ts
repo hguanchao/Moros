@@ -15,6 +15,7 @@ import { APPROVAL_MODES } from "../contract/config.ts";
 import { describeError } from "../contract/describe-error.ts";
 import { FAILURE_ACTIONS, failure, pendingConfirm } from "../copy/index.ts";
 import { handleApprovalInput } from "./approval.ts";
+import { handleQuestionInput } from "./question.ts";
 import { openSessionMenu } from "../runtime/panels.ts";
 import { handleModalMenuInput } from "./menus.ts";
 import { handlePageInput } from "./pages.ts";
@@ -238,6 +239,12 @@ export function createInputHandler(host: TuiHost, deps: InputDeps): (chunk: Buff
 		if (state.approvalPrompt !== undefined) {
 			// 审批卡只认按键：粘贴内容里的换行或字母不能被当成确认/允许
 			handleApprovalInput(host, deps, eventText, mouseOf);
+			return;
+		}
+
+		if (state.questionPrompt !== undefined) {
+			// 问卷面板同样只认按键：粘贴内容不能替使用者作答
+			handleQuestionInput(host, eventText);
 			return;
 		}
 

@@ -30,12 +30,6 @@ export async function runExec(args: ExecArguments, deps: ExecDependencies): Prom
 	const sessionId = session.meta.id;
 	await core.acquireSessionLease(session);
 	if (args.approval !== undefined) core.setSessionApproval(session, args.approval);
-	if (args.sandbox !== undefined) {
-		core.setSessionSandbox(session, {
-			enabled: args.sandbox !== "off",
-			mode: args.sandbox === "off" ? "full-access" : args.sandbox,
-		});
-	}
 	const unsubscribe = core.subscribeEvents(session, (event) => {
 		const progress = formatProgress(event);
 		if (progress.length > 0) warnOutput(`${progress}\n`);

@@ -199,14 +199,6 @@ function eventLabel(event: EventRecord): string {
 			return "Subagent started";
 		case "subagent.finished":
 			return "Subagent finished";
-		case "team.created":
-			return "Agent team created";
-		case "team.assigned":
-			return "Agent team task assigned";
-		case "team.message":
-			return "Agent team message";
-		case "team.finished":
-			return "Agent team finished";
 		case "background-task.started":
 			return "Background task started";
 		case "background-task.finished":
@@ -276,14 +268,6 @@ function eventText(event: EventRecord): string {
 			return event.payload.title;
 		case "session.archived":
 			return event.payload.archived ? "archived" : "unarchived";
-		case "team.created":
-			return `${event.payload.name}: ${event.payload.roles.join(", ")}`;
-		case "team.assigned":
-			return `${event.payload.role}: ${event.payload.brief}`;
-		case "team.message":
-			return `${event.payload.from} → ${event.payload.to}: ${event.payload.text}`;
-		case "team.finished":
-			return `${event.payload.ok ? "ok" : "stopped"}: ${event.payload.summary}`;
 		case "background-task.started":
 			return event.payload.taskId;
 		case "background-task.finished":

@@ -1,6 +1,7 @@
 import type { AgentEventListener } from "../contract/events.ts";
 import type { ApprovalPrompt } from "../contract/approval.ts";
 import type { ApprovalAnswer } from "../contract/approval.ts";
+import type { QuestionPromptState } from "../contract/question.ts";
 import type { TrustAnswer } from "../page/trust.ts";
 import type { ImageAttachment, PastedImage, PendingImage } from "../image.ts";
 import type { PasteStore } from "../paste.ts";
@@ -113,7 +114,6 @@ export interface TuiState {
 	activeWarning: string | undefined;
 	/** 配置不可用的具体原因；启动时静默保存，操作失败时才写进对话流 */
 	readonly configurationError: string | undefined;
-	readonly sandboxNotice: string | undefined;
 	/** 启动期装载问题(插件失败/警告、MCP 失败);与启动警告同区展示在对话流顶部 */
 	startupProblems: string | undefined;
 	/** 运行期由 Core 送来的非致命诊断；状态行会消失，这里保留完整文本 */
@@ -225,6 +225,8 @@ export interface TuiState {
 	approvalExpanded: boolean;
 	/** 审批详情滚动到第几行（已按宽度折行） */
 	approvalScrollTop: number;
+	/** 当前展示中的 ask_user 问卷；非空时独占页脚区 */
+	questionPrompt: QuestionPromptState | undefined;
 
 	// —— 面板 ——
 	modelMenu: ModelMenuState | undefined;
@@ -349,6 +351,7 @@ export interface TuiHost {
 	activeSpec(): SpecStatus | undefined;
 	clearAttachments(): void;
 	syncApprovalPrompt(): boolean;
+	syncQuestionPrompt(): boolean;
 	resolveApproval(answer: ApprovalAnswer): void;
 	/** 交回信任结论；记住与仅本次的区别由宿主决定要不要落盘 */
 	resolveTrust(answer: TrustAnswer): void;

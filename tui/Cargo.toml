@@ -1,0 +1,10 @@
+[package]
+name = "moros-tui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "moros-tui"
+path = "src/main.rs"

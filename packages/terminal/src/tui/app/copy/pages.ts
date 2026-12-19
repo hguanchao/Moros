@@ -26,9 +26,9 @@ export const PAGE = {
 	skillsEffectNote: "Changes take effect on the next turn.",
 	noMcpServers: "No MCP servers configured.",
 	mcpConfigNote:
-		"Configure [mcp_servers.<name>] in ~/.moros/config.toml. MCP tools require approval and run outside the workspace sandbox.",
+		"Configure [mcp_servers.<name>] in ~/.moros/config.toml. MCP tools require approval and are not restricted to the workspace.",
 	trustIntro: "This workspace ships files that change how Moros Harness behaves.",
-	trustNote: "Trusting applies these files to the prompt; commands still run under the sandbox and approval rules.",
+	trustNote: "Trusting applies these files to the prompt; commands still require approval.",
 	trustSkipNote: "Not trusting keeps the default: nothing from this workspace is loaded.",
 	trustFilesSection: "Files Moros Harness may read",
 	trustSkillsSection: "Skill folders Moros Harness may load",

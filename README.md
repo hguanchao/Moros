@@ -4,6 +4,7 @@
 
 - **无服务、无数据库**：会话以 append-only `stream.jsonl` 为唯一事实源。
 - **受控执行**：路径沙箱、快照、审批三档（ask/auto/yolo）、denylist、审计、回滚、断点、回放。
+- **Shell 执行**：不内置 OS 级进程沙箱，命令直接以当前用户权限运行，需要更强隔离时请使用容器；审批与 denylist 仍然生效。
 - **模型解耦**：内置 Anthropic Messages、Chat Completions、Responses 三个协议端点。
 - **不捆绑运行时**：Git/Docker/Node/Python 等只探测与调度本机已有环境。
 - **端侧**：TUI/CLI 由 Node 直接运行源码；桌面端为独立 Electron 分发。
@@ -47,7 +48,7 @@ pnpm --filter @moros/core update-model-catalog  # 联网更新 models.dev 模型
 pnpm check                   # Prettier + TypeScript + Vitest + 桌面端构建
 ```
 
-产品需求见 [docs/product-requirements.md](docs/product-requirements.md)。
+产品需求见 [docs/product-requirements.md](docs/product-requirements.md)，Hooks 配置与事件说明见 [docs/hooks.md](docs/hooks.md)。
 
 ## 目录
 

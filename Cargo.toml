@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = ["core", "cli", "tui", "desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+regex = "1"
+similar = { version = "3", default-features = false, features = ["std", "text"] }
+tokio = { version = "1", features = ["fs", "io-util", "time", "macros", "rt", "process"] }
+tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
+toml = { version = "0.8", features = ["preserve_order"] }
+url = "2"
+tempfile = "3"
+
+# 开发构建：依赖开优化（编译快、运行也快），但不给依赖产完整 debug 信息，缩短编译与链接时间。
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# 发布构建：thin LTO + 单 codegen unit；保留 unwind，桌面端单个 panic 不至于整个进程退出。
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
+strip = "debuginfo"

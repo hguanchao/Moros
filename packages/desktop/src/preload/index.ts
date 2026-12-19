@@ -130,7 +130,6 @@ const bridge: DesktopBridge = {
 	imagesFromBytes: (bytes, mediaType) => invoke(IPC.imagesFromBytes, bytes, mediaType),
 	attachmentRead: (sessionId, attachmentId) => invoke(IPC.attachmentRead, sessionId, attachmentId),
 	doctor: () => invoke(IPC.doctor),
-	sessionReport: (sessionId) => invoke(IPC.sessionReport, sessionId),
 	auditQuery: (grep) => invoke(IPC.auditQuery, grep),
 
 	onPush(listener) {

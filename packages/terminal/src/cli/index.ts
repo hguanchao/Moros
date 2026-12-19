@@ -3,9 +3,11 @@ import { resolve } from "node:path";
 import { Core, type DiagnosticReport } from "@moros/core";
 import {
 	createApprovalBroker,
+	createQuestionBroker,
 	createWarningSink,
 	runTui,
 	type ApprovalBroker,
+	type QuestionBroker,
 	type RunTuiOptions,
 	type RunTuiResult,
 } from "../tui/index.ts";
@@ -25,7 +27,6 @@ Options:
   --last                 Resume the most recent session in the current project
   --format <text|json>   exec output format (default: text)
   --approval <mode>      exec approval mode: ask, auto, yolo
-  --sandbox <mode>       exec sandbox: off, read-only, workspace-write, full-access
   --help                 Show this help
   --version              Show the CLI version`;
 
@@ -33,6 +34,7 @@ Options:
 export interface CliDependencies {
 	readonly core?: Core;
 	readonly approvals?: ApprovalBroker;
+	readonly questions?: QuestionBroker;
 	readonly runTui?: (options: RunTuiOptions) => Promise<RunTuiResult>;
 	readonly stdout?: (text: string) => void;
 	readonly stderr?: (text: string) => void;
@@ -108,6 +110,8 @@ export async function runCli(args: readonly string[], deps: CliDependencies = {}
 	}
 
 	const approvals = deps.approvals ?? createApprovalBroker();
+	// 交互终端里的问卷不自动超时：由使用者作答、放弃或中止回合来收尾（与桌面端一致）。
+	const questions = deps.questions ?? createQuestionBroker({ timeoutMs: 0 });
 	// 审批决定直接透传给 Core；「allow-session」的会话级放行语义由 Harness 管线实现。
 	// 诊断通道必须在构造 Core 时注入：压缩、provider 解析等路径不带本次运行的回调，
 	// 缺省会让 Core 走 Node warning 通道，把文本直接写进备用屏。
@@ -117,6 +121,7 @@ export async function runCli(args: readonly string[], deps: CliDependencies = {}
 		deps.core ??
 		new Core({
 			requestApproval: (request, sessionId, signal) => approvals.request(request, signal, sessionId),
+			requestUserInput: (request, sessionId, signal) => questions.request(request, signal, sessionId),
 			onWarning: (message) => {
 				// 标题生成是后台装饰性任务；空指令文件是正常状态，都不进入对话流。
 				if (message.startsWith("Session title generation") || message.startsWith("Skipped empty instruction file"))
@@ -137,6 +142,7 @@ export async function runCli(args: readonly string[], deps: CliDependencies = {}
 			core,
 			...(sessionId !== undefined ? { sessionId } : {}),
 			approvals,
+			questions,
 			warnings,
 		});
 		// 退出备用屏后提示恢复命令；空会话已被清理时 runTui 不返回 sessionId。

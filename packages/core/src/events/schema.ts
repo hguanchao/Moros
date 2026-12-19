@@ -260,8 +260,6 @@ export const EventSchema = z.discriminatedUnion("type", [
 			toolCallId: z.string(),
 			task: z.string(),
 			taskId: z.string().uuid().optional(),
-			role: z.string().optional(),
-			teamId: z.string().uuid().optional(),
 		}),
 	}),
 	EventBaseSchema.extend({
@@ -275,32 +273,8 @@ export const EventSchema = z.discriminatedUnion("type", [
 			paused: z.boolean(),
 			preview: z.string(),
 			taskId: z.string().uuid().optional(),
-			role: z.string().optional(),
-			teamId: z.string().uuid().optional(),
 			status: z.enum(["exited", "stopped", "error"]).optional(),
 		}),
-	}),
-	EventBaseSchema.extend({
-		type: z.literal("team.created"),
-		payload: z.object({ teamId: z.string().uuid(), name: z.string(), roles: z.array(z.string()) }),
-	}),
-	EventBaseSchema.extend({
-		type: z.literal("team.assigned"),
-		payload: z.object({ teamId: z.string().uuid(), taskId: z.string().uuid(), role: z.string(), brief: z.string() }),
-	}),
-	EventBaseSchema.extend({
-		type: z.literal("team.message"),
-		payload: z.object({
-			teamId: z.string().uuid(),
-			messageId: z.string().uuid(),
-			from: z.string(),
-			to: z.string(),
-			text: z.string(),
-		}),
-	}),
-	EventBaseSchema.extend({
-		type: z.literal("team.finished"),
-		payload: z.object({ teamId: z.string().uuid(), ok: z.boolean(), summary: z.string() }),
 	}),
 	EventBaseSchema.extend({
 		type: z.literal("background-task.started"),
@@ -365,10 +339,6 @@ export const EVENT_TYPES = [
 	"compaction.done",
 	"subagent.started",
 	"subagent.finished",
-	"team.created",
-	"team.assigned",
-	"team.message",
-	"team.finished",
 	"background-task.started",
 	"background-task.finished",
 	"limit.blocked",

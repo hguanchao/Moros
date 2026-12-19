@@ -75,6 +75,21 @@ export const APPROVAL = {
 	denyShort: "No",
 } as const;
 
+/** 问卷面板文案：标题、Other 行与按键提示。 */
+export const QUESTION = {
+	title: "Question",
+	other: "Other",
+	otherPlaceholder: "type your own answer",
+	hintEdit: "Enter done",
+	hintMove: "↑↓ move",
+	hintToggle: "Space toggle",
+	hintNext: "Tab next",
+	hintSubmit: "Tab submit",
+	hintSkip: "s skip",
+	hintDecline: "Esc decline",
+	hintSelectFirst: "Select an option first",
+} as const;
+
 /** 记住档：作用域与 Core 的 allow-session 一致（shell 是命令前缀，其余是工具名），并写清有效期。 */
 export function alwaysAllowScope(scope: string): string {
 	return `Yes, always allow "${scope}" for this session`;

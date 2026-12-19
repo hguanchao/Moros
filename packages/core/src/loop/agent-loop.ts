@@ -587,20 +587,10 @@ export class AgentLoop {
 				const { taskId, status, exitCode } = event.payload;
 				this.#taskNotices.set(taskId, `Background task ${taskId}: ${status} (exit ${exitCode}).`);
 			} else if (event.type === "subagent.finished" && event.payload.taskId) {
-				const { taskId, status, preview, role } = event.payload;
-				const label = role ? `Subagent ${role}` : "Subagent";
+				const { taskId, status, preview } = event.payload;
 				this.#taskNotices.set(
 					taskId,
-					`${label} ${taskId}: ${status ?? (event.payload.ok ? "exited" : "error")}.\n${preview.slice(0, 200)}`,
-				);
-			} else if (event.type === "team.message") {
-				const { messageId, from, to, text } = event.payload;
-				this.#taskNotices.set(messageId, `Team message ${from} → ${to}: ${text.slice(0, 200)}`);
-			} else if (event.type === "team.finished") {
-				const noticeId = `team-${event.seq}`;
-				this.#taskNotices.set(
-					noticeId,
-					`Team finished: ${event.payload.ok ? "ok" : "stopped"}. ${event.payload.summary.slice(0, 200)}`,
+					`Subagent ${taskId}: ${status ?? (event.payload.ok ? "exited" : "error")}.\n${preview.slice(0, 200)}`,
 				);
 			} else if (event.type === "llm.response" && event.payload.consumedTaskIds) {
 				for (const id of event.payload.consumedTaskIds) this.#taskNotices.delete(id);

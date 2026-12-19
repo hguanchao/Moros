@@ -58,7 +58,10 @@ export function startRun(
 	const width = host.terminalWidth();
 	const mainHeight = host.mainAreaHeight();
 	state.scrollTop = measureTranscriptView(host.currentTranscript(width), mainHeight).lastPromptStart;
-	startSpinner(state, host.render, () => host.syncApprovalPrompt());
+	startSpinner(state, host.render, () => {
+		host.syncApprovalPrompt();
+		host.syncQuestionPrompt();
+	});
 	host.render();
 
 	// 首条消息前给仍在握手的 MCP server 一个限时收口:超时照常发,迟到的工具下一轮补上。
@@ -103,6 +106,7 @@ export function startRun(
 			}
 			options.approval?.denyAll();
 			host.syncApprovalPrompt();
+			host.syncQuestionPrompt();
 			if (state.finished) return;
 			disarm(state);
 			const completedPlan = active.outcome === "done" ? state.pendingPlan : undefined;

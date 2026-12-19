@@ -207,36 +207,6 @@ export function buildTrace(events: readonly EventRecord[]): readonly TraceTurn[]
 				});
 				break;
 			}
-			case "team.created":
-			case "team.assigned":
-			case "team.finished": {
-				const title =
-					event.type === "team.created"
-						? "Agent team"
-						: event.type === "team.assigned"
-							? "Team assignment"
-							: "Team finished";
-				addStep({
-					id: `team-${event.seq}`,
-					kind: "subagent",
-					title,
-					status: event.type === "team.finished" && !event.payload.ok ? "blocked" : "ok",
-					startedAt: event.ts,
-					result: event.type === "team.assigned" ? event.payload.brief : JSON.stringify(event.payload),
-				});
-				break;
-			}
-			case "team.message": {
-				addStep({
-					id: `team-message-${event.payload.messageId}`,
-					kind: "subagent",
-					title: `Team · ${event.payload.from} → ${event.payload.to}`,
-					status: "ok",
-					startedAt: event.ts,
-					result: event.payload.text,
-				});
-				break;
-			}
 			case "background-task.started":
 			case "background-task.finished": {
 				const { taskId } = event.payload;

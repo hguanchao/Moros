@@ -76,7 +76,7 @@ export const EN: Readonly<Record<string, string>> = {
 	批量操作: "Batch actions",
 	关闭错误提示: "Dismiss error",
 	新建任务: "New task",
-	"插件·技能·连接器": "Plugins · Skills · Connectors",
+	"技能·连接器": "Skills · Connectors",
 	任务: "Tasks",
 	在任务中新建任务: "New task in Tasks",
 	暂无任务: "No tasks",
@@ -142,8 +142,7 @@ export const EN: Readonly<Record<string, string>> = {
 	"以像素为单位，仅缩放文字；图标与布局尺寸不变。":
 		"Measured in pixels. Only text scales; icons and layout stay fixed.",
 	工作步骤与视图: "Work steps & views",
-	"控制对话流中工具调用细节、步骤折叠行为与代码工作视图。":
-		"Control tool-call detail, step collapsing, and the code workspace.",
+	"控制对话流中工具调用细节的展示程度。": "Control how much tool-call detail is shown in the conversation.",
 	工作步骤展示: "Work step detail",
 	"选择希望看到多少工具调用细节。": "Choose how much tool-call detail to show.",
 	简洁: "Minimal",
@@ -151,26 +150,6 @@ export const EN: Readonly<Record<string, string>> = {
 	详细: "Detailed",
 	全部细节: "All details",
 	工作步骤展示已更新: "Work step detail updated",
-	工作步骤收起时机: "Work step collapse timing",
-	"选择何时自动收起工作步骤。": "Choose when work steps collapse automatically.",
-	不自动收起: "Never",
-	立即: "Immediately",
-	每次工具调用后: "After each tool call",
-	回答结束后: "After the answer",
-	收起时机已更新: "Collapse timing updated",
-	收起后显示的回复: "Replies shown after collapsing",
-	"工作步骤收起后，保留哪些助手回复（关键回复即将支持）。":
-		"Which assistant replies to keep after work steps collapse (key replies coming soon).",
-	全部回复: "All replies",
-	仅最后一条: "Last only",
-	仅关键回复: "Key replies only",
-	收起后回复已更新: "Collapsed replies updated",
-	代码工作视图: "Code workspace",
-	"显示右侧会话面板、轨迹与本轮代码差异入口。": "Show the side panel, trace, and per-turn code change entries.",
-	代码工作视图已更新: "Code workspace updated",
-	编辑器: "Editor",
-	"代码区的配色与排版，独立于界面字号设置。": "Colors and typography for code, independent of the interface font size.",
-	行号设置已更新: "Line number setting updated",
 	主题已更新: "Theme updated",
 	界面字号已更新: "Interface font size updated",
 
@@ -179,12 +158,6 @@ export const EN: Readonly<Record<string, string>> = {
 	默认行为: "Default behavior",
 	"新建会话时采用的审批与通知默认值；修改后自动保存。":
 		"Approval and notification defaults for new sessions. Changes save automatically.",
-	"新建会话时采用的审批、标题与通知默认值；修改后自动保存。":
-		"Approval, title, and notification defaults for new sessions. Changes save automatically.",
-	模型生成会话标题: "Generate session titles with a model",
-	"关闭时标题直接取首条用户输入的首行；开启后由后台模型调用生成，失败会回退到首行。":
-		"Off: derive the title from the first line of the first user message. On: a background model call generates it, falling back to that line on failure.",
-	标题策略已更新: "Title policy updated",
 	审批档位: "Approval mode",
 	"工具调用前是否询问：每次询问、自动执行（高危交由审查模型）、不逐条询问（仍保留危险命令拦截与路径沙箱）。":
 		"Whether to ask before tool calls: ask every time, run automatically (high-risk reviewed by a model), or skip per-call prompts (dangerous-command denylist and path sandbox still apply).",
@@ -221,6 +194,8 @@ export const EN: Readonly<Record<string, string>> = {
 		"For example http://127.0.0.1:7890. Leave empty to connect directly.",
 	"例如 http://127.0.0.1:7890；留空会静默改为直连，请填写地址或切换模式。":
 		"For example http://127.0.0.1:7890. Leaving it empty silently falls back to direct connection; enter an address or switch modes.",
+	并发: "Concurrency",
+	"单次模型步骤的并行上限；修改后自动保存。": "Parallel limit for a single model step. Changes save automatically.",
 	运行限制: "Limits",
 	"单回合步数上限、工具输出落盘阈值与流式空闲超时（秒）；0 表示使用默认或不限制。修改后自动保存。":
 		"Per-turn step limit, tool output spill threshold, and streaming idle timeout (seconds). 0 uses defaults or no limit. Changes save automatically.",
@@ -271,36 +246,8 @@ export const EN: Readonly<Record<string, string>> = {
 	路径不合法: "Invalid path",
 	需为可执行文件的完整路径: "Enter the full path to an executable",
 
-	浅色代码主题: "Light code theme",
-	"浅色外观下代码与语法高亮采用的配色。": "Colors used for code and syntax highlighting in light appearance.",
-	深色代码主题: "Dark code theme",
-	"深色外观下代码与语法高亮采用的配色。": "Colors used for code and syntax highlighting in dark appearance.",
-	显示行号: "Show line numbers",
-	"在代码内容、文件预览与差异视图中显示行号。": "Show line numbers in code, file previews, and diffs.",
-	自动换行: "Wrap lines",
-	"超出可视宽度的代码行自动折行；差异视图始终不换行以保留对齐。":
-		"Wrap code lines that exceed the visible width. Diffs never wrap to preserve alignment.",
-	自动换行已更新: "Wrap setting updated",
-	代码字号: "Code font size",
-	"代码块、文件预览与差异视图的默认字号。": "Default font size for code blocks, file previews, and diffs.",
-	主题预览: "Theme preview",
-	"并排预览浅色与深色代码主题，当前生效的主题会标注出来。":
-		"Preview light and dark code themes side by side. The active theme is marked.",
-	浅色预览: "Light preview",
-	深色预览: "Dark preview",
-	当前生效: "Active",
-	备选: "Alternative",
-	浅色代码主题已更新: "Light code theme updated",
-	深色代码主题已更新: "Dark code theme updated",
-
 	// 扩展
 	扩展类型: "Extension type",
-	插件: "Plugins",
-	"发现与管理扩展包，为 Agent 添加新的工具与工作流。":
-		"Discover and manage extensions that add tools and workflows for the agent.",
-	插件能力即将推出: "Plugins are coming soon",
-	"插件机制正在建设中。目前可通过 Skills 与 MCP 为 Agent 扩展能力，两者可在上方标签切换查看。":
-		"Plugin support is under construction. For now, extend the agent with Skills and MCP using the tabs above.",
 	无描述: "No description",
 	只读: "Read-only",
 	搜索技能: "Search skills",

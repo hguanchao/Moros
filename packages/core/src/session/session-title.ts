@@ -58,7 +58,7 @@ export function firstUserTextFromLines(lines: readonly string[]): string | undef
  * 2. 否则取首条用户输入的首行（60 码位）；
  * 3. 都没有时回退 `Untitled session`。
  *
- * 手动改名已实现（`session.renamed` 事件，优先级最高）；LLM 生成标题由 `ui.llmTitle` 显式开启。
+ * 手动改名已实现（`session.renamed` 事件，优先级最高）。
  * UI 只读 `meta.title`，不直接解析事件。
  */
 export function resolveSessionTitle(createdTitle: string, firstUserText: string | undefined): string {
@@ -74,8 +74,8 @@ export function resolveSessionTitle(createdTitle: string, firstUserText: string 
 /**
  * 判断 created 标题是否只是「未命名」哨兵。
  *
- * LLM 自动命名只接管这种会话：fork（`Fork of …`）、Code review、Subagent task 等
- * 创建时就带显式标题的会话一律不算未命名，避免后台命名覆盖创建方的语义命名。
+ * 自动派生标题只接管这种会话：fork（`Fork of …`）、Code review、Subagent task 等
+ * 创建时就带显式标题的会话一律不算未命名，避免派生标题覆盖创建方的语义命名。
  */
 export function isUnnamedSessionTitle(createdTitle: string): boolean {
 	const sanitized = sanitizeSessionTitle(createdTitle);

@@ -35,7 +35,6 @@ async function fixture(memoryConfig = 'mode = "incremental"\nwindowMessages = 1'
 			'provider = "fake"',
 			'model = "fake-model"',
 			'approval = "yolo"',
-			"llm_title = false",
 			"[memory]",
 			memoryConfig,
 			"",

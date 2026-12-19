@@ -436,7 +436,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 					onClick={() => dispatch({ type: "page", page: "settings", settingsSection: "extensions" })}
 				>
 					<PuzzleIcon size={14} />
-					<span>{t("插件·技能·连接器")}</span>
+					<span>{t("技能·连接器")}</span>
 				</button>
 			</div>
 

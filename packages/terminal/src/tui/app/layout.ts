@@ -26,6 +26,7 @@ import {
 import { currentTranscript, markTranscriptDirty } from "./runtime/transcript-state.ts";
 import { noticeText } from "./runtime/notice.ts";
 import { approvalPanelTop, moveApprovalSelection, resolveApproval, syncApprovalPrompt } from "./runtime/approval.ts";
+import { syncQuestionPrompt } from "./runtime/question.ts";
 import {
 	closePlanReviewAndResume,
 	closeSpecReviewAndResume,
@@ -171,6 +172,7 @@ export async function runTui(options: TuiOptions): Promise<number> {
 		activeSpec: () => specStatus(options),
 		clearAttachments: () => clearAttachments(host),
 		syncApprovalPrompt: () => syncApprovalPrompt(host),
+		syncQuestionPrompt: () => syncQuestionPrompt(host),
 		resolveApproval: (answer) => resolveApproval(host, answer),
 		moveApprovalSelection: (delta) => moveApprovalSelection(host, delta),
 		resolveTrust: (answer) => resolveTrust(host, answer),

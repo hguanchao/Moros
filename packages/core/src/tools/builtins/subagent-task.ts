@@ -12,7 +12,6 @@ const MAX_RETAINED_TASKS = 50;
 const TASK_ID_SCHEMA = z.object({ taskId: z.string().uuid() });
 const START_SCHEMA = z.object({
 	task: z.string().min(1).describe("Complete, self-contained instructions for the background subagent."),
-	role: z.string().min(1).max(80).optional().describe("Optional role label shown in the team and progress events."),
 });
 const LOGS_SCHEMA = TASK_ID_SCHEMA.extend({ offset: z.number().int().nonnegative().default(0) });
 
@@ -30,8 +29,6 @@ interface SubagentTask {
 	readonly id: string;
 	readonly sessionId: string;
 	readonly task: string;
-	readonly role?: string;
-	readonly teamId?: string;
 	readonly controller: AbortController;
 	readonly startedAt: number;
 	status: SubagentTaskStatus;
@@ -46,8 +43,6 @@ export interface SubagentTaskManagerOptions {
 		readonly id: string;
 		readonly sessionId: string;
 		readonly task: string;
-		readonly role?: string;
-		readonly teamId?: string;
 		readonly signal: AbortSignal;
 		readonly log: (text: string) => void;
 	}) => Promise<SubagentRunResult>;
@@ -55,14 +50,10 @@ export interface SubagentTaskManagerOptions {
 		readonly id: string;
 		readonly sessionId: string;
 		readonly task: string;
-		readonly role?: string;
-		readonly teamId?: string;
 	}) => Promise<void> | void;
 	readonly onFinished?: (task: {
 		readonly id: string;
 		readonly sessionId: string;
-		readonly role?: string;
-		readonly teamId?: string;
 		readonly status: Exclude<SubagentTaskStatus, "running">;
 		readonly result: SubagentRunResult;
 	}) => Promise<void> | void;
@@ -78,11 +69,7 @@ export class SubagentTaskManager {
 		this.#options = options;
 	}
 
-	async start(
-		task: string,
-		context: ToolContext,
-		options: { readonly role?: string; readonly teamId?: string } = {},
-	): Promise<string> {
+	async start(task: string, context: ToolContext): Promise<string> {
 		if (this.#disposed) throw new Error("Subagent task manager is disposed");
 		if ([...this.#tasks.values()].filter((task) => !task.settled).length >= MAX_ACTIVE_TASKS) {
 			throw new Error(`Too many background subagents are running (maximum ${MAX_ACTIVE_TASKS})`);
@@ -95,8 +82,6 @@ export class SubagentTaskManager {
 			id,
 			sessionId: context.sessionId,
 			task,
-			...(options.role === undefined ? {} : { role: options.role }),
-			...(options.teamId === undefined ? {} : { teamId: options.teamId }),
 			controller,
 			startedAt: Date.now(),
 			status: "running",
@@ -117,8 +102,6 @@ export class SubagentTaskManager {
 				id,
 				sessionId: context.sessionId,
 				task,
-				...(options.role === undefined ? {} : { role: options.role }),
-				...(options.teamId === undefined ? {} : { teamId: options.teamId }),
 			}),
 		);
 		void started
@@ -128,8 +111,6 @@ export class SubagentTaskManager {
 						id,
 						sessionId: context.sessionId,
 						task,
-						...(options.role === undefined ? {} : { role: options.role }),
-						...(options.teamId === undefined ? {} : { teamId: options.teamId }),
 						signal: controller.signal,
 						log: (text) => this.appendLog(context.sessionId, id, text),
 					});
@@ -153,8 +134,6 @@ export class SubagentTaskManager {
 					sessionId: context.sessionId,
 					status,
 					result: finished,
-					...(options.role === undefined ? {} : { role: options.role }),
-					...(options.teamId === undefined ? {} : { teamId: options.teamId }),
 				});
 			})
 			.catch(async (error: unknown) => {
@@ -176,8 +155,6 @@ export class SubagentTaskManager {
 					sessionId: context.sessionId,
 					status,
 					result,
-					...(options.role === undefined ? {} : { role: options.role }),
-					...(options.teamId === undefined ? {} : { teamId: options.teamId }),
 				});
 			})
 			.catch((error: unknown) => {
@@ -210,15 +187,10 @@ export class SubagentTaskManager {
 		if (written < tail.length) tail.copy(task.output, 0, written);
 	}
 
-	list(sessionId: string): readonly { id: string; status: SubagentTaskStatus; role?: string; teamId?: string }[] {
+	list(sessionId: string): readonly { id: string; status: SubagentTaskStatus }[] {
 		return [...this.#tasks.values()]
 			.filter((task) => task.sessionId === sessionId)
-			.map((task) => ({
-				id: task.id,
-				status: task.status,
-				...(task.role === undefined ? {} : { role: task.role }),
-				...(task.teamId === undefined ? {} : { teamId: task.teamId }),
-			}));
+			.map((task) => ({ id: task.id, status: task.status }));
 	}
 
 	logs(sessionId: string, id: string, offset: number): { text: string; nextOffset: number; truncated: boolean } {

@@ -1,6 +1,9 @@
 # Read-only reference project
 /reference/
 
+# Rust
+/target/
+
 # Dependencies and build outputs
 node_modules/
 dist/

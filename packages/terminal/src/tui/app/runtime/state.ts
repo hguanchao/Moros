@@ -13,7 +13,6 @@ export function createState(options: TuiOptions): TuiState {
 		ready: options.ready ?? true,
 		activeWarning: options.warning,
 		configurationError: options.configurationError,
-		sandboxNotice: options.sandboxWarning,
 		startupProblems:
 			options.startupProblems === undefined || options.startupProblems.length === 0
 				? undefined
@@ -91,6 +90,7 @@ export function createState(options: TuiOptions): TuiState {
 		approvalSelection: "once",
 		approvalExpanded: false,
 		approvalScrollTop: 0,
+		questionPrompt: undefined,
 		modelMenu: undefined,
 		effortMenu: undefined,
 		sessionMenu: undefined,

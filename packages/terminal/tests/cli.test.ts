@@ -21,7 +21,6 @@ function createFakeCore() {
 		acquireSessionLease: vi.fn(async () => undefined),
 		releaseSessionLease: vi.fn(async () => undefined),
 		setSessionApproval: vi.fn(),
-		setSessionSandbox: vi.fn(),
 		subscribeEvents: vi.fn(() => () => undefined),
 		runHooks: vi.fn(async () => ({ decisions: [], additionalContext: "", denied: false })),
 		runSession,
@@ -38,12 +37,12 @@ describe("CLI 参数", () => {
 			prompt: "hello world",
 			format: "json",
 		});
-		expect(parseCliArguments(["-p", "--approval", "yolo", "--sandbox", "off", "hi"])).toMatchObject({
+		expect(parseCliArguments(["-p", "--approval", "yolo", "hi"])).toMatchObject({
 			command: "exec",
 			prompt: "hi",
 			approval: "yolo",
-			sandbox: "off",
 		});
+		expect(() => parseCliArguments(["-p", "hi", "--sandbox", "off"])).toThrow("Unknown option");
 		expect(() => parseCliArguments(["-p", "hi", "--format", "yaml"])).toThrow("Invalid format");
 		expect(() => parseCliArguments(["--format", "json", "--session", "s1"])).toThrow("only be used with exec");
 	});

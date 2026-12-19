@@ -4,25 +4,16 @@ import type { McpStatus } from "@moros/core/mcp/types.ts";
 import type { SkillSummary } from "@moros/core/skills.ts";
 import type { ConfigSummary } from "../../shared/contract.ts";
 
-import {
-	FileTextIcon,
-	FolderIcon,
-	RefreshIcon,
-	PlusIcon,
-	PuzzleIcon,
-	SearchIcon,
-	SparklesIcon,
-} from "../../components/Icons.tsx";
+import { FileTextIcon, FolderIcon, RefreshIcon, PlusIcon, SearchIcon, SparklesIcon } from "../../components/Icons.tsx";
 import { SettingsSection } from "./primitives.tsx";
 import { useMenuPresence } from "../../hooks/use-menu-presence.ts";
 
 import { useT, t as tr } from "../../i18n/index.tsx";
 
-type ExtensionTab = "plugins" | "skills" | "mcp";
+type ExtensionTab = "skills" | "mcp";
 
 /**
- * 扩展面板：把插件、Skills 与 MCP 三类 Agent 能力集中管理。
- * 插件后端机制尚未落地，保留占位空态；Skills 与 MCP 直接消费已就绪的 IPC。
+ * 扩展面板：把 Skills 与 MCP 两类 Agent 能力集中管理，直接消费已就绪的 IPC。
  */
 export function ExtensionsPanel({
 	summary,
@@ -60,7 +51,6 @@ export function ExtensionsPanel({
 	const t = useT();
 	const [tab, setTab] = useState<ExtensionTab>("skills");
 	const tabs: readonly { readonly key: ExtensionTab; readonly label: string }[] = [
-		{ key: "plugins", label: t("插件") },
 		{ key: "skills", label: "Skills" },
 		{ key: "mcp", label: "MCP" },
 	];
@@ -82,7 +72,6 @@ export function ExtensionsPanel({
 			</div>
 			{/* key 绑定标签，切换时重挂载子视图以播放入场动画 */}
 			<div className="extensions-body" key={tab}>
-				{tab === "plugins" ? <PluginsEmpty /> : null}
 				{tab === "skills" ? (
 					<SkillsPanel
 						skills={skills}
@@ -109,22 +98,6 @@ export function ExtensionsPanel({
 				) : null}
 			</div>
 		</div>
-	);
-}
-
-/** 插件占位：后端尚无插件机制，明确说明现状而不提供无响应的操作按钮。 */
-function PluginsEmpty(): JSX.Element {
-	const t = useT();
-	return (
-		<SettingsSection title={t("插件")} description={t("发现与管理扩展包，为 Agent 添加新的工具与工作流。")}>
-			<div className="settings-coming-soon">
-				<div className="settings-coming-soon-icon">
-					<PuzzleIcon size={22} />
-				</div>
-				<h2>{t("插件能力即将推出")}</h2>
-				<p>{t("插件机制正在建设中。目前可通过 Skills 与 MCP 为 Agent 扩展能力，两者可在上方标签切换查看。")}</p>
-			</div>
-		</SettingsSection>
 	);
 }
 

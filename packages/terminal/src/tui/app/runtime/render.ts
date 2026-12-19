@@ -3,6 +3,7 @@ import { Screen, truncateToWidth, type ScreenCell } from "../../term/index.ts";
 import { inputView, renderFooter } from "../widget/footer.ts";
 import { commandNameOf } from "../commands.ts";
 import { renderApprovalPanel } from "../panel/approval-panel.ts";
+import { renderQuestionPanel } from "../panel/question-panel.ts";
 import { renderCommandMenu } from "../panel/command-menu.ts";
 import { renderEffortMenu } from "../panel/effort-menu.ts";
 import { renderFileMenu } from "../panel/file-menu.ts";
@@ -109,7 +110,10 @@ export function render(host: TuiHost): void {
 	const typedCommand = commandNameOf(state.input);
 	const commandLength = host.commands().some((item) => item.name === typedCommand) ? typedCommand.length + 1 : 0;
 	const footer =
-		trust !== undefined || state.openPage !== undefined || state.approvalPrompt !== undefined
+		trust !== undefined ||
+		state.openPage !== undefined ||
+		state.approvalPrompt !== undefined ||
+		state.questionPrompt !== undefined
 			? []
 			: host.compactFooter()
 				? renderFooter(
@@ -156,6 +160,7 @@ export function render(host: TuiHost): void {
 		trust === undefined &&
 		state.openPage === undefined &&
 		state.approvalPrompt === undefined &&
+		state.questionPrompt === undefined &&
 		!host.planning() &&
 		host.activeSpec() === undefined &&
 		state.currentTodo !== undefined
@@ -188,6 +193,7 @@ export function render(host: TuiHost): void {
 		trust === undefined &&
 		state.openPage === undefined &&
 		state.approvalPrompt === undefined &&
+		state.questionPrompt === undefined &&
 		inputRow >= 1 &&
 		inputRow <= height
 			? { row: inputRow, column: inputLines.column }
@@ -248,6 +254,7 @@ function menuLinesOf(host: TuiHost, width: number, _metrics: unknown): readonly 
 			state.approvalScrollTop,
 		);
 	}
+	if (state.questionPrompt !== undefined) return renderQuestionPanel(width, state.questionPrompt);
 	if (state.modelMenu !== undefined) return renderModelMenu(width, state.modelMenu, menuVisibleLimit(state));
 	if (state.effortMenu !== undefined) return renderEffortMenu(width, state.effortMenu, menuVisibleLimit(state));
 	if (state.sessionMenu !== undefined) {

@@ -84,11 +84,11 @@ export const SettingsPatchSchema = z
 				maxInjectChars: z.number().int().min(512).max(25_000).optional(),
 			})
 			.optional(),
-		sandbox: z
+		lsp: z
 			.object({
 				enabled: z.boolean().optional(),
-				mode: z.enum(["read-only", "workspace-write", "full-access"]).optional(),
-				runner: z.enum(["process", "bwrap", "sandbox-exec"]).optional(),
+				requestTimeoutMs: z.number().int().min(200).max(30_000).optional(),
+				maxResults: z.number().int().min(1).max(500).optional(),
 			})
 			.optional(),
 		compaction: z
@@ -102,18 +102,9 @@ export const SettingsPatchSchema = z
 			.object({
 				theme: z.enum(["auto", "light", "dark"]).optional(),
 				language: z.enum(["auto", "zh-CN", "en"]).optional(),
-				llmTitle: z.boolean().optional(),
 				notify: z.enum(["auto", "bell", "desktop", "off"]).optional(),
 				fontSize: z.number().int().min(12).max(20).optional(),
 				workStepDetail: z.enum(["minimal", "standard", "detailed", "full"]).optional(),
-				collapseTiming: z.enum(["never", "immediately", "afterToolCall", "afterAnswer"]).optional(),
-				collapsedReplies: z.enum(["all", "last", "key", "none"]).optional(),
-				codeWorkspace: z.boolean().optional(),
-				codeThemeLight: z.enum(["github-light", "one-light"]).optional(),
-				codeThemeDark: z.enum(["github-dark", "one-dark"]).optional(),
-				codeLineNumbers: z.boolean().optional(),
-				codeWrap: z.boolean().optional(),
-				codeFontSize: z.number().int().min(11).max(18).optional(),
 			})
 			.optional(),
 	})

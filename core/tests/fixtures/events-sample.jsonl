@@ -1,0 +1,31 @@
+{"seq":1,"ts":"2026-12-19T08:00:00.000Z","type":"session.created","payload":{"title":"演示会话","projectRoot":"/work/moros","workspaceRoot":"/work/moros","roots":["/work/moros","/work/moros-extra"],"mode":"standard","forkedFrom":"abc_123"}}
+{"seq":2,"ts":"2026-12-19T08:00:01.000Z","type":"mode.switched","payload":{"from":"standard","to":"creator"}}
+{"seq":3,"ts":"2026-12-19T08:00:02.000Z","type":"message.feedback","payload":{"targetSeq":2,"rating":"up"}}
+{"seq":4,"ts":"2026-12-19T08:00:03.000Z","type":"model.changed","payload":{"from":"Moros","to":"Moros Pro","fromModel":"moros/m1","toModel":"moros/m2","appliesNextTurn":false}}
+{"seq":5,"ts":"2026-12-19T08:00:04.000Z","type":"session.renamed","payload":{"title":"新标题"}}
+{"seq":6,"ts":"2026-12-19T08:00:05.000Z","type":"session.archived","payload":{"archived":true}}
+{"seq":7,"ts":"2026-12-19T08:00:06.000Z","type":"user.input","payload":{"text":"你好","images":[{"attachmentId":"att-1","mediaType":"image/png","width":640,"height":480,"bytes":12345,"sourceUrl":"https://example.com/a.png"}],"replacesInputSeq":3}}
+{"seq":8,"ts":"2026-12-19T08:00:07.000Z","type":"llm.request","payload":{"endpoint":"anthropic","model":"claude-x","provider":"anthropic","reasoningEffort":"medium","messageCount":2}}
+{"seq":9,"ts":"2026-12-19T08:00:08.000Z","type":"llm.response","payload":{"text":"你好！","reasoning":"先想一下","toolCalls":[{"arguments":{"path":"README.md"},"id":"call_1","name":"read"}],"consumedTaskIds":["task-1"],"usage":{"inputTokens":120,"outputTokens":30,"cacheReadTokens":40,"cacheWriteTokens":5},"stopReason":"tool_use"}}
+{"seq":10,"ts":"2026-12-19T08:00:09.000Z","corr":"req-1","type":"tool.call","payload":{"tool":"read","args":{"path":"README.md"},"toolCallId":"call_1"}}
+{"seq":11,"ts":"2026-12-19T08:00:10.000Z","type":"tool.result","payload":{"tool":"read","result":"# Moros","isError":false,"toolCallId":"call_1","elapsedMs":12,"spillPath":"/tmp/spill.txt","truncated":true,"images":[{"attachmentId":"att-2","mediaType":"image/jpeg","width":100,"height":100,"bytes":2048}]}}
+{"seq":12,"ts":"2026-12-19T08:00:11.000Z","type":"approval.requested","payload":{"id":"ap-1","tool":"bash","args":{"command":"ls"},"reason":"需要执行命令","risk":"high"}}
+{"seq":13,"ts":"2026-12-19T08:00:12.000Z","type":"approval.granted","payload":{"id":"ap-1","tool":"bash","automatic":false,"sessionApproved":true,"reviewed":false,"risk":"high","decisionMs":15}}
+{"seq":14,"ts":"2026-12-19T08:00:13.000Z","type":"approval.denied","payload":{"id":"ap-2","tool":"bash","risk":"high","decisionMs":20}}
+{"seq":15,"ts":"2026-12-19T08:00:14.000Z","type":"approval.reviewed","payload":{"tool":"bash","risk":"high","decision":"allow","reason":"只读命令","model":"reviewer","latencyMs":88}}
+{"seq":16,"ts":"2026-12-19T08:00:15.000Z","type":"question.asked","payload":{"id":"q-1","toolCallId":"call_2","questions":[{"header":"选择","question":"继续吗？","options":[{"label":"是","description":"继续执行"},{"label":"否"}],"multiSelect":false}]}}
+{"seq":17,"ts":"2026-12-19T08:00:16.000Z","type":"question.answered","payload":{"id":"q-1","outcome":"answered","answers":[{"question":"继续吗？","selected":["是"],"custom":"快点"}],"durationMs":300}}
+{"seq":18,"ts":"2026-12-19T08:00:17.000Z","type":"plan.approved","payload":{"toolCallId":"call_3","path":".moros/plans/plan.md"}}
+{"seq":19,"ts":"2026-12-19T08:00:18.000Z","type":"file.changed","payload":{"path":"README.md","op":"modify","before":"old","after":null,"snapshotId":"snap-1"}}
+{"seq":20,"ts":"2026-12-19T08:00:19.000Z","type":"rollback.done","payload":{"scope":"checkpoint","files":["README.md","src/main.ts"]}}
+{"seq":21,"ts":"2026-12-19T08:00:20.000Z","type":"breakpoint.paused","payload":{"reason":"turn-limit"}}
+{"seq":22,"ts":"2026-12-19T08:00:21.000Z","type":"breakpoint.resumed","payload":{"reason":"user"}}
+{"seq":23,"ts":"2026-12-19T08:00:22.000Z","type":"run.aborted","payload":{"reason":"external"}}
+{"seq":24,"ts":"2026-12-19T08:00:23.000Z","type":"compaction.start","payload":{"messageCount":12}}
+{"seq":25,"ts":"2026-12-19T08:00:24.000Z","type":"compaction.done","payload":{"fromSeq":3,"toSeq":10,"summaryChars":256,"compactedTokens":900,"summary":"摘要内容"}}
+{"seq":26,"ts":"2026-12-19T08:00:25.000Z","type":"subagent.started","payload":{"toolCallId":"call_4","task":"调研事件模型","taskId":"00000000-0000-4000-8000-000000000001"}}
+{"seq":27,"ts":"2026-12-19T08:00:26.000Z","type":"subagent.finished","payload":{"toolCallId":"call_4","steps":3,"totalTokens":512,"durationMs":4500,"ok":true,"paused":false,"preview":"完成","taskId":"00000000-0000-4000-8000-000000000001","status":"exited"}}
+{"seq":28,"ts":"2026-12-19T08:00:27.000Z","type":"background-task.started","payload":{"taskId":"00000000-0000-4000-8000-000000000002"}}
+{"seq":29,"ts":"2026-12-19T08:00:28.000Z","type":"background-task.finished","payload":{"taskId":"00000000-0000-4000-8000-000000000002","status":"timeout","exitCode":-1}}
+{"seq":30,"ts":"2026-12-19T08:00:29.000Z","type":"limit.blocked","payload":{"rule":"rate-limit","kind":"turn","message":"太快了","command":"ls"}}
+{"seq":31,"ts":"2026-12-19T08:00:30.000Z","type":"error","payload":{"kind":"http","message":"请求失败","recoverable":false,"status":502,"errorType":"bad_gateway"}}

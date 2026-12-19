@@ -562,7 +562,6 @@ export function registerIpc(host: DesktopHost, getWindow: () => BrowserWindow | 
 		([sessionId, attachmentId]) => host.readAttachment(sessionId, attachmentId),
 	);
 	handle(IPC.doctor, getWindow, z.tuple([]), () => host.doctor());
-	handle(IPC.sessionReport, getWindow, z.tuple([z.string().min(1).max(200)]), ([id]) => host.sessionReport(id));
 	handle(IPC.auditQuery, getWindow, z.tuple([z.string().max(500).optional()]), ([grep]) => host.auditQuery(grep));
 }
 

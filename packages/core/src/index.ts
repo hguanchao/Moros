@@ -5,6 +5,7 @@ export * from "./diff/index.ts";
 export * from "./events/index.ts";
 export * from "./harness/index.ts";
 export * from "./llm/index.ts";
+export * from "./lsp/index.ts";
 export * from "./loop/index.ts";
 export * from "./mcp/index.ts";
 export * from "./session/index.ts";

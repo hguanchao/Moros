@@ -63,7 +63,7 @@
 	--shadow: 0 24px 72px rgba(0, 0, 0, 0.32);
 	--shadow-soft: rgba(0, 0, 0, 0.1);
 	--code-bg: var(--n-1);
-	/* 代码字号兜底：settings 加载后由 App.tsx 按 ui.codeFontSize 覆盖。 */
+	/* 代码字号固定 12px，由 App.tsx 写入 CSS 变量。 */
 	--code-font-size: 12px;
 	--diff-add: rgba(63, 185, 80, 0.18);
 	--diff-remove: rgba(248, 81, 73, 0.17);

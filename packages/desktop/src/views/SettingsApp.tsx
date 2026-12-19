@@ -453,7 +453,7 @@ export function SettingsApp(): JSX.Element {
 					/>
 				);
 			case "appearance":
-				return <AppearanceSettings settings={settings!} onUpdate={update} resolvedTheme={state.resolvedTheme} />;
+				return <AppearanceSettings settings={settings!} onUpdate={update} />;
 			case "providers":
 				return (
 					<ProvidersTab

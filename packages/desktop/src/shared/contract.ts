@@ -147,7 +147,6 @@ export const IPC = {
 	imagesFromBytes: "moros:images-from-bytes",
 	attachmentRead: "moros:attachment-read",
 	doctor: "moros:doctor",
-	sessionReport: "moros:session-report",
 	auditQuery: "moros:audit-query",
 } as const;
 
@@ -864,7 +863,6 @@ export interface DesktopBridge {
 	imagesFromBytes(bytes: Uint8Array, mediaType?: string): Promise<RpcResult<PreparedImage>>;
 	attachmentRead(sessionId: string, attachmentId: string): Promise<RpcResult<AttachmentReadResult>>;
 	doctor(): Promise<RpcResult<DiagnosticReport>>;
-	sessionReport(sessionId: string): Promise<RpcResult<{ text: string; path: string }>>;
 	auditQuery(grep?: string): Promise<RpcResult<readonly Record<string, unknown>[]>>;
 
 	onPush(listener: (message: PushMessage) => void): () => void;

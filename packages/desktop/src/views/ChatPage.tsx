@@ -211,15 +211,9 @@ export function ChatPage(): JSX.Element {
 	// 工作步骤展示设置来自全局 ui 配置；缺省值由 Transcript 的 DEFAULT_WORK_STEPS 兜底。
 	// 必须 memo：对象每次新建会让 memo 化的回合在无关重渲染时全部失效。
 	const uiConfig = state.settings?.config.ui;
-	const codeWorkspace = uiConfig?.codeWorkspace !== false;
-	// 关闭“代码工作视图”时收起已打开的面板，避免入口消失后面板仍占着对话宽度。
-	useEffect(() => {
-		if (!codeWorkspace) setPanelOpen(false);
-	}, [codeWorkspace]);
 
 	/** 计划卡 / 记录卡的虚线框：打开右侧面板的计划 MD 预览。 */
 	const openPlanPreview = useStableCallback((input: PlanPreviewInput): void => {
-		if (!codeWorkspace) return;
 		setPanelOpen(true);
 		closeSearch();
 		panelRef.current?.openPlanTab(input);
@@ -230,11 +224,11 @@ export function ChatPage(): JSX.Element {
 				? undefined
 				: {
 						detailLevel: uiConfig.workStepDetail,
-						collapseTiming: uiConfig.collapseTiming,
-						collapsedReplies: uiConfig.collapsedReplies,
-						codeWorkspace: uiConfig.codeWorkspace !== false,
+						collapseTiming: "afterAnswer",
+						collapsedReplies: "all",
+						codeWorkspace: true,
 					},
-		[uiConfig?.workStepDetail, uiConfig?.collapseTiming, uiConfig?.collapsedReplies, uiConfig?.codeWorkspace],
+		[uiConfig?.workStepDetail],
 	);
 	// 已完成回合只随事件流重建；流式增量只克隆受影响的最后一条回合与工具块。
 	const baseTurns = useMemo(() => buildTimelineBase(events, t), [events, t]);
@@ -845,19 +839,17 @@ export function ChatPage(): JSX.Element {
 									>
 										<SearchIcon size={16} />
 									</button>
-									{codeWorkspace ? (
-										<button
-											className={`icon-button ${panelOpen ? "is-active" : ""}`}
-											aria-label={t("会话面板")}
-											data-tooltip={t("会话面板")}
-											onClick={() => {
-												setPanelOpen((open) => !open);
-												closeSearch();
-											}}
-										>
-											{panelOpen ? <PanelRightCloseIcon size={16} /> : <PanelRightOpenIcon size={16} />}
-										</button>
-									) : null}
+									<button
+										className={`icon-button ${panelOpen ? "is-active" : ""}`}
+										aria-label={t("会话面板")}
+										data-tooltip={t("会话面板")}
+										onClick={() => {
+											setPanelOpen((open) => !open);
+											closeSearch();
+										}}
+									>
+										{panelOpen ? <PanelRightCloseIcon size={16} /> : <PanelRightOpenIcon size={16} />}
+									</button>
 								</div>
 							</div>
 						</header>

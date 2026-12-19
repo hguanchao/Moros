@@ -13,6 +13,24 @@ import { sanitizePasteText } from "../paste.ts";
 
 type ApprovalKey = ApprovalAnswer | "left" | "right" | "enter" | "escape";
 
+export type QuestionKey = "up" | "down" | "left" | "right" | "enter" | "escape" | "tab" | "backspace" | "space";
+
+/**
+ * 问卷面板按键：只认精确的单键/序列，粘贴里的字符与未识别的转义序列不会被误判。
+ */
+export function questionKey(text: string): QuestionKey | undefined {
+	if (text === "\x1b[A" || text === "\x1bOA") return "up";
+	if (text === "\x1b[B" || text === "\x1bOB") return "down";
+	if (text === "\x1b[D" || text === "\x1bOD") return "left";
+	if (text === "\x1b[C" || text === "\x1bOC") return "right";
+	if (text === "\r" || text === "\n") return "enter";
+	if (text === "\x1b") return "escape";
+	if (text === "\t") return "tab";
+	if (text === "\x7f" || text === "\b") return "backspace";
+	if (text === " ") return "space";
+	return undefined;
+}
+
 /**
  * 审批按键：左右移动、回车确认；y/a/n 仍可直接执行，Esc 拒绝。
  *

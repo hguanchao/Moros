@@ -6,6 +6,7 @@ import type { CheckpointPreview, CheckpointRestoreResult } from "./contract/chec
 import type { ApprovalMode, NotifyMode, ThinkingLevel } from "./contract/config.ts";
 import type { McpControl, McpStatusSource } from "./contract/mcp.ts";
 import type { ApprovalBroker } from "./contract/approval.ts";
+import type { QuestionBroker } from "./contract/question.ts";
 import type { CommandMenuItem } from "./panel/command-menu.ts";
 import type { FileSource } from "./panel/file-menu.ts";
 import type { FooterInfo } from "./widget/footer.ts";
@@ -282,8 +283,6 @@ export interface TuiOptions {
 	 * 界面照常起来，等提交消息或执行需要配置的命令时，才把它作为错误行写进对话流。
 	 */
 	readonly configurationError?: string;
-	/** 沙箱平台限制的启动说明；不提供时没有这条提示 */
-	readonly sandboxWarning?: string;
 	/** 图片读取；不提供时剪贴板、拖入与 @ 选图片都不可用 */
 	readonly images?: ImageSource;
 	/** 文本剪贴板写入；不提供时拖选复制退到终端 OSC 52 */
@@ -300,6 +299,8 @@ export interface TuiOptions {
 	readonly agent?: AgentRuntime;
 	/** 工具审批桥接；不提供时不会弹出审批面板 */
 	readonly approval?: ApprovalBroker;
+	/** ask_user 提问队列桥接；不提供时不会弹出问卷面板 */
+	readonly question?: QuestionBroker;
 	/** 审批模式的数据来源；不提供时 Shift+Tab 无效、页脚也不显示徽标 */
 	readonly approvalMode?: ApprovalModeSource;
 	/** Plan 模式的数据来源；不提供时 /plan 不可用、页脚也不显示 PLAN */

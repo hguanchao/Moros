@@ -157,21 +157,8 @@ export function GeneralSettings({
 				</SettingsCard>
 			</SettingsSection>
 
-			<SettingsSection
-				title={t("默认行为")}
-				description={t("新建会话时采用的审批、标题与通知默认值；修改后自动保存。")}
-			>
+			<SettingsSection title={t("默认行为")} description={t("新建会话时采用的审批与通知默认值；修改后自动保存。")}>
 				<SettingsCard>
-					<SettingsRow
-						label={t("模型生成会话标题")}
-						description={t("关闭时标题直接取首条用户输入的首行；开启后由后台模型调用生成，失败会回退到首行。")}
-						control={
-							<Toggle
-								checked={config.ui.llmTitle === true}
-								onChange={(checked) => void onUpdate({ ui: { llmTitle: checked } }, t("标题策略已更新"))}
-							/>
-						}
-					/>
 					<SettingsRow
 						label={t("审批档位")}
 						description={t(
@@ -249,51 +236,8 @@ export function GeneralSettings({
 				</SettingsCard>
 			</SettingsSection>
 
-			<SettingsSection
-				title={t("沙箱与并发")}
-				description={t("工具执行边界与单次模型步骤的并行上限；修改后自动保存。")}
-			>
+			<SettingsSection title={t("并发")} description={t("单次模型步骤的并行上限；修改后自动保存。")}>
 				<SettingsCard>
-					<SettingsRow
-						label={t("沙箱模式")}
-						description={t("只读、仅工作区可写或完全访问；完全访问会移除沙箱限制。")}
-						control={
-							<Dropdown
-								value={config.sandbox.mode}
-								options={[
-									{ value: "read-only", label: t("只读") },
-									{ value: "workspace-write", label: t("仅工作区可写") },
-									{ value: "full-access", label: t("完全访问") },
-								]}
-								onChange={(value) =>
-									void onUpdate(
-										{ sandbox: { mode: value as NonNullable<SettingsPatch["sandbox"]>["mode"] } },
-										t("沙箱设置已更新"),
-									)
-								}
-							/>
-						}
-					/>
-					<SettingsRow
-						label={t("沙箱后端")}
-						description={t("进程级基线、Linux bwrap 或 macOS Seatbelt；系统后端不可用时命令会直接失败。")}
-						control={
-							<Dropdown
-								value={config.sandbox.runner}
-								options={[
-									{ value: "process", label: t("进程级基线") },
-									{ value: "bwrap", label: "bwrap" },
-									{ value: "sandbox-exec", label: "Seatbelt" },
-								]}
-								onChange={(value) =>
-									void onUpdate(
-										{ sandbox: { runner: value as NonNullable<SettingsPatch["sandbox"]>["runner"] } },
-										t("沙箱设置已更新"),
-									)
-								}
-							/>
-						}
-					/>
 					<SettingsRow
 						label={t("并行工具上限")}
 						description={t("单个模型步骤中最多同时执行多少个声明为并发安全的工具。")}
@@ -303,6 +247,50 @@ export function GeneralSettings({
 								min={1}
 								max={32}
 								onChange={(value) => void onUpdate({ limits: { maxParallelToolCalls: value } })}
+							/>
+						}
+					/>
+				</SettingsCard>
+			</SettingsSection>
+
+			<SettingsSection
+				title={t("LSP 代码智能")}
+				description={t("使用本地 language server 提供定义、引用、诊断与重命名预览；server 命令来自 lsp.json。")}
+			>
+				<SettingsCard>
+					<SettingsRow
+						label={t("启用 LSP 工具")}
+						description={t("关闭后不装配 lsp_* 工具；已有配置不会删除。")}
+						control={
+							<Toggle
+								checked={config.lsp.enabled}
+								onChange={(checked) => void onUpdate({ lsp: { enabled: checked } }, t("LSP 设置已更新"))}
+							/>
+						}
+					/>
+					<SettingsRow
+						label={t("请求超时")}
+						description={t("单次 LSP 请求等待上限；超时后返回工具错误，不阻塞其它工具。")}
+						control={
+							<NumberStepper
+								value={config.lsp.requestTimeoutMs}
+								min={200}
+								max={30_000}
+								step={100}
+								suffix="ms"
+								onChange={(value) => void onUpdate({ lsp: { requestTimeoutMs: value } })}
+							/>
+						}
+					/>
+					<SettingsRow
+						label={t("结果上限")}
+						description={t("单次定义、引用、诊断与重命名预览最多返回的结果数。")}
+						control={
+							<NumberStepper
+								value={config.lsp.maxResults}
+								min={1}
+								max={500}
+								onChange={(value) => void onUpdate({ lsp: { maxResults: value } })}
 							/>
 						}
 					/>

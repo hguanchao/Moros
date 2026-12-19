@@ -225,14 +225,6 @@ export function mapCoreEvent(event: EventRecord, state: CoreEventStreamState): r
 			return [notice(`Session renamed: ${event.payload.title}`)];
 		case "session.archived":
 			return [notice(event.payload.archived ? "Session archived" : "Session unarchived")];
-		case "team.created":
-			return [notice(`Team created: ${event.payload.name}`, event.payload)];
-		case "team.assigned":
-			return [notice(`Team task assigned: ${event.payload.role}`, event.payload)];
-		case "team.message":
-			return [notice(`Team ${event.payload.from} → ${event.payload.to}: ${event.payload.text}`, event.payload)];
-		case "team.finished":
-			return [notice(`Team finished: ${event.payload.ok ? "ok" : "stopped"}`, event.payload)];
 		case "background-task.started":
 			return [notice(`Background task started: ${event.payload.taskId}`, event.payload)];
 		case "background-task.finished": {

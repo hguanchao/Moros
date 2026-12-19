@@ -1,7 +1,7 @@
 /* ============================================================
    代码区语法主题：由 html[data-code-theme] 选择，通过覆盖语义变量
-   --code-bg / --syn-* 让对话代码块、文件预览、Diff 与主题预览统一换肤。
-   App.tsx 按当前浅/深外观从 ui.codeThemeLight / codeThemeDark 写入 data 属性。
+   --code-bg / --syn-* 让对话代码块、文件预览与 Diff 统一换肤。
+   App.tsx 按当前浅/深外观写入 github-light / github-dark。
    ============================================================ */
 
 /* GitHub Light（浅色默认） */

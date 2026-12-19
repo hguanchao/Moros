@@ -55,7 +55,7 @@ export function dismissPage(state: TuiState): void {
 
 /** 页面内容；宽度变了才重排，滚动与重绘都复用同一份。 */
 export function pageLines(host: TuiHost, kind: PageKind, width: number): readonly string[] {
-	// MCP 页有光标与实时连接状态：不缓存，避免画出上一帧
+	// MCP 页内容随实时数据变化：不缓存，避免画出上一帧
 	if (kind === "mcps") {
 		return buildPage(host, kind, width);
 	}

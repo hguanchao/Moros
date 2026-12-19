@@ -1810,29 +1810,6 @@ export class DesktopHost {
 		return this.#requiredCore().doctor(this.#requiredProject());
 	}
 
-	/** 生成会话变更报告：用本地模板总结，不发起额外的模型请求。 */
-	async sessionReport(sessionId: string): Promise<{ text: string; path: string }> {
-		await this.#sessionFor(sessionId);
-		const english = await this.#english();
-		return this.#requiredCore().generateReportResult(sessionId, async ({ messages, fileChanges, commands }) => {
-			const lines: string[] = english
-				? ["# Session change report", "", "## Conversation summary", ""]
-				: ["# 会话变更报告", "", "## 对话摘要", ""];
-			for (const message of messages.slice(-12)) {
-				const text =
-					typeof message.content === "string" ? message.content : english ? "[multiple parts]" : "[多段内容]";
-				lines.push(`- **${message.role}**：${text.replaceAll("\n", " ").slice(0, 200)}`);
-			}
-			lines.push("", english ? "## File changes" : "## 文件变更", "");
-			if (fileChanges.length === 0) lines.push(english ? "- None" : "- 无");
-			else for (const change of fileChanges) lines.push(`- ${change.op} ${change.path}`);
-			lines.push("", english ? "## Commands run" : "## 执行命令", "");
-			if (commands.length === 0) lines.push(english ? "- None" : "- 无");
-			else for (const command of commands) lines.push(`- \`${command.tool}\`: ${command.command.slice(0, 200)}`);
-			return lines.join("\n");
-		});
-	}
-
 	/** 按项目聚合审计记录；grep 为正则字符串，由 Core 负责匹配。 */
 	async auditQuery(grep?: string): Promise<readonly Record<string, unknown>[]> {
 		return this.#requiredCore().readAudit(this.#requiredProject(), grep === undefined ? {} : { grep });

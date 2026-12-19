@@ -25,6 +25,7 @@ import { THINKING_LEVELS, type ApprovalMode, type ThinkingLevel } from "./contra
 import type { TuiHost } from "./runtime/types.ts";
 import { PLUGIN_COMMANDS } from "./plugin-command-list.ts";
 import type { ApprovalBroker as CompatApprovalBroker } from "./contract/approval.ts";
+import type { QuestionBroker as CompatQuestionBroker } from "./contract/question.ts";
 import { asRecord } from "./event-translation.ts";
 import type { AgentEventListener } from "./contract/events.ts";
 import type { LlmMessage } from "./contract/messages.ts";
@@ -49,6 +50,8 @@ export interface RunTuiOptions {
 	readonly core: Core;
 	readonly sessionId?: string;
 	readonly approvals: ApprovalBroker;
+	/** ask_user 提问队列桥接；宿主不提供时问卷面板不会出现。 */
+	readonly questions?: CompatQuestionBroker;
 	/**
 	 * 与 Core 的 `onWarning` 共用的诊断接收端。
 	 *
@@ -80,6 +83,7 @@ interface AdapterState {
 	readonly core: Core;
 	readonly projectRoot: string;
 	readonly approvals: ApprovalBroker;
+	readonly questions: CompatQuestionBroker | undefined;
 	/** 所有非致命诊断的唯一出口；不得再直接写 stderr 破坏备用屏帧。 */
 	readonly warnings: WarningSink;
 	readonly sessions: Map<string, Session>;
@@ -180,6 +184,7 @@ export async function runTui(options: RunTuiOptions): Promise<RunTuiResult> {
 		core,
 		projectRoot,
 		approvals,
+		questions: options.questions,
 		warnings,
 		sessions: new Map([[session.meta.id, session]]),
 		histories: new Map(),
@@ -754,6 +759,7 @@ export function buildTuiOptions(state: AdapterState, warnings: WarningSink): Tui
 		agent: { runTurn, compact, refreshInfo: () => refreshMetrics(state) },
 		// 同一 broker 同时实现 Core 侧与 TUI 侧契约；request 的入参形状不同，这里只暴露 TUI 消费面。
 		approval: approvals as unknown as CompatApprovalBroker,
+		...(state.questions === undefined ? {} : { question: state.questions }),
 		// 审批档位：会话内覆盖优先，否则回退配置；切换不回写配置（与 Shift+Tab 同一数据源）。
 		approvalMode: {
 			current: () => sessionApproval(state) ?? configuredApproval(state),

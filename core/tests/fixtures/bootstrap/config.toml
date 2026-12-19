@@ -1,0 +1,45 @@
+# Moros Harness global configuration
+#
+# 1. Add a provider to ~/.moros/providers.json, for example:
+#
+#    {
+#      "providers": {
+#        "local": {
+#          "api": "chat-completions",
+#          "baseUrl": "http://localhost:11434/v1",
+#          "apiKey": "",
+#          "models": [
+#            { "id": "qwen2.5", "maxTokens": 8192, "reasoning": false, "input": ["text"] }
+#          ]
+#        }
+#      }
+#    }
+#
+# 2. Uncomment these two lines and use the provider name / model id above.
+#
+# provider = "local"
+# model = "qwen2.5"
+#
+# approval = "ask"          # ask | auto | yolo
+# reasoning_effort = "off"  # off | minimal | low | medium | high | xhigh | max
+#
+# Auxiliary models accept "model" or "provider/model", e.g. "qwen2.5" or "local/qwen2.5".
+# Both default to the model above.
+# compact_model = "qwen2.5"  # context summarization
+# review_model = "qwen2.5"   # high-risk review in auto mode
+#
+# [ui]
+# work_step_detail = "standard"   # minimal | standard | detailed | full
+#
+# MCP servers live here, in the user-level config only. A project config cannot add
+# or replace them: MCP decides which local process starts.
+#
+# [mcp_servers.filesystem]
+# command = "npx"
+# args = ["-y", "@modelcontextprotocol/server-filesystem", "."]
+# timeout = 60
+# disabled = false
+#
+# [mcp_servers.docs]
+# url = "https://example.com/mcp"
+# headers = { Authorization = "Bearer ${DOCS_TOKEN}" }

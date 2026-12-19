@@ -1,0 +1,5 @@
+[toolchain]
+# 本地用 stable（当前为 1.100.1）；CI 显式固定 1.100.1。
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

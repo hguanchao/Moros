@@ -77,7 +77,7 @@ export function stopSpinner(state: TuiState): void {
  * 帧推进转圈与扫光，并让运行中的推理标题和子代理组头按整秒失效；耗时本身不在这里
  * 累加，由渲染按各自的时间戳现算。
  */
-export function startSpinner(state: TuiState, render: () => void, syncApprovalPrompt: () => void): void {
+export function startSpinner(state: TuiState, render: () => void, syncPrompts: () => void): void {
 	if (state.spinnerTimer !== undefined) return;
 
 	state.spinnerTimer = setInterval(() => {
@@ -85,15 +85,15 @@ export function startSpinner(state: TuiState, render: () => void, syncApprovalPr
 		state.sweepPhase = (state.sweepPhase + SWEEP_STEP) % 1;
 		const active = state.activeTurn;
 		if (active !== undefined) {
-			tickActiveStatus(state, active, syncApprovalPrompt);
+			tickActiveStatus(state, active, syncPrompts);
 		}
 		render();
 	}, SPINNER_INTERVAL_MS);
 }
 
 /** 刷新帧里属于「当前这一轮」的部分：推理标题、任务卡与运行中的工具、子代理。 */
-function tickActiveStatus(state: TuiState, active: ActiveTurn, syncApprovalPrompt: () => void): void {
-	syncApprovalPrompt();
+function tickActiveStatus(state: TuiState, active: ActiveTurn, syncPrompts: () => void): void {
+	syncPrompts();
 
 	// 所有实时耗时统一按 0.1s 连续跳动：转圈本来就是 100ms 一帧，凡是有内容在跑就把
 	// 对话流一起标脏，渲染端每帧重算耗时。前缀缓存把重建限制在最后一个回合，长会话

@@ -93,11 +93,6 @@ export function auditSummary(event: EventRecord): Record<string, unknown> {
 				durationMs: event.payload.durationMs,
 				ok: event.payload.ok,
 			};
-		case "team.created":
-		case "team.assigned":
-		case "team.message":
-		case "team.finished":
-			return { ...event.payload };
 		case "background-task.started":
 		case "background-task.finished":
 			return { ...event.payload };
