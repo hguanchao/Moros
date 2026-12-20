@@ -1,8 +1,12 @@
-//! 持久记忆领域契约：数据类型与存储 trait。
+//! 持久记忆领域契约与文件存储实现。
 //!
-//! 对应原 `packages/core/src/memory.ts` 中工具层依赖的数据结构与
-//! `MemoryStore` 方法集；具体文件存储（frontmatter、索引、脱敏、历史、
-//! 软删除、搜索打分等）在后续迁移中实现本 trait。
+//! 对应原 `packages/core/src/memory.ts`：`mod.rs` 保留工具层依赖的数据类型与
+//! `MemoryStore` trait，`store.rs` 提供人类可编辑的 Markdown 文件存储
+//! （脱敏、裁剪、索引、搜索、历史、软删除与状态游标）。
+
+mod store;
+
+pub use store::{FileMemoryStore, MAX_INDEX_BYTES, redact_for_memory};
 
 use std::future::Future;
 use std::pin::Pin;

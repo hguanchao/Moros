@@ -85,6 +85,12 @@
 | 阶段 3 · `specs`（Spec 三阶段目录/slug 分配、进度推断、文档落盘、事件流提交检索与提示词） | 已完成 | 见下方 2026-12-20 第六十五条 |
 | 阶段 3 · `plans`（计划文档文件名派生、落盘、事件流最新提交检索与实现提示词） | 已完成 | 见下方 2026-12-20 第六十六条 |
 | 阶段 3 · `instructions`（用户级 AGENTS.md 读写/修订冲突、工作区多层指令发现/去重/截断与跳过诊断） | 已完成 | 见下方 2026-12-20 第六十七条 |
+| 阶段 3 · `memory`（长期记忆文件存储：Markdown topic、MEMORY.md 索引、脱敏/裁剪、搜索打分、软删除、状态游标与分节注入） | 已完成 | 见下方 2026-12-20 第六十八条 |
+| 阶段 3 · `prompt`（系统提示词唯一出处：静态主体、计划/Spec 模式、工具/MCP 清单、技能清单、记忆索引、工作区与约束分节追加式组装、审查指令） | 已完成 | 见下方 2026-12-20 第六十九条 |
+| 阶段 2 · `harness/review`（高危动作模型审查：独立上下文提示词、送审载荷与截断、严格 JSON/围栏解析、超时与取消合并、fail-closed 结论） | 已完成 | 见下方 2026-12-20 第七十条 |
+| 阶段 2 · `compaction/compactor`（上下文压缩：阈值触发、保留近期尾部、工具调用对边界保护、摘要生成超时与降级丢弃、事件与 seq 映射） | 已完成 | 见下方 2026-12-20 第七十一条 |
+| 阶段 2 · `harness/risk`（命令风险分级确定性规则表 + 随依赖落地的 `command-text` 切段/分词） | 已完成 | 见下方 2026-12-20 第七十二条 |
+| 阶段 2 · `harness/path-sandbox`（工作区路径规范化、越界/受保护目录/UNC 跨盘/缺叶与符号链接防护、多根限定与 spill 豁免） | 已完成 | 见下方 2026-12-20 第七十三条 |
 
 ---
 
@@ -4706,3 +4712,356 @@
 - `cargo test --workspace --quiet`：**709 passed, 0 failed**（基线 694 + 本次新增 15 个测试：模块单测 2 + 集成测试 13）。
 
 **下一步**：第六十八条按计划迁移 `memory` 完整记忆存储（原 `packages/core/src/memory.ts`；当前 `core/src/memory/mod.rs` 仅包含类型与 `MemoryStore` trait 契约），或按剩余模块顺序推进 `system-prompt`。
+
+### 2026-12-20 第六十八条：长期记忆存储 `memory`（原 `packages/core/src/memory.ts`）
+
+**范围**：迁移 `memory.ts` 全部文件存储能力：每项目独立记忆目录（`<home>/.moros/memory/<projectDirName>`）、Markdown topic 渲染/解析、`MEMORY.md` 索引维护、内容脱敏、标题/摘要/正文/关联裁剪、搜索打分与排序、更新历史、软删除到 `.trash`、`state.json` 最后序号游标、以及分节注入文本 `formatSection`。沿用现有 `MemoryType / MemoryEntry / MemoryWriteInput / MemoryUpdateInput / MemoryStore` 并发契约，不改目录结构；Core 记忆增量提取与系统提示词注入属于后续服务迁移，不在本次范围。
+
+**调研来源**
+- **Grok Build**：`crates/codegen/xai-grok-memory/src/storage.rs`（`~/.grok/memory/{project-slug}-{hash8}/` 的全局/工作区两层、人类可编辑 Markdown 记忆文件；索引/检索配套 `schema.rs`/`index.rs`/`search.rs` 走 SQLite FTS5 + 可选 sqlite-vec 向量、时间衰减与 MMR）、`xai-grok-config/src/memory_v2.rs`（记忆捕获/整合配置）。
+- **Claude Code**：官方记忆文档（https://code.claude.com/docs/en/memory）：自动记忆存于 `~/.claude/projects/<project>/memory/`，目录内 `MEMORY.md` 为一行一条的索引（会话开始只加载前 200 行或 25KB），每个主题单独一个 Markdown 文件按需读取；记忆 frontmatter 记录 `type`（user/feedback/project/reference）与修改时间。
+- **Codex**：`codex-rs/state/src/runtime/memories.rs` 用 SQLite 保存 stage1 输出与整合任务，`codex-rs/core/src/context/memory.rs` 对注入上下文有 8,900 字节硬上限；属于内部数据库流水线，不是用户可手工编辑的记忆文件。
+- **ZCode**：`apps/zcode-cli/packages/core/src/memory/index-content.ts` 使用 `MEMORY.md` 索引，限制 200 行 / 25,000 字符并在超限时给出明确截断警告；同目录放主题记忆文件。
+- **DeepSeek Harness**：本地快照未内置长期记忆存储，`docs/user/guide/mcp-memory.md` 将记忆交给外部 MCP server（Memorix / MCP Reference Memory / Engram），不直接对应 Moros 的本地文件记忆。
+- **pi**：本地快照未发现内置 topic 记忆存储，主要通过 AGENTS/SKILL 指令和扩展实现个性化记忆，不直接对应。
+
+**六问结论**
+1. **是否复杂化**：没有。保持“每个主题一个 Markdown 文件 + `MEMORY.md` 索引 + `state.json` 游标”的轻量文件模型；Grok 的 SQLite FTS5/向量检索与 Codex 的数据库抽取流水线会引入额外依赖和后台任务，对 Moros 小规模个人记忆属于过度设计。参考 Claude Code / ZCode 验证了索引 + 主题文件的产品形态。
+2. **是否有更好实现**：复用现有 `atomic_write_file` 做所有落盘（topic、索引、状态），复用 `is_missing_path` 处理缺失状态文件；项目目录名沿用 `normalize_project_root` + 已有 `sha2` 派生 16 位 hex，与 Node `projectDirName` 一致；脱敏/ID/斜杠规范化正则使用 `LazyLock<Regex>` 只编译一次；`write` 的重复检查用 `try_exists` O(1) stat 代替先完整 `list()` 解析全部主题，索引重建只扫描一次；`formatSection` 原 TS 签名带未使用的 `projectRoot` 参数，Rust 版去掉该无用参数。
+3. **是否可以用最小代码实现**：可以。新增 `core/src/memory/store.rs` 实现文件存储与辅助函数，`memory/mod.rs` 增加 `mod store; pub use ...` 与文档更新；`session/project_dir.rs` 补 `project_dir_name`；新增 `core/tests/memory_store.rs`；不新增任何 crate（时间戳用与 `specs` 相同的 civil-from-days 小算法生成 UTC ISO8601 毫秒格式）。
+4. **性能是否达到最好**：脱敏、slug、ID 校验正则全部静态编译一次；读写按单文件直达，无全局锁/缓存/内存常驻；写入重复检查仅一次 `try_exists`，保存后单次目录扫描重建索引；`formatSection` 单遍构建并在行数/字节两重预算处早停，字节截断有界；搜索仅在内存中对已读条目标题/摘要/正文做一次小写包含打分，不引入重复 I/O。
+5. **主流 agent harness 是否一致**：核心产品模型一致：Claude Code / ZCode / Grok 均采用用户可编辑的 Markdown 记忆与 `MEMORY.md` 索引、按项目隔离；Moros 额外保存更新历史、相关引用、软删除与游标 `state.json`，且默认按项目根分配。检索保留 Moros 的标题 5 / 摘要 3 / 正文 1 轻量打分，不向 Grok 的 FTS5/向量检索对齐，因为会破坏无额外依赖的文件存储与小型记忆场景；Codex 的 DB 流水线与 DeepSeek 的外部 MCP 属于不同架构，不强行照搬。
+6. **功能设计是否合理**：合理。每项目独立哈希目录避免路径泄漏与同机多项目串数据；topic id 白名单校验防路径穿越；所有写入原子替换；凭据/token/私钥/长数字卡号在落盘前脱敏；标题/摘要/正文/关联按上限截断并保留省略号；更新保留最近 8 条 `旧摘要 (旧时间)` 历史；删除移入 `.trash` 且同步重建索引；索引注入文本按 200 行与字节上限截断并提示使用 `search_memory`。已知边界：`clip` 按 Unicode 标量计数并在字符边界截断，避免 JS UTF-16 `slice` 切断代理对产生孤立代理（对正常中文/ASCII 与 TS 一致）；`state.json` 游标使用 `u64`，非数字或负数按 0 处理（事件序号只增不减）；I/O 错误文本为 Rust 标准错误展示（Node 为带 errno 的 message）；重复检查走 `try_exists`，损坏的同 id 文件会报已存在而非解析错误；Core 记忆提取与提示词注入留待后续 `core` 服务迁移。
+
+**实现设计（先记录后实现）**
+- `core/src/session/project_dir.rs`：新增 `pub fn project_dir_name(root: &Path) -> String`：`normalize_project_root(root)` 的路径字符串按 UTF-8 字节做 SHA-256，取 hex 前 16 位。
+- 新增 `core/src/memory/store.rs`：
+  - 常量：`MAX_INDEX_LINES=200`、`pub const MAX_INDEX_BYTES=25*1024`、`MAX_TITLE_CHARS=120`、`MAX_SUMMARY_CHARS=240`、`MAX_BODY_CHARS=8192`、`MAX_HISTORY_LINES=8`、`MAX_RELATED_ITEMS=20`、`TITLE/SUMMARY/BODY` 等。
+  - `pub fn redact_for_memory(text: &str) -> String`：依次替换密钥赋值、`sk-*`、PEM 私钥块、16–19 位数字串（ASCII 词边界）。正则用 `LazyLock` 静态缓存。
+  - `pub struct FileMemoryStore { home_dir: PathBuf }`：`Clone + Debug`，`new(home_dir)`；`directory(project_root)`、`topic_path(project_root,id)`（白名单 `^[\p{L}\p{N}_-]+$`，非法 `Invalid memory id`）；`list / get_last_seq / set_last_seq / format_section` 固有异步/同步方法；`read / search / write / update / forget` 固有 async 方法并通过 `MemoryStore` trait 的 boxed future 委托给工具层。
+  - 渲染/解析：`render` 生成 frontmatter（id/type/summary/updated）+ `# title` + `## Current`/`## History`/`## Related`；`parse` 缺失 frontmatter/结束分隔线报 `Invalid memory file: {id}`，未知 type 回退 `project`，标题/字段缺失按 TS 回退，section 行去 `- ` 前缀与空白行；读取文件按 Node UTF-8 lossy 语义解码。
+  - 持久化：`write` 先校验类型（Rust 枚举天然保证）→ slugify（默认 uuid 前 8 位兜底）→ `try_exists` 判重 → 脱敏/裁剪 → `save`（原子写 topic，再 `list` 并重建 `MEMORY.md`）；`update` 读取后合并字段、追加 `旧摘要 (旧时间)` 历史（保留 8 条）、更新时间；`forget` 移动到 `.trash/<ISO时间去冒号点>-<id>.md` 后重建索引；`read_state` 缺失返回 0，JSON 非数字/NaN 回退 0，损坏 JSON 返回错误；`set_last_seq` 原子写 2 空格缩进 JSON + 换行。
+  - `search`：空/空白 query 返回 `list` 前 `limit` 条；非空按标题 5 / 摘要 3 / 正文 1 计分，过滤 0 分，按分数降序再按 `updated_at` 降序，截取 `limit`。
+  - `format_section(entries, max_chars)`：空返回 `None`；头部两行 + 每条 `- [type] title — summary (id)`；行数超过 200 截断并加 `… index truncated; use search_memory.`；UTF-8 字节超过 `max_chars` 时截到 `max_chars-64` 字节合法前缀 + `\n… index truncated.`。
+  - 时间戳：`iso8601_now()` 使用 `SystemTime` + civil-from-days 输出 `YYYY-MM-DDTHH:mm:ss.sssZ`。
+- `core/src/memory/mod.rs`：模块声明、`pub use store::{FileMemoryStore, MAX_INDEX_BYTES, redact_for_memory};`，更新模块注释为契约 + 文件存储实现。
+- 测试计划：`core/src/memory/store.rs` 模块单测覆盖脱敏（密钥/用户名 sk/私钥/卡号边界）、slugify 与兜底、render/parse 往返与错误、`format_section` 行/字节截断、ISO 时间向量；`project_dir.rs` 单测覆盖名称长度/平台小写一致性/Windows 固定向量 `f91ef6d21da6732c`；`core/tests/memory_store.rs` 覆盖 TS 主流程（写入→列表→搜索→游标→更新历史→软删除→索引清理）、重复写拒绝、脱敏与字段裁剪、slug 派生与 id 兜底、搜索打分与同分时间排序、手写主题解析/排序/lossy、`state.json` 损坏与缺失、非法 id 防穿越、`format_section`。
+- 校验计划：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --quiet`，预期在 709 基线新增约 15–20 个测试。
+
+**实现产出**：
+- 修改 `core/src/session/project_dir.rs`：新增 `project_dir_name(root: &Path) -> String`，对 `normalize_project_root` 的路径字符串按 UTF-8 字节做 SHA-256，取 16 位小写 hex；`core/src/session/mod.rs` 同步 `pub use` 导出。Windows 下与 Node `projectDirName` 固定向量 `f91ef6d21da6732c` 一致。
+- 新增 `core/src/memory/store.rs`（757 行含单测）：实现静态 `LazyLock` 正则（slug 分隔符、topic id 白名单、密钥赋值、`sk-*`、PEM 私钥、卡号）、`redact_for_memory`、`slugify`、`clip`、`render/parse`、`format_iso8601` + `civil_from_days`，以及 `FileMemoryStore`：
+  - 固有异步方法：`list`、`read`、`search`、`write`、`update`、`forget`、`get_last_seq`、`set_last_seq`；固有同步方法 `format_section(entries, max_chars)`；`directory` 按 `project_dir_name` 派生 `<home>/.moros/memory/<hash16>`；`topic_path` 白名单校验非法 id 报 `Invalid memory id`。
+  - `MemoryStore` trait 五个方法全部以 `Box::pin` 委托给固有 async 方法，工具层可把 `Arc<FileMemoryStore>` 当 `Arc<dyn MemoryStore>` 注入。
+  - `write` 对重复 id 用 `try_exists` O(1) 判重，按 TS 顺序脱敏并裁剪标题 120 / 摘要 240 / 正文 8192、关联最多 20 条每条 240；`update` 保留 `旧摘要 (旧时间)` 历史最多 8 条并支持局部字段更新；`forget` 软删除到 `.trash/<ISO时间去冒号点>-<id>.md` 后重建 `MEMORY.md`；`state.json` 2 空格缩进 + 末尾换行原子写入；`format_section` 支持 200 行与自定义字节上限双预算截断。
+- 修改 `core/src/memory/mod.rs`：更新模块文档，增加 `mod store; pub use store::{FileMemoryStore, MAX_INDEX_BYTES, redact_for_memory};`，保留原类型与 trait 导出。未新增依赖，未修改 `Cargo.toml` / `Cargo.lock`。
+- 新增 `core/tests/memory_store.rs` 6 个集成测试：完整写入→列表→搜索→游标→更新历史→软删除→索引清理与 `.trash` 内容；重复写拒绝与脱敏/字段裁剪/更新脱敏/历史截断 8 条；slug 派生（含空 id 回退标题、`!!!` 生成 `memory-` + 8 hex）与非法 id/路径穿越防护；搜索标题 5/摘要 3/正文 1 打分、同分按 `updated_at` 降序、limit 与空 query、外部文件 fallback 解析及损坏文件报错；损坏/非数字/负数 `state.json` 处理与工作区文件 UTF-8 lossy；`Arc<dyn MemoryStore>` trait 对象全操作委托。
+- 模块单测 6 个：脱敏四类规则及数字边界/顺序；slug 生成与 48 字符上限；render/parse 往返（含空 History/Related）与外部文件回退/损坏拒绝；`format_section` 行数与字节预算；ISO8601 时间戳固定向量；`project_dir.rs` 新增 1 个项目目录名测试。
+
+**校验结果**：
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过（修正 3 个 clippy 提示：未使用导入、`collapsible_if`、连续 `str::replace`）。
+- `cargo test --workspace --quiet`：**722 passed, 0 failed**（基线 709 + 本次新增 13 个测试：`store.rs` 模块单测 6 + `project_dir.rs` 1 + 集成测试 6）。
+
+**下一步**：第六十九条迁移 `system-prompt`（原 `packages/core/src/system-prompt.ts`），把约束/技能/记忆索引/工作目录等提示词分节组装完整落地，再进入 `review` 与剩余服务模块。
+
+### 2026-12-20 第六十九条：系统提示词组装 `system-prompt`（原 `packages/core/src/system-prompt.ts`）
+
+**范围**：迁移 `system-prompt.ts` 全部能力：静态主体（角色/职责/Working 六步）、计划模式段、Spec 模式三段提示、工作区约束分节（用户级 + 项目级 AGENTS.md 的代码块围栏与缩进、截断标注、优先级说明）、技能清单分节、工具与 MCP Server 清单分节（description 首句提取）、工作区目录分节（多根与反斜杠归一）、记忆索引分节透传、按固定顺序追加式组装 `buildSystemMessage`，以及只读审查指令 `REVIEW_INSTRUCTION`。Core 把系统消息写入模型请求与 ADR-17 前缀缓存行为验证留在后续 Core/LLM 服务迁移。
+
+**调研来源**
+- **Grok Build**：`crates/codegen/xai-grok-agent/src/prompt/context.rs`（base prompt 模板 + 可发现段 / AGENTS.md / personas / memory / user_info 等分节拼装，模板与工具目录分离）、`prompt/template.rs`（加密模板按需解密并归零，模板覆盖与静态/动态段分离）。
+- **pi**：`packages/coding-agent/src/core/system-prompt.ts`：系统提示词拆成有序、可独立替换的 sections（preamble、tools、rules、docs、project_context、skills、model、cwd 等），项目上下文用 `<project_instructions path="...">` 包裹，技能清单只给名称/描述与读取指引，工作目录反斜杠统一为正斜杠。
+- **Codex**：`codex-rs/core/src/context/base_instructions.rs`、`model_instructions.rs`、`memory.rs`：基础指令是独立有类型的上下文片段，模型/指令变化通过替换通知维护，记忆上下文有严格字节预算；系统指令与工具 schema 分离。
+- **ZCode**：`packages/core/src/context/builder.ts` 与 `sections/skills.ts`、`sections/instruction-files.ts`：稳定身份前缀优先（cacheHint stable），动态段追加；技能清单按名称/描述列出并按预算降级，指令文件带 preamble 与来源类型说明。
+- **DeepSeek Harness**：`docs/subsystems/system-prompt.zh.md` 与 `packages/core/system-prompt/README.zh.md`：按 `order` + 名称排序组装有序段，工具 schema 独立提供并在工具自身描述中写指引；稳定段与动态上下文分离，段文本 trim 后比较并按增量更新。
+- **Claude Code**：官方最佳实践（https://code.claude.com/docs/en/best-practices）：区分非确定性指令（提示词 / CLAUDE.md / skill，由模型理解）与确定性约束（hook / 权限规则），技能只暴露名称与描述、按需读取完整正文；系统提示词说明与约束分层。
+
+**六问结论**
+1. **是否复杂化**：没有。保留单一纯函数模块：静态主体常量 + 固定顺序条件段追加；不引入 DeepSeek 的全量段注册表/作用域覆盖/增量更新协议，也不引入 Pi 的 sections diff 引擎，因为 Moros Rust 侧当前每轮直接构造完整系统提示词，模板文本与需求简单明确。
+2. **是否有更好实现**：复用 `specs::spec_relative_directory` / `SpecStage`、`instructions::WorkspaceInstructions` / `WorkspaceInstructionFile`、`skills::SkillSummary` / `SkillScope`，仅给 `SkillScope` 补 `as_str`；`firstSentence` 不用带 lookahead 的正则（Rust `regex` 不支持），用一趟空白折叠 + 单趟扫描精确实现 JS 语义；约束围栏最长反引号串用单趟字符扫描；最终提示词直接向一个 `String` 追加，避免构造中间字符串数组和重复拷贝静态段。
+3. **是否可以用最小代码实现**：可以。新增 `core/src/prompt/mod.rs`（实现 + 公开类型/函数），`core/src/lib.rs` 增加 `pub mod prompt;`，`core/src/skills/mod.rs` 增加 `SkillScope::as_str`，新增 `core/tests/system_prompt.rs`；无新增依赖。
+4. **性能是否达到最好**：静态文本编译期常量，无运行时模板解析；系统提示词构造按内容大小线性一次分配（`String::with_capacity` 预估静态主体 + 条件段），静态主体直接用 `push_str`；`first_sentence` 与围栏扫描均单趟且不编译正则；空段不产生格式化结果；条件段仅在存在时格式化。
+5. **主流 agent harness 是否一致**：核心逻辑一致：身份/职责/工作规则静态稳定在前，条件段（Plan → Spec → Tools → MCP → Skills → Memory → Workspace → Constraint）只追加在后以最大化供应商前缀缓存命中；工作区指令带来源与优先级说明（Pi/ZCode/Grok/Codex 均注入 AGENTS/指令文件）；技能清单仅名称/作用域/描述且不放 `SKILL.md` 路径，正文交由 skill 工具按需加载（Claude/Pi/ZCode/DeepSeek 渐进披露）；工具说明只取首句而完整 schema 留在请求 `tools` 字段（DeepSeek 明确工具指引归工具 schema；Pi 只给工具摘要）。差异：Moros 用 Markdown `##` 分节而非 XML 标签/段注册表，且 plan 与 spec 均为只读叠加段；当前需求下保持原文本与顺序即可，不照搬增量系统消息更新机制。
+6. **功能设计是否合理**：合理。静态主体字节稳定；条件段顺序固定且空段省略；`working_directories` 优先于 `working_directory`，空字符串过滤，反斜杠统一为 `/`，单根用 `Root:`、多根用 `Roots:` 列表；约束内容按最长反引号串动态加长围栏并整体缩进两格，防止 AGENTS.md 内容逃出代码块；来源标注区分用户级路径、主项目根固定文案与后续工作区根路径，截断标注 `(truncated)`；优先级说明明确项目级更具体但都不覆盖 harness 策略与对话直接指示；技能清单过滤空描述为 `no description`，不泄漏路径；工具清单空时省略对应节；审查指令与系统提示同文件管理保证 harness 文本唯一出处。已知边界：`SystemPromptInput` 持有 `Vec<ToolSummary>` 等因调用方现有数据多为借用/异步装配，后续 Core 可按需 clone；JS `\s` 与 Rust 空白集合的极少数差异用 JS 空白集合补齐；纯文本拼装本身不含请求级逻辑，前缀缓存与动态更新由后续 Core 迁移验证。
+
+**实现设计（先记录后实现）**
+- `core/src/skills/mod.rs`：为 `SkillScope` 增加 `pub const fn as_str(self) -> &'static str`（user/project）。
+- 新增 `core/src/prompt/mod.rs`：
+  - 常量：`ROLE`、`DESCRIPTION`、`WORKING`、`PLAN_MODE`、`SKILLS_HEADER`、`pub const REVIEW_INSTRUCTION`（均与 TS 逐字一致）。
+  - `pub struct ToolSummary { pub name: String, pub description: String }`。
+  - `pub struct SpecPrompt { pub slug: String, pub stage: SpecStage }`。
+  - `pub struct SystemPromptInput { tools, mcp_tools, plan, spec, skills_section, memory_section, working_directory, working_directories, constraint_section }`，实现 `Default`。
+  - `pub fn format_spec_section(slug: &str, stage: SpecStage) -> String`：按 requirements/design/tasks 生成 Spec mode 段，目录来自 `spec_relative_directory`。
+  - `pub fn format_constraint_section(instructions: &WorkspaceInstructions) -> Option<String>`：用户文件按路径标注；项目取 `projects`，`None` 时回退 `[project]`，首个固定 `AGENTS.md in the project root`，其余 `AGENTS.md in workspace root <path>`；空结果 None；围栏长度 `max(3, 最长反引号串+1)`，每行两空格缩进；`truncated` 加 ` (truncated)`。
+  - `pub fn format_skills_section(skills: &[SkillSummary]) -> Option<String>`：空 None；`- name (scope): description/no description`，不含路径。
+  - `pub fn format_tools_section(tools: &[ToolSummary]) -> Option<String>` / `pub fn format_mcp_section(...)`：空 None；`## Tools` / `## MCP Server` + 每行 `- name: firstSentence(description)`。
+  - `first_sentence(text)`：折叠 JS 空白为单空格并 trim，扫描首个 `.`/`!`/`?` 满足“位于末尾”或“后接空格 + ASCII 大写字母”，返回该前缀；否则返回规范化全文。
+  - `pub fn build_system_message(input: &SystemPromptInput) -> String`：静态主体固定在前，按顺序追加 PLAN_MODE、Spec、Tools、MCP、非空 skills/memory、Workspace（按目录列表格式）、非空 constraint，段间 `\n\n`；`working_directories` 优先于 `working_directory`，过滤空字符串并把 `\\` 替换为 `/`。
+- `core/src/lib.rs`：新增 `pub mod prompt;`。
+- 测试计划：新增 `core/tests/system_prompt.rs` 覆盖静态主体与六步、字节稳定前缀、技能清单字段/无路径/空描述/空清单、工具与 MCP 分节及首句提取边界（多句/换行/无标点/版本号/小写续句/问叹号）、空工具面省略、条件段完整顺序、Spec 三阶段文本与目录、约束围栏（用户/项目/多根/截断/更长围栏/空结果/projects 覆盖 project）、Workspace 单根/多根/反斜杠/空目录过滤/working_directories 优先、memory 段位置、空字符串段省略、`REVIEW_INSTRUCTION` 关键约束。
+- 校验计划：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --quiet`，预期在 722 基线新增约 10–14 个测试。
+
+**实现产出**
+- 新增 `core/src/prompt/mod.rs`：落地静态主体三段常量（`ROLE` / `DESCRIPTION` / `WORKING`，逐字对齐原 TS）、`PLAN_MODE`、`SKILLS_HEADER`、`CONSTRAINT_FRAMING`、`pub const REVIEW_INSTRUCTION`；定义 `ToolSummary { name, description }`、`SpecPrompt { slug, stage }`、`SystemPromptInput`（9 字段 + `Default`）。
+- 公开函数：`format_spec_section(slug: &str, stage: SpecStage) -> String`、`format_constraint_section(&WorkspaceInstructions) -> Option<String>`、`format_skills_section(&[SkillSummary]) -> Option<String>`、`format_tools_section(&[ToolSummary]) -> Option<String>`、`format_mcp_section(&[ToolSummary]) -> Option<String>`、`build_system_message(&SystemPromptInput) -> String`。
+- 关键行为：静态主体字节稳定且可重复构造；条件段严格按 Plan → Spec → Tools → MCP → Skills → Memory → Workspace → Constraint 追加，段间 `\n\n`，空字符串/空清单/空目录段省略；Spec 三阶段文本与目录来自 `spec_relative_directory`，不重复实现路径规则；约束围栏取 `max(3, 最长反引号串+1)` 并逐行缩进两空格，支持用户级路径、项目根固定标签、后续工作区根路径与 `(truncated)` 标注，`projects: Some([])` 覆盖 `project` 回退；技能清单输出 `- name (user|project): description / no description` 且绝不输出 `SKILL.md` 路径；工具/MCP 清单在 `description` 上折叠 JS 空白为单空格并取首个满足“末尾或空格+ASCII 大写字母”的 `.`/`!`/`?` 前缀；工作区段 `working_directories` 优先于 `working_directory`，过滤空串、反斜杠全部归一为 `/`，单根 `Root:`、多根 `Roots:` 列表；构造时按静态主体 + 所有条件段长度一次性预分配 `String`。
+- 修改 `core/src/skills/mod.rs`：为 `SkillScope` 增加 `pub const fn as_str(self) -> &'static str`（`user` / `project`），供提示词清单复用。
+- 修改 `core/src/lib.rs`：注册 `pub mod prompt;`。
+- 新增 `core/tests/system_prompt.rs`：10 个集成测试（静态主体与六步、字节稳定前缀、技能清单字段/无路径/空描述/空清单、工具与 MCP 首句提取和多句/换行/版本号/小写续句/问叹号/无标点边界、Spec 三阶段与目录、约束围栏/截断/多来源标签/更长围栏、约束项目回退与空 `projects` 覆盖、完整条件段固定顺序、Workspace 单根/多根/反斜杠/空目录过滤/优先级、空条件段省略、`REVIEW_INSTRUCTION` 逐字文本）。
+- 校验：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace --quiet` **732 passed, 0 failed**（第六十八条基线 722 + 本次 10 个集成测试）。另用 Node 执行原 `packages/core/src/system-prompt.ts` 的实际输出人工核对静态主体、Plan/Memory/Workspace 段格式一致。
+- 已知边界：`SystemPromptInput` 持有 `String`/`Vec` 所有权（调用方按需克隆，后续 Core 组装调用可直接 move）；`first_sentence` 对 JS `\s` 的空白集合采用与 memory/specs 相同的 `is_js_whitespace` 本地实现（含 FEFF），尚未抽公共工具；系统提示词写入模型请求、工具 schema 注入与供应商前缀缓存命中验证属于后续 Core/LLM 服务迁移；未新增依赖，未提交本轮改动。
+
+**下一步**：第七十条迁移只读审查 `review`（原 `packages/core/src/review.ts`），再继续 Core 其余服务模块与桌面端接入。
+
+### 2026-12-20 第七十条：高危动作模型审查 `harness/review`（原 `packages/core/src/review.ts`）
+
+**范围**：迁移 `review.ts` 全部能力：`REVIEWER_SYSTEM_PROMPT` 独立上下文审查提示词、`ReviewRequest` / `ReviewVerdict` / `RiskAssessment` 类型、送审载荷（Workspace/Tool/Risk/Command 与可选 MCP Arguments，4000 字符截断并写明截断标记）、严格结论解析（只接受完整 JSON 对象或首段代码围栏内 JSON，绝不从散文抓花括号；解析失败按 deny，缺 reason 补默认句）、`createCommandReviewer` 审查回调（覆盖请求模板 messages、超时与外部取消合并、任何失败都返回 `error` 结论且带 `model` 标签、永不抛错）。接入审批管线与事件流在后续 `harness/pipeline` 迁移。
+
+**调研来源**
+- **Grok Build**：`crates/codegen/xai-grok-workspace/src/permission/auto_mode/mod.rs`：auto 模式 `LlmPermissionClassifier` 将高危命令交模型分类，提供 `just_command` / `bare_instructions` 等缩减上下文模式；解析只接受干净 JSON（含 `shouldBlock` 布尔值）/围栏或嵌入 JSON / 单词级 allow/deny，明确禁止从散文子串推断 `"shouldBlock": false`，畸形输出归 `Unavailable` 并保守回退；finding 存在时解析失败也 fail-closed。
+- **Codex**：`codex-rs/core/src/guardian/*` 与 `codex-rs/ext/guardian-reviewer/*`：独立 Guardian reviewer 审查工具动作，使用严格的输出契约/结构化评估（allow/deny/理由、风险评分），超时/失败按 fail-closed 处理并退回用户审批；它会把完整对话转录与动作一起送给 reviewer 以判断用户意图，和 Moros 的独立上下文取舍不同。
+- **ZCode**：`apps/zcode-cli/packages/core/src/permission/service.ts`：权限服务按风险等级/能力规则决定 allow/ask/deny，auto 模式尚未实现（`mode.auto.unimplemented`），high/critical 风险要求显式人工审批，没有高危动作 LLM reviewer。
+- **DeepSeek Harness**：`packages/interaction/user-approval/README.md`：一次性权限决策通过 approval/request 瀑布发给组合 answerer，默认 fail-closed；是人工审批协议，不包含 LLM 自动审查器。
+- **pi**：`packages/coding-agent/src` 仅见 extension `confirm()` 权限确认与项目信任检查，没有独立的模型审查模块。
+- **Claude Code**：无开源代码，官方最佳实践强调区分概率性提示与确定性权限规则；模型只能做减噪，真正的安全边界由规则/沙箱/人工审批承担，与 Moros 把 reviewer 定位为「少打扰」而非安全边界一致（https://code.claude.com/docs/en/best-practices）。
+
+**六问结论**
+1. **是否复杂化**：没有。保持单文件纯逻辑 + 一个闭包工厂，不引入 reviewer 服务层、评分阈值、Guardian 全对话上下文或审批仲裁框架；Moros 明确只审查单次调用（独立上下文），避免主模型自我辩护污染审查。
+2. **是否有更好实现**：复用 `llm::LlmClient` 与 `complete`（传入合并后的 `CancellationToken`），复用 `events::ReviewDecision`（`allow`/`deny`/`error`）与 `events::Risk`（低/中/高）；`CommandReviewer` 用现有代码库惯用的 `Arc<dyn Fn(...) -> Pin<Box<Future>>>` 回调别名；输出解析用 `LazyLock<Regex>` 只编译一次围栏正则；超时用 `tokio::select!` 直接竞争 `complete` 与 `sleep`，超时即取消令牌并丢弃 future，不额外 spawn 计时任务；`truncate` 对短 ASCII 用字节长度快速路径，长文本按 Unicode 标量截断不破坏 UTF-8。
+3. **是否可以用最小代码实现**：可以。新增 `core/src/harness/mod.rs`（模块声明与导出）与 `core/src/harness/review.rs`（实现 + 私有辅助函数单测），`core/src/lib.rs` 增加 `pub mod harness;`，新增 `core/tests/review.rs`；无新增依赖。暂不新建 `harness/types.rs`，把当前仅 review 使用的 `ReviewRequest`/`ReviewVerdict`/`RiskAssessment` 放 `review.rs`，后续迁移共享 harness 类型时可直接 `pub use`。
+4. **性能是否达到最好**：审查仅在高风险且 auto 档触发，路径本身低频；实现上仅克隆一次请求模板并按需构造两条消息，不额外调用模型；围栏正则静态编译一次；解析先尝试直接 JSON 再尝试首个围栏；超时/取消由 HTTP 与 LLM 重试层共用的取消令牌即时中断；没有循环抓取花括号或后缀重试。
+5. **主流 agent harness 是否一致**：方向一致：Grok Build 与 Codex Guardian 都对高风险命令引入独立 reviewer、要求严格结构化结论并 fail-closed（解析失败不放行）；Codex Guardian 的完整转录上下文更强，但 Moros 故意只送动作事实、不送主模型解释，避免「被审查者替自己辩护」，与 Grok Build 的 `just_command`/`bare_instructions` 缩减上下文及 Moros 既有设计一致。ZCode/DeepSeek Harness 主要依赖人工审批与确定性规则，pi 仅确认弹窗；Moros 让 reviewer 只负责减少打扰、失败或拒绝都退回人工，符合「确定性规则/沙箱才是安全边界」的共识。与 Grok 不同，Moros 比其单词级宽松解析更严格：只认 JSON/围栏 JSON，不从散文推断 allow。
+6. **功能设计是否合理**：合理。独立提示词只围绕「是否造成难以挽回的影响」判定，默认怀疑时拒绝；送审载荷包含工作区、工具、风险等级与命中规则、命令及可选参数，截断标记明确告知「其余未展示」，防止危险尾部被隐藏；解析拒绝从整段回复抓第一对花括号，避免被工具参数里的伪造 `{"allow": true}` 误导；模型报错/超时/取消给 `error`，解析失败给 `deny`（均不会自动放行），且所有结论都带 `model` 标签便于事件追责；`timeout_sec.max(1)` 与 TS 一致，外部取消与超时合并传入 LLM 客户端，`review` 永不向调用方抛错。已知边界：`MAX_COMMAND_CHARS` 按 Unicode 标量计数（原 JS 按 UTF-16 code unit，仅 emoji 等增补平面字符计数有差异，换得合法 UTF-8 截断）；MCP `args` 非字符串 JSON 走 `serde_json::Value` 序列化，无法出现 JS `JSON.stringify` 对循环对象的抛错分支；超时错误原因固定为 `Review timed out`，外部取消沿用 LLM 客户端的 `Request aborted`。
+
+**实现设计（先记录后实现）**
+- 新增 `core/src/harness/mod.rs`：`pub mod review; pub use review::{...};`（导出 `CommandReviewer`、`CommandReviewerOptions`、`RiskAssessment`、`ReviewRequest`、`ReviewVerdict`、`create_command_reviewer`、`parse_review_verdict`）。
+- 新增 `core/src/harness/review.rs`：
+  - `pub struct RiskAssessment { pub level: Risk, pub rule: String }`（复用 `events::Risk`）。
+  - `pub struct ReviewRequest { pub tool: String, pub command: String, pub risk: RiskAssessment, pub args: Option<Value> }`。
+  - `pub struct ReviewVerdict { pub decision: ReviewDecision, pub reason: String, pub model: Option<String> }`（复用 `events::ReviewDecision`）。
+  - `pub struct CommandReviewerOptions { pub llm: LlmClient, pub request: ModelRequest, pub model_label: String, pub timeout_sec: u64, pub project_root: String }`；`request.messages` 在内部被替换，其余字段作为模板保留。
+  - `pub type CommandReviewer = Arc<dyn Fn(ReviewRequest, Option<CancellationToken>) -> Pin<Box<dyn Future<Output = ReviewVerdict> + Send>> + Send + Sync>`。
+  - `pub fn create_command_reviewer(options: CommandReviewerOptions) -> CommandReviewer`：每次调用构造 system（`REVIEWER_SYSTEM_PROMPT` 逐字）+ user（`review_payload`）消息，`CompleteOptions { signal: Some(timeout/external 合并 token), ..Default::default() }`；`tokio::select!` 竞争 `llm.complete` 与 `timeout_sec.max(1)` 秒的 `sleep`；成功取 `response.text` 解析并补 `model`，超时返回 `{decision: Error, reason: "Review timed out", model: Some(label)}`，客户端错误返回 `{decision: Error, reason: error.message, model: Some(label)}`。
+  - `pub fn parse_review_verdict(text: &str) -> ReviewVerdict`：先 `try_parse(text.trim())`，再静态围栏正则 `(?is)```(?:json)?\s*(.*?)```` 捕获首段并 `trim` 后 `try_parse`；仍失败返回 `Deny` + `"Reviewer reply could not be parsed; denying"`；`try_parse` 要求 JSON 对象且 `allow` 为布尔，`reason` 字符串 trim 后非空才使用，否则按 allow/deny 补 `"Reviewer allowed the call"` / `"Reviewer denied the call"`。
+  - 私有 `review_payload`：顺序拼 `Workspace: ...`、`Tool: ...`、`Risk: <level> (<rule>)`、`Command: <truncate(command)>`，`args: Some` 时追加 `Arguments: <truncate(safe_json(args))>`，各段用空行分隔；`truncate` 超过 4000 字符时保留前 4000 个字符并追加 `\n…[truncated at 4000 characters; the rest is not shown]`；`safe_json` 用 `serde_json::to_string`，失败回退 `Value::to_string`。
+- 修改 `core/src/lib.rs`：新增 `pub mod harness;`。
+- 测试计划：`core/src/harness/review.rs` 内置单测覆盖载荷省略/包含参数、null 参数、截断边界（4000 字符不截断、4001 截断、多字节字符安全、截断标记出现在命令与参数）；`core/tests/review.rs` 覆盖原 6 个解析用例（allow true/false、围栏含大小写、散文伪造结论不误判、空/无标点/非布尔 allow/围栏无效均 deny、默认 reason/trim/缺 reason）与 reviewer 端到端用例（通过本机 mock HTTP 服务器验证独立 system prompt、模板 messages 被替换、载荷与风险格式、args 与截断、允许返回、500 返回 error、超时返回 error/`Review timed out`、外部取消返回 error/`Request aborted`）。
+- 校验计划：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --quiet`，预期在 732 基线新增约 13 个测试。
+
+**实现产出**
+- 新增 `core/src/harness/mod.rs`：声明 `pub mod review;` 并统一导出 `CommandReviewer`、`CommandReviewerOptions`、`RiskAssessment`、`ReviewRequest`、`ReviewVerdict`、`create_command_reviewer`、`parse_review_verdict`，为后续 `pipeline`/`risk` 等 harness 子模块预留模块入口。
+- 新增 `core/src/harness/review.rs`（约 295 行含单元测试）：落地 `REVIEWER_SYSTEM_PROMPT` 逐字原文、`MAX_COMMAND_CHARS = 4000`、静态 `LazyLock<Regex>` 围栏正则；定义 `RiskAssessment { level: Risk, rule: String }`、`ReviewRequest { tool, command, risk, args: Option<Value> }`、`ReviewVerdict { decision: ReviewDecision, reason, model: Option<String> }`、`CommandReviewerOptions { llm, request, model_label, timeout_sec, project_root }` 与回调类型 `CommandReviewer`。
+- 公开函数：`create_command_reviewer(options) -> CommandReviewer`（每次调用覆盖模板 `messages` 为独立 system + user 载荷，复用 `LlmClient::complete`，`timeout_sec.max(1)` 秒 sleep 与外部 `CancellationToken` 合成子令牌；成功解析并补 `model`，超时返回 `Error` + `"Review timed out"`，客户端失败返回 `Error` + ProviderError message，均带 `model_label`）；`parse_review_verdict(text) -> ReviewVerdict`（先直接解析完整 trim 文本，再取首个围栏 `(?is)```(?:json)?\s*(.*?)```` 内部 trim 解析；要求对象且 `allow` 严格布尔，`reason` trim 非空才用否则按 allow/deny 补默认句；任何失败返回 `Deny` + `"Reviewer reply could not be parsed; denying"`）。
+- 私有逻辑：`review_payload` 按 `Workspace`/`Tool`/`Risk: <level> (<rule>)`/`Command` 顺序以空行拼接，`args: Some` 才追加 `Arguments: <truncated JSON>`（`Some(Value::Null)` 输出 `null`）；`safe_json` 用 `serde_json::to_string` 失败回退 `Value::to_string`；`truncate` 超过 4000 个 Unicode 字符时保留前 4000 字符并追加 `\n…[truncated at 4000 characters; the rest is not shown]`，短 ASCII 走字节长度快速路径。
+- 修改 `core/src/lib.rs`：注册 `pub mod harness;`。
+- 测试：`core/src/harness/review.rs` 内置 3 个单元测试（载荷字段/无参数/JSON 参数/null 参数、命令与参数超长截断及标记、4000 字符边界与中文字符安全）；新增 `core/tests/review.rs` 10 个集成测试（原 6 个解析测试用例：allow/deny、代码围栏含大小写、散文伪造 `{"allow": true}` 不误判、空/非 JSON/非布尔 allow/尾随文本/无效围栏均 deny、缺省与 trim reason/非字符串 reason；reviewer 端到端：本机 mock HTTP 验证独立 system prompt 与模板 messages 被替换、载荷格式、MCP args 透传、500 返回 `error`、超时 1 秒返回 `error`/`Review timed out`、外部取消返回 `error`/`Request aborted` 且均带模型标签）。
+- 校验：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace --quiet` **745 passed, 0 failed**（第六十九条基线 732 + 本次 3 单元 + 10 集成 = 13）。
+- 已知边界：`truncate` 按 Unicode 标量计数，与 JS UTF-16 `slice` 仅在 emoji 等增补平面字符上有计数差异，换取合法 UTF-8 截断；`ReviewRequest.args` 使用 `serde_json::Value` 不会出现 JS `JSON.stringify` 循环引用抛错分支；`test_client` 仅测试侧使用 `max_retries=0`，生产沿用调用方 `LlmClient` 默认重试策略；`harness/types.rs`、`risk.rs`、审批事件写入与 pipeline 接入留待后续迁移；当前 `RiskAssessment` 暂放 `review.rs` 并由 `harness` 重导出。本轮改动未提交。
+
+**下一步**：第七十一条迁移上下文压缩 `compaction/compactor`（原 `packages/core/src/compaction/compactor.ts`），之后补齐 `harness/risk`、`command-text`、`path-sandbox`、`policy` 与 `pipeline`。
+
+### 2026-12-20 第七十一条：上下文压缩 `compaction/compactor`（原 `packages/core/src/compaction/compactor.ts`）
+
+**范围**：迁移 `compactor.ts` 全部能力：`CompactionOptions`（`compactAt` / `keepRecent` / `summaryTimeoutSec`，支持从 `CompactionConfig` 转换）、`CompactionResult`、`SummaryGenerator` 与 `ContextCompactor`；按上下文比例估算触发、从尾部累计 `keepTokens` 选切点、避开 assistant(toolCalls)/tool 结果边界、`compaction.start` → 摘要生成（可选超时与外部取消）→ 成功时以摘要 system 消息折叠旧消息、失败/超时/空摘要时降级丢弃最旧消息并标记 `degraded`、`compaction.done` 事件与 seq 一一对应映射、`estimateTokens` 字符近似估算。`core.ts` 中默认摘要生成器（`#createSummaryCompactor` 的提示词与模型选择）和 `compactSession` 装配仍留在后续 Core/服务迁移，不在本次范围；实际 `EventStore` 持久化实现也留待 `session/event_store` 迁移，本次定义最小事件 sink 抽象。
+
+**调研来源**
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/compaction_config.rs`（`CompactCancelGate` 用共享 `CancellationToken` 让重叠压缩/预取观察同一次取消，失败分可恢复/粘性/认证等抑制策略）、`crates/codegen/xai-grok-shell/src/session/compaction_segments.rs` 与 `crates/codegen/xai-grok-agent/src/compaction.rs`（摘要生成模型可单独配置，支持两遍压缩与 segment/transcript 历史持久化）、`crates/codegen/xai-grok-shell/src/session/helpers/full_replace_compaction.rs`、`prepared_compaction_history.rs`。
+- **pi**：`packages/coding-agent/docs/compaction.md` 与 `packages/coding-agent/src/core/compaction/compaction.ts`：按 `contextTokens > contextWindow - reserveTokens` 触发、`keepRecentTokens` 反向累计选切点；切点只落在 user/assistant 等消息边界，**绝不切在 tool 结果**；结构化摘要为单独模型请求，瞬时断流走重试策略；取消/失败不写压缩条目并保留原上下文（`test/suite/regressions/9340-9777-auto-compaction-cancellation.test.ts` 验证 `compaction_end.aborted`）；超长单轮拆成两段摘要、重复压缩从上次保留边界继续等高级能力。
+- **Codex**：`codex-rs/core/src/context/compaction_summary.rs` + `codex-rs/prompts/src/compact.rs` + `codex-rs/prompts/templates/compact/{prompt.md,summary_prefix.md}`：独立 `CONTEXT CHECKPOINT COMPACTION` 提示词只产出交接摘要，再用带固定前导的摘要上下文替换旧历史；`codex-rs/core/src/compact.rs` 对 `TurnAborted` 直接返回中止错误，区分压缩失败与正常完成，并有远程压缩/保留工具输出等扩展路径。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/helpers/compact-selection.ts`：按 assistant 起始轮次分组选摘要范围、保留近期组且至少留一组/不拆工具配对；摘要请求 `prompt too long` 时按轮次逐步丢弃更旧内容重试；`src/compact/microcompact.ts` 单独提供旧工具结果清理。
+- **DeepSeek Harness**：`packages/compaction/compaction-basic/README.zh.md` 与 `src/region.ts`：阈值比例 + 保留比例、工具调用/结果必须成对边界且初始 system 消息受保护、摘要失败/取消不提交替换（取消全程拥有最终决定权）、摘要框定 `<compacted-summary>` 且要求比被替换范围更小；日志采用 `compaction/start` → `summary` → 替换的标记事务，摘要请求可复用系统提示词与工具声明的热前缀。
+- **Claude Code**：无开源代码，本次不依赖其额外材料；上下文压缩按主流 harness 共识核对：独立摘要调用、保留近期原文、绝不拆工具调用对、取消不提交半成品。
+
+**六问结论**
+1. **是否复杂化**：没有。保持 Moros 单一单遍 `ContextCompactor`：阈值判断 → 选近期尾部 → 一次摘要调用 → 成功折叠/失败降级 → 两条事件。不引入 Grok 两遍预取/segment 持久化/多类失败抑制状态机、Pi 超长单轮双摘要/分支摘要、Codex 远程压缩与多阶段 checkpoint、ZCode 按轮分组重试、DeepSeek 事务替换/摘要变短校验/工具结果修剪器；这些属于后续服务层或宿主专属能力，当前 `compactor.ts` 只是被 agent loop 与手动压缩复用的单步编排。
+2. **是否有更好实现**：复用现有 `CompactionConfig`（提供 `From` 转换）、`CanonicalMessage` / `UserContent` / `CanonicalPart`、`events::{Event, CompactionStartPayload, CompactionDonePayload, ErrorPayload}`、`tokio_util::sync::CancellationToken` 与 `tokio::select!`；不引入 tokenizer 依赖，保持 `Math.ceil(chars/4)` 近似但按 UTF-16 code unit 计算以对齐 JS `.length`；JS `trim` 复用 `tools::tool_utils::is_js_whitespace`（含 BOM）；降级裁剪用下标切片一次复制，避免 `shift()` 的 O(n²)；事件写入抽象为 `CompactionEventSink` trait（异步 `append(Event) -> Result<(), String>`）供后续 EventStore 适配。**独立判断改进**：外部取消不再被吞成 `degraded` 压缩结果——pre-aborted 在写 `compaction.start` 前直接返回 `Err("Operation aborted")` 且不调用 generator；摘要过程中取消立即丢弃摘要 future、收到给 generator 的子令牌取消、写一条 `error { kind:"compaction", recoverable:true }` 审计事件后返回同一错误，不写 `compaction.done`、不改消息。摘要错误、空摘要与超时仍保留 Moros 原降级丢弃语义并置 `degraded`（`compaction.done` 携带固定折叠文案，重放一致）。
+3. **是否可以用最小代码实现**：可以。新增 `core/src/compaction/mod.rs`（模块声明与重导出）与 `core/src/compaction/compactor.rs`（核心与单测），`core/src/lib.rs` 增加 `pub mod compaction;`，新增 `core/tests/compactor.rs`；无新增依赖。
+4. **性能是否达到最好**：触发估算单遍遍历消息并按 UTF-16 长度计数，图片固定 256；切点从尾部反向累计到预算即停；成功路径只 clone 近期消息并构造一条摘要 system 消息；事件与摘要文本只在边界处克隆一次；降级路径用下标切片一次分配，没有逐条 `shift`；无正则与运行时 tokenizer；超时直接 `tokio::select!` 竞争 sleep 与摘要 future，不额外 spawn 计时任务，超时/取消同步取消传给 generator 的令牌；仅 assistant 的 `tool_calls` 参数在估算时做紧凑 JSON 序列化，与 TS 一致。
+5. **主流 agent harness 是否一致**：核心一致：按上下文预算阈值/手动触发并保留近期尾部（Pi、DeepSeek、Codex）；切点绝不拆 assistant(toolCalls) 与 tool 结果（Pi、DeepSeek、ZCode），Moros 切点与降级二次收窄都跳过 tool 开头；摘要作为独立模型调用且只保留摘要文本（Codex、Pi、DeepSeek）；事件流记录压缩开始/完成并保留被折叠摘要（Moros `compaction.start/done` 与 DeepSeek 日志事务、Pi `CompactionEntry` 方向一致）；外部取消立即中止且不提交压缩（Pi/Codex/DeepSeek），本次据此修正了 TS 将外部取消误降级提交的行为。保留的差异：摘要失败时 Moros 仍丢弃最旧消息保底并明确 `degraded:true`，而不是像 Pi/DeepSeek 保留旧历史报错，这是原 TS 的显式降级契约（原测试要求 `compacted=true, degraded=true`），用于让超窗会话继续运行；不做摘要更短校验、重试循环、两遍摘要或前缀缓存重放，由调用方/后续服务层按需扩展。
+6. **功能设计是否合理**：合理。配置、编排、摘要器、事件 sink 四者分离：`CompactionOptions` 不直接依赖配置加载，`ContextCompactor` 只通过 `SummaryGenerator` 调模型、通过 `CompactionEventSink` 写事件，便于后续接入 `LlmClient` 与 EventStore；`compactAt=0` 且非强制、`contextWindow=0`、预算内、全部消息都落在近期预算内或工具边界回退到 0 时均返回未压缩且不写事件；`force=true` 支持 `/compact` 手动压缩；seq 仅在与消息等长时映射，且 `toSeq` 取被压缩区间的最大 seq（兼容并行工具结果乱序），避免错位写入事件；`compaction.done` 与返回结果共享 `fromSeq/toSeq/summaryChars`，摘要为固定折叠文案；事件 append 失败向上返回错误，不静默继续。已知边界：`estimateTokens` 与 `summaryChars` 按 UTF-16 code unit 计数（`😀` 计 2），Rust 字符串合法无孤立代理；assistant 工具参数序列化用 `serde_json::to_string`，与 JS `JSON.stringify` 在整数值浮点（如 `1.0`）等极少数格式上字符数可能差 1–2；降级二次裁剪沿用 TS 的 `recentTokens` 口径（切点因避开 tool 结果向前并入 assistant 时不再把该 assistant 计入二次裁剪预算），避免预算裁剪把刚保住的工具调用对又整体删空，随后仍以 tool 开头清洗兜底；摘要错误/超时后写 `error` 事件失败会覆盖摘要错误向上返回；`timeout_sec` 为 `f64` 秒，非正数或无法转成 `Duration` 的极端值按不超时处理。
+
+**实现设计（先记录后实现）**
+- 新增 `core/src/compaction/mod.rs`：`pub mod compactor; pub use compactor::{CompactionEventFuture, CompactionEventSink, CompactionOptions, CompactionResult, ContextCompactor, SummaryGenerator, estimate_tokens};`。
+- 新增 `core/src/compaction/compactor.rs`：
+  - `pub struct CompactionOptions { pub compact_at: f64, pub keep_recent: f64, pub summary_timeout_sec: f64 }`，`Default` 与 `From<CompactionConfig>` / `From<&CompactionConfig>`。
+  - `pub struct CompactionResult { pub messages: Vec<CanonicalMessage>, pub compacted: bool, pub seqs: Option<Vec<u64>>, pub tokens_before: Option<u64>, pub tokens_after: Option<u64>, pub covered: Option<u64>, pub from_seq: Option<u64>, pub to_seq: Option<u64>, pub summary_chars: Option<u64>, pub degraded: bool }`，serde camelCase，`None` 与 `degraded=false` 省略，对齐 TS JSON 形状。
+  - `pub type CompactionEventFuture<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>`；`pub trait CompactionEventSink: Send + Sync { fn append<'a>(&'a self, event: Event) -> CompactionEventFuture<'a>; }`，并提供 `Fn(Event) -> CompactionEventFuture<'static> + Send + Sync` 的闭包实现。
+  - `pub trait SummaryGenerator: Send + Sync { fn summarize<'a>(&'a self, messages: &'a [CanonicalMessage], signal: Option<CancellationToken>) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send + 'a>>; }`。
+  - `pub struct ContextCompactor { options, generator: Arc<dyn SummaryGenerator>, events: Arc<dyn CompactionEventSink> }`，`new` 与 `pub async fn compact(&self, messages: &[CanonicalMessage], context_window: u64, signal: Option<CancellationToken>, event_seqs: &[u64], force: bool) -> Result<CompactionResult, String>`。
+  - 流程：早退未压缩 → 反向累计 `recent_tokens >= keep_tokens`（`keep_tokens = max(1, floor(context_window * keep_recent))`）→ `first_recent==0` 早退 → 跳过 tool 开头（回退到 0 早退）→ 预检/写入 start 事件 → `run_summary`（`timeout_sec > 0` 时用 `tokio::select!` 竞争 sleep 与摘要 future，外部令牌与超时子令牌合并；超时取消令牌并返回 `Compaction summary timed out`；外部取消返回 `Aborted`）→ 取消时写 error 事件并返回 `Err("Operation aborted")`；其他失败/空摘要写 error（仅失败时）并降级 → 计算 `toSeq`、是否对齐 → 成功折叠 `System { content: "Earlier conversation summary:\n{folded}" }` 或降级按预算/工具头丢弃 → 写入 done 事件 → 返回结果。
+  - `pub fn estimate_tokens(messages: &[CanonicalMessage]) -> u64`：UTF-16 长度估算，user parts 文本按长度、图片 256；assistant 正文 + tool_calls 的 name 长度 + `serde_json::to_string(&arguments)` 长度；其他按正文长度；最后 `ceil(chars/4)`。
+- 修改 `core/src/lib.rs`：新增 `pub mod compaction;`。
+- 测试计划：`core/src/compaction/compactor.rs` 单测覆盖 `estimate_tokens` 各消息形态与 emoji UTF-16 长度、选项默认/配置转换、结果 JSON 省略形状、JS trim 空白含 BOM；`core/tests/compactor.rs` 覆盖原 TS 两个主用例（seq 映射与事件/统计字段、摘要失败降级）、阈值/force/窗口早退、保留预算耗尽/工具边界回退到 0、工具调用对（含多 tool 结果）保留、非对齐 seq 与乱序并行 seq 的 `toSeq`、摘要前后空白 trim、空/空白摘要降级、降级二次裁剪与 tool 头清洗、超时降级并取消 generator 信号、摘要失败写 error 事件、事件 append 失败传播、pre-aborted 不写事件、外部取消中止不写 done。
+- 校验计划：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --quiet`，预期在 745 基线新增约 18–24 个测试。
+
+**实现产出**
+- 新增 `core/src/compaction/mod.rs`：声明 `pub mod compactor;` 并重导出 `CompactionEventFuture`、`CompactionEventSink`、`CompactionOptions`、`CompactionResult`、`ContextCompactor`、`SummaryGenerator`、`estimate_tokens`。
+- 新增 `core/src/compaction/compactor.rs`（560 行含 5 个模块单测）：
+  - 类型：`CompactionOptions { compact_at, keep_recent, summary_timeout_sec }`（`Default` 与 `From<CompactionConfig>` / `From<&CompactionConfig>`）；`CompactionResult`（serde camelCase，`Option` 缺省与 `degraded=false` 省略，反序列化缺省字段兼容 TS JSON）；`CompactionEventSink` + `CompactionEventFuture<'a>` + 闭包实现；`SummaryGenerator`。
+  - `ContextCompactor::new(options, Arc<dyn SummaryGenerator>, Arc<dyn CompactionEventSink>)`、`options()`、`async compact(messages, context_window, signal, event_seqs, force) -> Result<CompactionResult, String>`。
+  - 行为：禁用/窗口 0/低于阈值直接返回未压缩且不写事件；`keep_tokens = max(1, floor(context_window * keep_recent))` 反向累计单条估算；切点跳过 tool 开头且回退到 0 时放弃压缩；预检外部取消后才写 `compaction.start { messageCount }`；摘要超时通过 `tokio::select!` 竞争 sleep 与摘要 future，取消传给 generator 的子令牌；外部取消立即丢弃摘要 future，已有 start 时补写 `error { kind:"compaction", recoverable:true }` 并返回 `Err("Operation aborted")`，不写 `compaction.done`；摘要错误/空摘要/超时写 `error`（失败路径）并降级，二次裁剪按下标丢弃最旧消息、保持 `seqs` 同步并清理孤立的开头 tool 结果；成功路径以 `System("Earlier conversation summary:\n" + summary)` 加近期消息折叠，摘要按 JS 空白（含 BOM）trim；`fromSeq = eventSeqs[0] ?? 0`，`toSeq` 取被压缩区间最大 seq，`seqs` 仅在 `eventSeqs.len() == messages.len()` 时返回，`compaction.done` 始终携带固定/真实摘要、`summaryChars`（UTF-16 长度）与 `compactedTokens`；`compaction.start`/`error`/`done` 的写入失败均向上返回 `Err`。
+  - `estimate_tokens(messages) -> u64`：user 部件文本按 UTF-16 长度、图片固定 256；assistant 正文 + `tool_calls` 的 name 长度 + `serde_json::to_string(arguments)` 长度；其他按正文长度；`ceil(chars / 4)`。
+- 修改 `core/src/lib.rs`：新增 `pub mod compaction;`。
+- 新增 `core/tests/compactor.rs`（713 行，16 个集成测试）覆盖：原 TS 两个主用例（seq 映射/事件与统计、摘要失败降级）、阈值/禁用/零窗口/低于阈值早退、恰好等于阈值触发、保留预算覆盖全部消息与 tool 头回退到 0、多 tool 结果下 assistant(toolCalls) 与 tool 结果成对保留、并行乱序事件 seq 最大 `toSeq` 与未对齐/空 seq 省略、BOM/emoji 摘要 trim 与 UTF-16 `summaryChars`、空白摘要降级且不写 error 事件、降级二次裁剪同步 seqs、降级裁剪后清理开头孤立 tool 结果、超时降级并取消 generator 子令牌（不取消外部令牌）、start/error/done 追加失败传播、pre-aborted 不写事件/不调 generator、摘要中外部取消立即返回 Aborted 且仅留 start+error（覆盖无超时与有长超时两条分支）、闭包事件 sink 适配。
+- 模块单测 5 个：`estimate_tokens` 全消息形态与 emoji UTF-16 计数、选项默认与配置转换、结果 JSON 省略形状与兼容反序列化、`timeout_duration` 零/负/亚秒/无穷处理、`js_len` UTF-16 计数。
+- 未新增依赖；本轮改动未提交（工作区同时保留第六十八至七十条未提交改动）。
+
+**校验结果**
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：**766 passed, 0 failed**（第七十条基线 745 + 本次新增 21 个测试：模块单测 5 + 集成测试 16）。
+
+**下一步**：第七十二条按计划迁移 `harness/risk`（原 `packages/core/src/harness/risk.ts`），之后补齐 `command-text`、`path-sandbox`、`policy` 与 `pipeline` 等剩余 Core 模块。
+
+### 2026-12-20 第七十二条：命令风险分级 `harness/risk`（含直接依赖 `command-text`；原 `packages/core/src/harness/risk.ts`、`command-text.ts`）
+
+**范围**：迁移 `harness/risk.ts` 全部确定性规则：`RiskLevel` / `RiskAssessment`、`FILE_TOOL_RISK`、`isAutoApproved`、`assessCommandRisk`（按 `;`/`&`/`|`/换行切段、分词、顺序规则表首条命中、整条链取最高风险、同等级保留最早段、空命令 `no-command`、未知命令 `unknown-command` high）、`commandName` 去目录与 `.exe/.cmd/.bat/.com/.ps1/.sh` 后缀、17 条规则与全部集合、`isInlineInvocation` 合并短开关判断。`risk.ts` 直接依赖 `command-text.ts` 的 `splitCommandSegments` / `tokenizeCommandSegment`（纯引号感知切段与分词），为避免在 `risk.rs` 内复制私有 helper 后再拆一次，本次将其作为直接依赖同批落到 `core/src/harness/command_text.rs` 并公开导出，供后续 `path-sandbox`/`policy`/`pipeline` 复用。`approval-scope` / `policy` / `pipeline` 接入、实际 `EventStore` 审批事件写入不在本次范围。
+
+**调研来源**
+
+- 原实现：
+  - `packages/core/src/harness/risk.ts`（479 行）：纯确定性规则表，无模型、无 I/O、无正则；`SEVERITY = {low:1, medium:2, high:3}`；`INTERPRETERS` / `INLINE_FLAGS` / `SHELL_INTERPRETERS` / `JS_RUNTIMES` / `VERSION_FLAGS` / `PRIVILEGE` / `NETWORK` / `DESTRUCTIVE` / `INFRA` / `PACKAGE_SCRIPT_HEADS` / `PACKAGE_INSTALL_SUBS` / `PACKAGE_SCRIPT_SUBS` / `DOWNLOAD_RUNNERS` / `PYTHON_INSTALLERS` / `PYTHON_INSTALL_ARGS` / `SYSTEM_INSTALLERS` / `GIT_DESTRUCTIVE` / `GIT_WRITE` / `GIT_READ` / `MUTATORS` / `NAVIGATION` / `READ_ONLY` / `BUILD_HEADS` / `BUILD_SUB_HEADS` / `BUILD_SUBS` 全部小写字符串集合；规则按“版本探测 → 各类 high → medium → low”排列（`version-probe` → `interpreter-inline` → `privilege-escalation` → `network-egress` → `destructive-command` → `infra-control` → `download-and-run` → `package-install` → `git-destructive` → `workspace-mutation` → `git-write` → `git-read` → `git-other` → `navigation` → `read-only` → `build-test` → `repo-script` → 未命中 `unknown-command` high）。
+  - `packages/core/src/harness/command-text.ts`（60 行）：`splitCommandSegments` 遍历 Unicode code point，引号内原样保留引号字符，引号外遇 `;`/`&`/`|`/`\n`/`\r` 就切段并保留空段（空命令返回 `[""]`）；`tokenizeCommandSegment` 识别单/双引号（引号本身不进 token，另一种引号按普通字符），引号外 JS `\s` 空白结束当前 token，忽略空 token。
+  - `packages/core/tests/harness/risk.test.ts`（69 行）：14 个 low、5 个 medium、16 个 high 命令；链式命令取最高；Windows 路径 `C:\Windows\System32\curl.exe https://example.com` 命中 `high/network-egress`；`isAutoApproved(low/medium)=true`、`high=false`。
+  - 调用点：`harness/pipeline.ts` 在工具无固定 `tool.risk` 且无命令时用 `FILE_TOOL_RISK`，有命令用 `assessCommandRisk(command)`；`auto` 档只在 `isAutoApproved(risk.level)` 为真时静默放行，high 走模型审查/人工审批；`ApprovalRequest.risk` 与审批事件 `risk` 字段使用 `RiskLevel`。
+- 主流 agent harness 调研（本地 `E:\Projects\reference` + Claude Code 官方文档）：
+  - **Grok Build**：`crates/codegen/xai-grok-workspace/src/permission/auto_mode/mod.rs` 的 auto 模式是“静态安全 findings + LLM 分类器 + 少量 safe fast-path”，`security_findings.rs` 用固定 enum finding（`DangerousCommand`、`OpaqueShell`、`UnparseableShell`、`FileWrite`、`EnvInjection` 等）与静态说明；`permission/auto_mode/routine_git.rs` 对 git 只放行明确白名单操作（`add/commit/pull/fetch`、受控 `checkout/switch/stash`），未识别选项 fail closed；`permission/manager/mod.rs` 管理权限 actor、auto/yolo 互斥与 grants。没有 Moros 式逐动词 low/medium/high 三档表，但“已知安全才放行、未知保守”原则一致。
+  - **Codex**：`codex-rs/shell-command/src/command_safety/is_dangerous_command.rs` 用确定性危险命令启发式：命中去目录与 `.exe/.cmd/.bat/.com` 后缀（另有 Windows/PowerShell 规则 `windows_dangerous_commands.rs`），支持 `sudo`/`env`/`trap` wrapper 解包与 shell 字面命令递归解析（深度上限 8）；`codex-rs/core/src/exec_policy.rs` 基于前缀规则/策略与 `BANNED_PREFIX_SUGGESTIONS`（拒绝把 `bash -c`、`powershell -Command`、`python -c`、`sudo`、`rm` 等作为宽泛放行前缀），并有平台危险命令启发式。没有逐动词三档表，同样走“确定性规则 + 沙箱/审批”，未知/不可解析保守处理。
+  - **ZCode**：`apps/zcode-cli/packages/core/src/permission/service.ts` 以工具 capability 的 `riskLevel`/`readOnly`/`destructive`/`alwaysAsk` + 权限模式（yolo/guarded/auto，auto 未实现返回 deny）+ 项目规则 allow/ask/deny 决策；`tool/handlers/bash-semantics.ts` 与 `bash-readonly-policy.ts` 通过解析 bash 命令维护只读/搜索/列表分类（解析错误、动态 word、写选项直接非只读，`sed -i` 识别为写选项）；没有 Moros 式完整三档命令动词表。
+  - **DeepSeek Harness**：`packages/experimental/auto-review/README.md` 在工具执行前做实验性 per-call LLM Auto review：low（项目内常规工作/清理本会话创建的普通对象）可 allow，medium（不可逆删除已存在对象、生产操作、外部写入、安全变更）需授权，high（敏感跨信任边界外泄）一律 deny，歧义/冲突 deny，失败不执行；`packages/interaction/permission-presets/README.md` 用 permission preset 打包 sandbox 与 approval policy。没有开源确定性逐命令规则表，但 fail-closed 与三档风险语义一致。
+  - **pi**：`packages/coding-agent/examples/extensions/permission-gate.ts` 用少量 regex（`rm -rf`、`sudo`、`chmod 777`）做审批门示例；`examples/extensions/plan-mode/utils.ts` 的 `isSafeCommand` 以破坏性 regex + 安全命令白名单判断只读；核心没有与 Moros 等价的三档规则表，属于示例扩展。
+  - **Claude Code**：无开源代码；官方权限文档（https://code.claude.com/docs/en/permissions）说明权限系统由分层 permission rules（allow/deny/ask、Bash 命令规则、复合命令/wrapper 规则）、内置只读命令集合、权限模式与沙箱组成，auto 模式由分类器复核部分动作；与 Moros 一样把确定性规则/沙箱作为安全边界，模型仅作减噪。
+
+**六问结论**
+
+1. **是否做复杂化**：没有。保持单文件纯函数规则表：一次切段、每段一次分词、顺序匹配第一条命中规则；不引入 shell AST（tree-sitter / bash parser）、不引入 LLM 分类器、不引入正则、不建服务或缓存。Grok/DeepSeek 的模型分类器与 Codex 的 wrapper 递归解析属于其更大安全体系；Moros 的 `sudo`/`bash -c`/`powershell -Command`/`python -c` 等已被 `privilege-escalation`/`interpreter-inline`/`unknown-command` 归为 high，保持规则表 1:1 即可。
+2. **有没有更好实现方案**：
+   - 把 `RiskAssessment` 提升为 `harness/risk.rs` 的唯一公共类型并复用现有 `events::Risk` 作为等级枚举（`pub type RiskLevel = Risk`），`rule` 从上一阶段暂放在 `review.rs` 的 `String` 改为 `&'static str`：所有规则 id 都是静态常量，这样 `RiskAssessment` 可 `Copy`、零堆分配，并与工具层已有 `ToolRisk { level, rule: &'static str }` 一致；`pub const FILE_TOOL_RISK: RiskAssessment = RiskAssessment { level: Risk::Medium, rule: "file-write" }` 可直接常量使用。`harness/review.rs` 改为 `use super::risk::RiskAssessment` 并删除重复定义，`harness` 顶层继续重导出同一类型，避免两套同名类型；同步更新 `review.rs` 单测与 `core/tests/review.rs` 的 `rule` 字面量。
+   - 规则集合用 `const &[&str]` + `.contains(&value)` 线性查找（集合最多 60 项，单次命令只有若干段与参数，命中通常在前几条规则；无哈希初始化、无额外依赖、与 TS 表一一对应便于审查）。`flags` 不构建 `HashSet`，用 `has_flag(args, "-i")` 单遍扫描；`args` 只对参数做一次小写分配，`head` 由 `command_name` 产出。
+   - `command_text.rs` 按 TS 语义逐字符移植：`split_command_segments` 保留引号与空段；`tokenize_command_segment` 去掉引号字符、忽略空 token；空白判断复用 `tools::tool_utils::is_js_whitespace`（含 BOM）对齐 JS `\s`。函数公开导出供后续 `path-sandbox`/`policy`/`pipeline` 复用，不在 `risk.rs` 内藏私有副本。
+   - `command_name` 先按 `\`/`/` 取最后一段（`rsplit(['\\','/']).next()` 对齐 JS split/pop），再 `to_lowercase()`，最后只剥一次 `.exe/.cmd/.bat/.com/.ps1/.sh` 后缀；保持“只剥末尾一个、其它后缀不剥”。
+   - `is_inline_invocation` 用 `INLINE_FLAGS` 精确集合、`--` 仅放行 `--eval`/`--print`、短开关仅接受纯 ASCII 字母并用 `contains('c'/'e'/'p')` 分类；`arg` 已小写，纯字母判断不分配。
+   - **独立判断（修复 TS 低风险规则丢失）**：原 TS 的 `assessCommandRisk` 把初始 `worst` 设为 `{ level: "low", rule: "no-command" }`，且只在 `SEVERITY[assessment.level] > SEVERITY[worst.level]` 时才替换；用 Node 实测确认 `ls -la`、`git status`、空命令都返回 `low/no-command`，导致全 low 命令的命中规则永远丢失（ask 模式审批卡会显示「无命令」而看不到 `read-only`/`git-read` 等解释）。Rust 用 `Option<RiskAssessment>` 由首个非空段初始化最坏值，之后只在严格更高时替换：等级判定（low/medium/high）与所有 medium/high rule 与 TS 完全一致，同级仍保留最早段，同时 low 命令保留真实 rule；空命令仍返回 `low/no-command`。
+3. **是否可以用最小代码实现**：可以。新增 `core/src/harness/command_text.rs`（约 90 行含单测）与 `core/src/harness/risk.rs`（实现 + 少量单测），修改 `core/src/harness/mod.rs`（模块声明与导出）、`core/src/harness/review.rs`（复用统一类型）与 `core/tests/review.rs`（字段字面量），新增 `core/tests/risk.rs`；不新增依赖、不改目录结构、不改 `events` schema。
+4. **性能是否达到最好**：规则评估为纯内存同步函数，无锁、无 I/O、无正则、无 heap 的 `RiskAssessment`/`FlagSet`；命令文本通常几十字节，切段/分词各分配少量 `String`，每个非空段只做一次 `to_lowercase()` 参数拷贝；规则按命中概率与风险优先级排列且首条命中即返回；`flags` 判断用线性扫描避免为每段创建 `HashSet`；`FILE_TOOL_RISK` 与所有规则结果为 `Copy` 静态字符串；相比引入 tree-sitter/LLM 的方案，单次评估在微秒级且结果完全确定。
+5. **主流 agent harness 是否一致**：**安全原则一致，规则表按重构方案保持 Moros 1:1 契约**。一致处：Grok Build / Codex / ZCode / DeepSeek / Claude Code 都把确定性规则/权限策略作为安全边界，对未知/不可解析/无法判断的动作保守处理（Grok `UnparseableShell`、Codex banned prefix 与危险命令启发式、DeepSeek 歧义 deny、Claude Code 内置只读集合与 ask/deny 规则）；Moros 的“认不出来 high / 未知命令 high / 版本探测优先 / 链式取最高”与这一原则一致。差异：Moros 用简单引号感知切段+逐动词规则表给出三档与稳定规则 id，而 Grok/DeepSeek 用 LLM 分类器、Codex 有 wrapper/递归 shell 解析、ZCode 偏只读策略与工具能力；这些差异在其各自架构中解决，Moros 侧 `bash -c`/`powershell -Command`/`python -c`/`sudo` 等已由 `interpreter-inline`/`privilege-escalation`/`unknown-command` 直接判 high，不需要改规则集去迁就某一家。按方案“规则 1:1 移植，不顺手优化”，保留所有集合内容、规则顺序、大小写与短开关逻辑不变。
+6. **功能设计是否合理**：合理。风险分级只回答“最坏会产生什么后果”，低/中/高分别对应只读构建、可回滚写入、越界/联网/提权/装包/内联执行/破坏性/未知；`is_auto_approved` 只在 high 拦下，`FILE_TOOL_RISK` 给无命令的写工具 medium（路径沙箱与快照兜底）；每条结论带稳定 `rule` 供审批事件解释；切段与分词对引号内分隔符不误切（`echo 'a;b'` low），对链式命令取最高（`cd src && npm test && rm -rf dist` high），Windows 路径与脚本后缀先剥离（`curl.exe` 命中 `network-egress`）。已知边界（与 TS 一致）：简单切段器不支持反斜杠转义、反引号/命令替换或嵌套 shell 语法解析，因为这些命令若被识别为解释器内联/未知仍保守判 high；`sed -ni` 等合并写开关不会命中 `-i` 精确 flag（保持 TS 行为，后续如对齐 ZCode 可单独评估）；Unicode `.to_lowercase()` 与 JS 的极少数字符展开差异不影响命令动词匹配；`command_text` 空白判断沿用 `is_js_whitespace`（Rust `is_whitespace` + FEFF），与 JS `\s` 仅在 NEL 等极少数控制字符上可能有差异。
+
+**实现设计（先记录后实现）**
+
+- 新增 `core/src/harness/command_text.rs`：
+  - `pub fn split_command_segments(command: &str) -> Vec<String>`：按 Unicode 标量遍历；引号内保留引号字符，遇同引号闭合；引号外遇 `;`/`&`/`|`/`\n`/`\r` 切段并 push 当前段（空段保留），最后 push 尾段（空命令返回 `[""]`）。
+  - `pub fn tokenize_command_segment(segment: &str) -> Vec<String>`：引号内去掉引号字符并保留其余字符（另一种引号按普通字符）；引号外 `is_js_whitespace` 结束当前 token；末尾 push 非空 token。
+- 新增 `core/src/harness/risk.rs`：
+  - `pub type RiskLevel = Risk;`（复用 `events::Risk`）。
+  - `pub struct RiskAssessment { pub level: Risk, pub rule: &'static str }`（`Debug, Clone, Copy, PartialEq, Eq`）。
+  - `pub const FILE_TOOL_RISK: RiskAssessment = RiskAssessment { level: Risk::Medium, rule: "file-write" };`。
+  - `pub fn is_auto_approved(level: Risk) -> bool { level != Risk::High }`。
+  - `pub fn assess_command_risk(command: &str) -> RiskAssessment`：`worst: Option<RiskAssessment>`；逐段分词空则跳过；`assess_segment`；首个非空段初始化，之后仅当风险等级严格高于当前最坏才替换（同级保留最早段）；空/全空白/仅分隔符返回 `{Low, "no-command"}`；规则全不命中返回 `{High, "unknown-command"}`（修复 TS 初始 low 导致低风险命令 rule 恒为 `no-command` 的问题，等级与中高风险 rule 保持 1:1）。
+  - `assess_segment(tokens: &[String]) -> RiskAssessment`：`head = command_name(tokens.first().unwrap_or(""))`；`args = tokens[1..].iter().map(|t| t.to_lowercase()).collect::<Vec<_>>()`；`sub = args.first().map(String::as_str).unwrap_or("")`；按 17 条规则顺序匹配，首条命中返回 `{level, rule}`。
+  - 集合与规则表按原 `risk.ts` 逐项复制（含 `INTERPRETERS` 等全部列表、`RULES` 顺序、`package-install` 的 npm/pnpm/yarn/bun 子命令、Python installers 的任意 arg 命中、system installers、cargo/go/gem/composer/dotnet 特例、git destructive/reset --hard、workspace-mutation 的 mutators/sed/prettier/eslint/ruff/black、git write/read/other、navigation/read-only/build-test/repo-script）。
+  - `command_name`：`rsplit(['\\','/']).next().unwrap_or(token)` 后 `to_lowercase()`，末尾按 `.exe`/`.cmd`/`.bat`/`.com`/`.ps1`/`.sh` 单次剥离。
+  - `is_inline_invocation` 按原逻辑：`INLINE_FLAGS`；`--eval`/`--print`；`-` 开头且长度 ≥2 的纯 ASCII 字母短开关按 shell/python 含 `c`、JS runtime 含 `e`/`p`、其它解释器含 `e` 判断。
+- 修改 `core/src/harness/review.rs`：删除本地 `RiskAssessment` 定义，改为 `use super::risk::RiskAssessment;`；测试改为 `rule: "unknown-command"`；`core/tests/review.rs` 同步。
+- 修改 `core/src/harness/mod.rs`：增加 `pub mod command_text;`、`pub mod risk;`；导出 `split_command_segments`、`tokenize_command_segment`、`FILE_TOOL_RISK`、`RiskAssessment`、`RiskLevel`、`assess_command_risk`、`is_auto_approved`；`RiskAssessment` 由 `risk` 导出（不再从 `review` 导出）。
+- 新增 `core/tests/risk.rs`：移植 TS 全部 low/medium/high 用例、链式最高、Windows 路径 rule、`isAutoApproved`；补充空/空白/分隔符 `no-command`、未知规则 `unknown-command`、同等级保留最早规则、版本探测优先、`docker --version` vs `docker ps`、内联短开关/`--print`/非纯字母短开关、`sed -n`/`sed -i`/`--in-place`、formatter write/fix/black --check、git destructive/write/read/other、packaging/install 各分支、`cd &&` 链、引号内分隔符、Windows 后缀与目录剥离、`command_text` 切段分词引号/空段/空白边界。
+- 校验计划：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --quiet`，预期在 766 基线新增约 25–35 个测试（模块单测 + 集成）。
+
+**实现产出**
+
+- 新增 `core/src/harness/command_text.rs`（约 140 行含 4 个模块单测）：公开 `split_command_segments`（按 Unicode 标量遍历、引号内保留引号与分隔符、分隔符 `;`/`&`/`|`/`\n`/`\r`、保留空段、空命令 `[""]`）与 `tokenize_command_segment`（引号去壳、引号内空白不拆词、`is_js_whitespace` 空白分词、忽略空 token）。
+- 新增 `core/src/harness/risk.rs`（约 550 行含 3 个模块单测）：
+  - 类型与常量：`pub type RiskLevel = Risk;`、`RiskAssessment { level: Risk, rule: &'static str }`（`Copy`）、`pub const FILE_TOOL_RISK`（`low/medium/high` 复用 `events::Risk`）；`is_auto_approved` 仅 `high` 为 false。
+  - 规则表：全部 25 组集合（`INTERPRETERS`、`INLINE_FLAGS`、`SHELL_INTERPRETERS`、`JS_RUNTIMES`、`VERSION_FLAGS`、`PRIVILEGE`、`NETWORK`、`DESTRUCTIVE`、`INFRA`、`PACKAGE_SCRIPT_HEADS`、`PACKAGE_INSTALL_SUBS`、`PACKAGE_SCRIPT_SUBS`、`DOWNLOAD_RUNNERS`、`PYTHON_INSTALLERS`、`PYTHON_INSTALL_ARGS`、`SYSTEM_INSTALLERS`、`GIT_DESTRUCTIVE`、`GIT_WRITE`、`GIT_READ`、`MUTATORS`、`NAVIGATION`、`READ_ONLY`、`BUILD_HEADS`、`BUILD_SUB_HEADS`、`BUILD_SUBS`）按 TS 逐项复制；规则顺序与条件 1:1：`version-probe` → `interpreter-inline` → `privilege-escalation` → `network-egress` → `destructive-command` → `infra-control` → `download-and-run` → `package-install` → `git-destructive` → `workspace-mutation` → `git-write` → `git-read` → `git-other` → `navigation` → `read-only` → `build-test` → `repo-script` → `unknown-command`。
+  - `assess_command_risk`：首个非空段初始化 `worst`，严格更高才替换；空/全空白/仅分隔符返回 `Low/no-command`；未知命令 `High/unknown-command`；修复 TS 全 low 命令 rule 被初始 `no-command` 吞掉的问题（等级与中高风险 rule 完全一致，已用 Node 实测原 TS 输出确认差异仅在此处）。
+  - 辅助逻辑：`command_name` 取最后一段路径并 `to_lowercase()` 后单次剥离 `.exe/.cmd/.bat/.com/.ps1/.sh`；`is_inline_invocation` 覆盖 `INLINE_FLAGS`、`--eval`/`--print`、纯 ASCII 字母合并短开关按 shell/python `c`、JS runtime `e`/`p`、其它 `e` 判定；`has_flag` 线性扫描参数避免每段建 `HashSet`。
+- 修改 `core/src/harness/review.rs`：删除本地 `RiskAssessment`（`rule: String`），改用 `super::risk::RiskAssessment`；单测与 `core/tests/review.rs` 的 `rule` 改为静态字符串字面量；`review.rs` 其余行为不变。
+- 修改 `core/src/harness/mod.rs`：声明 `pub mod command_text; pub mod risk;`，重导出 `split_command_segments`、`tokenize_command_segment`、`FILE_TOOL_RISK`、`RiskAssessment`、`RiskLevel`、`assess_command_risk`、`is_auto_approved`，并从 `review` 导出移除 `RiskAssessment`（顶层路径仍可取到统一类型）。
+- 新增 `core/tests/risk.rs`（16 个集成测试）覆盖：TS 全部 14 low / 5 medium / 16 high 用例；Windows 路径、大小写脚本后缀剥离与不支持后缀保留；`isAutoApproved` 与 `FILE_TOOL_RISK`；空/空白/分隔符 `no-command`；未知命令 `unknown-command`；代表性规则 id 与顺序（version-probe 优先、docker --version vs docker ps、sudo 先于 destructive、git reset --hard、git write/read/other、sed/black/prettier/eslint/ruff flags 边界）；`is_inline_invocation`（`-lc`/`-uc`/`-p`/`--print`/powershell `/c` `/k`/perl/ruby/php/lua/rscript 与带值开关 `-W error`、`-W=error`、`--check`）；package-install 全生态分支与 build-test；git 全规则分组；链式最高与同级最早规则保留；引号内分隔符不切段/不提级；公开 `command_text` API 引号与空段行为。
+- 模块单测新增 7 个：`command_text` 4 个（引号与分隔符切段、未闭合引号、分词去引号/空词、JS 空白含 BOM）；`risk` 3 个（`command_name` 路径/后缀/保留不支持后缀、`is_inline_invocation` 合并短开关与带值开关、`FILE_TOOL_RISK`/`is_auto_approved`）。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过（首次运行提示 27 处 `needless_borrow`：常量已是 `&[&str]`，调用 `has(TABLE, value)` 去掉多余 `&` 后通过）。
+- `cargo test --workspace --quiet`：**789 passed, 0 failed**（第七十一条基线 766 + 本次新增 23 个测试：`command_text` 单测 4 + `risk` 单测 3 + `risk` 集成测试 16）。
+
+**下一步**：第七十三条按计划迁移 `harness/path-sandbox`（原 `packages/core/src/harness/path-sandbox.ts`，工作区路径规范化与越界防护），随后 `approval-scope`/`policy` 与 `pipeline`；仍按六家调研 + 六问先写日志再实现。
+
+### 2026-12-20 第七十三条：工作区路径沙箱 `harness/path_sandbox`（原 `packages/core/src/harness/path-sandbox.ts`）
+
+**范围**：迁移 `path-sandbox.ts` 全部公开能力：`resolveSandboxPath`（多根、`root:N/...` 前缀还原、`~` 展开、Windows UNC/跨盘拒绝、词法包含与受保护 `.git`/`.moros` 检查、真实路径（符号链接）二次检查、`allowMissingLeaf` 从缺叶向上找到最近已存在祖先再拼接校验、`spillDirectory` 只对解析调用豁免）、`qualifyWorkspacePath` / `unqualifyWorkspacePath`（单根不带前缀、多根 `root:N/<portable>`、最长根选择、未知根/根外错误）、`isInsideSpillDirectory`、`validateWindowsPath`。同时把 `tools/builtins/bash.rs` 早先因 `path_sandbox` 未迁移而临时内联的 `validate_project_root` 重复实现改为复用本模块（对齐 TS `bash.ts` 调用 `resolveSandboxPath(roots, context.projectRoot, { allowMissingLeaf: true })` 后再检查目录存在），删除 `windows_prefix_check` / `normalized_components` / `path_is_contained` / `assert_unprotected` 等重复代码，既有 `tools_bash` 安全断言保持通过。`pipeline` 工具路径循环、`workspace/files` 与 `workspace/watch` 的完整接入仍留待后续阶段；不新增第三方依赖、不改目录结构。
+
+**调研来源**
+
+- 原实现：
+  - `packages/core/src/harness/path-sandbox.ts`（231 行）：`PathSandboxOptions { platform?: NodeJS.Platform; realpath?: (path: string) => Promise<string>; allowMissingLeaf?: boolean; homeDir?: string; spillDirectory?: string }`；`platform === "win32"` 决定整条路径使用 `node:path` 的 `win32` 还是宿主（posix）API，`platform` 可注入以做跨平台安全用例。
+  - `resolveSandboxPath`：先把每个 root 按平台 `resolve` 成绝对路径；输入若匹配 `/^root:\d+\//` 则先 `unqualifyWorkspacePath` 还原；`expandHome` 只在恰好 `~` 或 `~/`、`~\` 开头时展开为 `homeDir ?? os.homedir()`；逐 root 调 `resolveAgainstRoot`，任一成功即返回，全部失败抛出最后一个错误；无 root 抛出 `No workspace roots configured`。
+  - `resolveAgainstRoot`：相对输入先与 root 组合并 `resolve`；`spillDirectory` 解析后若目标被其包含则 `authorityRoot = spillRoot` 并跳过后续跨盘/UNC 检查（只读调用方传入 spill，写工具不传）；非 spill 的 Windows 目标若 `isUnc`（以 `\\` 或 `//` 开头）或 `driveOf(root) !== driveOf(target)`（`win32.parse(value).root.toLowerCase()`）抛 `UNC paths and cross-drive paths are not allowed`；随后 `assertContained`（规范化后 `relative` 等于 `..`、以 `..\`/`../` 开头或本身是绝对路径则抛 `Path escapes the project root`）与 `assertProtectedPath`（相对路径按 `[\\/]+` 拆段，Windows 小写比较，任一段为 `.git`/`.moros` 抛 `Access to protected project metadata is not allowed`）；再 `realpath(authorityRoot)`；`!allowMissingLeaf` 时直接 `realpath(target)` 后对真实路径重做 contained/protected 校验；`allowMissingLeaf` 时从 target 起循环 `realpath`，仅当错误 `code` 为 `ENOENT`/`ENOTDIR` 才取父目录并把缺失段塞入栈，父等于自身时抛原错误，非 missing 错误直接抛出；遇到最近已存在祖先先校验该祖先，再把缺失段反转拼回 `resolve(existingParent, ...missingSegments.reverse())`，对拼回结果再校验 contained/protected。
+  - `qualifyWorkspacePath`：按平台解析绝对目标，在所有包含目标且规范化长度最长的 root 中取先出现者（严格 `>` 才替换），无则抛 `Path is outside all workspace roots`；相对路径的 `[\\/]+` 替换为 `/` 得 portable；单根返回 portable，多根返回 `root:<index+1>/<portable>`（根自身单根为空串、多根为 `root:N/`）。
+  - `unqualifyWorkspacePath`：匹配 `/^root:(\d+)\/(.*)$/s`，索引无效越界抛 `Unknown workspace root in path: <path>`，否则平台 `resolve(root, rest)`；无前缀按主根（`roots[0]`）解析，无根抛 `No workspace roots configured`。
+  - `isInsideSpillDirectory`：两端平台 `resolve` 后 `isContained`，纯词法；`validateWindowsPath`：始终按 win32 解析，先 UNC/跨盘检查，再 `assertContained` 与 `assertProtectedPath`。
+  - 原仓库无独立 `path-sandbox.test.ts`；`packages/core/tests/multi-root.test.ts` 覆盖多根解析、`qualify`/`unqualify` 往返、`root:1/` 读取与 `listDirectory` 的 `root:2/` 产出；`pipeline-spill.test.ts` 间接验证 spill 回读；调用点：`core.ts` 写入/编辑用 `{ allowMissingLeaf: true }`，`pipeline.ts` 按工具 resource 决定 `allowMissingLeaf` 与只读 `spillDirectory`，`bash.ts` 校验项目根用 `{ allowMissingLeaf: true }` 后再 `access`，`workspace/files.ts`/`watch.ts` 使用 qualify/unqualify。
+- 主流 agent harness 调研（本地 `E:\Projects\reference` + Claude Code 官方文档）：
+  - **Grok Build**：`clippy.toml` 明确禁止直接调用原始 `canonicalize`（Windows 返回 `\\?\` verbatim 前缀），要求统一封装；`xai-grok-permission-rules/src/policy/path_match.rs` 同时保留词法路径与物理 `realpath` 形式并处理符号链接解析、`..` 折叠与跨 cwd 复查；`xai-grok-sandbox/src/paths.rs` 维护工作区/临时目录/设备文件可写路径表，`allow_path.rs` 只做保守的目录前缀归一（不 trim 空白、仍含 glob 则跳过、不扩大权限）。其模型是 OS 沙箱配置 + 权限规则路径匹配。
+  - **Codex**：`codex-rs/windows-sandbox-rs/src/path_normalization.rs` 用 `dunce::canonicalize` 清除 Windows verbatim 前缀并用统一分隔符 + 小写 key 做路径比较；`core/src/config/permission_path.rs` 权限路径只接受绝对路径或 `~/...`，不支持 `.`/`..` 子路径与 glob，属确定性、保守的路径策略。
+  - **DeepSeek Harness**：`packages/workspace/workspace/src/paths.ts` 要求 workspace 路径完全限定（Windows 需带盘符的绝对路径）并用 `fs.realpath` 规范化作为唯一性标准；`packages/sandbox/sandbox-windows-acl/src/path-boundary.ts` 用 `realpathSync.native` + `path.relative` 做目录包含判断，并要求 temp 根不得落在 workspace、private temp 与可写目录互不包含；`apps/cli/reference/README.md` 说明 workspace-write 限制 Bash/文件系统写入到 workspace 与平台 temp，读/网络不限制。
+  - **ZCode**：`apps/zcode-cli/packages/core/src/tool/path-policy.ts` 的 `resolveWorkspacePath` 校验 workingDirectory/workspaceRoot 为绝对目录、空输入报错（当前版本不硬拦工作区外路径，交给权限适配器）；`path-normalization.ts` 做比较键归一：Windows 处理 Git Bash `/c/...`、剥离 `\\?\UNC\`/`\\?\C:\` 前缀、盘符大小写统一、NFC；posix `normalize` + NFC。
+  - **pi**：`packages/coding-agent/src/core/tools/path-utils.ts` 展开 `~`、file URL、Unicode 空格/弯引号查找候选，`findExisting` 只把 ENOENT 当缺失、ENOTDIR/权限等其他错误终止；`packages/coding-agent/src/utils/paths.ts` 的 `canonicalizePath` 失败回退原路径，`getPathComparisonKey` 平台 resolve + Windows 小写，`isPathWithin` 用比较 key + 分隔符前缀，`normalizePath` 处理 Windows Git Bash/MSYS/Cygwin `/c/...` 盘符转换。
+  - **Claude Code**：无开源代码；官方权限文档（https://code.claude.com/docs/en/permissions）说明工作目录、additionalDirectories、符号链接/网络路径注意项以及与 sandbox 的交互，路径边界由确定性规则 + 沙箱共同承担。
+
+**六问结论**
+
+1. **是否做复杂化**：没有。继续保持单文件无状态的纯函数式解析器：不建路径策略服务、不缓存 realpath、不引入 glob/gitignore 引擎、不依赖外部 crate 做平台路径拼接；唯一新增的是一层私有纯字符串平台路径 helper（posix + win32 的 `resolve`/`relative`/`dirname`/`basename`/`isAbsolute`/root 识别），因为 TS 允许注入 `platform`，Rust 在 Windows 上直接用 `std::path` 无法同时模拟 posix 语义，也无法让 `validateWindowsPath` 在任何宿主上恒走 win32 规则。helper 只实现沙箱用到的子集，不重写完整 Node `path`。
+2. **有没有更好实现方案**：
+   - 用 `PathPlatform { Windows, Posix }` + `PathPlatform::host()` 替代 Node 平台字符串，`validate_windows_path` 恒用 Windows 变体；纯词法 helper 全部基于 `&str`/`char` 与 `Vec` 分段，不触碰文件系统，便于在 Windows 上直接测试 posix 安全用例，也避免 `std::path` 在跨平台测试中的宿主耦合。
+   - **真实路径封装**：`RealpathFn = Arc<dyn Fn(String) -> RealpathFuture + Send + Sync>` 支持测试注入；默认实现用 `tokio::fs::canonicalize` 并在 Windows 安全剥离 verbatim 前缀（`\\?\UNC\server\share\...` → `\\server\share\...`，盘符 `\\?\C:\...` → `C:\...`，其他设备命名空间原样保留），不引入 `dunce` 依赖（当前 `core` 依赖表无 dunce，一个 15 行的前缀归一即可满足，且不改变现有依赖面）；保留 `PathSandboxError { message, missing }`，`missing` 仅对 IO `NotFound` 与 Windows `ERROR_PATH_NOT_FOUND`/`ERROR_DIRECTORY`、Unix `ENOTDIR` 为真，对应 TS `error.code` 的 `ENOENT`/`ENOTDIR`，非 missing 错误原样向上传播。
+   - **比较/限制判定**：`assertContained`/`isContained` 复用同一份 `normalize_for_containment`（Windows 先 `win32.resolve` 再剪尾部 `\`/`/` 并转小写——与 TS `win32.normalize(...).replace(/[\\/]+$/, "")` 对齐，因此 `C:\` 规范化为 `c:`，再经 `win32.relative` 的词法解析仍能正确判断包含关系；posix 先 `resolve` 再剪尾部 `\`/`/`）；受保护段按 `relative` 结果用 `/` 或 `\` 拆段，Windows 大小写不敏感、posix 大小写敏感；错误文案逐字保留六条 TS 文案。
+   - **多根与 `allowMissingLeaf`**：严格保留 TS 的“逐 root 尝试、任何错误都记录为 lastError 并尝试下一个 root、全部失败抛最后一个错误”语义（因此多根时绝对路径命中后一根、第一根报 contained 错误会被覆盖为后续结果/错误，与 TS 一致）；缺叶遍历中对最近已存在祖先和拼回结果各做一次 contained/protected 检查，用 `dirname`/`basename` 逐级上走，父等于自身时抛原 missing 错误；posix 取缺失叶用正确的末段名而非 TS 的 `slice(parent.length + 1)`（后者在工作区根为 `/` 且目标是根直接子项时会算错；正常绝对根如 `/tmp/xxx` 行为一致，这是有意修正的边界）。
+   - **`realpath` 与 protect 双检**：词法检查先拦截明显越界/`.git`/`.moros`，真实路径再拦截符号链接逃逸/符号链接指向受保护目录；`spillDirectory` 豁免只改变 `authorityRoot` 和跳过 UNC/跨盘检查，仍对 spill 根与目标做受保护/包含检查，写工具是否传 spill 由调用方（后续 pipeline）控制。
+   - **bash 去重**：`tools/builtins/bash.rs` 中早先的本地校验与 TS `bash.ts` 的 `resolveSandboxPath(..., allowMissingLeaf: true)` 不完全等价（缺叶行为不同）且重复维护；改为调用 `resolve_sandbox_path(context.effective_roots(), project_root, allowMissingLeaf: true)` 并使用现有下一行 `tokio::fs::metadata` 检查存在，删除 90 余行重复 helper，错误文本与现有测试保持一致。
+3. **是否可以用最小代码实现**：可以。新增 `core/src/harness/path_sandbox.rs`（实现 + 私有纯路径 helper），在 `core/src/harness/mod.rs` 注册导出，`core/src/tools/builtins/bash.rs` 删除重复校验并改调新 API，新增 `core/tests/path_sandbox.rs`；不改 `ToolContext`、不改 `session/project_dir`、不引入新依赖。
+4. **性能是否达到最好**：热路径是若干次字符串 resolve/relative 与最多一次/两次（缺叶时多次）`tokio::fs::canonicalize` 系统调用；纯路径 helper 只在内存中按字符/段处理，无明显堆滥用；Windows 小写比较只在包含/受保护检查与 realpath 路径上按需分配，不建全局正则或缓存；`normalize_for_containment` 每次调用做一次 resolve+trim+小写（与 TS 相同），不会为每次调用创建哈希表；相比每次 `std::fs::canonicalize` 重复前缀转换或引入外部 path crate，手写专用 helper 更小更快且便于保证安全规则顺序（先词法拒绝再触碰文件系统，减少越界路径的 IO）。路径规范化仅在需要文本比较时进行，不重复 canonicalize。
+5. **主流 agent harness 是否一致**：方向一致，细节按 Moros 原契约 1:1 落地。一致处：Grok Build、Codex、DeepSeek、pi、ZCode、Claude Code 都把“词法/物理路径规范化 + 包含性边界 + 临时目录（spill）例外 + 符号链接真实路径校验”作为安全边界；Grok/Codex 明确处理 Windows verbatim 路径前缀（Grok 从 lint 层禁用裸 canonicalize，Codex 用 `dunce`）；DeepSeek 的 workspace 唯一性要求 realpath 且 workspace-write 允许 workspace + 平台 temp；pi 仅把 ENOENT 视作缺失、比较键 Windows 小写；ZCode 也做 `\\?\` 前缀剥离与盘符归一。差异：Grok/Codex 通过 OS 级沙箱/权限规则做更大范围的进程隔离，Moros 这里是工具/管线调用前的解析与校验层（真正的 OS 沙箱与审批在后续 pipeline/policy），且 Moros 保留原 TS 的六条错误文案、最长根选择与 `root:N/` 前缀协议；不引入 pi/ZCode 的 Git Bash/MSYS 盘符转换，因为原契约不含；不引入 dunce（自实现等价前缀清除）。这些差异不影响安全边界，且规则顺序（先词法 contained/protected → 跨盘/UNC → 真实路径重检）与主流一致。
+6. **功能设计是否合理**：合理。路径沙箱把“解析输入 → 展开 home/多根前缀 → 选定 authority root → 词法边界与受保护目录 → 真实路径复核 → 缺叶向上回退”集中在一个模块，调用方只需给出 roots、输入与少量 options；`allowMissingLeaf` 分开读/写两类场景（写新文件允许叶不存在），`spillDirectory` 只给只读工具回读系统 spill 的豁免（写工具不传），`qualify`/`unqualify` 让多根环境里的相对路径持久化和事件展示保持可逆；`PathPlatform` 注入让安全规则可在任意宿主上单测；真实路径检查避免“词法在工作区内、符号链接实际指向外部”的绕过。已知边界：纯词法 helper 按 JS `path.win32` 的绝对路径/常见相对路径/UNC/盘符路径语义实现，不模拟 Windows 每盘当前目录环境变量 `=C:`（只用于相对根的 cwd 回退，实际调用 roots 都是绝对路径）；Windows 实际大小写/8.3 短名以 `canonicalize` 返回值为准；`allowMissingLeaf` 不创建文件、不验证缺失的中间段是否与同名文件冲突（由后续实际写入报错，和 TS 一致）；`~user` 不展开；`spill` 是只读调用方的 opts-in 约定，不是模块自动识别的权限豁免；`resolve_sandbox_path` 默认调用 tokio 文件系统 API，需要在 tokio 运行时中调用。
+
+**实现设计（先记录后实现）**
+
+- 新增 `core/src/harness/path_sandbox.rs`：
+  - 公开类型：`PathPlatform { Windows, Posix }`（`host()`、`is_windows()`、`Copy`/`Eq`）；`PathSandboxError { pub message: String, pub missing: bool }` + `Display`/`Error` + `new`/`missing` 构造 + `is_missing()`；`RealpathFuture = Pin<Box<dyn Future<Output = Result<String, PathSandboxError>> + Send + 'static>>`；`RealpathFn = Arc<dyn Fn(String) -> RealpathFuture + Send + Sync + 'static>`；`PathSandboxOptions { pub platform: Option<PathPlatform>, pub realpath: Option<RealpathFn>, pub allow_missing_leaf: bool, pub home_dir: Option<String>, pub spill_directory: Option<String> }`（`Default`/`Clone`）。
+  - 公开函数：
+    - `pub async fn resolve_sandbox_path<R: AsRef<Path>>(project_roots: &[R], input_path: &str, options: &PathSandboxOptions) -> Result<String, PathSandboxError>`；
+    - `pub fn qualify_workspace_path<R: AsRef<Path>>(roots: &[R], absolute_path: &str, platform: PathPlatform) -> Result<String, PathSandboxError>`；
+    - `pub fn unqualify_workspace_path<R: AsRef<Path>>(roots: &[R], path: &str, platform: PathPlatform) -> Result<String, PathSandboxError>`；
+    - `pub fn is_inside_spill_directory(spill_directory: &str, target: &str, platform: PathPlatform) -> bool`；
+    - `pub fn validate_windows_path(root: &str, target: &str) -> Result<(), PathSandboxError>`。
+  - 私有纯路径 helper：posix/win32 的 `resolve`（多参数右到左、posix 绝对 `/` 重置、Windows 盘符/UNC/设备根解析、尾部 `.`/`..` 折叠，fallback 当前目录）、`relative`（posix 按段；win32 大小写不敏感根与段比较、不同盘直接返回解析后的目标绝对路径）、`normalize_for_containment`（Windows resolve+剪尾 `\`/`/`+小写；posix resolve+剪尾 `/`/`\`）、`dir_name`、`leaf_name`、`is_absolute`、`drive_key`（盘符/UNC 根 key）、`is_unc`；所有路径比较/解析在平台枚举上统一分发。
+  - 默认 `realpath`：`tokio::fs::canonicalize`，成功时 Windows 剥 verbatim 前缀（`\\?\UNC\` → `\\`、`\\?\C:\` → `C:\`），失败时映射 `missing`（`NotFound`、Windows raw 2/3/267、Unix 20）与原始错误文本，不包装 TS 六条固定文案之外的内容。
+  - `resolve_sandbox_path` 流程：`platform = options.platform.unwrap_or_else(PathPlatform::host)`；解析 roots；`root:\d+/` 前缀先 unqualify；`~` / `~/` / `~\` 展开（`home_dir` 或默认 `USERPROFILE`/`HOME`）；空 roots 抛 `No workspace roots configured`；逐 root 调 `resolve_against_root`，成功即返回，收集最后错误；`resolve_against_root` 按 TS 顺序做 targetInput resolve、spill 判定、Windows UNC/跨盘检查、词法 contained/protected、`realpath(authorityRoot)`，再按 `allow_missing_leaf` 走直接 realpath 或缺叶向上遍历；`spillRoot` 被包含时用其作 authorityRoot 且跳过跨盘/UNC 检查，但仍做 contained/protected。
+  - `qualify`/`unqualify`/`is_inside_spill_directory`/`validate_windows_path` 逐条对齐 TS 语义与六条错误文案；`qualify` 最长规范化 root 严格 `>` 选择先出现者；`unqualify` 支持 dotAll 剩余段并按 `root:<index+1>/` 从 1 计数。
+- 修改 `core/src/harness/mod.rs`：增加 `pub mod path_sandbox;` 并重导出 `PathPlatform`、`PathSandboxError`、`PathSandboxOptions`、`RealpathFn`、`RealpathFuture`、`is_inside_spill_directory`、`qualify_workspace_path`、`resolve_sandbox_path`、`unqualify_workspace_path`、`validate_windows_path`。
+- 修改 `core/src/tools/builtins/bash.rs`：`validate_project_root(context)` 改为把 `context.effective_roots()` 与 `context.project_root` 传给 `resolve_sandbox_path`（`PathSandboxOptions { allow_missing_leaf: true, ..Default::default() }`），映射错误 message 到 `ToolError`；删除本地 `validate_against_root`、`windows_prefix_check`、`normalized_components`、`path_is_contained`、`assert_unprotected`；保留 `tokio::fs::metadata(&context.project_root).await?` 做存在性检查。
+- 新增 `core/tests/path_sandbox.rs`：真实临时目录覆盖相对/绝对解析、根自身、越界、`.git`/`.moros` 保护与 Windows 大小写、多根（绝对/相对回退、`qualify`/`unqualify`/最长嵌套根/重复根先出现/单根 portable/空相对）、`~` 展开与 home 外越界、`allow_missing_leaf` 新建多级路径/根缺失报 missing/非 missing 错误传播/最近祖先回退、真实符号链接逃逸（Windows 无权限时跳过）、spill 目录豁免与 spill 内受保护目录、`isInsideSpillDirectory`、`validateWindowsPath` 全规则、Windows/POSIX 注入平台模拟（含跨盘与 UNC、前缀 `root:N/`、大小写与 `.\` 词法边界）、自定义 realpath 模拟符号链接父目录逃逸、UTF-8/中文路径与末尾空白路径；同步跑 `tools_bash` 既有安全测试。
+- 校验计划：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --quiet`，预期在 789 基线新增约 20–30 个集成测试。
+
+**实现产出**
+
+- 新增 `core/src/harness/path_sandbox.rs`（956 行，含私有纯路径 helper）：
+  - 公开类型：`PathPlatform { Windows, Posix }`（`host()`、`is_windows()`、`Copy`/`Eq`）；`PathSandboxError { pub message: String, pub missing: bool }`（`new`/`missing` 构造、`is_missing()`、`Display`/`Error`）；`RealpathFuture`、`RealpathFn`；`PathSandboxOptions { platform, realpath, allow_missing_leaf, home_dir, spill_directory }`（`Clone`/`Default`）。
+  - 公开函数：`resolve_sandbox_path`（async，多根、`root:N/` 前缀还原、`~` 展开、Windows UNC/跨盘检查、词法 contained/protected、真实路径重检、缺叶向上回退、spill 豁免）、`qualify_workspace_path`、`unqualify_workspace_path`、`is_inside_spill_directory`、`validate_windows_path`；错误文案与原 TS 六条逐字一致。
+  - 私有纯路径 helper：按平台分派 posix/win32 的 `resolve`（多参数右到左、绝对路径重置、盘符/UNC/设备根解析、`.`/`..` 折叠、cwd 回退与 `C:` 盘符回退到 `C:\`）、`relative`（posix 按段；Windows 大小写不敏感根与段比较、不同盘/UNC 前缀返回解析后目标绝对路径）、`normalize_for_containment`（Windows `resolve` 后剪尾 `\`/`/` 并小写；posix `resolve` 后剪尾 `/`/`\`）、`dirname`、`leaf_name`、`is_absolute`、`root_key`、`is_unc`；不新增任何依赖。
+  - 默认 `realpath` 用 `tokio::fs::canonicalize`，Windows 剥离 `\\?\UNC\` 与 `\\?\C:\` verbatim 前缀，错误按 `NotFound` / raw 2/3/267（Unix raw 20）标 `missing`，其余原样返回；`allowMissingLeaf` 仅对 `missing` 错误向上取父目录并把缺失段压栈，最近已存在祖先与拼回结果各做一次 contained/protected 校验；缺失叶使用平台 `basename`（posix 修正了 TS `slice(parent.length + 1)` 在根为 `/` 且目标为直接子项时的错位）。
+  - 平台模拟：通过 `PathPlatform` 与可注入 `realpath`/`home_dir`/`spill_directory`，可在 Windows 宿主上直接跑 POSIX 语义与 Windows UNC/跨盘语义用例。
+- 修改 `core/src/harness/mod.rs`：新增 `pub mod path_sandbox;` 并重导出 `PathPlatform`、`PathSandboxError`、`PathSandboxOptions`、`RealpathFn`、`RealpathFuture`、`is_inside_spill_directory`、`qualify_workspace_path`、`resolve_sandbox_path`、`unqualify_workspace_path`、`validate_windows_path`。
+- 修改 `core/src/tools/builtins/bash.rs`：`validate_project_root` 改为调用 `resolve_sandbox_path(context.effective_roots(), project_root, allow_missing_leaf: true)` 并把错误 message 映射为 `ToolError`；删除原先内联的 `validate_against_root`、`windows_prefix_check`、`normalized_components`、`path_is_contained`、`assert_unprotected` 及 `std::path::Path` 导入，保留下一行 `tokio::fs::metadata` 存在性检查；`tools_bash` 既有越界/受保护/缺失根/多根测试全部通过。
+- 新增 `core/tests/path_sandbox.rs`（967 行，21 个集成测试）覆盖：真实临时目录相对/绝对/根自身解析；相对与绝对越界；`.git`/`.moros`（含 Windows 大小写）保护；多根相对回退、绝对命中、`root:1/`、`root:2/` 往返、`qualify`/`unqualify`、最长嵌套根、重复根先出现、单根 portable/空串、根外与未知根/0 号根错误；空 roots 前缀与普通输入错误；`~`、`~/`、`~\` 展开、`~` 自身、`~literal` 不误展开与 home 越界；`allowMissingLeaf` 多级缺叶返回规范路径且不创建文件、缺根报 missing、默认缺叶报 missing、非 missing 错误原样传播；注入 realpath 模拟缺叶逐级回退与符号链接父目录逃逸；真实符号链接对已存在/缺失目标均拒绝（Windows 无权限时自动跳过，本机执行成功）；POSIX 平台模拟（相对/绝对/`..`/`.GIT` 大小写差异/保护/多根/home/qualify/unqualify）；Windows 平台模拟（反斜杠与正斜杠、`..`、`root:1/`、`~\` 展开、`.GIT` 保护、home 越界、跨盘、UNC、spill 跨盘豁免与 spill 内保护）；spill 真实目录只读回读与保护；`isInsideSpillDirectory` 前缀/大小写/跨盘/`..` 边界；`validateWindowsPath` 允许/保护/越界/跨盘/UNC 表驱动；UNC 根 `qualify`、`unqualify` 绝对剩余段/`//abs`/空剩余段、`C:\` 根与嵌套根；UTF-8 中文与空格路径。
+- 未新增依赖；本轮改动未提交（工作区继续保留阶段 68–72 未提交改动）。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过（首次运行报 4 处：3 处 `manual_pattern_char_comparison` 改为 `['\\','/']` 数组模式、1 处 `same_item_push` 改用 `std::iter::repeat_n`；顺手同步 Windows relative 的 `..` 构造）。
+- `cargo test --workspace --quiet`：**810 passed, 0 failed**（第七十二条基线 789 + 本次新增 21 个 `path_sandbox` 集成测试；既有 `tools_bash` 安全测试在完整运行中全部通过）。
+
+**下一步**：第七十四条按计划迁移 `harness/approval-scope`（原 `packages/core/src/harness/approval-scope.ts`，审批作用域与会话放行前缀），随后 `policy` 与 `pipeline` 接入路径沙箱/风险/审查/审批策略；仍按六家调研 + 六问先写日志再实现。

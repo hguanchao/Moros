@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -13,6 +12,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::harness::path_sandbox::{PathSandboxOptions, resolve_sandbox_path};
 use crate::tools::tool_utils::json_type_name;
 use crate::tools::{
     Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult, WriteOutput,
@@ -507,100 +507,15 @@ fn abort_error() -> ToolError {
 }
 
 async fn validate_project_root(context: &ToolContext) -> Result<(), ToolError> {
-    let roots = context.effective_roots();
-    if roots.is_empty() {
-        return Err(ToolError::new("No workspace roots configured"));
-    }
-    let mut last_error = String::new();
-    for root in roots {
-        match validate_against_root(root, &context.project_root).await {
-            Ok(()) => return Ok(()),
-            Err(error) => last_error = error,
-        }
-    }
-    Err(ToolError::new(last_error))
-}
-
-async fn validate_against_root(root: &Path, target: &Path) -> Result<(), String> {
-    let root_abs = std::path::absolute(root).map_err(|error| error.to_string())?;
-    let target_abs = if target.is_absolute() {
-        std::path::absolute(target).map_err(|error| error.to_string())?
-    } else {
-        std::path::absolute(root_abs.join(target)).map_err(|error| error.to_string())?
+    let project_root = context.project_root.to_string_lossy();
+    let options = PathSandboxOptions {
+        allow_missing_leaf: true,
+        ..PathSandboxOptions::default()
     };
-    windows_prefix_check(&root_abs, &target_abs)?;
-    if !path_is_contained(&root_abs, &target_abs) {
-        return Err("Path escapes the project root".to_owned());
-    }
-    assert_unprotected(&root_abs, &target_abs)?;
-    let actual_root = tokio::fs::canonicalize(&root_abs)
+    resolve_sandbox_path(context.effective_roots(), &project_root, &options)
         .await
-        .map_err(|error| error.to_string())?;
-    let actual_target = tokio::fs::canonicalize(&target_abs)
-        .await
-        .map_err(|error| error.to_string())?;
-    if !path_is_contained(&actual_root, &actual_target) {
-        return Err("Path escapes the project root".to_owned());
-    }
-    assert_unprotected(&actual_root, &actual_target)
-}
-
-#[cfg(windows)]
-fn windows_prefix_check(root: &Path, target: &Path) -> Result<(), String> {
-    use std::path::{Component, Prefix};
-
-    let is_unc = matches!(
-        target.components().next(),
-        Some(Component::Prefix(prefix))
-            if matches!(prefix.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..))
-    );
-    if is_unc {
-        return Err("UNC paths and cross-drive paths are not allowed".to_owned());
-    }
-    let prefix_of = |path: &Path| match path.components().next() {
-        Some(Component::Prefix(prefix)) => {
-            Some(prefix.as_os_str().to_string_lossy().to_lowercase())
-        }
-        _ => None,
-    };
-    if prefix_of(root) != prefix_of(target) {
-        return Err("UNC paths and cross-drive paths are not allowed".to_owned());
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn windows_prefix_check(_root: &Path, _target: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-fn normalized_components(path: &Path) -> Vec<String> {
-    let windows = cfg!(windows);
-    path.components()
-        .map(|component| {
-            let text = component.as_os_str().to_string_lossy().into_owned();
-            if windows { text.to_lowercase() } else { text }
-        })
-        .collect()
-}
-
-fn path_is_contained(root: &Path, target: &Path) -> bool {
-    normalized_components(target).starts_with(&normalized_components(root))
-}
-
-fn assert_unprotected(root: &Path, target: &Path) -> Result<(), String> {
-    let root_parts = normalized_components(root);
-    let target_parts = normalized_components(target);
-    if !target_parts.starts_with(&root_parts) {
-        return Err("Path escapes the project root".to_owned());
-    }
-    if target_parts[root_parts.len()..]
-        .iter()
-        .any(|part| part == ".git" || part == ".moros")
-    {
-        return Err("Access to protected project metadata is not allowed".to_owned());
-    }
-    Ok(())
+        .map(|_| ())
+        .map_err(|error| ToolError::new(error.message))
 }
 
 #[derive(Default)]

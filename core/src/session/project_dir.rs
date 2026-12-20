@@ -5,6 +5,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use sha2::{Digest, Sha256};
+
 /// 等价 Node `path.resolve(path)` 的词法绝对化：相对路径基于当前目录，
 /// 消解 `.` / `..`，去掉重复与尾随分隔符，不读取文件系统。
 pub(crate) fn resolve_project_path(path: &Path) -> PathBuf {
@@ -40,9 +42,42 @@ pub fn normalize_project_root(root: &Path) -> PathBuf {
     }
 }
 
+/// 项目目录名：规范化项目路径的 SHA-256 前 16 位小写 hex。
+///
+/// 与 TS `projectDirName` 一致：哈希输入为 UTF-8 字节；刻意不可逆，
+/// 同一项目的大小写/相对写法归一化后落到同一目录。
+pub fn project_dir_name(root: &Path) -> String {
+    let normalized = normalize_project_root(root);
+    let digest = Sha256::digest(normalized.to_string_lossy().as_bytes());
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut name = String::with_capacity(16);
+    for byte in &digest[..8] {
+        name.push(HEX[usize::from(byte >> 4)] as char);
+        name.push(HEX[usize::from(byte & 0x0f)] as char);
+    }
+    name
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn derives_short_lowercase_hex_project_dir_name() {
+        let name = project_dir_name(Path::new(r"E:\Temp\MorosMemoryProject"));
+        assert_eq!(name.len(), 16);
+        assert!(
+            name.chars()
+                .all(|character| character.is_ascii_hexdigit() && !character.is_ascii_uppercase())
+        );
+        if cfg!(windows) {
+            assert_eq!(name, "f91ef6d21da6732c");
+            assert_eq!(
+                project_dir_name(Path::new(r"e:\temp\morosmemoryproject")),
+                name
+            );
+        }
+    }
 
     #[test]
     fn resolves_dot_and_parent_components_without_trailing_separators() {

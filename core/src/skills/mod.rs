@@ -29,6 +29,15 @@ pub enum SkillScope {
     Project,
 }
 
+impl SkillScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Project => "project",
+        }
+    }
+}
+
 /// 技能清单条目，字段与 TS `SkillSummary` 对齐。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
