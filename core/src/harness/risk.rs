@@ -501,7 +501,7 @@ fn is_inline_invocation(head: &str, args: &[String]) -> bool {
 }
 
 /// 取可执行文件名：去掉目录前缀与 Windows 脚本后缀，避免 `C:\Windows\System32\curl.exe` 漏判。
-fn command_name(token: &str) -> String {
+pub(crate) fn command_name(token: &str) -> String {
     let base = token.rsplit(['\\', '/']).next().unwrap_or(token);
     let mut name = base.to_lowercase();
     for suffix in SCRIPT_SUFFIXES.iter().copied() {

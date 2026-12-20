@@ -7,13 +7,12 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-pub use crate::events::{
-    Question as QuestionItem, QuestionAnswer, QuestionOption, QuestionOutcome,
+pub use crate::harness::question_broker::{
+    QuestionAnswer, QuestionItem, QuestionOption, QuestionOutcome, QuestionRequest, QuestionResult,
 };
 use crate::tools::tool_utils::json_type_name;
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
@@ -27,24 +26,6 @@ const ASK_USER_DESCRIPTION: &str = concat!(
     "The user's answer is returned to you as the tool result; continue the work from that answer. ",
     "Do not use it for trivial decisions or to ask permission for tool calls — that is the approval system."
 );
-
-/// 一次结构化提问请求，交给宿主 UI 渲染并等待回答。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuestionRequest {
-    pub id: String,
-    pub tool_call_id: String,
-    pub questions: Vec<QuestionItem>,
-}
-
-/// 宿主返回的问卷结果。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QuestionResult {
-    pub id: String,
-    pub outcome: QuestionOutcome,
-    pub answers: Vec<QuestionAnswer>,
-}
 
 type RequestUserInputCallback = Arc<
     dyn Fn(
