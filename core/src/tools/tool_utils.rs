@@ -32,6 +32,11 @@ pub(crate) fn json_type_name(value: &Value) -> &'static str {
     }
 }
 
+/// JS `String.prototype.trim` 视为空白的字符（Unicode 空白 + BOM）。
+pub(crate) fn is_js_whitespace(character: char) -> bool {
+    character.is_whitespace() || character == '\u{feff}'
+}
+
 /// 取路径最后一段作为 basename（对齐 Node `path.basename` 的常见路径语义）。
 pub(crate) fn basename(path: &Path) -> String {
     match path.components().next_back() {

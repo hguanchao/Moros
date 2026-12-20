@@ -7,8 +7,15 @@
 pub mod config;
 pub mod diff;
 pub mod events;
+pub mod instructions;
 pub mod llm;
+pub mod lsp;
 pub mod mcp;
+pub mod memory;
+pub mod plans;
 pub mod session;
+pub mod skills;
+pub mod specs;
 pub mod support;
 pub mod tools;
+pub mod trust;

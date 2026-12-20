@@ -11,15 +11,30 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
+pub mod builtin;
 pub mod builtins;
 pub mod environment;
 pub mod output_collector;
 pub mod tool_images;
 pub mod tool_utils;
 
+pub use builtin::{BuiltinToolOptions, create_builtin_tools};
 pub use builtins::{
-    EditTool, GlobTool, GrepTool, ReadTool, ShellKind, ShellTool, ShellToolOptions, TodoTool,
-    WriteTool, create_shell_arguments,
+    AskUserTool, BackgroundTaskFinished, BackgroundTaskLogs, BackgroundTaskManager,
+    BackgroundTaskManagerOptions, BackgroundTaskOptions, BackgroundTaskStarted,
+    BackgroundTaskStatus, BackgroundTaskSummary, EditTool, FetchedPage, GlobTool, GrepTool,
+    LookupHost, LspClient, LspDiagnostic, LspDiagnosticCode, LspDocumentChange, LspDocumentContext,
+    LspLocation, LspManager, LspPosition, LspRange, LspTextDocumentIdentifier, LspTextEdit,
+    LspWorkspaceEdit, PlanTool, QuestionAnswer, QuestionItem, QuestionOption, QuestionOutcome,
+    QuestionRequest, QuestionResult, ReadTool, RequestUserInput, SearchResult, ShellKind,
+    ShellTool, ShellToolOptions, SkillBodyReader, SkillScope, SkillSummary, SkillTool, SpecStage,
+    SpecTool, SubagentLog, SubagentRunInput, SubagentRunResult, SubagentTaskFinished,
+    SubagentTaskLogs, SubagentTaskManager, SubagentTaskManagerOptions, SubagentTaskStarted,
+    SubagentTaskStatus, SubagentTaskSummary, TaskRunner, TaskTool, TodoTool, WebFetchOptions,
+    WebFetchTool, WebSearchTool, WriteTool, assert_public_destination, body_to_text,
+    create_background_task_tools, create_lsp_tools, create_memory_tools, create_shell_arguments,
+    create_subagent_task_tools, fetch_with_guards, from_lsp_uri, is_private_address,
+    parse_web_search_results, resolve_proxy_url, to_lsp_uri,
 };
 pub use environment::{EnvironmentOptions, EnvironmentTool, TOOL_NAMES, detect_environment};
 pub use output_collector::{
@@ -38,6 +53,22 @@ pub enum ToolResource {
     Read,
     Write,
     Shell,
+}
+
+/// 工具固定风险等级；审批与策略管线后续消费。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToolRiskLevel {
+    Low,
+    Medium,
+    High,
+}
+
+/// 工具自报的固定风险（不等同于 shell 命令文本的动态风险分级）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolRisk {
+    pub level: ToolRiskLevel,
+    pub rule: &'static str,
 }
 
 /// 工具执行后返回给管线的结果。
@@ -153,6 +184,7 @@ pub struct ToolContext {
     pub roots: Option<Vec<PathBuf>>,
     pub signal: Option<CancellationToken>,
     pub write_output: Option<WriteOutput>,
+    pub request_user_input: Option<RequestUserInput>,
 }
 
 impl ToolContext {
@@ -164,6 +196,7 @@ impl ToolContext {
             roots: None,
             signal: None,
             write_output: None,
+            request_user_input: None,
         }
     }
 
@@ -188,6 +221,11 @@ pub trait Tool: Send + Sync {
     fn parameters(&self) -> Map<String, Value>;
 
     fn resource(&self) -> ToolResource;
+
+    /// 工具固定风险声明；默认无固定风险，由管线按命令/文件写入分级。
+    fn risk(&self) -> Option<ToolRisk> {
+        None
+    }
 
     /// 校验并规范化原始参数（如补默认值）；默认原样 clone。
     fn parse_arguments(

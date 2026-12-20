@@ -478,7 +478,7 @@ fn default_shell_for(
     }
 }
 
-fn default_platform() -> String {
+pub(crate) fn default_platform() -> String {
     if cfg!(target_os = "windows") {
         "win32".to_owned()
     } else if cfg!(target_os = "macos") {
@@ -488,7 +488,7 @@ fn default_platform() -> String {
     }
 }
 
-fn env_value(env: Option<&HashMap<String, String>>, key: &str) -> Option<String> {
+pub(crate) fn env_value(env: Option<&HashMap<String, String>>, key: &str) -> Option<String> {
     match env {
         Some(env) => env.get(key).cloned(),
         None => std::env::var_os(key).map(|value| value.to_string_lossy().into_owned()),
@@ -628,12 +628,12 @@ impl OutputBudget {
 }
 
 #[derive(Default)]
-struct Utf8StreamDecoder {
+pub(crate) struct Utf8StreamDecoder {
     pending: Vec<u8>,
 }
 
 impl Utf8StreamDecoder {
-    fn write(&mut self, chunk: &[u8]) -> String {
+    pub(crate) fn write(&mut self, chunk: &[u8]) -> String {
         if chunk.is_empty() {
             return String::new();
         }
@@ -677,7 +677,7 @@ impl Utf8StreamDecoder {
         output
     }
 
-    fn end(&mut self) -> String {
+    pub(crate) fn end(&mut self) -> String {
         if self.pending.is_empty() {
             return String::new();
         }
@@ -713,7 +713,7 @@ async fn write_output_loop(
 }
 
 #[cfg(windows)]
-fn terminate_process_tree(pid: Option<u32>, fallback: &mut Option<oneshot::Sender<()>>) {
+pub(crate) fn terminate_process_tree(pid: Option<u32>, fallback: &mut Option<oneshot::Sender<()>>) {
     use std::os::windows::process::CommandExt;
 
     if let Some(pid) = pid {
@@ -734,7 +734,7 @@ fn terminate_process_tree(pid: Option<u32>, fallback: &mut Option<oneshot::Sende
 }
 
 #[cfg(unix)]
-fn terminate_process_tree(pid: Option<u32>, fallback: &mut Option<oneshot::Sender<()>>) {
+pub(crate) fn terminate_process_tree(pid: Option<u32>, fallback: &mut Option<oneshot::Sender<()>>) {
     let signal = |argument: String| {
         std::process::Command::new("kill")
             .args(["-s", "KILL", "--", &argument])
@@ -756,7 +756,10 @@ fn terminate_process_tree(pid: Option<u32>, fallback: &mut Option<oneshot::Sende
 }
 
 #[cfg(not(any(unix, windows)))]
-fn terminate_process_tree(_pid: Option<u32>, fallback: &mut Option<oneshot::Sender<()>>) {
+pub(crate) fn terminate_process_tree(
+    _pid: Option<u32>,
+    fallback: &mut Option<oneshot::Sender<()>>,
+) {
     if let Some(sender) = fallback.take() {
         let _ = sender.send(());
     }
