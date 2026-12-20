@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moros Harness session 01hxyz</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0 auto; padding: 2rem; max-width: 60rem; font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+header { border-bottom: 1px solid #8886; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+h1 { font-size: 1.3rem; margin: 0 0 .5rem; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; margin: 0; }
+dt { opacity: .7; }
+dd { margin: 0; word-break: break-all; }
+.event { border: 1px solid #8885; border-radius: .5rem; padding: .75rem 1rem; margin: 0 0 1rem; }
+.event .meta { font-size: .8rem; opacity: .65; }
+.event h2 { font-size: 1rem; margin: .25rem 0 .5rem; }
+pre { margin: 0; white-space: pre-wrap; word-break: break-word; font: 13px/1.5 ui-monospace, Consolas, monospace; }
+.event.error pre, .event.limit\.blocked pre { color: #c55; }
+footer { margin-top: 2rem; font-size: .85rem; opacity: .65; }
+</style>
+</head>
+<body>
+<header>
+<h1>Moros Harness session 01hxyz</h1>
+<dl>
+<dt>Title</dt><dd>Refactor &lt;plan&gt; &amp; &quot;demo&quot;</dd>
+<dt>Project</dt><dd>E:\Projects\Moros</dd>
+<dt>Mode</dt><dd>standard</dd>
+<dt>Exported</dt><dd>2026-12-20T12:00:00.000Z</dd>
+<dt>Events</dt><dd>36 (last seq 36)</dd>
+</dl>
+</header>
+<main>
+<section class="event session.created">
+<div class="meta">#1 · session.created · 2026-12-20T01:00:00.000Z</div>
+<h2>Session created</h2>
+<pre>Refactor &lt;plan&gt; &amp; &quot;demo&quot; (standard)</pre>
+</section>
+<section class="event mode.switched">
+<div class="meta">#2 · mode.switched · 2026-12-20T01:00:01.000Z</div>
+<h2>Mode switched</h2>
+<pre>standard → creator</pre>
+</section>
+<section class="event message.feedback">
+<div class="meta">#3 · message.feedback · 2026-12-20T01:00:02.000Z</div>
+<h2>Message feedback</h2>
+<pre>seq 9: up</pre>
+</section>
+<section class="event model.changed">
+<div class="meta">#4 · model.changed · 2026-12-20T01:00:03.000Z</div>
+<h2>Model changed</h2>
+<pre>Model A → Model B (next turn)</pre>
+</section>
+<section class="event session.renamed">
+<div class="meta">#5 · session.renamed · 2026-12-20T01:00:04.000Z</div>
+<h2>Session renamed</h2>
+<pre>Renamed &lt;session&gt;</pre>
+</section>
+<section class="event session.archived">
+<div class="meta">#6 · session.archived · 2026-12-20T01:00:05.000Z</div>
+<h2>Session unarchived</h2>
+<pre>unarchived</pre>
+</section>
+<section class="event user.input">
+<div class="meta">#7 · user.input · 2026-12-20T01:00:06.000Z</div>
+<h2>User</h2>
+<pre>Hello &lt;world&gt; &amp; &#39;quotes&#39;</pre>
+</section>
+
+<section class="event llm.response">
+<div class="meta">#9 · llm.response · 2026-12-20T01:00:08.000Z</div>
+<h2>Assistant</h2>
+<pre>Answer &lt;b&gt;bold&lt;/b&gt;
+3 tool call(s): read, grep, </pre>
+</section>
+<section class="event tool.call">
+<div class="meta">#10 · tool.call · 2026-12-20T01:00:09.000Z</div>
+<h2>Tool call: read</h2>
+<pre>{
+  &quot;path&quot;: &quot;a.txt&quot;,
+  &quot;nested&quot;: {
+    &quot;z&quot;: 1,
+    &quot;a&quot;: [
+      true,
+      null
+    ]
+  }
+}</pre>
+</section>
+<section class="event tool.result">
+<div class="meta">#11 · tool.result · 2026-12-20T01:00:10.000Z</div>
+<h2>Tool result: read (error)</h2>
+<pre>failed &lt;err&gt;</pre>
+</section>
+<section class="event approval.requested">
+<div class="meta">#12 · approval.requested · 2026-12-20T01:00:11.000Z</div>
+<h2>Approval requested: bash</h2>
+<pre>need it
+{
+  &quot;command&quot;: &quot;ls &amp; dir&quot;
+}</pre>
+</section>
+<section class="event approval.granted">
+<div class="meta">#13 · approval.granted · 2026-12-20T01:00:12.000Z</div>
+<h2>Approval granted: bash</h2>
+<pre>Allowed for this session</pre>
+</section>
+<section class="event approval.denied">
+<div class="meta">#14 · approval.denied · 2026-12-20T01:00:13.000Z</div>
+<h2>Approval denied: bash</h2>
+<pre>Denied</pre>
+</section>
+<section class="event approval.reviewed">
+<div class="meta">#15 · approval.reviewed · 2026-12-20T01:00:14.000Z</div>
+<h2>Review allow: bash</h2>
+<pre>allow: safe (reviewer)</pre>
+</section>
+<section class="event question.asked">
+<div class="meta">#16 · question.asked · 2026-12-20T01:00:15.000Z</div>
+<h2>Question asked: H1, H2</h2>
+<pre>H1: Q1
+H2: Q2</pre>
+</section>
+<section class="event question.answered">
+<div class="meta">#17 · question.answered · 2026-12-20T01:00:16.000Z</div>
+<h2>Question answered: answered</h2>
+<pre>Q1: A, B, C
+Q2: </pre>
+</section>
+<section class="event plan.approved">
+<div class="meta">#18 · plan.approved · 2026-12-20T01:00:17.000Z</div>
+<h2>Plan approved: plans/p.md</h2>
+<pre>plans/p.md</pre>
+</section>
+<section class="event file.changed">
+<div class="meta">#19 · file.changed · 2026-12-20T01:00:18.000Z</div>
+<h2>File change: modify src/a.ts</h2>
+<pre>modify src/a.ts</pre>
+</section>
+<section class="event rollback.done">
+<div class="meta">#20 · rollback.done · 2026-12-20T01:00:19.000Z</div>
+<h2>Rollback: step</h2>
+<pre>src/a.ts
+src/b.ts</pre>
+</section>
+<section class="event breakpoint.paused">
+<div class="meta">#21 · breakpoint.paused · 2026-12-20T01:00:20.000Z</div>
+<h2>Paused</h2>
+<pre>circuit-break</pre>
+</section>
+<section class="event breakpoint.resumed">
+<div class="meta">#22 · breakpoint.resumed · 2026-12-20T01:00:21.000Z</div>
+<h2>Resumed</h2>
+<pre>user</pre>
+</section>
+<section class="event run.aborted">
+<div class="meta">#23 · run.aborted · 2026-12-20T01:00:22.000Z</div>
+<h2>Run aborted</h2>
+<pre>stopped</pre>
+</section>
+<section class="event compaction.start">
+<div class="meta">#24 · compaction.start · 2026-12-20T01:00:23.000Z</div>
+<h2>Context compaction started</h2>
+<pre>12 messages</pre>
+</section>
+<section class="event compaction.done">
+<div class="meta">#25 · compaction.done · 2026-12-20T01:00:24.000Z</div>
+<h2>Context compacted</h2>
+<pre>events 1–9; 42 chars</pre>
+</section>
+<section class="event subagent.started">
+<div class="meta">#26 · subagent.started · 2026-12-20T01:00:25.000Z</div>
+<h2>Subagent started</h2>
+<pre>do &lt;work&gt;</pre>
+</section>
+<section class="event subagent.finished">
+<div class="meta">#27 · subagent.finished · 2026-12-20T01:00:26.000Z</div>
+<h2>Subagent finished</h2>
+<pre>failed · 3 steps · 25ms
+done</pre>
+</section>
+<section class="event background-task.started">
+<div class="meta">#28 · background-task.started · 2026-12-20T01:00:27.000Z</div>
+<h2>Background task started</h2>
+<pre>bt-1</pre>
+</section>
+<section class="event background-task.finished">
+<div class="meta">#29 · background-task.finished · 2026-12-20T01:00:28.000Z</div>
+<h2>Background task finished</h2>
+<pre>bt-1 · exited · exit -1</pre>
+</section>
+<section class="event limit.blocked">
+<div class="meta">#30 · limit.blocked · 2026-12-20T01:00:29.000Z</div>
+<h2>Request blocked</h2>
+<pre>rate-limit</pre>
+</section>
+<section class="event error">
+<div class="meta">#31 · error · 2026-12-20T01:00:30.000Z</div>
+<h2>Error: network</h2>
+<pre>boom &lt;script&gt;alert(1)&lt;/script&gt;</pre>
+</section>
+<section class="event user.input">
+<div class="meta">#32 · user.input · 2026-12-20T01:00:31.000Z</div>
+<h2>User</h2>
+<pre>(empty message)</pre>
+</section>
+<section class="event question.answered">
+<div class="meta">#33 · question.answered · 2026-12-20T01:00:32.000Z</div>
+<h2>Question answered: declined</h2>
+<pre>declined</pre>
+</section>
+<section class="event rollback.done">
+<div class="meta">#34 · rollback.done · 2026-12-20T01:00:33.000Z</div>
+<h2>Rollback: task</h2>
+<pre>No files changed.</pre>
+</section>
+<section class="event limit.blocked">
+<div class="meta">#35 · limit.blocked · 2026-12-20T01:00:34.000Z</div>
+<h2>Request blocked</h2>
+<pre>Blocked by policy.</pre>
+</section>
+<section class="event approval.granted">
+<div class="meta">#36 · approval.granted · 2026-12-20T01:00:35.000Z</div>
+<h2>Approval granted: bash</h2>
+<pre>Allowed</pre>
+</section>
+</main>
+<footer>Exported from append-only stream.jsonl; replayable with Core.replay().</footer>
+</body>
+</html>

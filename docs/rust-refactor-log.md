@@ -100,6 +100,11 @@
 | 阶段 2 · `session/event-store`（JSONL 事件流：懒加载与残尾截断、连续 seq 校验、串行追加与合并 fsync、常驻句柄空闲回收、订阅、分页、输入替换投影、后台内容脱敏与管线事件端口） | 已完成 | 见下方 2026-12-20 第八十条 |
 | 阶段 2 · `session/snapshot-store`（内容寻址快照对象库 + 每会话快照索引：SHA-256 + zlib、临时文件原子发布、存在即去重、完整性校验、索引逐行容错告警、`SnapshotStore` 管线端口接线） | 已完成 | 见下方 2026-12-20 第八十一条 |
 | 阶段 2 · `session/session-lease`（会话目录独占租约：`session.lock` 原子发布、PID + 令牌 + 心跳/过期/强制接管、心跳失败去重告警、所有权校验后安全释放） | 已完成 | 见下方 2026-12-20 第八十二条 |
+| 阶段 2 · `session/session-id`（26 字符小写 ULID 会话 ID：48-bit UTC 毫秒时间戳 + 80-bit CSPRNG 随机段、Crockford Base32、可注入时钟与随机源） | 已完成 | 见下方 2026-12-20 第八十三条 |
+| 阶段 2 · `session/session-title`（会话显示标题纯函数：控制字符清洗、首行 60 码位截断、JSONL 首条用户文本容错提取、显式/派生/兜底优先级与未命名哨兵判断） | 已完成 | 见下方 2026-12-20 第八十四条 |
+| 阶段 3 · `session/image-url`（远程图片 URL 守卫抓取：长度/协议/凭据/主机校验、DNS 全地址公网检查与连接 IP 固定、重定向逐跳重验、HTML 预检、8 MiB 流式上限、10s 总超时与取消、输出 `SessionImageInput`） | 已完成 | 见下方 2026-12-20 第八十五条 |
+| 阶段 3 · `session/session-export`（会话导出纯渲染：JSON 可回放快照、Markdown 人读记录、自包含 HTML、31 种事件标签/正文与 8000 UTF-16 单元裁剪、可注入导出时间） | 已完成 | 见下方 2026-12-20 第八十六条 |
+| 阶段 3 · `session/session-meta`（会话元数据派生与列表投影：`SessionMeta`/`SessionState` 契约、完整事件流派生、16KB 头窗口 + 8KB 尾窗口读取、`session.state.json` 旁路覆盖、损坏会话跳过告警与元数据校验） | 已完成 | 见下方 2026-12-20 第八十七条 |
 
 ---
 
@@ -5831,3 +5836,400 @@
 - `pid` 仅接受 `1..=u32::MAX` 的 JSON 非负整数（TS 仅校验 `typeof number`，浮点/负数/0 在 Rust 被视为损坏锁并按 stale 接管，更安全）；`heartbeatAt` 解析支持 `YYYY-MM-DDTHH:MM:SS(.fraction)?(Z|±HH:MM)`（含大小写 Z/任意小数位截断到毫秒），不支持 JS `Date.parse` 的非标准日期字符串，解析失败按 stale。
 - 心跳覆盖写采用原文件 `write` + `seek(0)` + `set_len` + `flush`，极端并发读者仍可能看到瞬间截短/尾部残留（正常写为小 JSON 单次系统调用，风险窗口极小；未引入内核锁/原子替换）；`release` 与 TS 一样 best-effort 吞掉 rename/unlink 失败，无法保证权限错误时一定删除锁文件。
 - `SessionLease` 不实现 `Drop` 自动异步释放（对齐 TS 显式 `release`；未释放且实例被 drop 时后台任务停止、锁文件由 stale/force 兜底接管）；`acquire` 不创建会话目录（对齐 TS）；无额外锁状态查询/清理 API。
+
+### 2026-12-20 第八十三条：会话 ID `session/session_id`（原 `packages/core/src/session/session-id.ts`）
+
+**范围**
+
+- 迁移原 TS `createSessionId(now?, random?)`：26 字符小写 ULID（10 字符 Crockford Base32 UTC 毫秒时间戳 + 16 字符 / 80-bit CSPRNG 随机段），时间戳必须是 `[0, 0xffff_ffff_ffff]` 的整数毫秒，随机源必须返回恰好 10 字节；错误文案对齐 TS：
+  - `Session ID timestamp must be a non-negative 48-bit millisecond value`
+  - `Random source must return exactly 10 bytes`
+- 保持纯函数、无进程级时间戳/单调计数器状态；时钟与随机源可注入。不迁 `SessionManager` 的会话目录预留/撞名后缀重试（`#reserveSessionDirectory`）、`resolveId` 前缀匹配、`SESSION_ID_PATTERN` 校验和旧 17 位时间戳目录恢复（属后续 `session_manager` 阶段）。
+
+**调研来源（本地 `E:\Projects\reference` + 原 TS）**
+
+- **原 TS**：`packages/core/src/session/session-id.ts`：
+  - `ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"`（Crockford Base32，刻意不含 `i/l/o/u`，统一小写避免 Windows 文件系统大小写导致 `open(id)` 与 `list()` 目录名两套 Map key）；`STAMP_CHARS=10`（50 bit 容纳 48 bit UTC 毫秒），`RANDOM_BYTES=10`（80 bit）、`RANDOM_CHARS=16`，`MAX_TIMESTAMP=0xffff_ffff_ffff`。
+  - `encode(bigint, length)` 每次取低 5 bit 从右往左填充；`createSessionId` 用两次 `now()` 默认当前时间、随机源默认 `node:crypto.randomBytes`，时间戳非整数/负/超过 48 bit 抛 `RangeError` 精确文案，随机字节长度 ≠ 10 抛 `Error` 精确文案；时间戳与 80-bit 随机段拼接返回 26 字符串。
+  - 注释明确：不保留进程级时间戳/计数器状态（时钟回拨只影响字典序，会话列表按 `createdAt` 排序）；同一毫秒撞名概率忽略，兜底由 `SessionManager.#reserveSessionDirectory` 负责；`session-manager.ts` 用 `SESSION_ID_PATTERN=/^[A-Za-z0-9_-]+$/`，旧 17 位时间戳目录仍可恢复。
+  - 原 TS 没有独立 `session-id` 测试文件（仅通过 `SessionManager` 创建间接覆盖）。
+- **DeepSeek Harness**：`packages/core/session/src/types.ts` 定义 `export type SessionId = Branded<'SessionId'>`，运行时是未校验字符串（JSONL `format.ts` 注释明确按未受信字符串做目录安全清洗）；ACP `packages/acp/acp/src/index.ts` 用 `brandString<SessionId>(randomUUID())` 生成 UUIDv4，其他扩展/测试同样用 `randomUUID()`；没有 ULID/时间戳前缀格式。
+- **Codex**：`codex-rs/protocol/src/thread_id.rs` 的 `ThreadId { uuid: Uuid }`，`ThreadId::new()` = `Uuid::now_v7()`；注释说明 Codex 生成的 thread ID 是 UUIDv7 且部分调用方依赖；`from_string`/`TryFrom<&str>` 用 `Uuid::parse_str` 校验，Display/serde 输出标准 UUID 字符串；`RolloutId = ThreadId` 复用同一表示。UUIDv7 与 ULID 同为 48-bit 毫秒时间前缀、字典序近似时间序，但 UUIDv7 文本 36 字符、随机段 74 bit。
+- **Grok Build**：`crates/codegen/xai-grok-pager/docs/user-guide/17-sessions.md` 明确 “Sessions are identified by a unique session ID (a UUIDv7 when Grok generates it; a client may supply its own ID with `-s`)”；`-s/--session-id` 只用于创建且要求合法 UUID，目标目录已存在则报错（“matches Claude Code’s anti-overwrite model”）；`xai-grok-workspace-types/src/identity.rs` 的 `SessionId` 是透明字符串 newtype，注释说明不强制 UUID/ULID，让调用方自选 ID 方案但保持 human-readable。实际生成处与 Codex/pi 一样采用 UUIDv7 时间前缀思路。
+- **pi agent**：`packages/coding-agent/src/core/session-manager.ts`：`createSessionId(): string { return uuidv7(); }`（由 `@earendil-works/pi-ai` 提供）；会话文件名 `${fileTimestamp}_${sessionId}.jsonl`；`assertValidSessionId` 只允许非空 `[A-Za-z0-9._-]` 且首尾字母数字；会话内事件条目 ID 另外用 `randomUUID()`（前 8 字符碰撞重试）与 session ID 分离。与 Moros 一样用 UUID/ULID 时间前缀便于排序/文件组织。
+- **ZCode**：`apps/zcode-cli/packages/contracts/src/interfaces/shared.ts`：`createSessionId(id?) { return \`sess_${id ?? crypto.randomUUID()}\` }`，Turn/Event/Trace ID 同样 `前缀_ + randomUUID()` 风格；只做 branded 字符串，无时间戳排序结构。
+- **Claude Code**：公开文档/CLI 表面使用 UUID 形式的 session ID（`--resume`/`--session-id`、客户端可预指定），未公开 ULID 或内部生成算法；Grok 文档也以其“预指定 ID 不覆盖已有会话”为参照。主流 harness 中 Codex/Grok/pi 选 UUIDv7，DeepSeek/ZCode 选 UUIDv4（后者加 `sess_` 前缀），没有开源实现采用 ULID。
+
+**六问结论**
+
+1. **是否做复杂化**：没有。原 TS 已是 60 行纯函数；Rust 只保留同样的 48-bit 时间戳 + 80-bit 随机段编码与错误契约，不引入 `ulid` 第三方库（避免额外依赖及其单调计数器/大小写/时间源策略），不引入全局缓存、进程级单调状态、解码器或 UUID 兼容层；不改用 UUIDv7（见第 5 问）。
+2. **有没有更好的实现方案**：
+   - TS 用 `bigint` 编码，Rust 可用 `u128` 原生承载最多 80-bit 熵与 48-bit 时间戳，无需大整数分配；在栈上 `[u8; 26]` 从右往左填 Crockford 字符再转 ASCII 字符串，一次 `String` 分配。
+   - 默认随机源使用 `getrandom::fill`（`getrandom 0.4.4` 已是 `uuid` 的传递依赖，新增直接依赖不增加下载/编译依赖；无 unsafe 暴露，`core` 保持 `#![forbid(unsafe_code)]`），直接取 10 个原始字节（80 bit）；不用 `Uuid::new_v4` 字节切片（UUID v4 会固定 6 个 version/variant bit，截 10 字节只剩 74 bit 熵，不满足原 80-bit 随机段）。
+   - 时钟用 `SystemTime`：`duration_since(UNIX_EPOCH)` + `as_millis()`；Unix 纪元前或 `> MAX_TIMESTAMP` 直接返回 `InvalidTimestamp`；亚毫秒部分截断为毫秒（与 JS `Date` 整数毫秒一致）。不引 `chrono`/`time`。
+   - 可注入随机源类型用 `RandomBytes = Arc<dyn Fn(usize) -> Vec<u8> + Send + Sync>`（对齐 `SessionLeaseClock`/`EventClock` 风格，后续 `SessionManager` 可直接保存并传 `Option<&RandomBytes>`）；默认路径用栈数组避免 `Vec` 分配，仅在自定义随机源时使用其返回的 `Vec<u8>`。
+   - 错误用类型化 `SessionIdError::{InvalidTimestamp, InvalidRandomLength { actual }, RandomSource(String)}`：前两个 Display 与 TS 精确一致，`RandomSource` 承载默认 CSPRNG 极少数失败消息；`actual` 字段便于诊断。
+3. **能否用最小代码实现**：可以。新增 `core/src/session/session_id.rs`（实现 + 模块单测）与 `core/tests/session_id.rs`；`core/src/session/mod.rs` 注册导出；`Cargo.toml`/`core/Cargo.toml` 仅增加 `getrandom = "0.4"` 直接依赖（已在 `Cargo.lock`）；无其他文件改动。编码/时间判断/错误/默认随机源合计约 100 行实现。
+4. **性能是否达到最好**：每次生成：一次系统时钟读取（默认）+ 一次 10 字节 `getrandom` 填充 + 26 次 5-bit 取位写栈数组 + 一次 `String` 分配；无大整数堆对象、无正则、无锁、无全局状态、无多余临时 `Vec`；注入时钟/随机源时仅闭包调用。与 TS 的 `BigInt` 循环相比常数更小、无堆中间量。属于该纯函数能达到的最优实现。
+5. **主流 agent harness 是否一致 / 差异与对齐**：
+   - **一致处**：所有参照 harness 都要求会话 ID 唯一、适合做目录/文件名、CSPRNG 随机、时间前缀便于按创建时间排序（UUIDv7 与 ULID 同为 48-bit 毫秒时间戳前缀；UUIDv4 靠随机无时间序）；客户端自定义 ID 不能覆盖已有会话（由后续 SessionManager 目录预留负责，本函数不涉及）。随机源可注入/可替换也是 Moros 测试与 SessionManager 显式要求。
+   - **差异与独立判断**：UUIDv7（Codex/Grok/pi，36 字符，74 bit 随机）、UUIDv4（DeepSeek/ZCode，128 bit 随机但无时间序，ZCode 加 `sess_` 前缀）vs Moros 小写 ULID（26 字符，80 bit 随机 + 时间序）。ULID 在可读性/文件名紧凑/去歧义字符（无 i/l/o/u）和 80-bit 熵上优于 UUIDv7，且固定小写规避 Windows 大小写目录名问题；Grok 自身也承认 workspace `SessionId` 不绑定 UUID 方案。Moros 已有 26 字符 ULID 会话目录、旧 17 位时间戳目录兼容与 CLI/TUI 前缀解析契约，切换 UUID 会破坏旧会话路径/长度假设和外部接口，因此**不对齐 UUIDv7/UUIDv4，保留小写 ULID 格式**；同时遵循“不保留进程级单调状态”的独立设计（purely random per call，撞名由 SessionManager 重试兜底），不引入 UUIDv7 的进程内单调批次状态。
+   - Claude Code 未公开本地生成算法且使用 UUID 字符串，不构成必须对齐的协议；本模块只生成 ID，不与外部协议互传，无跨工具兼容约束。
+6. **功能设计是否合理**：合理。`session_id` 只做“生成会话 ID”这一件事：`create_session_id()` 提供默认当前时间 + OS CSPRNG；`create_session_id_at(now, random)` 提供完全可注入纯函数以便测试和跨语言向量校验；不掺入目录创建、撞名重试、合法性校验/前缀解析；常量与错误公开明确；时间戳超 48 bit 或早于 Unix 纪元 fail-fast 抛错而非截断；随机器长度严格等于 10 否则 fail-fast 抛错；低层编码保持与 TS 逐字节一致（会写入 Rust 跨语言向量测试，覆盖 0/1/常见时间/最大 48-bit/零随机/顺序随机/全 FF 随机）。边界：`getrandom` 默认源失败返回 `RandomSource` 错误（旧 TS 会让 `randomBytes` 异常冒泡）；时间戳亚毫秒截断（JS Date 本身毫秒）；时钟回拨不保证 ID 字典序单调（对齐 TS 注释，排序以事件/元数据 `createdAt` 为准）；`create_session_id_at` 的注入随机源同步返回 `Vec<u8>`，不支持异步/失败返回，失败语义由调用方自行表达（TS 接口同样同步返回字节数组）。
+
+**实现设计（先记录后实现）**
+
+- `session/session_id.rs` 公开：
+  - 常量：`SESSION_ID_LENGTH = 26`、`SESSION_ID_MAX_TIMESTAMP = 0xffff_ffff_ffff`；内部 `STAMP_CHARS=10`、`RANDOM_BYTES=10`、`RANDOM_CHARS=16`、`ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz"`。
+  - 类型：`RandomBytes = Arc<dyn Fn(usize) -> Vec<u8> + Send + Sync>`；`SessionIdError::{InvalidTimestamp, InvalidRandomLength { actual: usize }, RandomSource(String)}`（Clone/Debug/PartialEq/Eq + Display/Error）。
+  - 函数：
+    - `create_session_id() -> Result<String, SessionIdError>`：`SystemTime::now()` + 默认 `getrandom::fill` 10 字节。
+    - `create_session_id_at(now: SystemTime, random: Option<&RandomBytes>) -> Result<String, SessionIdError>`：校验时间戳 → 取随机字节（自定义或默认栈数组）→ 校验长度 10 → 编码 `10 字符时间戳 + 16 字符熵` 返回 26 字符 String。
+- 编码细节：`u128` 熵按字节左移累加；时间戳 `u64` 转 `u128`；`encode_into(value: u128, output: &mut [u8])` 从右往左取低 5 bit 查 `ALPHABET`，时间戳写 `encoded[..10]`、随机段写 `encoded[10..26]`；`std::str::from_utf8(&encoded).expect("Crockford alphabet is ASCII").to_owned()` 输出 26 字符 String；保持 `#![forbid(unsafe_code)]`。
+- 时间校验：`now.duration_since(UNIX_EPOCH)` Err→InvalidTimestamp；`duration.as_millis() > u128::from(SESSION_ID_MAX_TIMESTAMP)`→InvalidTimestamp；`as u64`。
+- 测试计划：模块单测（跨语言向量 4 组与 TS 输出逐字一致：0+零随机、1+零随机、1700000000000+`[0..9]`=`01hf7yat00000g40r40m30e209`、MAX+全 FF=`7zzzzzzzzzzzzzzzzzzzzzzzzz`；字母表无 i/l/o/u 且全小写；同毫秒不同随机不同 ID、不同时间戳可排序；长度 26；最大/零时间戳边界；`UNIX_EPOCH - 1ms`、`MAX+1`、极大未来时间超 48-bit 报 InvalidTimestamp 且文案精确；随机源请求 10 字节一次、返回 9/11/0 字节报 `InvalidRandomLength { actual }` 且文案精确；亚毫秒截断；错误 Display/Error）；集成测试（默认 `create_session_id()` 两次均 26 字符合法字符集且互不相同、结构合法；注入已知向量与错误文案通过公开 API 复现；边界时间戳与随机源长度校验；默认随机源不阻塞/不 panic 的冒烟）。
+
+**实现产出**
+
+- 新增 `core/src/session/session_id.rs`（213 行，含 8 个模块单测）：公开 `SESSION_ID_LENGTH = 26`、`SESSION_ID_MAX_TIMESTAMP = 0xffff_ffff_ffff`、`RandomBytes = Arc<dyn Fn(usize) -> Vec<u8> + Send + Sync>`、`SessionIdError::{InvalidTimestamp, InvalidRandomLength { actual }, RandomSource(String)}`（Clone/Debug/PartialEq/Eq + Display/Error）、`create_session_id()`（当前时间 + OS CSPRNG）、`create_session_id_at(now, random)`（可注入时间与随机源；默认随机路径用栈 `[u8; 10]` + `getrandom::fill` 无 `Vec` 分配）。
+- 新增 `core/tests/session_id.rs`（95 行，4 个集成测试）。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod session_id`，重导出 6 个公开项。
+- 修改根 `Cargo.toml`、`core/Cargo.toml`、`Cargo.lock`：新增直接依赖 `getrandom = "0.4"`（复用已有 `getrandom 0.4.4` 传递依赖，无新增第三方包）。
+- 实际行为：
+  - 时间校验：`SystemTime::now()`/`now.duration_since(UNIX_EPOCH)` 失败（早于纪元）或毫秒数 `> 0xffff_ffff_ffff` 返回 `InvalidTimestamp`；亚毫秒部分截断；`0` 与 `MAX` 边界通过。
+  - 随机校验：自定义随机源调用一次并传入 `10`；返回长度不等于 10 → `InvalidRandomLength { actual }`；默认 `getrandom::fill` 失败 → `RandomSource(message)`；长度错误不读取数组、不生成部分 ID。
+  - 编码：Crockford Base32 小写字母表 `0123456789abcdefghjkmnpqrstvwxyz`，10 字符时间戳 + 16 字符熵，共 26 字符；跨语言向量与 TypeScript 原实现逐字一致（0/1/1700000000000/MAX）。
+  - 错误文案：`InvalidTimestamp` 与 `InvalidRandomLength` 的 Display 精确等于 TS 的 `RangeError` / `Error` 文案；`RandomSource` 为 `Failed to generate session ID random bytes: <message>`。
+- 测试覆盖：模块单测 8 个（TS 跨语言向量 4 组、字母表 32 字符全小写/数字且无 i/l/o/u、时间戳前缀字典序、亚毫秒截断、纪元前/MAX+1 非法时间戳精确文案、随机长度 0/9/11/16 报 `actual` 与精确文案、随机源仅调用一次且请求 10 字节、错误 Display/Error 与常量值）；集成测试 4 个（公开 API 复现 TS 向量、默认 `create_session_id()` 连续 20 次均 26 字符合法字符集且无重复、注入随机源调用次数/请求长度、公开错误文案及最大时间戳+零随机向量 `7zzzzzzzzz0000000000000000`）。
+
+**校验结果**
+
+- 环境：Windows PowerShell 7.6.4，`RUSTUP_AUTO_INSTALL=0`、`CARGO_TARGET_DIR=D:\Environment\Rust\moros-target`、`CARGO_HOME=%TEMP%\moros-cargo-home`（SJTUG 镜像；仓库 Cargo 配置未改），`core` 保持 `#![forbid(unsafe_code)]`。
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过（修复测试闭包 `Cell` 非 Sync → `AtomicUsize`、byte char slice 风格、死常量 `RANDOM_CHARS` 通过切片边界实际使用）。
+- `cargo test -p moros-core --test session_id --quiet`：4 passed, 0 failed。
+- `cargo test -p moros-core --lib session_id::tests --quiet`：8 passed, 0 failed。
+- `cargo test --workspace --quiet --no-fail-fast`：**1030 passed, 0 failed**（86 个测试结果组；上一阶段 1018，新增 12 个测试：模块单测 8 + 集成测试 4；复跑全量通过）。
+
+**已知边界**
+
+- 未迁 `SessionManager`：会话目录预留与默认生成 ID 撞名后的随机后缀重试、显式 ID 已存在报错、`SESSION_ID_PATTERN` 校验、`resolveId` 唯一前缀匹配、旧 17 位时间戳会话目录恢复，均留在后续 `session_manager` 阶段。
+- 未提供 ULID 解码/校验/解析函数（原 `session-id.ts` 也未导出）；`SESSION_ID_MAX_TIMESTAMP` 与常量公开，供后续测试/管理模块使用。
+- 不保留进程级单调计数器/时间戳状态（对齐 TS 注释）：同一毫秒且随机源相同会生成相同 ID（测试可注入固定随机源）；系统时钟回拨可能使 ID 字典序倒退，但会话列表排序按 `createdAt` 而非 ID。
+- `create_session_id_at` 在时间戳校验通过后才调用随机源（对齐 TS 顺序）；默认 CSPRNG 失败返回 `RandomSource` 而不是 panic（Node `randomBytes` 会抛异常）；自定义随机源同步返回 `Vec<u8>`，无异步/失败回调语义。
+- 固定小写 Crockford 字母表，不解析大写/`i/l/o/u` 别名（如 `I/L`→`1`、`O`→`0`）；`uuid` 只用于其他模块，不用于此随机字节生成（避免 UUID v4 的 version/variant 固定位削减熵）。
+
+### 2026-12-20 第八十四条：会话显示标题 `session/session_title`（原 `packages/core/src/session/session-title.ts`）
+
+**范围**
+
+- 迁移 `session-title.ts` 的纯函数层：`DEFAULT_SESSION_TITLE`、`SESSION_TITLE_LIMIT`、`sanitizeSessionTitle`、`firstLine`、`firstUserTextFromLines`、`resolveSessionTitle`、`isUnnamedSessionTitle`。
+- 标题不单独落盘这一设计不变：唯一来源是 `stream.jsonl`；本模块只负责从 `session.created.title` 与首条 `user.input.text` 派生显示标题，不包含 `SessionManager` 的列表投影、rename 事件追加、state 投影、LLM 自动命名与写回前的 CAS 检查（这些留在 `session_manager` / harness 自动命名阶段）。
+
+**六家调研**
+
+- **Grok Build**（`crates/codegen/xai-grok-pager/src/views/session_title.rs`）：`entry_title` 优先级为手动改名 `display_name` → `generated_session_title`（LLM 生成或磁盘恢复）→ 首条用户 prompt → `session <id8>` / `loading...`；`clean_title` 将 C0/C1、bidi/format/控制字符替换为 `U+FFFD`，`sanitize_display_text` 在干净输入上返回 `Cow::Borrowed` 零分配；`truncate_title` 按 `char` 截 60 码位并追加 `...`。
+- **DeepSeek Harness**（`packages/session/session-title/src/normalize.ts` + `index.ts`）：`cleanTitleText` 去掉 OSC/CSI/ESC 序列、C0/C1 控制、bidi 与不可见格式字符，折叠连续空白并 trim；`normalizeSessionTitle` 按 UTF-8 字节预算截断（不劈开码位，无省略号），空标题抛 `session title must contain visible characters`；`fallbackSessionTitle` 按词数 + 字节双上限取首条 eligible 人类消息；标题作为 `session/title` 事件写入，带 `user`/`fallback`/`provider` 来源，用户 rename 会 pin 住并抑制后台生成。
+- **pi agent**（`packages/coding-agent/src/core/session-manager.ts`、`apps/p2/plugins/sessions/catalog.ts`）：显式名称 `appendSessionInfo` 做 `name.replace(/[\r\n]+/g, " ").trim()`，`getSessionName` 反向找最新 `session_info` 并 trim，空名清除标题；p2 自动标题取首条用户消息，`\r`/`\n` 换空格后截前 100 字符，`titleEdited` 标记防止自动标题覆盖显式命名。
+- **Codex**（`codex-rs/core/src/util.rs`、`app-server/src/request_processors/thread_processor.rs`、`app-server-client/src/cloud_backend/thread_title.rs`）：thread name 走 trim 后非空校验；Cloud 标题由独立结构化请求生成持久化 thread name，另有显式 `thread/setName`；核心层没有“首条用户输入首行”的确定性派生函数，名称是独立持久值。
+- **ZCode**（`packages/services/src/session/sessionTitle.ts` 等）：`deriveSessionTitle(content, attachments)` 直接 `content.slice(0, 50) + "..."`（按 UTF-16 单元，可能劈开 emoji），空内容时取首个附件文件名（`name +N`）；另有 `titleSource` 与异步 LLM 标题 sidecar，存在 `first_input`/`custom` 语义。
+- **opencode**（`packages/core/src/session/title.ts`、`packages/util/src/session-title-fallback.ts`）：未命名用 `New session - <ISO 时间>` / `Child session - <ISO 时间>`，展示层把历史时间戳兜底折叠成 `New session` / `Child session`；LLM 标题最多 100 字符并追加 `...`，用户 rename 事件会标记在途生成过期并阻止旧结果写回。
+- **Claude Code**：无本地开源实现；公开资料未公开标题派生纯函数/精确清洗规则，可观测行为是会话列表展示摘要并支持显式重命名，无等价的公开确定性算法可对齐。
+
+**六问**
+
+1. **是否做复杂化**：没有。原模块约 80 行纯函数，全部无状态、无 I/O、无异步；列表只读头部窗口时跳过损坏/截断 JSONL 行是必要容错，不引入 schema 校验、事件存储、LLM 请求或锁；不把自动命名/rename 流程提前塞进本模块。
+2. **是否有更好实现方案**：有局部改进。`firstUserTextFromLines` 不用 `serde_json::Value` 整树解析（会为大 payload 分配所有字段），改为只反序列化 `type` 与 `payload.text` 的最小 `Deserialize` 结构，其余字段由 serde 直接跳过，避免大工具结果/附件 payload 的内存分配；`sanitizeSessionTitle` 与 `firstLine` 对齐 Grok 的 `Cow<'_, str>` 写法，干净/未截断输入零分配；JS `trim()` 包含 `U+FEFF` 而 Rust `str::trim()` 不含，补上 `is_js_whitespace` 保持跨语言行为一致。
+3. **能否用最小代码实现**：可以。新增 136 行实现（含文档注释）、166 行模块单测（9 个）和 108 行集成测试（5 个），合计 302 + 108 行；不新增任何依赖（复用已有 `serde`/`serde_json`）；公开 3 个常量 + 5 个纯函数，无 builder、trait、trait object 或全局状态。
+4. **性能是否最好**：本场景最优路径是“不读写磁盘、不解析完整事件、不重复分配”。`firstLine` 用 `char_indices().nth(limit)` 单遍定位截断点并只复制前缀；`sanitizeSessionTitle` 干净输入直接借用；`firstUserTextFromLines` 在命中首条 `user.input` 后立即返回，且忽略其余字段不建树。标题长度通常 ≤ 60 码位，单次解析成本已是亚微秒级，没有值得引入更复杂缓存/并发的热点。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）**：六家一致方向是“显式命名优先级最高、自动标题不覆盖手动命名、标题单行且限制长度、空/不可见文本兜底”；差异在兜底来源与截断策略：Grok/DeepSeek 支持 LLM 标题 + 首 prompt 兜底（60 码位/词数+字节），pi 首消息 100 字符并标记 `titleEdited`，Codex 独立持久 thread name，opencode 100 字符 + 时间戳占位，ZCode 50 字符 + 附件名。Moros 采用“显式 `createdTitle` → 首条用户输入首行 60 码位（码位截断 + `…`）→ `Untitled session`”，属于合理且更紧凑的确定性兜底；与 Grok 的 60 码位 + 省略号最接近，但显示名优先级由事件/投影层处理，本模块只保留纯派生。安全清洗上 DeepSeek 最严格（剥离 ANSI/bidi），Grok 将控制字符替换为 `U+FFFD`；Moros 当前将 C0/DEL 替换为空格再 trim，足以避免 TUI 控制序列破坏，且本模块是纯显示派生、后续 UI 文本节点不执行转义；若引入 bidi 清洗会改变已有标题字节，属于全链路行为变更，本次不单独扩大范围，保留兼容并在边界记录。**独立判断：保留 Moros 现有优先级与 60 码位规则，不回退为 LLM 依赖，也不对齐 ZCode 的 UTF-16 截断（会劈开 emoji）或 opencode 的时间戳占位。**
+6. **功能设计是否合理**：合理。标题是事件流投影的派生值，不落盘，避免与事件源双重真相；显式标题原样保留（不做 60 码位截断）让 `Fork of …`/`Code review` 等语义命名不被裁切；首条用户文本只取第一行并用码位计数，适配中文/emoji；`isUnnamedSessionTitle` 用同一清洗规则判断哨兵，供后续自动命名判断。未发现需要调整的产品设计。
+
+**实现设计**
+
+- 新增 `core/src/session/session_title.rs`：
+  - `pub const DEFAULT_SESSION_TITLE: &str = "New session";`
+  - `pub const UNTITLED_SESSION_TITLE: &str = "Untitled session";`（TS 为私有常量，Rust 公开供后续 TUI/manager 共用文案，避免字面量漂移）
+  - `pub const SESSION_TITLE_LIMIT: usize = 60;`
+  - `pub fn sanitize_session_title(text: &str) -> Cow<'_, str>`：`\u{0000}..=\u{001f}` 与 `\u{007f}` 逐字符替换为空格，再按 JS `trim` 规则（`char::is_whitespace() || '\u{feff}'`）裁两端；干净输入返回 `Cow::Borrowed`，含控制字符返回 `Cow::Owned`。
+  - `pub fn first_line(text: &str, limit: usize) -> Cow<'_, str>`：取 `\n` 前第一行；`char_indices().nth(limit)` 判断是否超出码位数，未超出借用原行，超出则取前 `limit` 个 Unicode 标量并追加单字符 `…`（U+2026）。
+  - `pub fn first_user_text_from_lines<S: AsRef<str>>(lines: &[S]) -> Option<String>`：空行与解析失败跳过；只接受顶层对象中 `type == "user.input"` 且 `payload.text` 为字符串的行，返回首个匹配文本（空字符串也算命中）。
+  - `pub fn resolve_session_title(created_title: &str, first_user_text: Option<&str>) -> String`：清洗 `created_title` 非空且不等于默认哨兵 → 返回显式标题（不截断）；否则有首条用户文本则取首行 60 码位并清洗，非空即返回；否则 `UNTITLED_SESSION_TITLE`。
+  - `pub fn is_unnamed_session_title(created_title: &str) -> bool`：清洗后为空或等于默认哨兵。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod session_title` 并重导出 3 个常量与 5 个函数。
+- 不新增依赖、不改 `Cargo.toml`/`Cargo.lock`；无 unsafe（沿用 `#![forbid(unsafe_code)]`）。
+- 单元测试覆盖：清洗（C0/DEL 替换空格、U+0085 保留、JS BOM/NBSP/全角空格 trim、内部空白保留、干净借用/脏输入 Owned）、首行（中文/emoji 码位截断、零上限、空行/换行、CRLF）、JSONL 容错（空行、坏行、截断行、非对象、数组、非 user.input、payload 非对象、text 非字符串、字段顺序与 `\uXXXX` 转义、空字符串命中）、解析优先级（显式、默认哨兵/空白、首行空行不落入第二行、空 `Some("")`、Unicode 截断、显式长标题不截断、哨兵大小写敏感）、未命名判断。集成测试覆盖公开导出 API、TS 典型示例、典型 JSONL 头部窗口（含截断行与重复 user.input 只取首条）、首条 user.input 空文本仍返回 `Some("")` 并由 resolve 落到兜底、unicode 截断边界与 80 码位显式标题不截断、Cow 借用/拥有语义。
+
+**实现产出**
+
+- 新增 `core/src/session/session_title.rs`（302 行：136 行实现 + 166 行模块单测，含 9 个单测）。
+- 新增 `core/tests/session_title.rs`（108 行，5 个集成测试）。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod session_title`，重导出 3 个常量与 5 个函数。
+- 公开能力：
+  - `DEFAULT_SESSION_TITLE = "New session"`、`UNTITLED_SESSION_TITLE = "Untitled session"`、`SESSION_TITLE_LIMIT = 60`。
+  - `sanitize_session_title(&str) -> Cow<'_, str>`：C0（U+0000..U+001F）与 DEL（U+007F）替换为空格，再按 ECMAScript `trim` 集合裁首尾（含 U+FEFF、U+00A0、U+3000，**不含** U+0085）；干净输入 `Cow::Borrowed` 零分配。
+  - `first_line(&str, limit: usize) -> Cow<'_, str>`：取第一个 `\n` 之前内容（`\r` 若存在会保留在首行，与原 TS 一致，由后续清洗处理）；`char_indices().nth(limit)` 单遍判断超长，超出取前 `limit` 个 Unicode 标量并追加 `…`（U+2026），未超出借用原切片。
+  - `first_user_text_from_lines<S: AsRef<str>>(&[S]) -> Option<String>`：跳过空行、非 `{` 开头行、JSON 解析失败行；只接受 `type == "user.input"` 且 `payload` 为对象、`payload.text` 为字符串的记录，返回首个匹配文本（空字符串也返回 `Some("")`）；使用最小 `TitleRecord`/`TitlePayload` 反序列化结构，serde 跳过其余未知字段，不构造 `serde_json::Value` 树；JSON 转义字符串会正确解码。
+  - `resolve_session_title(&str, Option<&str>) -> String`：清洗 `created_title` 后非空且不等于 `DEFAULT_SESSION_TITLE`（大小写敏感）→ 返回显式标题（不截断）；否则 `Some(text)` 取首行 60 码位并清洗，非空返回；否则返回 `UNTITLED_SESSION_TITLE`。
+  - `is_unnamed_session_title(&str) -> bool`：清洗后为空或等于 `DEFAULT_SESSION_TITLE`。
+- 无新增依赖、无 `Cargo.toml`/`Cargo.lock` 改动、无 unsafe；`core` 继续满足 `#![forbid(unsafe_code)]`。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过（零警告）。
+- `cargo test -p moros-core --lib session_title::tests --quiet`：9 passed, 0 failed。
+- `cargo test -p moros-core --test session_title --quiet`：5 passed, 0 failed。
+- `cargo test --workspace --quiet --no-fail-fast`：**1044 passed, 0 failed**（87 个测试结果组；上一阶段 1030，新增 14 个测试：模块单测 9 + 集成测试 5；退出码 0）。
+
+**已知边界**
+
+- 仅迁移纯函数层；`SessionManager` 的列表投影（`state.title ?? resolveSessionTitle(...)`）、`rename` 事件追加与 `firstLine(...).replace(/\s+/g, " ")`、自动命名判定/CAS、LLM 标题生成仍留在 `session_manager`/harness 后续阶段。
+- `first_user_text_from_lines` 使用 serde 最小结构反序列化，与 `JSON.parse` 在极端输入上有差别：同一对象重复键（`type`/`text` 重复）会解析失败跳过整行，而 JS 取最后值；嵌套深度超过 serde_json 默认 128 层的未知字段行也会被跳过；正常事件流头部窗口不受影响。顶层数组通过 `{` 前缀预检排除，避免 serde 结构体按序列误解析。
+- 安全清洗只覆盖原 TS 的 C0/DEL；C1 控制、bidi/不可见格式字符与 ANSI 序列未剥离（Grok/DeepSeek 有更严格处理）。本模块只产出展示字符串，UI 必须按纯文本渲染而非终端转义解释；若要全链路加严需同时改事件/rename/TUI 渲染语义，本次保持原协议兼容。
+- Rust `String` 仅支持合法 UTF-8，无法表示 JS 中孤立 UTF-16 代理项；从 JSONL 正常 UTF-8 文本读取不受影响。
+- `UNTITLED_SESSION_TITLE` 在 TS 为私有常量，Rust 公开导出以便后续 TUI/manager 共用同一兜底文案；`resolve_session_title` 对显式 `created_title` 不做 60 码位截断（与原 TS 一致），显式长标题会原样返回。
+
+### 2026-12-20 第八十五条：远程图片 URL 抓取 `session/image_url`（原 `packages/core/src/session/image-url.ts`）
+
+**范围**
+
+- 迁移 `image-url.ts`：`prepareImageUrl` / `prepareImageUrlWithOptions` 等价能力，输入用户提供的图片 URL，经过 URL 长度（4096 UTF-16 单元）、协议（仅 http/https）、凭据、主机、DNS 全地址公网校验、重定向（默认最多 3 跳，逐跳重新校验）、响应状态码、HTML 预检、Content-Length 预检、8 MiB 流式上限、10s 总超时/取消后，交给既有 `prepare_image_buffer` 生成 `SessionImageInput` 并把 `source_url` 设为最终规范化 URL。
+- 不包含：附件持久化（`attachment_store` 已有）、`SessionManager` 把附件挂到消息的编排、CLI/TUI 的粘贴/拖拽入口、代理配置（本模块直连，不读取代理环境变量）与磁盘缓存。
+
+**六家调研**
+
+- **Codex**（`codex-rs/app-server/src/image_url.rs`）：`is_remote_image_url` 明确检测 http/https 并返回固定错误 `remote image URLs are not supported; use an inline data URL instead`；图片输入走本地文件/`data:` URL，app-server 不替用户抓取远程 URL，因此没有 SSRF 面。
+- **Grok Build**：参考仓库里图片链路集中在本地/剪贴板图片与图片生命周期规范化（`xai-grok-lifecycle/src/image.rs`、`xai-grok-pager/src/views/prompt_widget/image_state.rs`、`xai-chat-state/src/image_budget.rs`）；没有面向用户输入 URL 的 HTTP 图片下载器，历史 JSONL 中 http(s) 图片 URL 按原样保留。
+- **pi agent**：coding-agent 只处理本地图片路径与 base64/data URL 输入；`packages/ai` 里 `image_url` 是发给模型提供方的消息部件（或 OpenRouter 生成结果的引用），不在本地下载远程附件。
+- **DeepSeek Harness**（`packages/attachment/attachment-local/src/{image,request-image}.ts`）：附件落本地内容寻址存储，模型请求前只做本地缓存与按尺寸/字节预算重编码（sharp），源码中无“抓取远程附件 URL”的入口，README 还明确把远端存储留作未来工作。
+- **ZCode**：UI 的 Markdown 图片下载（`packages/ui/src/lib/imagePreviewDownload.ts`）和 `wslProxy.ts` 的私网/链路本地判断是不同链路；没有统一的核心图片 URL 抓取器。`wslProxy` 仅特判 `127.`、`169.254.`、`10/8`、`172.16/12`、`192.168/16` 与 IPv6 `fc/fd/fe80::/10`，能力弱于 Moros 现有规则。
+- **opencode**（额外重点参考 `packages/plugin-browser/src/egress-policy.ts`、`packages/core/src/generate.ts`、`core/src/tool/plugin/webfetch.ts`）：远程媒体下载复用 webfetch 的出口策略/权限；egress policy 一次解析目标主机，**校验每一条解析结果**，拒绝保留地址与“公私混合”应答，并把已验证的 IP 列表交给 socket 的 `lookup` 固定连接（`resolveAndConnect`），避免校验 DNS 与真实连接 DNS 不一致；图片生成结果 URL 下载后还会从字节嗅探类型。
+- **Claude Code**：无本地开源实现；公开资料未提供远程图片 URL 抓取或 SSRF 规则（输入以本地路径/粘贴图片为主），无等价确定性实现可对齐。
+
+**六问**
+
+1. **是否做复杂化**：没有。保留原 TS 全部安全边界，但不引入后台抓取队列、磁盘缓存、代理配置、HTML 渲染或并发调度；只做一次有界拉取。流式读取复用 `reqwest::Response::chunk()`（现有 features 已支持，无需加 `stream` feature），图片校验/尺寸/Base64 复用 `image_file::prepare_image_buffer`，字节常量/格式化复用 `llm::image_limits`，不复制图片解析逻辑。未复用 `web_fetch::is_private_address` 是有意的：两者 IPv4 规则不同（TS image-url 封禁整个 `192.0/16`，web_fetch 只封 `192.0.0/24` 与 `192.0.2/24`），错误串和查找器类型也不同；强行合并会改动已验收的 web_fetch 行为。
+2. **是否有更好实现方案**：有两点 Rust 侧改进。第一，**消除 DNS rebinding**：原 TS 先 `lookupAll` 校验，再由 Node fetch 自己解析连接（两次解析之间可被重绑定）；Rust 在每次请求跳把已校验的全部 `IpAddr` 通过 `ClientBuilder::resolve_to_addrs(host, addrs)` 固定给 reqwest（域名用 `SocketAddr::new(ip, 0)`，URL 显式端口会覆盖），只连已校验 IP，思路对齐 opencode egress policy 的“验证全部 + 固定连接”。第二，**IPv6 规则补全**：TS 仅按字符串匹配 `::`/`::1`/`fc`/`fd`/`fe80` 前缀，展开写法的回环地址、IPv4-compatible（`::127.0.0.1`）等能绕过；Rust 解析为 `IpAddr` 后按位段判断，IPv4-mapped 和 compatible 都回落到 IPv4 规则，覆盖更完整。
+3. **能否用最小代码实现**：可以。新增 `image_url.rs` 603 行（520 行实现含错误枚举/Display 与文档注释 + 83 行模块单测 2 个），集成测试 541 行（9 个，含本地 `tokio::net::TcpListener` 测试服务器与 PNG 头夹具）；不新增依赖（`reqwest`、`url`、`tokio`、`tokio-util`、`std::net` 均已有）；公开 1 个错误枚举、1 个选项结构、1 个 lookup 类型别名、2 个入口函数与 1 个地址判定函数；无全局状态、无 unsafe；测试专用 `resolve_overrides` 沿用 `web_fetch` 的 `#[doc(hidden)]` 约定，仅作为把域名映射到本地端口测试服务器的 seam。
+4. **性能是否最好**：显式图片 URL 附件不是高频路径，最优策略是“早拒绝 + 有界内存 + 单次读取”。本实现按顺序短路：长度/协议/凭据/主机（零网络）→ DNS 校验（一次解析）→ HTML/超限 Content-Length（不读正文）→ 流式累计到 8 MiB 立即中止；正文 `Vec::with_capacity(min(content_length, max_bytes))` 一次预分配，命中上限不继续读；连接只连已校验 IP，不再做第二次系统 DNS；每跳最多 ≤4 次请求，每次抓取只建一个按 host 固定的 `reqwest::Client`（不引入跨主机缓存/锁竞争）。`prepare_image_buffer` 仍是唯一额外全量拷贝/编码步骤。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）**：六家分成三档：Codex 直接拒绝远程图片 URL（只收 data URL）、Grok/pi/DeepSeek 只做本地或内联附件（无远程抓取）、opencode 将远程媒体下载纳入统一 webfetch 出口策略并固定已验证 IP，ZCode/Claude Code 无等价公共实现。Moros 产品本身支持远程图片 URL 输入，直接砍成 Codex 的“仅 data URL”会破坏既有产品能力；因此保留功能，但对齐 opencode 的“校验全部解析地址 + 固定已校验 IP”安全方向，并保留 TS 的默认值（8 MiB、3 跳、10s）。独立判断：这是比原 TS 更安全且仍兼容调用语义的实现，不跟随 Codex 的拒绝策略，也不采用 ZCode 的弱私网特判。
+6. **功能设计是否合理**：合理。URL 在输入侧被转换成统一的 `SessionImageInput`（含 `source_url`）后，下游模型请求/附件存储无需感知来源；所有限制在信任边界内一次生效；错误只暴露 host/port（绝不回显带 query/token 的完整 URL，也不把 `reqwest::Error` 的 URL 文本拼进 Display），避免日志泄密；`cancel: Option<CancellationToken>` 对应原 `AbortSignal`，`timeout_ms` 覆盖整个流程（DNS、每跳请求、正文读取），不会因为多跳或慢流突破总时限。
+
+**实现设计**
+
+- 新增 `core/src/session/image_url.rs`：
+  - 常量：`MAX_IMAGE_URL_LENGTH = 4096`、`DEFAULT_MAX_REDIRECTS = 3`、`DEFAULT_TIMEOUT_MS = 10_000`；默认最大字节复用 `llm::image_limits::MAX_IMAGE_BYTES`（8 MiB）。
+  - `pub type ImageUrlLookup = Arc<dyn Fn(String) -> Pin<Box<dyn Future<Output = Result<Vec<IpAddr>, String>> + Send>> + Send + Sync>`；默认解析用 `tokio::net::lookup_host((host, 80))`，测试可注入。
+  - `pub struct ImageUrlOptions { lookup, max_bytes, max_redirects, timeout_ms, cancel, #[doc(hidden)] resolve_overrides }`（`Clone + Default`，手写 `Debug` 不展开闭包）。
+  - `#[derive(Debug)] pub enum ImageUrlError` 及其 `Display`/`Error`（`Fetch`/`Image` 保留 source）：覆盖 TooLong、InvalidUrl、UnsupportedProtocol、Credentials、NoHost、CouldNotResolve、BlockedAddress、TimedOut、Cancelled、RedirectWithoutLocation、TooManyRedirects、HttpStatus、NotImage、DeclaredTooLarge、EmptyBody、StreamTooLarge、Fetch、Client、Image；错误文案与 TS 逐条对齐（除新增的 Cancelled 与不泄露 URL 的 Fetch 文案）。
+  - `pub async fn prepare_image_url(value: &str) -> Result<SessionImageInput, ImageUrlError>`（默认选项）；`pub async fn prepare_image_url_with_options(value: &str, options: ImageUrlOptions) -> Result<SessionImageInput, ImageUrlError>`（外层 `tokio::select!` 取消/总超时，内层 `prepare_inner` 用 `Arc<Mutex<String>>` 记录当前 host 供超时报错）。
+  - URL 校验顺序镜像 TS：UTF-16 长度 → `url::Url::parse` → scheme http/https → username/password 非空拒绝 → host 非空。重定向用 `Url::join(location)` 解析，再走同一校验+解析函数。
+  - 地址判定 `pub fn is_blocked_address(address: &str) -> bool`：非 IP 字符串 fail-closed；IPv4 按 TS octet 规则（`0/8`、`10/8`、`100.64/10`、`127/8`、`169.254/16`、`172.16/12`、`192.0/16`、`192.168/16`、`198.18/15`、`198.51.100/24`、`203.0.113/24`、`>=224`）；IPv6 先处理 IPv4-mapped（`to_ipv4_mapped`）与前 6 段全 0 的 IPv4-compatible，再拒回环/未指定/多播/`fc00::/7`/`fe80::/10`/`2001:db8::/32`。
+  - 请求客户端每跳构建：`redirect(Policy::none()).no_proxy()`；域名主机先 `resolve_to_addrs(host, validated_addrs(port=0))` 固定已校验 IP，再覆盖测试用 `resolve_overrides`；IP 字面量直接连接。初始/重定向请求统一带 `Accept: image/*`（可选不改变语义）。
+  - 响应处理顺序：3xx（301/302/303/307/308）检查 Location 与跳数后丢弃 body 并解析下一跳；非 2xx 报 HttpStatus；Content-Type 小写后 `starts_with("text/") || contains("html")` 立即拒绝并以 `;` 前内容报 NotImage；204/205 报 EmptyBody；解析 Content-Length，超过 max_bytes 报 DeclaredTooLarge；`response.chunk()` 流式累计，超过 max_bytes 报 StreamTooLarge，最后 `prepare_image_buffer(&body)` 并把 `source_url` 设为 `target.to_string()`。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod image_url`，重导出 `ImageUrlError`、`ImageUrlLookup`、`ImageUrlOptions`、`is_blocked_address`、`prepare_image_url`、`prepare_image_url_with_options`。
+- 单元/集成测试：地址判定全表（TS 全部 blocked/public 向量 + 展开 IPv6 / compatible / ULA / link-local / doc / invalid 字符串）；URL 长度/协议/凭据/主机；本地 TCP 服务器覆盖成功下载与相对重定向、私网重定向阻断、重定向缺失 Location、超过 max_redirects 报错且最终请求次数为 max+1、`text/html` 内容类型拒绝、404 状态、204 空 body、200 空 body 传给图片解析报 Unsupported、Content-Length 预检（含默认 8 MiB 上限与自定义 10 B）、无 Content-Length 流式超限、边界恰为 max_bytes 成功、超时与取消、注入 lookup 失败/空结果/公私混合结果全部拒绝、DNS 注入只调用一次/重定向逐跳调用。
+
+**实现产出**
+
+- 新增 `core/src/session/image_url.rs`（603 行：520 行实现 + 83 行模块单测，含 2 个单测）。
+- 新增 `core/tests/image_url.rs`（541 行，9 个集成测试，覆盖本地 TCP HTTP 服务器场景）。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod image_url`，重导出 `ImageUrlError`、`ImageUrlLookup`、`ImageUrlOptions`、`is_blocked_address`、`prepare_image_url`、`prepare_image_url_with_options`。
+- 无新增依赖、未改 `Cargo.toml`/`Cargo.lock`、无 unsafe。
+- 公开能力与实际行为：
+  - `prepare_image_url(&str)`：默认选项入口（8 MiB、最多 3 跳重定向、10 秒总超时、不取消）。
+  - `prepare_image_url_with_options(&str, ImageUrlOptions)`：外层 `tokio::select!` 施加取消与总超时（偏置顺序：取消 → 超时 → 工作 future）；内层用 `Arc<Mutex<String>>` 记录规范化 `host[:port]`，DNS/连接/读 body 任一阶段超时都能报出当前主机。
+  - 选项：`lookup`（`ImageUrlLookup`）、`max_bytes`、`max_redirects`、`timeout_ms`、`cancel: Option<CancellationToken>`、`#[doc(hidden)] resolve_overrides`（测试域名映射）；`Clone + Default`，手写 `Debug` 不展开闭包。
+  - URL 校验顺序：UTF-16 单元长度 > 4096 → `TooLong`；解析失败 → `InvalidUrl`；非 http/https → `UnsupportedProtocol(scheme)`；用户名/非空密码 → `Credentials`；无主机 → `NoHost`。
+  - DNS/地址校验：IP 字面量跳过解析直接检查；域名走注入 lookup 或 `tokio::net::lookup_host((host, 80))`，错误或空结果 → `CouldNotResolve`；全部地址逐个检查，任一被阻断 → `BlockedAddress`（公私混合应答也会整域名拒绝）。`is_blocked_address` 对非 IP 字符串 fail-closed；IPv4 精确对齐 TS 规则（含整个 `192.0/16` 与 `100.64/10`）；IPv6 解析后按位判断，支持 IPv4-mapped 与 IPv4-compatible 回落 IPv4 判定，封禁回环/未指定/多播/`fc00::/7`/`fe80::/10`/`2001:db8::/32`，并能拦住展开写法的 `0:0:0:0:0:0:0:1` 与 `::127.0.0.1`。
+  - 请求客户端：每跳新建 `reqwest::Client`，`redirect(Policy::none()).no_proxy()`；域名主机先 `resolve_to_addrs(host, 已校验IP 列表)` 固定连接目标，再应用测试用 `resolve_overrides`；IP 字面量直接连接。请求带 `Accept: image/*`。
+  - 响应处理：仅 301/302/303/307/308 视为重定向；缺 `Location` → `RedirectWithoutLocation`；`hop == max_redirects` 时不再跟随并报 `TooManyRedirects`（共发 `max_redirects + 1` 次请求）；`Url::join` 解析相对/绝对 Location 后重新执行完整 URL 校验 + DNS 校验 + 阻断检查。非 2xx → `HttpStatus`；`Content-Type` 小写后以 `text/` 开头或包含 `html` → 拒绝且只报告 `;` 前媒体类型，不读正文；204/205 → `EmptyBody`；`Content-Length` 可解析为十进制 u64 且 > max_bytes → `DeclaredTooLarge`；否则 `chunk()` 流式累计，超出剩余额度 → `StreamTooLarge`（在单次 chunk 内立即返回，不缓存超额部分）；最后交给 `prepare_image_buffer`（尺寸/格式/8 MiB 校验与 Base64 编码沿用 `image_file`），并把 `source_url` 设为重定向后的最终规范化 URL。
+  - `ImageUrlError` 实现 `Display`/`Error`：`Fetch` 与 `Image` 保留 source；所有错误文案只含 host（不拼完整 URL，不暴露 query/token/凭据；`Fetch` 的 Display 固定为 `Failed to fetch the image from {host}`，原始 reqwest 错误只作为 source 保留）。
+- 测试覆盖：
+  - 模块单测 2 个：29 个阻断地址向量 + 6 个公网地址向量（含 TS 全表、展开 IPv6、mapped/compatible、非 IP fail-closed）；URL 长度/非法/协议/凭据校验与域名、IPv6 host 格式化（`[::1]:8080` → DNS host `::1`）。
+  - 集成测试 9 个：长度/非法/协议/凭据/私网字面量（含 IPv6 回环）零网络拒绝；相对重定向 + `application/octet-stream` 可嗅探成功且 `source_url` 为最终 URL；重定向到私网/`file:` 被逐跳拦截且不再发请求；循环重定向在 `max_redirects=2` 时恰好请求 3 次后报错；HTML 预检、404、302 缺 Location、204 空 body、200 空 body 交给图片解析报 `UnsupportedOrCorrupt`；Content-Length 预检/默认 8 MiB（9 MB 拒绝）/无 Content-Length 流式超限/恰好等于上限成功；挂起请求 40ms 超时（报当前 host，耗时 <1s）与取消令牌取消；lookup 出错/空结果/公私混合全部拒绝；lookup 每次跳调用一次（重定向 2 跳计数为 2），慢 lookup 受总超时约束并报当前 host。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过（零警告；修复 `next.to_string()` → `next.as_str()`、测试 `&vec![..]` → 数组切片）。
+- `cargo test -p moros-core --lib image_url::tests --quiet`：2 passed, 0 failed。
+- `cargo test -p moros-core --test image_url --quiet`：9 passed, 0 failed。
+- `cargo test --workspace --quiet --no-fail-fast`：**1055 passed, 0 failed**（88 个测试结果组；上一阶段 1044，新增 11 个测试：模块单测 2 + 集成测试 9；退出码 0）。
+
+**已知边界**
+
+- 直连下载：`.no_proxy()` 显式禁用系统/环境代理，保证固定 IP 连接不被代理改写；因此不读取 `HTTP(S)_PROXY`，也不支持代理认证。原 TS 也未提供代理配置；如未来需要代理须重新设计固定 IP 下的代理出口策略。
+- 每跳新建 `reqwest::Client`，不跨跳/跨调用复用连接池；单次抓取最多 4 跳，避免把 host→IP 固定表与连接池生命周期耦合；没有磁盘/内存图片缓存。
+- `Fetch` 错误类型保留 `reqwest::Error` 作为 `source()`，但 Display 不包含原始 reqwest 错误文本（避免带 query token 的完整 URL 进入日志）；依赖 `ImageUrlError` 的 `Clone`/`PartialEq` 的调用方需改用模式匹配（`reqwest::Error` 本身不实现这些 trait）。
+- `Content-Length` 只解析去首尾空白后的十进制 `u64`；非法数字或超过 u64 的头会被忽略并交给流式上限兜底（JS `Number` 会接受 `1e7` 等写法）；符合 HTTP 规范的数字头行为一致。
+- 空 body 语义对齐 Fetch：204/205 报 `EmptyBody`；200 且 `Content-Length: 0` 或空流会进入 `prepare_image_buffer` 报 `UnsupportedOrCorrupt`（TS 的 `Response.body` 流非 null）。非 2xx（含 304）按 `HttpStatus` 报错。
+- 默认 DNS 使用 `tokio::net::lookup_host((host, 80))` 仅取 IP（端口 80 不参与连接，连接端口由 URL / 固定 IP 的 0 端口约定决定）；无 DNS TTL/跨请求缓存，每跳重新解析并校验；系统 resolver 返回的全部地址都校验，不按地址族分流。若 resolver 返回空列表视为 `CouldNotResolve`。IPv6 公网判定不额外处理 NAT64 `64:ff9b::/96` / 6to4 `2002::/16` 的私网嵌入，仅处理 mapped/compatible 与保留前缀。
+- `resolve_overrides` 为 `#[doc(hidden)]` 测试 seam（在固定 IP 之后覆盖目标，供本地测试服务器使用），生产调用方不应填写；填写后会绕过真实公网网络目标（URL 与 DNS 校验仍生效）。
+- 远程图片仍需符合 `prepare_image_buffer` 的 PNG/JPEG/WebP/GIF、边长 ≤ 2000、体积 ≤ 8 MiB 约束；解压炸弹/超大像素由既有 `image_file` 规则处理，本模块只做传输侧守卫与流式字节上限。`timeout_ms` 为 u64 毫秒，`0` 立即超时；取消仅通过 `CancellationToken` 触发（返回 `Cancelled`），无 `AbortSignal` 类似的自定义 reason。
+
+### 2026-12-20 第八十六条：会话导出渲染 `session/session_export`（原 `packages/core/src/session/session-export.ts`）
+
+**范围**
+
+- 迁移 `session-export.ts` 的纯渲染能力：按目标格式把会话元数据与按 `seq` 升序的完整事件记录渲染为 UTF-8 文本——`json`（带显式 schema/version 的可回放快照）、`markdown`（人读记录）、`html`（内联样式、自包含、无外部资源）；覆盖全部 31 种事件的标题与正文生成、单条文本 8000 UTF-16 单元裁剪、HTML 转义与导出时间头部。
+- 同时迁移该文件的公开类型：`SessionExportFormat`、`SessionExportResult`（本轮只定义数据契约，落盘编排后续再接）；以及 `SessionMeta` 中导出实际用到的五个字段（`id`、`title`、`projectRoot`、`mode`、`createdAt`），定义为最小 `SessionExportMeta`，避免在 `SessionManager` 尚未迁移时提前引入会话管理依赖。
+- 不包含：`core.ts::exportSession` 的目标路径解析（默认 `moros-<sid>.md`、扩展名判格式、`allowOutsideSandbox` 绝对路径、`resolveSandboxPath` 沙箱校验）、`existsSync`/`atomicWriteFile` 原子落盘与 `bytes`/`created` 返回值计算、事件流读取、`SessionManager` 会话列表/恢复/导出 IPC；这些在后续 `session_manager`/Core 编排阶段接线。原 TS 的 `renderSessionExport` 每次调用内部取 `new Date().toISOString()`，Rust 提供显式 `exported_at` 的 `render_session_export_at` 以便快照逐字比对，另有自动取当前 UTC 时间的 `render_session_export`。
+
+**六家调研**
+
+- **Grok Build**（`crates/codegen/xai-grok-shell/src/session/export.rs`、`crates/codegen/xai-grok-pager/src/slash/commands/export.rs`）：导出目标是远程会话分享后端的 JSON 载荷，`ExportedSession { session_id, messages, metadata }` 由 `updates.jsonl` 的 ACP/XAI 会话通知逐条序列化为 JSON 字符串，并用 `Option + skip_serializing_if` 兼容旧事件元数据；`ExportCommand` 只解析 `/export [filename]` 并派发 `Action::ExportConversation`（无参数复制到剪贴板，有路径写 UTF-8 Markdown 文件）。它没有本地的 JSON/Markdown/HTML 三格式统一纯渲染函数，结构化导出以服务端分享/回传为目标。
+- **pi agent**（`packages/coding-agent/src/core/session-export.ts`）：`serializeSessionBranch` 把当前会话分支导出为可重新导入的 JSONL——一次性生成 `timestamp` 写进头行 `SessionHeader`，分支每条记录补 `parentId` 链，可选追加 export-only entries；`exportSessionToJsonl` 负责默认文件名、`mkdirSync` 与写盘。只支持 JSONL，不生成人读 Markdown/HTML；核心思路是「时间戳注入一次、序列化与落盘分离、输出自描述可 import」。
+- **Codex**（`codex-rs/tui/src/app/transcript_export.rs`）：只导出 Markdown 对话记录，固定头 `# Codex conversation`，按 `User`/`Assistant`/`Plan`/`Reasoning`/`Activity` 分节；导出前过滤 UI 提示/会话信息，清洗用户文本并保留原始 Markdown；加载历史与渲染分离（分页/legacy 回退、不完整导出告警），写盘用临时文件 `persist_noclobber` + 文件身份校验处理覆盖冲突。没有 JSON/HTML 导出。
+- **DeepSeek Harness**（`packages/session-query/session-log-export/src/{index,archive,markdown}.ts` 与 2026-08-10/08-11 设计记录）：两条产物——宿主端流式 ZIP 的原始会话日志（每会话 canonical JSONL，含子代理树，边界流式压缩、不整包缓冲）和纯后端 Markdown 转换器 `formatSessionMarkdown(events, sourcePath)`：按 turn 聚合，用户消息引用块，最后一条助手回复不折叠，中间助手/工具调用放进 `<details>`，工具参数与结果用围栏代码块，省略 reasoning/system/developer/请求记录，输出恰好一个换行；不写 Host 文件。
+- **opencode**（`packages/core/src/session/transfer.ts`、`packages/server/src/handlers/session.ts`、`packages/cli/src/commands/handlers/session/export.ts`）：导出是结构化 JSON 数据包 `{ info, messages }`，仅包含已 settled 的消息，可选 `sanitize`，通过 `session.export` API 返回并由 CLI `JSON.stringify(data, null, 2)` 输出到 stdout；设计目标是与 `import` 对称的会话迁移，不是事件流派生，也没有 Markdown/HTML。
+- **ZCode**：参考仓库未找到会话对话导出核心模块；现有导出集中在反馈日志（`packages/desktop/src/main/exportLogs.ts` 等）和浏览器轨迹文档，没有等价的会话 JSON/Markdown/HTML 渲染器可对比。
+- **Claude Code**：无本地开源实现；公开命令资料显示内置 `/export [filename]` 把当前对话导出为纯文本文件或复制到剪贴板（无文件名时打开对话框，有文件名时直接写盘），不提供内置的 JSON/HTML 结构化导出或显式 schema 版本；原始会话记录另存本地 JSONL。
+- **对齐判断**：六家因用途不同而分化——Grok/opencode/pi 偏「分享或可迁移的结构化数据」，Codex/DeepSeek/Claude 偏「人读 transcript」。Moros 同时提供三者是有价值的产品设计：JSON 是带 `schema`/`version` 的完整事件流可回放快照（比 opencode 的 settled messages 更完整，比 pi 的单分支 JSONL 更适合归档检查）；Markdown/HTML 是面向人和离线浏览的自包含导出。**不把 Moros 降成单一格式，也不对齐 Claude 的纯文本或 opencode 的迁移数据包**；可借鉴的是 DeepSeek/Codex 的「渲染器纯函数、与读取/落盘分离」和 pi 的「导出时间戳只取一次」，本轮用 `render_session_export_at` 把时间作为显式参数，落盘流程留到后续编排。
+
+**六问**
+
+1. **是否做复杂化**：没有。原模块就是 313 行纯字符串渲染，无 I/O、无异步、无锁、无 schema 校验；Rust 版不引入模板引擎、HTML 库、Markdown 渲染器或正则，只用 `serde`/`serde_json` 已有依赖。时间戳拆出 `_at` 入口是为了消除全局时钟对快照测试的干扰，不改变原输出契约；不把 `exportSession` 的沙箱路径/原子写提前塞进本模块。
+2. **是否有更好实现方案**：有三处具体改进——① JSON 快照用带 `#[serde(rename)]` 的具名字段结构体序列化，字段顺序与 TS 对象一致，并直接借用 `&[EventRecord]` 不复制事件、不先构造 `serde_json::Value` 树（`serde_json` 已启用 `preserve_order`，事件内 `args` 的键顺序也保持一致）；② 事件分发用 Rust 穷尽 `match Event`，31 种事件漏写会编译失败，替代 TS 依赖 zod 联合类型保证穷尽；③ HTML 转义一次遍历单次分配，替代 TS 连续 5 次 `replaceAll`；标签返回 `Cow<'_, str>`，静态标签和可直接借用的字段零分配。另外，`eventText` 的 `clip` 明确按 JS UTF-16 单元裁剪以逐字对齐 TS，裁剪落在代理对中间时用 `String::from_utf16_lossy` 生成 `U+FFFD`，与 Node `Buffer.byteLength`/UTF-8 写出时替换孤立代理项的结果一致（Rust `String` 本身不能保存孤立代理项）。
+3. **能否用最小代码实现**：可以。只新增 `core/src/session/session_export.rs` 一个模块（私有辅助函数 + 单元测试）和一个 `core/tests/session_export.rs` 集成测试/黄金快照夹具；不新增依赖、不改 `Cargo.toml`/`Cargo.lock`、无 unsafe。公开 API 限定为 `SessionExportFormat`、`SessionExportResult`、`SessionExportMeta`、`render_session_export`、`render_session_export_at` 五项；31 种事件集中在一个 `match` 体内，不拆 31 个文件/结构体。
+4. **性能是否最好**：本场景最优路径是「纯内存、单遍输出、按需分配」。Markdown/HTML 每个事件只调用一次正文生成和一次标签生成，随后直接写入结果字符串；Markdown header/lines 用 `Vec<String>` 一次 join；HTML 用预分配 `String` 顺序拼接，避免模板重复拷贝；`escape_html` 单遍完成且仅在包含特殊字符时扩容；`clip` 先检查 `text.len() <= 8000` 快速返回（字节数不超过上限必不超 UTF-16 单元），非 ASCII 再扫描 UTF-16 长度，只有真正超长才收集 8000 个 `u16` 前缀；`tool_call_names` 只借用 `&str` 不复制名字；JSON 用 `serde_json::to_string_pretty` 直接写入一个 `String`，并用 `preserve_order` 避免重排。没有值得引入缓存/并发/流式写出的热点：导出输出本身是 O(输出字节数)，读事件与写文件才是大头且属于后续编排。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）**：不一致是产品目标差异而非实现对错，详见上文六家调研：结构化阵营（Grok 远程分享 JSON、pi 可导入 JSONL、opencode 迁移 JSON）和人读阵营（Codex/DeepSeek Markdown、Claude 纯文本）各只覆盖部分需求；Moros 的三格式组合是超集且 JSON 保留完整事件流派生保证可回放。独立判断：**保留 Moros 三格式与逐字输出契约，不对齐任何单一家族的格式或字段**；对齐「纯渲染、时间戳显式注入、不触碰存储/沙箱」的分层方式（与 DeepSeek `formatSessionMarkdown`、Codex `render_markdown_transcript`、pi 时间戳变量一致）。DeepSeek 的 turn 折叠/围栏排版、Codex 的覆盖冲突保护、Grok/DeepSeek 的流式日志归档都属于不同产品交互，若未来引入会改变既有导出字节，不在本次偷偷替换。
+6. **功能设计是否合理**：合理。导出只读事件流、不追加不修改，避免导出动作污染会话；JSON 带 `schema: "moros.session-export"`、`version: 1`、`eventCount`、`lastSeq`、`replayable: true`，让外部工具能判别格式并完整回放；Markdown/HTML 对 `llm.request` 和空正文事件跳过（HTML 仍保留卡片空字符串参与 `join`，与 TS 真值兜底一致），单条正文上限 8000 并明确标注 `… (truncated for export)`，完整内容仍在 JSON/事件流中；HTML 全量转义 `& < > " '`、内联 CSS、无外部资源、支持系统明暗色，可离线安全打开；`exportedAt` 是导出动作时间而非会话活动时间，不参与排序。需要留意的设计边界是 UTF-16 裁剪可能劈开 emoji（原 TS 行为，本轮按逐字一致保留），以及 `SessionExportMeta` 只含导出实际使用字段——后续 `SessionManager` 的完整 `SessionMeta` 负责转换，避免本模块耦合工作区根/归档等不相关字段。
+
+**实现设计**
+
+- 新增 `core/src/session/session_export.rs`：
+  - 公开 `SessionExportFormat { Json, Markdown, Html }`（`Debug, Clone, Copy, PartialEq, Eq`）。
+  - 公开 `SessionExportResult { path: String, format: SessionExportFormat, bytes: usize, created: bool }`（`Debug, Clone, PartialEq, Eq`）。
+  - 公开 `SessionExportMeta { id: String, title: String, project_root: String, mode: Mode, created_at: String }`（`Debug, Clone, PartialEq, Eq`）。
+  - 公开 `render_session_export(meta: &SessionExportMeta, events: &[EventRecord], format: SessionExportFormat) -> String`：用 `super::event_store::format_iso8601(SystemTime::now())` 取一次当前 UTC 时间后转调 `_at`。
+  - 公开 `render_session_export_at(meta, events, format, exported_at: &str) -> String`：按格式分发到私有 `render_json` / `render_markdown` / `render_html`；一次调用只使用同一个 `exported_at`。
+  - JSON：私有 `Serialize` 结构体按 `schema, version, exportedAt, session{id,title,projectRoot,mode,createdAt}, eventCount, lastSeq, replayable, events` 顺序输出，`serde_json::to_string_pretty(...) + "\n"`；`lastSeq` 取末条事件 `seq`，空数组为 0。
+  - Markdown：固定 header 10 行 → 空事件追加 `_No events yet._` → 逐条取 `eventText`，长度为 0 跳过，否则追加 `## {label}`、空行、text、空行；最后 `join("\n").trim_end_matches(is_js_whitespace) + "\n"`（复用 session_title 的 ECMAScript 空白集合，保证 `trimEnd` 与 TS 一致）。
+  - HTML：固定自包含模板（`lang="en"`、viewport、内联 CSS 含 `light dark` 与 `.event.limit\.blocked pre` 转义选择器、header `dl`、footer）；卡片按事件顺序生成，跳过空正文时保留空字符串，最后 `cards.join("\n")`；仅当拼接结果为空串时回退 `<p>No events yet.</p>`（精确复刻 TS `cards || ...` 真值行为：无事件或只有一条空正文事件会回退，多条空正文事件会产生换行串）。
+  - 事件类型/标签/正文：私有 `event_type(&Event)` 返回 31 种规范 type；`event_label(&EventRecord) -> Cow<'_, str>` 覆盖全部标签（含 `tool.result` 错误后缀、`question.asked` 逗号拼接 header、`session.archived` 分支）；`event_text(&EventRecord) -> String` 按 TS 顺序处理：`user.input` 空文本按图片数量兜底、`llm.response` 拼接正文与合法 `toolCalls[].name` 列表、`tool.call`/`approval.requested` 对 `args` 做 pretty JSON 后裁剪、`approval.granted` 判 `session_approved == Some(true)`、`approval.reviewed` 仅在非空 `model` 时追加括号、`question.answered` 合并 `selected + 非空 custom` 且空答案回退 `outcome`、`rollback.done` 空/空串文件列表回退 `No files changed.`、`run.aborted` 缺省 `stopped`、`limit.blocked` 用 nullish 链（保留空字符串）依次取 message/kind/command/兜底文案、`subagent.finished` 不裁剪 preview。
+  - 枚举字符串映射与 serde 契约一致：`Mode`（standard/creator）、`ReviewDecision`（allow/deny/error）、`QuestionOutcome`（answered/declined/timeout/no_ui）、`FileChangeOp`（create/modify/delete）、`RollbackScope`（step/task/checkpoint）、`BreakpointReason`（user/circuit-break/turn-limit）、`AbortReason`（user/session/external）、`Rating`（up/down/none）、`BackgroundTaskStatus`（exited/stopped/timeout）；分隔符保留 TS 原文：`·`（U+00B7）、`→`（U+2192）、compaction 的 `–`（U+2013）、truncate 的 `…`（U+2026）。
+  - `clip`：常量 `MAX_TEXT_CHARS = 8_000`；`text.len() <= 8000` 快速返回；否则按 `encode_utf16().count()` 判断，超长时取前 8000 个 UTF-16 单元经 `from_utf16_lossy` 转回 `String` 并追加 `\n… (truncated for export)`。
+  - `escape_html`：单次遍历 `& < > " '` 映射为 `&amp; &lt; &gt; &quot; &#39;`，其余字符原样。
+- 修改 `core/src/session/session_title.rs`：把私有 `is_js_whitespace` 提升为 `pub(crate)`，供 Markdown `trim_end_matches` 复用，无行为改动。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod session_export`，重导出 `SessionExportFormat`、`SessionExportMeta`、`SessionExportResult`、`render_session_export`、`render_session_export_at`。
+- 测试与黄金快照：新增 `core/tests/fixtures/session_export/{events.json, expected.json, expected.md, expected.html}`（`expected.*` 由原 TS `renderSessionExport` 在固定时间 `2026-12-20T12:00:00.000Z` 下生成，逐字比对），`core/tests/session_export.rs` 验证三格式字节一致、空会话输出、默认时间戳与公开 API；模块单测覆盖 31 种事件分支、HTML 转义、UTF-16 裁剪边界/代理对、question/rollback/limit 兜底与 JSON 字段顺序。
+
+**实现产出**
+
+- 新增 `core/src/session/session_export.rs`（1000 行：677 行实现 + 323 行模块单测，含 8 个单测）。
+  - 公开类型：`SessionExportFormat { Json, Markdown, Html }`、`SessionExportResult { path, format, bytes, created }`、`SessionExportMeta { id, title, project_root, mode, created_at }`。
+  - 公开函数：`render_session_export(meta, events, format)`（取当前 UTC 时间后转调 `_at`）、`render_session_export_at(meta, events, format, exported_at)`（显式时间，快照/调用方可控）。
+  - JSON：`JsonExport`/`JsonSession` 具名 serde 结构体按 TS 字段顺序输出，`serde_json::to_string_pretty` + 尾换行；`events` 直接借用切片；空事件 `eventCount=0`、`lastSeq=0`；`replayable=true`。
+  - Markdown：10 行 header + `_No events yet._` / 逐条非空正文 `## label`，事件间保持空行，末尾按 ECMAScript 空白集合 `trim_end_matches(is_js_whitespace)` 后补一个换行。
+  - HTML：固定自包含模板（内联 CSS、`light dark`、`.event.limit\.blocked pre` 单反斜杠选择器、无外部资源），`<title>` 与 `<h1>` 都转义 id，header 的 Title/Project/Mode/Exported/Events 均转义，空卡片保留字符串参与 `join("\n")`，拼接结果为空串时回退 `<p>No events yet.</p>`（复刻 TS `cards ||` 真值行为）。
+  - 事件覆盖：`event_type`/`event_label`/`event_text` 对 31 种事件穷尽 `match`；`event_label` 返回 `Cow<'_, str>`（静态标签和不变分支零分配，动态标签 Owned）；`event_text` 覆盖全部特殊兜底：`user.input` 图片数量/空消息、`llm.response` 工具名过滤（非对象/无字符串 name/空 name 行为与 TS 逐项一致）、`tool.call`/`approval.requested` 的 pretty JSON、`approval.reviewed` 仅非空 model 追加括号、`question.answered` 合并 selected+非空 custom 与空答案回退 outcome、`rollback.done` 空/空串回退、`limit.blocked` nullish 链保留空字符串、`subagent.finished` 原样保留 preview 等。
+  - 裁剪与转义：`clip_owned`/`clip` 使用 8000 UTF-16 单元上限（`text.len() <= 8000` 快速路径；非 ASCII 再扫描 UTF-16 长度；截断前缀通过 `String::from_utf16_lossy` 生成与 Node UTF-8 写出一致的 `U+FFFD`，后缀 `\n… (truncated for export)`）；`escape_html` 单遍映射 `& < > " '` 到 `&amp; &lt; &gt; &quot; &#39;`。
+  - 枚举到字符串的私有映射与 serde 契约一致：`Mode`/`ReviewDecision`/`QuestionOutcome`/`FileChangeOp`/`RollbackScope`/`BreakpointReason`/`AbortReason`/`Rating`/`BackgroundTaskStatus`；保留原文分隔符 `·`（U+00B7）、`→`（U+2192）、`–`（U+2013）、`…`（U+2026）。
+- 修改 `core/src/session/session_title.rs`：`is_js_whitespace` 从私有提升为 `pub(crate)`，供 Markdown 尾部空白裁剪复用，无行为改动。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod session_export`，重导出 `SessionExportFormat`、`SessionExportMeta`、`SessionExportResult`、`render_session_export`、`render_session_export_at`。
+- 新增 `core/tests/session_export.rs`（102 行，5 个集成测试）：三份黄金快照逐字节比对（JSON/MD/HTML）、空会话三格式契约、默认时间戳单次 UTC ISO-8601 与公开结果/格式类型可用性。
+- 新增 `core/tests/fixtures/session_export/` 黄金夹具（由原 TS `renderSessionExport` 在固定时间 `2026-12-20T12:00:00.000Z` 下生成）：
+  - `events.json`（420 行 / 7884 字节，36 条事件，覆盖 31 种事件及空消息、空答案、空回滚、空 `limit.blocked`、`approval.granted` 无 sessionApproved 等分支）。
+  - `expected.json`（435 行 / 9086 字节）、`expected.md`（166 行 / 1784 字节）、`expected.html`（231 行 / 8105 字节）。
+- 无新增依赖、未改 `Cargo.toml`/`Cargo.lock`（工作区里的 `Cargo.toml`/`Cargo.lock` 改动来自第八十三条 `getrandom`），无 unsafe。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过（零警告）。
+- `cargo test -p moros-core --lib session_export::tests --quiet`：8 passed, 0 failed。
+- `cargo test -p moros-core --test session_export --quiet`：5 passed, 0 failed（三格式黄金输出与 TS 参考逐字节一致）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1068 passed, 0 failed**（89 个测试结果组；上一阶段 1055/88，新增 13 个测试：模块单测 8 + 集成测试 5；退出码 0）。
+
+**已知边界**
+
+- 本轮只迁纯渲染与结果类型；`core.ts::exportSession` 的默认文件名、扩展名判格式（`.json` / `.html` / `.htm` / 其余 Markdown）、`allowOutsideSandbox` 绝对路径、`resolveSandboxPath` 沙箱校验、`existsSync`/`atomicWriteFile`、`bytes`/`created` 计算与事件流读取仍待后续 `session_manager`/Core 编排接线；`SessionExportResult` 当前只是数据契约。
+- `SessionExportMeta` 只包含导出 header 实际使用的五个字段（`id/title/project_root/mode/created_at`），不等同完整 `SessionMeta`（`workspaceRoot`/`roots`/`updatedAt`/`archived`/`forkedFrom` 未纳入）；后续由 `SessionManager` 的完整元数据转换。导出 JSON 的 session 头也只输出这五个字段，与原 TS 契约一致。
+- `render_session_export` 使用 `event_store::format_iso8601(SystemTime::now())` 取一次当前 UTC 毫秒时间；`render_session_export_at` 对 `exported_at` 原样使用（JSON 中作为字符串输出、HTML 中转义），不校验 ISO-8601 格式/时区，调用方应传规范时间戳；与原 TS 相比少了 `Date` 的年份 0–9999 之外行为（`format_iso8601` 现有实现只覆盖常规公历年）。
+- 展示裁剪严格按 JS UTF-16 单元（与 TS 逐字一致），可能在第 8000 个单元劈开 emoji 代理对；Rust `String` 不保存孤立代理项，使用 `from_utf16_lossy` 得到 `U+FFFD`，与 Node 最终 UTF-8 写出结果一致。裁剪只作用于 Markdown/HTML 的展示正文（含 `tool.call`、`approval.requested`、`tool.result`、`subagent.started`），JSON 导出不裁剪，`subagent.finished` 的 preview 原 TS 也未裁剪，本轮保持不变。
+- HTML 空卡片参与 `join("\n")`：无事件或仅有一条空正文事件（如仅 `llm.request`）时回退 `<p>No events yet.</p>`；两条及以上空正文事件会得到仅换行的 `<main>`（原 TS `cards || ...` 真值行为），属于刻意保留的逐字兼容细节。
+- JSON pretty 输出依赖工作区已启用的 `serde_json` `preserve_order` 以保持事件 `args`/`toolCalls` 对象的键顺序；pretty 格式与 JS `JSON.stringify(value, null, 2)` 在标准事件结构体/JSON 值上逐字一致。Rust 字符串只保存合法 UTF-8，无法从输入构造孤立 UTF-16 代理项（正常 JSONL 事件流不受影响）。
+- `is_js_whitespace` 从 `session_title` 私有改为 `pub(crate)` 仅用于复用 ECMAScript `trimEnd` 集合；未改变第八十四条标题清洗行为，也未扩大 crate 对外导出。
+
+---
+
+## 2026-12-20 · 第八十七条：`session/session-meta` 会话元数据派生与列表投影
+
+**状态**：已完成
+
+**范围**
+
+- 迁移 `packages/core/src/session/session-manager.ts` 中的元数据与列表投影部分：
+  - `SessionMeta` / `SessionState` 数据模型与字段校验（id 与 `forkedFrom` 的 `^[A-Za-z0-9_-]+$`、ISO-8601 带偏移时间戳、`mode`、`archived` 默认值、可选 `workspaceRoot`/`roots`/`forkedFrom`）。
+  - `deriveSessionMeta`：从完整事件流派生元数据（找不到 `session.created` 报错；首条 `user.input` 派生标题；顺序折叠 `mode.switched`/`session.renamed`/`session.archived`；`updatedAt` 取末条事件 `ts`）。
+  - `lastEventTimestamp`：从任意字节截取的尾部窗口按 `\n` 从后往前找最后一条带字符串 `ts` 的完整 JSON 对象，坏行/半行跳过。
+  - `#tryReadMeta`：列表用的单目录投影——读取 `stream.jsonl` 头部 16KB 与尾部 8KB、校验首行 `session.created`、叠加 `session.state.json` 标题/归档旁路、尾部无 `ts` 时回退文件 mtime、损坏或缺失时的静默/告警语义。
+  - `#readState`：`session.state.json` 的严格解析（整个对象任一字段不合法即回退空状态，未知字段忽略）。
+- 不包含：`SessionManager` 的 `create`/`open`/`openForMutation`/`rename`/`archive`/`refresh`/`isAutoTitleable`/`resolveId`/`list`（目录遍历与 8 路并发）/`delete`/`directory`/`fork`，`session.state.json` 合并写入与原子替换，`normalizeWorkspaceRoots`（均留到后续 `session-manager` 分步迁移）。
+- **不改目录结构、零新增依赖**。
+
+**六家调研**
+
+- **Grok Build**（`crates/codegen/xai-grok-shell/src/session/persistence.rs`）：每个会话目录以 `summary.json` 作为可变元数据投影（`Summary { info, session_summary, created_at, updated_at, num_messages, parent_session_id, hidden, ... }`），`is_persisted_session_dir` 以 `summary.json` 存在为可恢复条件；标题改名经持久化通道顺序写回 `summary.json`；`most_recent_local_summary_for_cwd_in_view` 逐目录读 `summary.json`，按 `last_active_at.unwrap_or(updated_at)` 再按 id 排序，注释明确承认 12K 会话量级下每次加载全部 summary 开销很大，因此用 `SessionKindIndex` 只在需要时读 summary。可借鉴：用旁路投影避免每次扫描与全量事件改写、损坏/隐藏会话直接跳过、排序加稳定 tie-break；不照搬其全量 summary 读取成本。
+- **pi agent**（`packages/coding-agent/src/core/session-manager.ts`、`docs/session-format.md`）：一个会话一个 JSONL 文件，首行 `{"type":"session","version":3,"id","timestamp","cwd","parentSession"?}`；`buildSessionInfo` 列表时流式扫描整个文件，汇总 header、最新 `session_info` 名称、消息数、首条消息、全部消息文本、用户/助手消息最大活动时间；无活动时间时回退 header 时间或文件 mtime；`MAX_CONCURRENT_SESSION_INFO_LOADS = 10` 并发并支持渐进回调；损坏文件返回 null。可借鉴：首行身份校验、跳过坏文件不拖垮列表、并发读取；其全量扫描为更丰富的预览/搜索服务，Moros 当前列表只需要标题与更新时间，不应退化为全量读。
+- **Codex**（`codex-rs/rollout/src/list.rs`、`metadata.rs`、`rollout/src/list_files.rs`）：`HeadTailSummary` 只读头 10 条记录（`HEAD_RECORD_LIMIT = 10`），缺少首条用户预览时最多再扫 200 条用户事件（`USER_EVENT_SCAN_LIMIT = 200`），不加载完整 rollout；首行 `SessionMeta` 缺失时用文件名时间戳回退；`updated_at` 取文件 mtime，列表按 mtime/created 排序，`MAX_SCAN_FILES = 10000` 加分页/游标；另有 SQLite 状态库缓存元数据。可借鉴：头部有界读取 + 首行身份校验 + 跳过解析失败行 + 固定上限；不引入 SQLite 索引。
+- **DeepSeek Harness**（`packages/session/session-persistence-jsonl/src/format.ts`、`packages/session-query/session-query/src/list-metadata.ts`）：JSONL 首行是不可变 `SessionHeader`（含 id/createdAt/cwd/parentSession 等），格式迁移走版本化 catalog；列表元数据用增量投影 `sessionListMetadata { blank, lastPromptAt }`，随事件流折叠并持久化到 projection state，避免为了列表保留整段历史；`session-query` 通过 corpus/header 组装索引。可借鉴：不可变 identity 与可变列表投影分层、列表投影只存最少字段。
+- **opencode**（`packages/core/src/session/store.ts`、`packages/cli-rs/crates/store/src/sessions.rs`）与 **ZCode**（`apps/zcode-cli/packages/adapters/src/storage/session-store/repositories/sessions.ts`、`session-store/migrations.ts`）：两者都把会话列表投影放进 SQLite 表；opencode/ZCode 的 session 表直接保存 `title`、`time_created`、`time_updated`、`time_archived`、`parent_id`、项目/工作区字段，`listSessions` 以 `time_updated desc, id desc` 排序并过滤软删除/根条件；opencode 注释特别说明挂起/恢复等 bookkeeping 要把 `time_updated` 固定住，只有真实活动才改变排序。可借鉴：排序键 + id 作为确定性 tie-break，非活动变更不应改变顺序；Moros 目前是本地文件布局，不因列表投影引入数据库。
+- **Claude Code**（官方文档：https://code.claude.com/docs/en/sessions 、https://code.claude.com/docs/en/agent-sdk/session-storage 、https://code.claude.com/docs/en/agent-sdk/typescript ）：会话以 JSONL 存于 `~/.claude/projects/<project>/<session-id>.jsonl`；`listSessions` 被描述为「Discover and list past sessions with light metadata」，支持按目录过滤和 limit，`getSessionInfo` 读取单会话元数据而不扫描整个项目目录；`SessionStore` 可选 `listSessions` 返回 `{ sessionId, mtime }`、`listSessionSummaries` 返回 `{ sessionId, mtime, data }`；`renameSession` 通过追加 custom-title 条目实现「多次重命名最近一次生效」。可借鉴：列表走轻量元数据而非完整 transcript、重命名追加事件且最新生效（Moros 同时写 `session.state.json` 缓存投影）。
+- **独立判断与对齐**：六家都把「列表投影」与「完整会话历史」分层：Grok/DeepSeek/Claude 用持久化摘要或投影，opencode/ZCode 用 SQLite 物化视图，Codex 用有界头读 + 索引，只有 pi 为了预览全量扫描。Moros 的「事件流唯一事实源 + `session.state.json` 旁路缓存 + 16KB 头/8KB 尾有界读取 + mtime 兜底」在纯文件方案中 I/O 成本最低且可重建，**保留该设计，不对齐 pi 的全量扫描，也不为列表引入 SQLite**；仅吸收主流的确定性 id tie-break 思路（由后续 `list` 接线时使用）、首行/身份校验与坏目录跳过告警（本轮已覆盖）。Claude Code 仅依据官方文档，未做源码级核对。
+
+**六问**
+
+1. **是否做复杂化**：没有。只迁元数据模型、完整流派生与单目录列表投影三件内聚职责；不引入索引文件、缓存层、SQLite、模板/正则库或新依赖，也不把 `SessionManager` 生命周期操作提前塞进来。为对齐 TS 的 `SessionMetaSchema` 校验，只用约 50 行手写 ISO-8601 offset 校验，避免为一个校验引入 `chrono`/`time`。
+2. **是否有更好实现方案**：有四处具体改进——① Rust 用强类型 `EventRecord`/`Event` 反序列化第一行，替代 Zod union + 手写字段读取；② 尾部 `last_event_timestamp` 直接对字节切片做 `from_utf8_lossy` 后逐行 `serde_json::Value` 检查，只解析到第一个有效 `ts` 即停，不构造完整事件；③ `SessionState` 用单次 `serde_json::Value` 解析并手动校验字段，精确复刻 Zod「任一已知字段非法则整个对象回退 `{}`，未知字段忽略，`title: null`/空串非法」的语义；④ `SessionMeta` 直接 derive `Serialize`（camelCase、可选字段省略 `None`），后续 Tauri/CLI IPC 不再二次映射，导出模块也可由它转换 `SessionExportMeta`。读取用一个只读 `tokio::fs::File` 完成头读、`metadata`、`seek` 尾读，不多次按路径 open/stat。
+3. **能否用最小代码实现**：可以。新增 `core/src/session/session_meta.rs`（实现 + 模块单测）和 `core/tests/session_meta.rs`（集成测试）；仅在 `core/src/session/mod.rs` 注册与重导出。公开面收敛为 `SessionMeta`/`SessionState`/`SessionMetaError`、4 个存储常量、`is_valid_session_id`、`derive_session_meta`、`read_session_state`、`read_session_meta`；`last_event_timestamp`、state 字符串解析、时间戳校验留作模块私有并通过单测覆盖。无 `Cargo.toml`/`Cargo.lock` 改动。
+4. **性能是否最好**：列表投影每个会话固定只读：头部最多 16KB、尾部最多 8KB、一次 `session.state.json` 小文件；绝不读全量 `stream.jsonl`。`from_utf8_lossy` 对合法 UTF-8 直接借用不分配；首行事件只解析一次；`state.title` 存在时短路，不再调用 `first_user_text_from_lines` 扫描头部所有行；尾部只从末尾往前找到首个带 `ts` 的对象即返回；mtime 经 `format_iso8601` 固定毫秒格式（与 Node `Date.toISOString` 一致）。相比 TS 还少了多次 Buffer 拷贝与正则检查，且不额外 stat 路径（`File::metadata` 走句柄）。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）**：一致方向明确，详见六家调研。共同原则是「首行/头信息建立身份 + 列表只读轻量投影 + 损坏会话跳过 + 明确排序键」；Moros 的头部 16KB 比 Codex 的 10 条记录更宽松（能容纳带图片元数据的长首条消息），尾部 8KB 取事件 `ts` 比仅靠 mtime 更抗复制/备份，旁路 `session.state.json` 与 Grok `summary.json`/DeepSeek projection 同类但更小。独立判断：**保持 Moros 投影契约，不改成 SQLite（opencode/ZCode）或全量扫描（pi）**；Claude Code 的「列表轻量、单会话直读」与当前方案一致。排序 tie-break（opencode/ZCode 的 id 次序）与主 `list` 的 8 路并发在下一阶段接入。
+6. **功能设计是否合理**：合理。事件流是唯一事实源，`session.state.json` 只是可丢弃重建的列表投影，改名/归档不必重写事件流；头部窗口同时解决「首行校验 + 首条用户输入派生标题」，尾部窗口解决「最后活动时间」且不依赖易被复制篡改的 mtime（仅作兜底）；损坏会话不影响其他会话，并通过 `on_recovery_warning` 留痕；元数据校验在读取边界拦截非法目录名/非法 `forkedFrom`/非法时间戳。边界：列表仍需对每个会话执行 3 次小读（头、尾、state），超大会话数量时依赖后续 `list` 的 8 路并发而非索引；`#[serde(skip_serializing_if)]` 对 `None` 字段省略、`archived` 始终输出；`SessionState` 只读不写、`SessionManager` 尚未迁移，`normalizeWorkspaceRoots` 仍缺失并在后续 `create`/`fork` 阶段补齐。
+
+**实现设计**
+
+- 新增 `core/src/session/session_meta.rs`：
+  - 常量：`STREAM_FILENAME = "stream.jsonl"`、`STATE_FILENAME = "session.state.json"`、`HEAD_WINDOW_BYTES = 16 * 1024`、`TAIL_WINDOW_BYTES = 8 * 1024`。
+  - `SessionMeta { id, title, project_root, workspace_root: Option<String>, roots: Option<Vec<String>>, created_at, updated_at, mode: Mode, archived: bool, forked_from: Option<String> }`，`Debug, Clone, PartialEq, Eq, Serialize`，`rename_all = "camelCase"`，可选字段 `skip_serializing_if = "Option::is_none"`。
+  - `SessionState { title: Option<String>, archived: Option<bool> }`，`Debug, Clone, Default, PartialEq, Eq, Serialize`，可选字段省略 `None`。
+  - `SessionMetaError { InvalidSessionId, MissingSessionCreated { id }, InvalidMetadata { field } }`，`Display` 对齐 TS 文案（`Invalid session id`、`Session {id} is missing a session.created event`，校验类给可读字段名）。
+  - `is_valid_session_id(id: &str) -> bool`：非空且字符全为 ASCII 字母/数字/`_`/`-`。
+  - `is_iso8601_offset_datetime(value: &str) -> bool`：`YYYY-MM-DDTHH:MM:SS` + 可选 `.digits` + `Z` 或 `±HH:MM`，校验日历日期（含闰年）、时分秒与偏移范围，匹配 Zod `datetime({ offset: true })` 的边界。
+  - `build_session_meta(...) -> Result<SessionMeta, SessionMetaError>`：集中校验 id/forks/createdAt/updatedAt；`derive_session_meta(id, &[EventRecord])` 先找首条 `session.created`（缺失返回 `MissingSessionCreated`），找首条 `user.input` 文本，`resolve_session_title` 派生标题，顺序折叠 `mode.switched.to`、`session.renamed.title`、`session.archived.archived`，`updated_at` 取末条事件 `ts`（空则 created.ts），再经 `build_session_meta`。
+  - `last_event_timestamp(bytes: &[u8]) -> Option<String>`：`from_utf8_lossy` 后 `split('\n')` 逆序，跳过空行，`serde_json::from_str::<Value>` 要求对象且 `ts` 为字符串，返回其原字符串；解析失败继续往前。
+  - `parse_session_state(raw: &str) -> SessionState`：JSON 必须是对象；`title` 若存在必须是非空字符串，`archived` 若存在必须是布尔；任一已知字段非法则整个返回默认空状态；未知字段忽略。
+  - `read_session_state(directory: &Path) -> SessionState`：读 `directory/session.state.json`，缺失/非 UTF-8/解析失败均返回默认空状态（不告警，对齐 TS）。
+  - `read_session_meta<F: Fn(&str)>(directory: &Path, id: &str, on_recovery_warning: F) -> Option<SessionMeta>`：打开 `stream.jsonl`（只读），读头部最多 16KB，`metadata().await` 取大小与修改时间，`seek(Start(size - min(size, 8KB)))` 后读尾部；`updated_at = last_event_timestamp(tail).unwrap_or_else(|| format_iso8601(modified))`；按 `\n` 拆头部并用 `first_user_text_from_lines` 仅在 `state.title` 缺失时扫描；首行 `serde_json::from_str::<EventRecord>` 解析失败按非缺失错误告警；首条事件不是 `Event::SessionCreated` 时提取原始 `type` 字符串并告警 `Skipped session directory {dir}: first event is {type}, not session.created`；文件缺失（`NotFound`）静默返回 `None`；其他 I/O/校验失败告警 `Skipped session directory {dir}: {message}`；成功返回 `build_session_meta`。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod session_meta`，重导出上述公开项（`is_valid_session_id`、`SessionMeta`、`SessionState`、`SessionMetaError`、常量、`derive_session_meta`、`read_session_state`、`read_session_meta`）。
+- 测试：模块单测覆盖 id 正则、时间戳边界、`last_event_timestamp` 半行/坏行/非对象、state 严格解析、派生折叠/缺 created/首条 user.input/错误 id；`core/tests/session_meta.rs` 用临时会话目录覆盖：完整流与列表投影结果一致、state 覆盖标题/归档、尾部截断回退 mtime、首行非 created 告警并跳过、损坏 JSON 告警、缺失 stream 静默、重叠写 state 不污染事件流、序列化字段契约。
+
+**实现产出**
+
+- 新增 `core/src/session/session_meta.rs`（733 行：432 行实现 + 301 行模块单测 8 个）。公开 API：
+  - 常量：`STREAM_FILENAME = "stream.jsonl"`、`STATE_FILENAME = "session.state.json"`、`HEAD_WINDOW_BYTES = 16 * 1024`、`TAIL_WINDOW_BYTES = 8 * 1024`。
+  - 类型：`SessionMeta`（`Serialize`，camelCase，可选字段 `None` 省略；字段顺序 `id/title/projectRoot/workspaceRoot?/roots?/createdAt/updatedAt/mode/archived/forkedFrom?`）、`SessionState`（`Serialize`，`title`/`archived` 可选省略）、`SessionMetaError { InvalidSessionId, MissingSessionCreated { id }, InvalidMetadata { field } }`（`Display`/`Error`）。
+  - 函数：`is_valid_session_id`、`derive_session_meta`、`read_session_state`、`read_session_meta<F: Fn(&str)>`。
+  - 私有 helper：`last_event_timestamp`（`from_utf8_lossy` + 逆序 `split('\n')` + `serde_json::Value`，只接受对象内字符串 `ts`）、`parse_session_state`（整对象严格校验）、`is_iso8601_offset_datetime`（含日历/闰年/小数秒/偏移边界）、`read_upto`（单只读 `File` 读满头窗口、`metadata()`、`seek` 读尾窗口）、`raw_event_type`。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod session_meta` 并重导出上述公开项。
+- 新增 `core/tests/session_meta.rs`（505 行，10 个 `#[tokio::test]`）：完整流 + state 旁路与 `derive_session_meta` 一致、无 state 时列表投影只读头部派生而完整流派生折叠后续事件、state 覆盖标题/归档且不改事件流、非法 state 整对象回退（空串/`null`/错类型/数组/坏 JSON）、`read_session_state` 缺文件/坏 UTF-8/合法/非法回退、缺 stream 静默与首个事件非 `session.created`/坏 JSON/空文件告警、尾部截断回退 mtime（`File::set_modified` 固定 `1700000000123ms` → `2023-11-14T22:13:20.123Z`）、头部后续行容错提取首条 `user.input`、`workspaceRoot`/`roots`/`forkedFrom` 与带偏移时间戳往返序列化、非法 id/forkedFrom/createdAt/updatedAt 告警跳过。
+- 顺带修复上一阶段 `core/tests/session_export.rs::default_entry_uses_single_utc_iso8601_timestamp` 的跨毫秒偶发失败：两次独立 `render_session_export`（JSON 与 Markdown）本就各自取当前时间，原测试要求二者时间戳逐字相等；现分别校验 24 位 UTC ISO-8601 格式。只改测试，未改 `session_export` 实现。
+- 未新增依赖，未改 `Cargo.toml`/`Cargo.lock`（工作区里这两文件的改动仍只来自第八十三条 `getrandom`）；未改目录结构。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过、零警告（修正 1 处 `collapsible_if`）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1086 passed, 0 failed，90 组**（上一阶段 1068/89，净增 18 个测试：模块单测 8 + 集成 10）；新模块测试初次仅 1 处测试假设不成立（无 state 时列表投影不等同完整流派生），已按 TS 真实行为拆成两条测试并全部通过。
+- 本次仍**未提交**；工作区包含第八十三至八十七条改动。
+
+**已知边界**
+
+- **列表投影与完整流派生的职责差异（对齐 TS）**：`read_session_meta` 只读 `session.created`、头部首条 `user.input` 与 `session.state.json`，不折叠尾部/全量的 `mode.switched`/`session.renamed`/`session.archived`；正常写入路径中 `rename`/`archive` 会同步写旁路 state，标题/归档保持一致。`mode.switched` 当前 TS 代码库没有实际产出点（仅 schema/派生/导出引用），所以列表始终取 `session.created.mode`；若未来启用模式切换，需要同步扩展 state 投影或在 `refresh`/`open` 后刷新，不能只靠列表投影。
+- 列表每个会话固定 3 次小读（头 16KB、尾 8KB、state 全文件）；超大会话量下的 8 路并发、目录遍历、排序、`resolveId` 留给后续 `SessionManager::list`/`resolveId` 阶段。
+- `SessionState` 本轮只读不写；`rename`/`archive` 的合并写入与原子替换、`create`/`open`/`openForMutation`/`delete`/`refresh`/`isAutoTitleable`/`fork` 与 `normalizeWorkspaceRoots` 均尚未迁移。
+- 时间戳校验为手写 RFC3339 形状 + 日历范围校验，覆盖 Zod `datetime({ offset: true })` 的常见边界；不计算实际时区换算值（Zod 也不校验这种语义）。Windows mtime 为负值（1970 前）时沿用 `format_iso8601` 现有 `unwrap_or_default` 回退到 epoch，未单独扩展。
+- `read_session_meta` 通过 `EventRecord` 反序列化首行，沿用现有 Rust 事件 schema 的少量宽松处（如 `Option` 字段对 JSON `null` 的接受；TS Zod optional 拒绝 `null`），未为本模块改动事件 schema；后续需要严格对齐时应在事件层统一处理。
+- `read_session_meta` 对除 `NotFound` 之外的打开/读取/解析错误统一告警并返回 `None`；`read_session_state` 任何错误都静默回退为空状态（与 TS 一致）。

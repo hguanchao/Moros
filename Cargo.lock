@@ -701,6 +701,7 @@ name = "moros-core"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "getrandom 0.4.4",
  "htmd",
  "process_alive",
  "regex",

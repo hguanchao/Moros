@@ -1,0 +1,435 @@
+{
+  "schema": "moros.session-export",
+  "version": 1,
+  "exportedAt": "2026-12-20T12:00:00.000Z",
+  "session": {
+    "id": "01hxyz",
+    "title": "Refactor <plan> & \"demo\"",
+    "projectRoot": "E:\\Projects\\Moros",
+    "mode": "standard",
+    "createdAt": "2026-12-20T01:02:03.456Z"
+  },
+  "eventCount": 36,
+  "lastSeq": 36,
+  "replayable": true,
+  "events": [
+    {
+      "seq": 1,
+      "ts": "2026-12-20T01:00:00.000Z",
+      "type": "session.created",
+      "payload": {
+        "title": "Refactor <plan> & \"demo\"",
+        "projectRoot": "E:\\Projects\\Moros",
+        "mode": "standard"
+      }
+    },
+    {
+      "seq": 2,
+      "ts": "2026-12-20T01:00:01.000Z",
+      "type": "mode.switched",
+      "payload": {
+        "from": "standard",
+        "to": "creator"
+      }
+    },
+    {
+      "seq": 3,
+      "ts": "2026-12-20T01:00:02.000Z",
+      "type": "message.feedback",
+      "payload": {
+        "targetSeq": 9,
+        "rating": "up"
+      }
+    },
+    {
+      "seq": 4,
+      "ts": "2026-12-20T01:00:03.000Z",
+      "type": "model.changed",
+      "payload": {
+        "from": "Model A",
+        "to": "Model B",
+        "fromModel": "a",
+        "toModel": "b",
+        "appliesNextTurn": true
+      }
+    },
+    {
+      "seq": 5,
+      "ts": "2026-12-20T01:00:04.000Z",
+      "type": "session.renamed",
+      "payload": {
+        "title": "Renamed <session>"
+      }
+    },
+    {
+      "seq": 6,
+      "ts": "2026-12-20T01:00:05.000Z",
+      "type": "session.archived",
+      "payload": {
+        "archived": false
+      }
+    },
+    {
+      "seq": 7,
+      "ts": "2026-12-20T01:00:06.000Z",
+      "type": "user.input",
+      "payload": {
+        "text": "Hello <world> & 'quotes'",
+        "images": [
+          {
+            "attachmentId": "img-1",
+            "mediaType": "image/png",
+            "width": 2,
+            "height": 3,
+            "bytes": 123,
+            "sourceUrl": "https://example.com/a.png?x=1&y=2"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 8,
+      "ts": "2026-12-20T01:00:07.000Z",
+      "type": "llm.request",
+      "payload": {
+        "endpoint": "https://api.example.com",
+        "model": "model-a",
+        "messageCount": 1
+      }
+    },
+    {
+      "seq": 9,
+      "ts": "2026-12-20T01:00:08.000Z",
+      "type": "llm.response",
+      "payload": {
+        "text": "Answer <b>bold</b>",
+        "toolCalls": [
+          {
+            "name": "read"
+          },
+          {
+            "name": "grep"
+          },
+          {
+            "no": 1
+          },
+          [],
+          {
+            "name": ""
+          }
+        ],
+        "usage": {
+          "inputTokens": 10,
+          "outputTokens": 5
+        },
+        "stopReason": "tool_calls"
+      }
+    },
+    {
+      "seq": 10,
+      "ts": "2026-12-20T01:00:09.000Z",
+      "corr": "corr-10",
+      "type": "tool.call",
+      "payload": {
+        "tool": "read",
+        "args": {
+          "path": "a.txt",
+          "nested": {
+            "z": 1,
+            "a": [
+              true,
+              null
+            ]
+          }
+        },
+        "toolCallId": "tc-1"
+      }
+    },
+    {
+      "seq": 11,
+      "ts": "2026-12-20T01:00:10.000Z",
+      "type": "tool.result",
+      "payload": {
+        "tool": "read",
+        "result": "failed <err>",
+        "isError": true,
+        "toolCallId": "tc-1",
+        "elapsedMs": 12
+      }
+    },
+    {
+      "seq": 12,
+      "ts": "2026-12-20T01:00:11.000Z",
+      "type": "approval.requested",
+      "payload": {
+        "id": "ap-1",
+        "tool": "bash",
+        "args": {
+          "command": "ls & dir"
+        },
+        "reason": "need it"
+      }
+    },
+    {
+      "seq": 13,
+      "ts": "2026-12-20T01:00:12.000Z",
+      "type": "approval.granted",
+      "payload": {
+        "id": "ap-1",
+        "tool": "bash",
+        "sessionApproved": true,
+        "decisionMs": 4
+      }
+    },
+    {
+      "seq": 14,
+      "ts": "2026-12-20T01:00:13.000Z",
+      "type": "approval.denied",
+      "payload": {
+        "id": "ap-2",
+        "tool": "bash",
+        "decisionMs": 2
+      }
+    },
+    {
+      "seq": 15,
+      "ts": "2026-12-20T01:00:14.000Z",
+      "type": "approval.reviewed",
+      "payload": {
+        "tool": "bash",
+        "risk": "medium",
+        "decision": "allow",
+        "reason": "safe",
+        "model": "reviewer"
+      }
+    },
+    {
+      "seq": 16,
+      "ts": "2026-12-20T01:00:15.000Z",
+      "type": "question.asked",
+      "payload": {
+        "id": "q-1",
+        "toolCallId": "tc-2",
+        "questions": [
+          {
+            "header": "H1",
+            "question": "Q1",
+            "options": [],
+            "multiSelect": false
+          },
+          {
+            "header": "H2",
+            "question": "Q2",
+            "options": [],
+            "multiSelect": false
+          }
+        ]
+      }
+    },
+    {
+      "seq": 17,
+      "ts": "2026-12-20T01:00:16.000Z",
+      "type": "question.answered",
+      "payload": {
+        "id": "q-1",
+        "outcome": "answered",
+        "answers": [
+          {
+            "question": "Q1",
+            "selected": [
+              "A",
+              "B"
+            ],
+            "custom": "C"
+          },
+          {
+            "question": "Q2",
+            "selected": [],
+            "custom": ""
+          }
+        ],
+        "durationMs": 8
+      }
+    },
+    {
+      "seq": 18,
+      "ts": "2026-12-20T01:00:17.000Z",
+      "type": "plan.approved",
+      "payload": {
+        "toolCallId": "tc-3",
+        "path": "plans/p.md"
+      }
+    },
+    {
+      "seq": 19,
+      "ts": "2026-12-20T01:00:18.000Z",
+      "type": "file.changed",
+      "payload": {
+        "path": "src/a.ts",
+        "op": "modify",
+        "before": "old",
+        "after": "new",
+        "snapshotId": "snap-1"
+      }
+    },
+    {
+      "seq": 20,
+      "ts": "2026-12-20T01:00:19.000Z",
+      "type": "rollback.done",
+      "payload": {
+        "scope": "step",
+        "files": [
+          "src/a.ts",
+          "src/b.ts"
+        ]
+      }
+    },
+    {
+      "seq": 21,
+      "ts": "2026-12-20T01:00:20.000Z",
+      "type": "breakpoint.paused",
+      "payload": {
+        "reason": "circuit-break"
+      }
+    },
+    {
+      "seq": 22,
+      "ts": "2026-12-20T01:00:21.000Z",
+      "type": "breakpoint.resumed",
+      "payload": {
+        "reason": "user"
+      }
+    },
+    {
+      "seq": 23,
+      "ts": "2026-12-20T01:00:22.000Z",
+      "type": "run.aborted",
+      "payload": {}
+    },
+    {
+      "seq": 24,
+      "ts": "2026-12-20T01:00:23.000Z",
+      "type": "compaction.start",
+      "payload": {
+        "messageCount": 12
+      }
+    },
+    {
+      "seq": 25,
+      "ts": "2026-12-20T01:00:24.000Z",
+      "type": "compaction.done",
+      "payload": {
+        "fromSeq": 1,
+        "toSeq": 9,
+        "summaryChars": 42,
+        "summary": "summary"
+      }
+    },
+    {
+      "seq": 26,
+      "ts": "2026-12-20T01:00:25.000Z",
+      "type": "subagent.started",
+      "payload": {
+        "toolCallId": "tc-4",
+        "task": "do <work>"
+      }
+    },
+    {
+      "seq": 27,
+      "ts": "2026-12-20T01:00:26.000Z",
+      "type": "subagent.finished",
+      "payload": {
+        "toolCallId": "tc-4",
+        "steps": 3,
+        "totalTokens": 10,
+        "durationMs": 25,
+        "ok": false,
+        "paused": false,
+        "preview": "done"
+      }
+    },
+    {
+      "seq": 28,
+      "ts": "2026-12-20T01:00:27.000Z",
+      "type": "background-task.started",
+      "payload": {
+        "taskId": "bt-1"
+      }
+    },
+    {
+      "seq": 29,
+      "ts": "2026-12-20T01:00:28.000Z",
+      "type": "background-task.finished",
+      "payload": {
+        "taskId": "bt-1",
+        "status": "exited",
+        "exitCode": -1
+      }
+    },
+    {
+      "seq": 30,
+      "ts": "2026-12-20T01:00:29.000Z",
+      "type": "limit.blocked",
+      "payload": {
+        "kind": "rate-limit",
+        "command": "rm -rf /"
+      }
+    },
+    {
+      "seq": 31,
+      "ts": "2026-12-20T01:00:30.000Z",
+      "type": "error",
+      "payload": {
+        "kind": "network",
+        "message": "boom <script>alert(1)</script>",
+        "recoverable": true,
+        "status": 500,
+        "errorType": "server_error"
+      }
+    },
+    {
+      "seq": 32,
+      "ts": "2026-12-20T01:00:31.000Z",
+      "type": "user.input",
+      "payload": {
+        "text": ""
+      }
+    },
+    {
+      "seq": 33,
+      "ts": "2026-12-20T01:00:32.000Z",
+      "type": "question.answered",
+      "payload": {
+        "id": "q-2",
+        "outcome": "declined",
+        "answers": [],
+        "durationMs": 1
+      }
+    },
+    {
+      "seq": 34,
+      "ts": "2026-12-20T01:00:33.000Z",
+      "type": "rollback.done",
+      "payload": {
+        "scope": "task",
+        "files": []
+      }
+    },
+    {
+      "seq": 35,
+      "ts": "2026-12-20T01:00:34.000Z",
+      "type": "limit.blocked",
+      "payload": {}
+    },
+    {
+      "seq": 36,
+      "ts": "2026-12-20T01:00:35.000Z",
+      "type": "approval.granted",
+      "payload": {
+        "id": "ap-3",
+        "tool": "bash",
+        "decisionMs": 0
+      }
+    }
+  ]
+}
