@@ -96,6 +96,10 @@
 | 阶段 2 · `harness/hooks`（用户/项目 `hooks.json` 严格 schema、信任过滤、单飞缓存、并发命令执行、超时/取消杀进程树、退出码与 JSON/纯文本决定解析） | 已完成 | 见下方 2026-12-20 第七十六条 |
 | 阶段 2 · `harness/approval-broker`（审批协调：挂起队列/最新卡、显示序号、订阅通知、once/always/deny 决策、会话放行、全量拒绝、超时与取消 fail-closed） | 已完成 | 见下方 2026-12-20 第七十七条 |
 | 阶段 2 · `harness/question-broker`（提问协调：挂起队列、最新/全部/最新 id 快照、回答/跳过/超时/中止/按会话取消、默认 60 秒超时与 future 丢弃清理） | 已完成 | 见下方 2026-12-20 第七十八条 |
+| 阶段 2 · `harness/pipeline`（单次工具调用管线：事件/钩子/路径沙箱/denylist/策略/审批与复审/写入前快照/输出落盘与图片/后置钩子/回滚与检查点） | 已完成 | 见下方 2026-12-20 第七十九条 |
+| 阶段 2 · `session/event-store`（JSONL 事件流：懒加载与残尾截断、连续 seq 校验、串行追加与合并 fsync、常驻句柄空闲回收、订阅、分页、输入替换投影、后台内容脱敏与管线事件端口） | 已完成 | 见下方 2026-12-20 第八十条 |
+| 阶段 2 · `session/snapshot-store`（内容寻址快照对象库 + 每会话快照索引：SHA-256 + zlib、临时文件原子发布、存在即去重、完整性校验、索引逐行容错告警、`SnapshotStore` 管线端口接线） | 已完成 | 见下方 2026-12-20 第八十一条 |
+| 阶段 2 · `session/session-lease`（会话目录独占租约：`session.lock` 原子发布、PID + 令牌 + 心跳/过期/强制接管、心跳失败去重告警、所有权校验后安全释放） | 已完成 | 见下方 2026-12-20 第八十二条 |
 
 ---
 
@@ -5467,3 +5471,363 @@
 - `QuestionRequest`/`QuestionResult` 的定义位置从 `tools::builtins::ask_user` 迁到 `harness::question_broker`，通过 `ask_user` 与 `tools::*` 的 `pub use` 保持原公开路径兼容；若外部代码直接引用旧定义路径的 `ask_user::QuestionRequest` 仍可用，直接引用 `harness::question_broker` 亦可。
 
 **下一步**：第七十九条按计划开始 `pipeline` 接线（原 `packages/core/src/harness/pipeline.ts` 起），把 `question_broker`/`approval_broker`/`policy`/`approval_scope`/`risk`/`review`/`path_sandbox`/`hooks` 与工具执行、事件落盘串联起来；仍按六家调研 + 六问先写日志再实现。
+
+### 2026-12-20 第七十九条：工具调用管线 `harness/pipeline`（原 `packages/core/src/harness/pipeline.ts`）
+
+**范围**
+
+- 迁移原 TS `packages/core/src/harness/pipeline.ts`（实际 812 行）：`ToolPipeline` 单次工具调用全流程（事件记录、未知工具/取消/参数校验失败、PreToolUse 钩子、路径沙箱、风险分级与 denylist、策略访问、审批/自动放行/模型复审/会话放行/人工审批超时、写入前快照、执行与输出收集/落盘、图片附件、提问事件包装、PostToolUse 钩子、写入后快照与文件变更事件、失败收尾），以及 `rollbackStep`/`restoreCheckpoint`/`rollbackTask` 回滚三入口和 `RollbackPlan`、`SnapshotRecord`/`SnapshotFile`、命令/参数脱敏与 denylist 工具函数。
+- 本轮不迁 `session/event-store` 与 `session/snapshot-store` 的持久化实现：按第七十一条 `compactor` 的最小端口先例，在 pipeline 内定义 `PipelineEventSink`（`last_seq`/`append`）与 `SnapshotStore`（`put`/`get`/`append_record`/`read_records`）两个异步端口，由测试提供内存实现，后续迁移会话存储时再对接真实实现。不改目录结构、不加依赖。
+
+**调研来源（本地 `E:\Projects\reference` 优先）**
+
+- **ZCode** `apps/zcode-cli/packages/core/src/tool/executor/{impl.ts,hook-flow.ts,approval-gate.ts,call-runner.ts}`：执行器分阶段做输入校验 → PreToolUse hooks（`preventContinuation`/`permissionBehavior === "deny"` 直接阻断）→ 权限 broker → 执行 → PostToolUse/失败 hooks；`approval-gate.ts` 的 `resolveToolApproval` 是单向收窄，预览/准备钩子只能把 `ask` 放行或补展示，不能把 `allow` 变 `ask`，预览抛错仍保持 `ask`（fail-closed）。
+- **Grok Build** `crates/codegen/xai-grok-agent/src/{agent.rs,plugins/hooks_adapter.rs}`、`xai-grok-hooks`：Agent 持有 `PermissionMode`，工具集独立在 `xai-grok-tools`，插件 hooks 先过滤再交给 hook registry 解析；执行前/后的权限与 hooks 分层接入而不是写进工具内部。
+- **Codex** `codex-rs/core/src/tools/{orchestrator.rs,parallel.rs,sandboxing.rs,approvals.rs}`：`ToolOrchestrator` 把审批决策、沙箱执行、沙箱拒绝后的升级重试分层；`ToolCallRuntime` 用读写锁区分并发安全工具与排他工具，配合取消 token 和调用记录。
+- **DeepSeek Harness** `packages/core/tools/src/{pipeline.ts,contracts.ts}`：`ToolExecutionPipeline` 统一策略、取消与结果结算；`executionMode` 对 `isConcurrencySafe` fail-closed（仅严格 `=== true` 并行，其余排他）；路径为 lookups/refusal → 参数快照冻结 → pre-execute/审批/guards → execute wrappers → post-execute → finalize；错误码区分 `TOOL_ABORTED`/`TOOL_ABORTED_BEFORE_DISPATCH`/审批拒绝取消等。
+- **pi** `packages/coding-agent/src/core/agent-session.ts`、`extensions/types.ts`：agent 级 `beforeToolCall`/`afterToolCall` 与扩展 `tool_call`/`tool_result` 事件；明确工具执行对未知工具、校验错、被拦截、抛错一律返回 `isError: true` 而不 reject；`tool_call` 可原地改输入、修改后不重新校验；没有内建审批分级与快照回滚层（交给宿主/扩展）。
+- **Claude Code** 官方文档 `https://code.claude.com/docs/en/permissions`（及 `tools-reference`）：权限模式 `default`/`acceptEdits`/`plan`/`auto`/`dontAsk`/`bypassPermissions`；规则 deny-first，PreToolUse 钩子不能绕过 deny/ask 规则，Hook 退出码 2 在权限评估前阻断且优先于 allow 规则；有受保护路径、checkpoint/rewind、沙箱 bash。
+- **Moros 原实现与测试**：`packages/core/src/harness/pipeline.ts`、`types.ts`、`packages/core/tests/harness/{pipeline-approval.test.ts,pipeline-spill.test.ts}`、`hooks.test.ts`、`tool-images.test.ts`、`session-workspace.test.ts`；现有 Rust `harness::{policy,risk,approval_scope,path_sandbox,hooks,approval_broker,question_broker,review}`、`tools::{output_collector,tool_images,builtins::ask_user}`、`events::schema`。
+
+**六问结论**
+
+1. **是否做复杂了？** 原 TS 管线把安全边界拆成清晰顺序：钩子可先拒绝 → 路径沙箱 → 风险与 denylist 硬拦 → 策略访问 → 审批（自动/审查/会话/人工）→ 写入前快照 → 执行 → 后置钩子与收尾 → 回滚。这里没有为了抽象而抽象：denylist 是独立于审批档位的硬底线（对齐 Claude 受保护动作与 Codex Forbidden、避免 yolo 绕过），写入快照/回滚是产品能力，提问/图片/输出落盘各有独立契约。唯一容易做复杂的是事件/快照存储依赖；本轮用最小异步端口注入，不复制会话存储，不增加并行调度器。
+2. **有没有更好的实现方案？** 有两点比原 TS 更稳：① 事件与快照用 trait 端口，后续真实 `EventStore`/`SnapshotStore` 直接实现接口即可，pipeline 不绑定文件格式；② 流式输出收集用 `Arc<tokio::sync::Mutex<OutputCollector>>` 串行化，写失败不再像 TS 那样抛进工具而由管线记录后在收尾按 `tool-finalization` 失败，避免静默丢错。其余行为保持 TS 顺序与事件负载，避免宿主/TUI/桌面已依赖的事件语义漂移。
+3. **能否用最小代码实现？** 可以：核心只依赖已有 `harness` 子模块与 `tools` 原有结构，新增一个 `pipeline.rs`；denylist 通配匹配用约 30 行 `*` 通配算法（不引入 `micromatch`），时间戳复用 `memory/store.rs` 同款 civil-from-days 小函数（不引入 chrono）；审批超时直接复用 `DEFAULT_APPROVAL_TIMEOUT_MS`（120 秒）与 `tokio::select!`。不新建 `PipelineResult` 以外的平行工具抽象，不引入 `Session`/`EventStore` 具体实现。
+4. **性能是否已经最好？** 工具查找用 `HashMap<String, Arc<dyn Tool>>` O(1)；管线状态只在取策略与查/加会话放行时短暂加锁，不跨 `.await`；`Raw args` 只做一次脱敏用于 `tool.call`，路径解析只在工具声明 `paths()` 时执行；输出未流式时直接写一次，已流式只补一个换行；denylist 模式预分词为静态 `LazyLock`；回滚预检阶段文件内容只读一次并直接 `put`。同步内存测试 store 复制少量数据，不影响生产路径。
+5. **主流 agent harness 是否一致？逻辑差异与对齐结论？**
+   - 一致处：管线按“查找/校验 → Pre 钩子 → 权限/审批 → 执行 → Post 钩子 → 收尾”分层；工具失败返回 `isError` 结果而不是把异常抛给模型循环（pi、Moros）；审批/审查失败一律 fail-closed（ZCode、Codex、Claude、Moros）；denylist/受保护动作不能被告警档位或钩子绕过（Claude、Codex、Moros）；高风险命令才触发模型复审、失败退回人工（Moros 既有 `review` 契约）。
+   - 差异与对齐：DeepSeek/Codex 把“并发安全分类 + 批量调度”做进管线，ZCode/DeepSeek 还有执行前后的可扩展 policy wrapper；Moros TS 管线当前只负责**单次调用**，并行/排他调度在更外层循环（后续迁移），本轮保持单次 `run` 不硬塞调度器；但保留 `Tool::is_concurrency_safe` 供下一阶段 scheduler 使用，并借鉴 DeepSeek fail-closed 思路在后续接线只把明确返回 `true` 视为并行安全。
+   - 钩子能否改参数：pi 的 `tool_call` 可原地改 input，ZCode 校验后 hooks 结果再校验；Moros `HookRunner` 已在第七十六条定型为 `HookOutcome { decisions, additional_context, denied, reason }` 无输入改写能力，本轮保持该契约，不擅自扩 hook 协议；若未来要对齐 pi 的 input mutation，应先扩 `hooks` 子模块并单独评审。
+   - 审查器抛错：TS `#review` catch 后记 `decision:"error"`；Rust 既有 `CommandReviewer` 契约“永不抛错，失败以 `ReviewVerdict { decision: Error }` 返回”，本轮直接使用该类型并依赖既定契约，不再包一层 catch_unwind。
+   - 取消：DeepSeek/Codex 强调取消贯穿；Moros `ToolContext.signal` 传给工具与钩子/审批，审批等待用 `select!` 监听取消；执行阶段不额外 race 丢弃工具 future（避免工具已启动的副作用被半途抛弃，且 TS 同语义），由工具协作观察 `CancellationToken`。
+   - 任务级回滚的冲突预检（独立判断修正）：原 TS `rollbackTask` 给每条路径传 `current: null`，而 `#rollback` 用 `current !== entry.current` 判冲突，结果任何仍存在的被改文件都会报 `Rollback conflicts`，任务级回滚实际不可用；Claude Code/Codex 的 checkpoint 恢复不会被自身写过的文件误判冲突。Rust 侧改为：每条路径取首次 `Before.before` 作为回滚目标，冲突预检的期望当前状态取该路径最后一条 `After`/`Rollback` 记录的 `after`（从未有后续记录则取初始 `before`），外部改动仍会被拦下；同时预检失败/冲突时清理已写临时文件（TS 冲突分支会遗留 `.rollback` 临时文件）。
+6. **功能设计是否合理？** 合理但边界要写清：pipeline 是策略执行点而非安全实现的集合——denylist 只是兜底硬拦，路径沙箱仍依赖 `path_sandbox`，审批超时/无回调/拒绝一律拒绝；快照只在 `write` 资源且 `policy.snapshot` 为真时对已解析路径做；`rollback_task` 取各路径首次出现的 `before` 作为目标，并用该路径最新 `after` 状态做冲突预检（修正原 TS 的 `current: null` 误冲突）；回滚预检失败/冲突时不改目标文件，并清理已写临时文件；`changedPaths` 不在写入前快照集合内时按失败处理。端口化的 `SnapshotStore`/`PipelineEventSink` 使本模块可完整单测，真实落盘留给后续 session store 迁移。
+
+**实现设计**
+
+- 新增 `core/src/harness/pipeline.rs`：
+  - 端口：`PipelineEventSink`（`last_seq() -> u64`、`append(corr, Event) -> Future<Result<EventRecord, String>>`）、`SnapshotStore`（`put(&[u8]) -> hash`、`get(hash) -> bytes`、`append_record(session_id, SnapshotRecord)`、`read_records(session_id)`），以及错误统一 `String`（沿用 `compactor` 的端口风格）。
+  - 类型：`ApprovalMode { Ask, Auto, Yolo }`、`SnapshotPhase { Before, After, Rollback }`、`SnapshotFile`、`SnapshotRecord`、`RollbackPlan { files, restored, removed }`、`CheckpointRestore { restored, removed }`、`PipelineResult { content, is_error, changed_paths, paused, images, stored_images }`、`RequestApproval` 回调包装、`PipelineOptions`（`new` + 公开字段，支持注入 `roots`/`hooks`/`request_approval`/`review_command`/`request_user_input`/`attachments`/`session_directory`/`session_approved`/`monotonic_now`/`spill_threshold`/`spill_directory`/`plan`/`on_tool_output`）、`ToolPipeline`。
+  - `ToolPipeline`：`new(options)`、`set_policy(mode, approval)`、`run(name, raw_args, corr, signal, tool_call_id)`、`rollback_step(dry_run)`、`restore_checkpoint(id, dry_run)`、`rollback_task(dry_run)`。`set_policy` 只影响后续调用；每次 `run` 开始时快照当前 mode/approval，避免正在执行的调用中途换档。
+  - 辅助函数：`is_denied_command`/`matches_denylist`/`token_matches`/`redact_command`/`redact_arguments`（私有，按 TS 8 条 denylist、echo/printf 豁免、shell 转义/续行/注释归一化、`api_key/token/password` 赋值脱敏与敏感 key 整值 `"***"` 实现）。
+  - 行为约定：`run` 的工具失败与拦截一律返回 `Ok(PipelineResult { is_error: true, .. })`；事件 sink 基础设施失败（append 失败、输出收尾基础设施失败等）返回 `Err(message)`。`tool.result` 的 `elapsed_ms` 为 `Some(elapsed)`（失败收尾为 `Some(0)`）；`spillPath`/`truncated`/`images` 仅在存在时填 `Some`。
+- 修改 `core/src/harness/mod.rs`：注册 `pipeline` 并重导出公开项。
+- 新增 `core/tests/pipeline.rs`：内存 `TestEventSink`（连续 seq/ts）与 `TestSnapshotStore`（sha256 内容寻址），以及测试工具；覆盖审批档位/denylist 等 12+ 种等价命令、会话放行与策略切换、Pre/Post 钩子、路径沙箱拒绝、参数校验/未知工具/取消、输出落盘与 spill 回读不再落盘、图片附件、提问事件包装、写入前/后快照与 file.changed、未快照路径报错、回滚三步与冲突/检查点不存在/dryRun、脱敏与 risk 覆盖等。
+- 更新 `docs/rust-refactor-log.md`：进度表第七十九条改为已完成并补全实际产出/校验/边界。
+
+**实现产出**
+
+- 新增 `core/src/harness/pipeline.rs`（1934 行，含 4 个模块单测）：
+  - 端口与类型：`PipelineEventSink`（`last_seq`/`append`）、`SnapshotStore`（`put`/`get`/`append_record`/`read_records`）、`ApprovalMode { Ask, Auto, Yolo }`、`SnapshotPhase { Before, After, Rollback }`、`SnapshotFile`、`SnapshotRecord`、`RollbackPlan`、`CheckpointRestore`、`PipelineResult`、`RequestApproval`、`PipelineOptions`、`ToolPipeline` 及 `PipelineEventFuture`/`SnapshotFuture`/`RequestApprovalFuture`/`MonotonicClock`/`ToolOutputCallback` 别名；`PipelineOptions::new(session_id, project_root, mode, approval, events, snapshots, tools)` 提供默认值，其余可选依赖为公开字段。
+  - `ToolPipeline` 方法：`new`、`set_policy(mode, approval)`（只影响后续调用，`run` 启动时快照档位）、`run(name, raw_args, corr, signal, tool_call_id)`、`rollback_step(dry_run)`、`restore_checkpoint(id, dry_run)`、`rollback_task(dry_run)`；`run` 顺序为 `tool.call` → 工具查找/预取消/参数解析 → PreToolUse → 路径沙箱 → 风险与 denylist → 策略访问 → 审批闸门 → 写入前快照 → 输出收集/流式回调 → 工具执行 → PostToolUse → 收尾（输出最终化、图片落盘、写入后快照、`tool.result`）；失败路径按需附 `limit.blocked` 与错误 `tool.result`。
+  - 审批闸门：`access != approve` 直接按 allow/deny 返回；`yolo` 放行（denylist 已硬拦）；`auto` 低/中风险静默 `approval.granted { automatic, risk, decisionMs: 0 }`；`auto` 高风险调用 `CommandReviewer` 写 `approval.reviewed`，`Allow` 才自动放行，`Deny`/`Error` 把审查理由拼进人工审批 `reason`；会话放行集合命中写 `sessionApproved`；人工审批无回调/已取消/回调报错/120 秒超时均 fail-closed 为 `deny`，决策后写 `approval.granted`/`approval.denied`。
+  - 快照与回滚：`write` 资源且 `policy.snapshot` 为真时逐路径读取并 `put` 得 before 哈希（缺失为 `None`），按 `qualify_workspace_path` 记录 `Before` 记录；执行后仅对 `changed_paths` 重新解析与校验，必须在已快照集合内，否则按 `tool-finalization` 失败；哈希变化时追加 `file.changed`（带 before/after/op/snapshotId）与 `After` 记录（`seq = events.last_seq()`）。`rollback_*` 预检快照对象/路径/当前哈希与冲突，先写同目录 `*.rollback` 临时文件再原子 rename；冲突或失败时清理临时文件且不改目标；成功后追加逆操作 `Rollback` 记录、每个文件的 `file.changed` 与 `rollback.done`（无 `corr`）；`rollback_task` 使用首次 `Before` 目标 + 最新 `After`/`Rollback` 状态做冲突预检。
+  - 输出与提问：读取 spill 目录文件或 `background_logs` 时禁用落盘；读取 spill 目录文件按 `SPILL_READBACK_MAX_BYTES`（64 KiB）截断且不二次落盘；`WriteOutput` 流式回调先标记已流式、调用外部回调、再经 `Arc<tokio::sync::Mutex<OutputCollector>>` 串行写入，写错误记录后在收尾转 `tool-finalization`；`RequestUserInput` 包装自动落 `question.asked`，宿主成功后落 `question.answered`（含 `durationMs`），宿主失败不落 answered。
+  - 脱敏与 denylist：`redact_command`/`redact_arguments` 对敏感 key 整值打码、字符串值做赋值脱敏；denylist 按 shell 语义去转义/续行/注释、切段分词、小写匹配 8 条模式（`*` 通配），`start > 0` 且前一个 token 为 `echo`/`printf` 的命中豁免；`background_start`/`background_send` 的 `limit.blocked` 不附命令。
+  - 模块单测 4 个：denylist 等价写法与不误伤、通配匹配、脱敏、ISO8601 时间戳格式。
+- 修改 `core/src/harness/mod.rs`：注册 `pub mod pipeline;` 并重导出 `ApprovalMode`、`CheckpointRestore`、`MonotonicClock`、`PipelineEventFuture`、`PipelineEventSink`、`PipelineOptions`、`PipelineResult`、`RequestApproval`、`RequestApprovalFuture`、`RollbackPlan`、`SnapshotFile`、`SnapshotFuture`、`SnapshotPhase`、`SnapshotRecord`、`SnapshotStore`、`ToolOutputCallback`、`ToolPipeline` 共 17 个公开项。
+- 新增 `core/tests/pipeline.rs`（1970 行，25 个 tokio 集成测试，含内存事件 sink、sha256 快照 store、可配置测试工具、审批/审查/钩子记录器）：
+  `auto_low_risk_is_silently_approved_and_never_reviews`、`auto_high_risk_without_reviewer_or_callback_denies_closed`、`auto_high_risk_review_allow_grants_without_asking_human`、`auto_high_risk_review_deny_or_error_falls_back_to_human_with_note`、`ask_approval_supports_allow_allow_session_deny_and_missing_callback`、`yolo_still_honors_denylist_and_policy_denials`、`set_policy_applies_to_later_calls_only`、`unknown_tool_invalid_arguments_and_pre_aborted_signal_fail_as_results`、`tool_errors_and_thrown_errors_become_error_results`、`hooks_deny_before_execution_and_ignore_post_errors`、`sandbox_rejects_missing_read_and_outside_paths`、`tool_output_streams_to_callback_and_appends_final_text`、`spill_writes_large_output_and_readback_is_truncated_without_re_spill`、`question_wrapper_emits_asked_and_answered_events`、`question_wrapper_skips_answered_event_when_host_fails`、`tool_images_are_stored_as_attachments_and_event_holds_metadata_only`、`write_snapshots_before_and_after_then_rolls_back_and_restores_checkpoint`、`rollback_dry_run_conflict_cleans_temporaries_and_leaves_files_untouched`、`rollback_task_uses_first_before_snapshot_and_removes_created_files`、`delete_operation_is_snapshotted_and_rollback_restores_it`、`unsnapshotted_changed_path_fails_finalization_with_error_result`、`unchanged_write_emits_no_file_changed_or_after_record`、`fixed_tool_risk_overrides_command_risk`、`event_sink_failure_returns_err_instead_of_tool_result`、`missing_snapshot_target_cleans_temporaries_and_fails`。
+- 修改 `docs/rust-refactor-log.md`：进度表第七十九条改为已完成，补充本节六问对齐/修正说明、实现产出与校验结果。
+- 未改 `Cargo.toml`、未新增依赖、未改仓库目录结构；未改动其他功能模块。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：**950 passed, 0 failed**（第七十八条基线 921 + 本次新增 29：`pipeline` 模块单测 4 + `core/tests/pipeline.rs` 集成测试 25）；无失败/忽略用例。覆盖审批档位（auto/ask/yolo）×风险与审查 allow/deny/error ×人工回调 allow/allow-session/deny/缺失/报错、denylist 多写法与 echo 豁免、固定工具风险覆盖、策略切换与只读叠加层、Pre/Post 钩子、路径沙箱、未知工具/参数错误/预取消、工具错误与抛错、流式输出与 spill 回读截断、提问事件与宿主失败、图片附件落盘且事件不含 Base64、写入前/后快照与 file.changed、删除/创建/未变化写入、未快照 changedPath、step/task/checkpoint 回滚、dryRun、外部修改冲突、临时文件清理、对象缺失预检失败、事件 sink 失败传播。
+- 校验时临时设置 `CARGO_TARGET_DIR=D:\Environment\Rust\moros-target`（避免占用 E 盘空间），未修改仓库配置。
+
+**已知边界**
+
+- 真实 `EventStore`/`SnapshotStore` 存储格式与磁盘持久化不在本轮：`PipelineEventSink`/`SnapshotStore` 由后续 `session` 迁移实现（sha256 + deflate 对象库、连续 seq/ts、事件索引坏行容错等）；`SnapshotRecord.ts` 本轮不填（`None`），由真实 store 落库时补时间戳。
+- `ToolContext` 目前没有 TS 的 `policy` 字段；工具执行不需要读取它，pipeline 内部使用本地 `PolicyProfile`；未来若工具需要可按需扩展 `ToolContext` 并同步更新构造点。
+- `CommandReviewer` 按既有约定永不抛错，失败以 `ReviewVerdict { decision: Error }` 返回；不做 Rust `catch_unwind`。
+- `restoreCheckpoint` 返回 `CheckpointRestore { restored, removed }`（对齐 TS 只返回这两个数），`rollbackStep`/`rollbackTask` 返回 `RollbackPlan`；`restore_checkpoint` 仍按 TS 取同 id 第一条记录，因此对管线生成的同 id `Before`/`After` 两条记录应传需要恢复的记录 id（step/task 回滚通常直接用 `rollback_step`/`rollback_task`）。
+- 审批等待超时固定为 `DEFAULT_APPROVAL_TIMEOUT_MS`（120 秒），未加可选覆盖字段；人工审批与审查回调均在调用线程/当前任务中 await，超时/取消只结束等待并返回 deny，不强杀外部回调内部工作。
+- `redact_arguments` 对数组元素传入空 key（与 TS 一致）；denylist 通配只支持 `*` 且把 `/` 也视为可匹配字符（比 micromatch 默认路径分段更严格，只会更早拦截，不会漏拦）。
+- 执行阶段不额外用 `select!` 丢弃未完成的工具 future；取消依赖工具实现观察 `ToolContext.signal`（与 TS 一致，工具已产生的副作用不会被半途抛弃）。流式输出写失败在 Rust 侧没有 `WriteOutput` 错误通道，记录后于收尾按 `tool-finalization` 失败（避免静默丢错）。
+
+**下一步**：按重构计划继续下一项（优先把真实 `session/event-store` 与 `session/snapshot-store` 迁移并接入本管线端口，或按计划下一未完成项推进）；仍按六家调研 + 六问先写日志再实现。
+
+### 2026-12-20 第八十条：会话事件流 `session/event_store`（原 `packages/core/src/session/event-store.ts`）
+
+**范围**
+
+- 迁移 `event-store.ts`（12,164 字节）的完整磁盘事件流能力：懒加载与残尾截断恢复、JSON/事件 schema 解析与连续 `seq` 校验、串行追加与自动 `seq`/`ts`、250ms 合并 fsync（`flush_durable`）、5 秒空闲写句柄自动关闭与重开、`close` 后可继续追加、实时订阅与告警隔离、`snapshot`/`read` 范围查询、`read_page` 尾部分页、`read_conversation` 输入替换折叠投影、后台任务敏感参数/输出脱敏（`omit_background_content`），并实现 `harness::pipeline::PipelineEventSink`，让第七十九条管线可直接使用真实磁盘事件流。
+- 只新增 `core/src/session/event_store.rs`、`core/tests/session_event_store.rs`，修改 `core/src/session/mod.rs` 导出与本日志；不迁 `session_manager`/`session_lease`/`snapshot_store`/旧布局扫描，不改目录结构、不新增依赖。
+
+**调研来源（本地 `E:\Projects\reference` 优先 + Claude Code 官方文档）**
+
+- **原 TS 实现与测试**：`packages/core/src/session/event-store.ts`（`DURABLE_FLUSH_MS=250`、`HANDLE_IDLE_MS=5000`、尾部最后换行截断、`Invalid event JSON/sequence`、串行 `#pending`、追加句柄复用与空闲 `close()`、订阅异常告警、`snapshot()` 零拷贝、`read({fromSeq,toSeq})`、`readConversation()` 从尾回退折叠 `replacesInputSeq`、`readPage({beforeSeq,limit})` clamp 1..500 默认 200、`storedArguments`/`omitBackgroundContent` 对 `llm.response`/`tool.call`/`approval.requested`/`approval.reviewed`/`tool.result` 脱敏）；`packages/core/tests/event-store.test.ts` 6 例（追加/flush 幂等、残尾截断告警与续写、seq 不连续报错、close 后继续追加、句柄空闲超时重开、reload 残行先关句柄再截断）；`packages/core/tests/session-input-replacement.test.ts` 的投影与分页断言；`packages/core/tests/background-task.test.ts` 第 159 行起“命令/输入/日志不进入事件”的隐私断言。
+- **Grok Build**：`crates/codegen/xai-grok-session-events/src/log.rs` 的 `EventWriter`（`Arc<EventWriterInner>` + `Mutex<Option<File>>` 共享写句柄，`OpenOptions { create, append }`，每条事件 `serde_json::to_vec` + `\n` 后 `write_all`，无每条 fsync，写失败仅首次告警；`Clone` 共享文件）；`xai-chat-state/src/actor/mutations.rs:337`、`compaction_mode.rs` 明确 `updates.jsonl` 只追加、清理上下文时绝不改写原始回放日志。
+- **pi agent**：`packages/coding-agent/src/core/session-manager.ts`（`_persist`：首条用户/助手消息时用 `wx` 一次性写入此前内存条目，之后每摘要条目 `appendFileSync` 追加 JSONL；写失败回滚内存 leaf/索引使文件与内存一致；`loadEntriesFromFile` 容错坏行，尾部缺换行会补写 `\n`）；`packages/durable/src/storage/jsonl/storage.ts`（可选 `fsync`、提交串行、torn final line 在可写打开时截断/只读时仅跳过、失败 poison 防内存领先磁盘）。
+- **Codex**：`codex-rs/rollout/src/recorder.rs`（`RolloutRecorder` 命令通道 + 单写任务，`pending_items` 仅成功写入后出队、失败保留重试后缀并重开句柄，`writer.file.flush()` 作为写入屏障，realtime seal 才额外 `sync_all` 文件/目录；`OpenOptions { read, append, create }`；有 writer lock/分页/压缩/外部化图片等更重能力）。
+- **DeepSeek Harness**：`packages/session/session-persistence-jsonl/src/{index.ts,storage.ts}`（每会话目录 + 连续事件 token/offset、同一句柄 mutation chain、实况 write-behind 缓冲按 `LIVE_WRITE_BATCH_MAX_DELAY_MS=200` 合批、torn-tail 读取识别与首次写入前截断、append 前深拷贝校验批次、读视图单调不缩短；`appendLines` 记写入前 size，写/`sync()` 失败时关闭句柄并 `rollbackAppend` 截回原大小再抛错，另有跨进程写 lease 与 header/分代发布）。
+- **ZCode**：`apps/zcode-cli/packages/adapters/src/storage/session-store/sqlite-session-store.ts` 与 `repositories/messages.ts`（会话消息/part 走 SQLite `DatabaseSync` 持久化并配合 `BEGIN IMMEDIATE` 事务做 fork 原子复制；`bootstrap/src/session-transcript.ts` 从存储投影 UI 会话记录）；属于 SQLite WAL/事务路线，不是 JSONL。
+- **Claude Code（官方文档）**：`https://code.claude.com/docs/en/sessions`、`https://code.claude.com/docs/en/claude-directory`、`https://code.claude.com/docs/en/how-claude-code-works`、`https://code.claude.com/docs/en/agent-sdk/session-storage`：默认把每个会话 transcript 存为 `~/.claude/projects/<project>/<session-id>.jsonl`，每行一个消息/工具调用或结果/模型请求记录/元数据；resume 向同一会话文件追加，fork 把历史复制到新会话 ID 且原会话不变；SDK 外部存储采用 dual-write，先把每批 transcript 写本地磁盘再镜像到外部 store；格式属内部实现会随版本变化，对外应走 export/script 接口。
+
+**六问结论**
+
+1. **是否做复杂化**：没有。原 TS 的每项能力都有明确调用方（Core/agent-loop 依赖 `snapshot`/`readConversation`/`subscribe`，桌面/TUI 依赖 `readPage`，后台工具隐私依赖 `omitBackgroundContent`），必须保留；不照搬 DeepSeek 的 header 代际/zstd/跨进程 lease、Codex 的 writer lock/预算/压缩、ZCode 的 SQLite 事务、pi durable 的 sidecar/回收机制，也不引入 SQLite/WAL 或新依赖。`EventStore` 只负责单文件 JSONL 事件流与读视图，会话目录、锁、标题、附件、快照仍归后续 `session/*` 模块。
+2. **有没有更好的实现方案**：
+   - **内存视图**：用 `Arc<Vec<EventRecord>>` 做写时复制（COW）事件序列；`snapshot()/load()` 返回 `Arc` 零拷贝句柄，追加时 `Arc::make_mut` 仅在外部仍持有快照时复制，`read_page` 直接按下标切片，`last_seq` 用 `AtomicU64` 供 `PipelineEventSink` 同步读取而无锁。
+   - **并发与恢复**：用单个 `tokio::sync::Mutex<State>` 串行 `load/reload/append/flush/close`，等价于 TS 的 `#pending` 链但消除 `load()`/`reload()`/`append()` 间的裸竞态；加载先解析到临时 `Vec`，成功后才替换内存并置 `loaded`、失败不缓存坏状态（修掉 TS `#loaded` 永久 rejected 且可能残留解析前缀的问题）；`reload` 清空内存与 `last_seq` 后重新加载。
+   - **定时器**：用 `tokio::task::AbortHandle` + generation guard 管理 250ms 合并刷盘与空闲关句柄；任务只持 `Weak<Inner>`，旧 timer 即使已唤醒也会因 generation 不匹配退出，避免误关新句柄或重复 fsync；空闲 timer 到期调用完整 `close()`（刷盘 + 丢句柄，对齐 TS `#touchHandle` 行为而非仅关闭句柄）。
+   - **写失败恢复**：记录当前完整文件长度 `file_len`（加载/截断/每次成功追加后更新）；写入失败时丢弃追加句柄并按 `file_len` 截回原大小再返回错误，吸收 DeepSeek `rollbackAppend` 更严格的“不留半行、不产生重复 seq 前缀”做法；回滚本身失败转恢复告警，不掩盖原始写入错误。
+   - **订阅隔离**：通知在释放状态锁后执行，先快照监听器 `Arc` 列表；每个回调 `catch_unwind`，panic 转为 TS 同款告警 `Event listener failed after appending seq ...`，不影响已落盘 append 或其他监听器。`EventSubscription` 支持显式幂等 `unsubscribe()` 并在 `Drop` 自动退订。
+3. **能否用最小代码实现**：可以。新增 `core/src/session/event_store.rs`（实现 + 模块单测）与 `core/tests/session_event_store.rs`，`session/mod.rs` 注册并重导出公开类型/常量；不引 `chrono`（复用项目已有的 UTC civil 日期格式化算法，默认输出 `YYYY-MM-DDTHH:MM:SS.mmmZ`）、不引 `async-trait`/`futures`（端口 future 用 `Pin<Box<dyn Future + Send>>`，对齐既有 pipeline/compactor 风格）、不引 `flate2`（快照库后续）。
+4. **性能是否达到最好**：append 在锁内复用一个追加句柄只做一次 `write_all`，无每条 fsync；成功追加后 `Arc::make_mut` push 均摊 O(1)、`last_seq` 仅一次原子写；250ms 粒度的定时刷盘与显式 `flush_durable` 合并窗口把 fsync 限定为一次；句柄空闲 5 秒关闭避免长进程为每个会话常驻 fd；`snapshot()` O(1)（仅 Arc 计数），`read_page` 只克隆返回窗口（不扫全量过滤），`read_conversation` 单次线性扫描且每条被替换事件只回退一次，`read(range)` 只克隆命中记录；订阅为空时不分配通知列表，非空时只克隆 `Arc`；告警与监听器回调均在状态锁外执行，不阻塞其他 store 操作。
+5. **主流 agent harness 是否一致 / 差异与对齐**：
+   - **一致处**：append-only JSONL 作为会话事实源（Claude Code 官方文档、Grok `events.jsonl`/`updates.jsonl`、Codex rollout、DeepSeek JSONL、pi session JSONL）；单写者串行追加；不在每条事件 fsync（Codex 仅 flush/关键屏障 sync，DeepSeek 200ms live 合批，pi `appendFileSync` 不显式 fsync，Grok 仅 `write_all`）；恢复时处理崩溃残尾（DeepSeek/pi durable 明确截断 torn tail，Moros TS 截断尾行并告警）；连续 seq/偏移校验（DeepSeek `assertContiguous`、Moros `Invalid event sequence`）。
+   - **差异与判断**：
+     - Moros 的「250ms 合并 fsync + 常驻句柄 5s 空闲关闭 + 显式 `flush_durable`」与 Codex 写任务 flush/关键 sync、DeepSeek 200ms 合批、pi 逐条写不 fsync 处于同一工程取向：每事件只保证进入 OS 缓冲，回合结束/显式屏障收掉丢失窗口；保留原 TS 参数，不采用 pi 完全无 fsync 或 DeepSeek 每批强制 `sync()`（后者写放大更大）。
+     - **写失败回滚（对齐 DeepSeek 而非原 TS）**：原 TS 写失败只丢弃句柄，半行可能与下一次追加拼成坏行；Rust 按记录的文件长度截回原大小再返回错误（若回滚失败记恢复告警），由调用方重试同一 seq。Codex 通过保留未写后缀由 writer task 重试，不适用于无 actor 的 Moros API；DeepSeek 的 size 回滚更直接。
+     - **损坏中间行 fail-closed（对齐所有实现）**：只容忍末尾不完整字节（无换行），完整行 JSON/schema/seq 错误立即报错，不静默跳过；pi 普通 session 加载容错坏行更宽松，但 DeepSeek/pi durable 与 Moros TS 均 fail-closed，保留严格做法以免错位 seq。
+     - **存储形态**：ZCode 走 SQLite 事务（消息/part 表 + fork 事务），DeepSeek 支持 zstd/分代/header，Codex 有 writer lock/压缩/分页；Moros 重构计划明确保持 `stream.jsonl` 磁盘格式与现有事件 schema 不变，因此不换 SQLite、不加压缩/分代，避免破坏既有会话可读性与 TS 兼容性。
+     - **后台脱敏**：`omitBackgroundContent` 是 Moros 产品特有的隐私边界（后台命令、输入、日志不进入事件），六家无等价事件字段；保留并在写入内存前/序列化前执行，同时覆盖 `llm.response` 内嵌 `toolCalls` 的 `arguments`，确保任何出口都不落到磁盘。
+6. **功能设计是否合理**：合理。`EventStore` 是单文件 append-only 事件流，拥有序列号、时间戳、落盘、恢复、订阅和两个投影（分页/输入替换）是内聚的；不把会话级锁/目录/标题/快照塞进来，后续由 `session_manager`/`session_lease` 组合。`read_conversation` 只投影不重写原始流，保证 fork/审计可读原始事件；`read_page` 依赖 load 校验后的 seq 与下标一一对应，避免过滤扫描；`snapshot()` 返回共享只读句柄并提示下次追加可能 COW。边界：不保证 250ms 内崩溃不丢事件（最多丢窗口内事件，残尾下次加载截断并告警）；不提供跨进程写互斥/并发写者协调（后续 `session_lease`）；不读取旧布局 `events.jsonl`（`session_manager` 迁移时处理）；自定义 `now` 返回的 `ts` 不做 ISO 字符串格式校验（与原 Rust `EventRecord` 反序列化一致，事件类型本身已强类型）；后台脱敏后的 `approval.requested.reason` 会统一替换为 `Tool requires approval: <tool>`，不保留原始命令原因。
+
+**实现设计（先记录后实现）**
+
+- 新增 `core/src/session/event_store.rs`：
+  - 常量：`DURABLE_FLUSH_MS = 250`、`HANDLE_IDLE_MS = 5_000`；类型别名 `EventClock = Arc<dyn Fn() -> String + Send + Sync>`、`EventWarningCallback = Arc<dyn Fn(&str) + Send + Sync>`。
+  - 选项：`EventStoreOptions { now: Option<EventClock>, on_recovery_warning: Option<EventWarningCallback>, handle_idle_ms: u64 }`，`Default` 用 5000ms，提供 `new`/`with_now`/`with_recovery_warning`/`with_handle_idle_ms`。
+  - 错误：`EventStoreError { Io(io::Error), InvalidJson { line }, InvalidEvent { line, message }, InvalidSequence { line, expected, received }, Serialize(String) }`，Display 对齐 TS 关键文案，实现 `Error`/`From<io::Error>`。
+  - 输入与查询类型：`NewEvent { corr: Option<String>, ts: Option<String>, event: Event }`（`new`/`with_corr`/`with_ts`）、`EventReadOptions { from_seq, to_seq }`、`EventPageOptions { before_seq, limit }`、`ConversationEventsPage { events, revision_seq, last_seq }`（Debug/Clone/PartialEq）。
+  - `EventStore`（`Clone` + 自定义 `Debug`，持 `Arc<Inner>`）：`new(path)`、`with_options(path, options)`、`last_seq()`（原子）、`load()`、`reload()`、`append(NewEvent)`、`flush_durable()`、`close()`、`subscribe(Fn(&EventRecord)+Send+Sync+'static) -> EventSubscription`（含 `unsubscribe`/`Drop`）、`snapshot()`、`read(EventReadOptions)`、`read_conversation()`、`read_page(EventPageOptions)`。
+  - 内部：`Inner { path, now, on_recovery_warning, handle_idle_ms, state: tokio::sync::Mutex<State>, last_seq: AtomicU64, listeners: std::sync::Mutex<ListenerTable> }`；`State { events: Arc<Vec<EventRecord>>, loaded, dirty, file_len, handle, handle_timer, handle_generation, flush_timer, flush_generation }`。
+  - 恢复：mkdir 父目录；读取文件，缺失视为空；最后一个 `\n` 之后残尾先丢句柄、`set_len` 截断、告警 `Truncated N incomplete trailing event bytes in <path>`；按空行过滤后逐行 JSON 解析（失败 `Invalid event JSON at line N`）、EventRecord 反序列化（失败 `Invalid event at line N: ...`）、`seq == index+1` 校验（失败 TS 精确文案）。
+  - 追加：锁内确保已加载 → 生成连续 `seq`/`ts`（输入 `ts` 优先）→ `omit_background_content` → 序列化一行 → 复用的 append 句柄 `write_all` + `flush`（等待 Tokio 后台写真正落到 OS；失败丢句柄并按 `file_len` 回滚截断）→ push COW 事件序列、更新原子 `last_seq`/`file_len`、标记 dirty 并确保刷盘 timer 已排程 → 锁外发告警 → 快照监听器并逐个 `catch_unwind` 调用。
+  - 脱敏：`llm.response` 的 `toolCalls` 中 `background_start` 参数换 `{}`、`background_send` 仅保留 `taskId`；`tool.call`/`approval.requested` 同样脱敏且后者的后台工具 `reason` 覆盖；`approval.reviewed` 后台工具 `reason = "Background command review"`；`tool.result` 中成功 `background_logs` 的 `result = "[Background output omitted]"`。
+  - 刷盘/句柄：`flush_durable` 幂等（dirty=false 空操作）；有句柄 `sync_all`，无句柄只读打开后 `sync_all`；失败恢复 dirty 并抛错；定时刷盘失败告警 `Failed to flush <path>: ...`；`close()` 清刷盘 timer、尽力 flush、丢弃句柄，之后可继续追加；空闲 timer 到期走相同完整关闭流程。
+  - 管线端口：`impl PipelineEventSink for EventStore`，`last_seq` 委托；`append(corr, event)` 包装 `NewEvent` 并 `map_err(|e| e.to_string())`。
+  - 模块单测：选项/常量/错误 Display、脱敏规则各事件分支、定时自动刷盘与空闲自动关句柄（访问内部 state 验证 dirty/handle）。
+- 修改 `core/src/session/mod.rs`：`pub mod event_store;` 并重导出常量、选项、错误、输入/查询类型、`EventStore`、`EventSubscription`、时钟/告警别名。
+- 新增 `core/tests/session_event_store.rs`（tokio）：TS 6 个事件流测试 + reload 保留监听器/外部追加、read 范围与 snapshot COW、read_page 默认/上下界/beforeSeq、输入替换折叠全流程与分页游标、订阅顺序/退订/Drop/panic 隔离告警、JSON/schema/seq 错误、空行与缺目录创建、自定义 now 与 ts 覆盖、后台脱敏落盘验证、`PipelineEventSink` 端口与管线调用适配、残尾 reload 截断。
+- 更新 `docs/rust-refactor-log.md`：进度表第八十条改已完成并补实际产出/校验/边界。
+
+**实现产出**
+
+- 新增 `core/src/session/event_store.rs`（1233 行，其中实现与公开契约约 894 行，含 6 个模块单测）：完整实现 `EventStore`、`EventStoreOptions`、`EventStoreError`、`NewEvent`、`EventReadOptions`、`EventPageOptions`、`ConversationEventsPage`、`EventSubscription`、`EventClock`、`EventWarningCallback`、`DURABLE_FLUSH_MS`、`HANDLE_IDLE_MS`，以及 `impl PipelineEventSink for EventStore`。
+  - 加载：懒加载创建父目录；缺失文件视为空流；残尾按最后 `\n` 截断并告警 `Truncated N incomplete trailing event bytes in <path>`；逐行 JSON / `EventRecord` 校验；`seq != index+1` 返回 `Invalid event sequence at line N: expected X, received Y`；解析先进入临时 `Vec`，成功后才提交内存与 `last_seq`，失败不缓存坏状态。
+  - 追加：单把 `tokio::sync::Mutex` 串行化 `load/reload/append/flush/close`；自动 `seq`/`ts`，输入 `ts` 优先；写入前执行后台内容脱敏；复用 append 句柄 `write_all` + `flush()`（实现时发现 Tokio `File` 有内部写缓冲，若不 `flush().await`，append 返回时真实写入可能尚未落入 OS，订阅者/其他进程会偶发读不到新行且错误被推迟；已加 `flush().await` 并连续 20 次重复运行集成测试验证）；写入失败丢弃句柄、按记录 `file_len` `set_len` + `sync_all` 回滚，回滚失败转告警并仍返回原始写错误；成功后 COW push 到 `Arc<Vec<EventRecord>>`、更新原子 `last_seq`、标记 dirty 并确保 250ms 刷盘 timer 已排程。
+  - 刷盘与句柄生命周期：250ms 合并 timer 到点 `sync_all`，失败恢复 dirty 并告警 `Failed to flush <path>: ...`；`flush_durable()` 幂等；写句柄空闲 5s 触发完整 `close()`（清刷盘 timer → 尽力刷盘 → 丢句柄）；`close()` 可重复调用且之后可继续追加；`reload()` 清空内存/`last_seq`、丢弃旧句柄、重新按路径打开并保留监听器（始终丢句柄比原 TS 只在截断时丢更安全，避免外部替换文件后继续写旧 inode）。
+  - 视图：`snapshot()/load()` 返回 `Arc<Vec<EventRecord>>` 零拷贝；`read(EventReadOptions)` 按 `seq` 闭区间过滤克隆；`read_page` clamp 1..=500 默认 200、按 `before_seq` 排除上界取末尾窗口；`read_conversation` 全局折叠 `replacesInputSeq`，从已折叠事件尾部找 `seq <= targetSeq`，仅当目标存在且为 `user.input` 时截掉目标及其后事件，`revision_seq` 记录最近替换事件 `seq`，原始流不改写；`last_seq` 为原子值，供同步端口读取。
+  - 订阅：通知在状态锁外执行，回调按追加顺序调用并逐个 `catch_unwind`；panic 转告警 `Event listener failed after appending seq N: ...` 且不影响其他监听器或 append 成功；返回 `#[must_use]` 的 `EventSubscription`，`unsubscribe()` 幂等并在 `Drop` 自动退订。
+  - 脱敏：对 `llm.response.toolCalls` 的 `arguments`、`tool.call.args`、`approval.requested.args` 按 `background_start -> {}`、`background_send -> {taskId}` 写入；`approval.requested.reason` 对后台工具统一为 `Tool requires approval: <tool>`；`approval.reviewed.reason = "Background command review"`；成功 `background_logs` 的 `tool.result.result = "[Background output omitted]"`；失败日志和普通工具保持原样。
+  - 管线端口：`PipelineEventSink::append(corr, event)` 包装为 `NewEvent`，错误转字符串；`last_seq` 委托原子值；可直接放入 `Arc<dyn PipelineEventSink>` 供 `harness::pipeline::ToolPipeline` 使用。
+- 新增 `core/tests/session_event_store.rs`（987 行，19 个 tokio 集成测试）：覆盖追加/双次 `flush_durable`/落盘 JSON 与可选字段、残尾截断告警与续写、`seq` 不连续报错与修复重试、`close` 后继续追加、空闲句柄超时重开、`reload` 截断残行、`reload` 外部追加与监听器保留、`read`/`snapshot` 范围与 COW、`read_page` 默认/上下界/`before_seq=0,1,2` 与 limit clamp、多次输入替换折叠与空文本替换/非用户目标不截断/原始流不改写、订阅写入顺序与回调内可见文件/`last_seq`、重复退订与 `Drop` 退订、坏 JSON/未知事件行号、空行与缺父目录创建、自定义时钟与显式 `ts`/`corr`、后台脱敏真实落盘无敏感词、`Arc<dyn PipelineEventSink>` 适配、错误 Display。
+- 修改 `core/src/session/mod.rs`：注册 `pub mod event_store;` 并重导出 12 个公开符号/常量（+6 行）。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过。
+- 事件流集成测试单独连续运行 20 次：全部通过（`19 passed, 0 failed`），确认无定时器/缓冲竞态抖动。
+- `cargo test --workspace --quiet --no-fail-fast`：**975 passed, 0 failed**（第七十九条后 950 + 本次 25：6 个 `event_store` 模块单测 + 19 个集成测试）。
+
+**已知边界**
+
+- 不保证 250ms 窗口内崩溃不丢事件；写句柄空闲关闭或显式 `flush_durable()` 后才 `sync_all`。回落残尾在下次加载时截断并告警；完整坏行/坏事件/断号立即 fail-closed。
+- 不提供跨进程写互斥/写 lease（后续 `session_lease` 负责），默认单写者；`reload` 会丢弃旧句柄并重读当前文件，外部并发未落完整行按残尾处理。
+- 不迁旧布局 `sessions/<id>/events.jsonl`、旧目录扫描、会话标题、快照对象库（`snapshot_store`）、附件/图片与会话管理（后续阶段）；`read_page` 是原始事件流分页，折叠后的会话分页需上层基于 `read_conversation` 组合。
+- 与 DeepSeek/Codex 相比未做流式分页读取、压缩/外部化、writer lock 与跨进程租约；本阶段遵守重构计划保持 `stream.jsonl` 与现有 `EventRecord` schema 不变，全量文件一次读入内存（对齐原 TS）。
+- 自定义 `now` 或 `NewEvent.ts` 不做 ISO 字符串格式校验（与原 Rust `EventRecord` 反序列化一致）；`close()` 与空闲关闭的刷盘失败静默（对齐 TS），需要错误请显式调用 `flush_durable()`；写失败回滚失败通过 `on_recovery_warning` 报警告，不覆盖原始 I/O 错误。
+- 后台内容脱敏不可逆且发生在写入磁盘前；`background_send` 仅保留存在的 `taskId`（缺失时写 `{}`，对齐 JS `JSON.stringify` 丢弃 `undefined` 的落盘结果）；脱敏后的 `approval.requested.reason` 不保留原始命令原因。
+
+### 2026-12-20 第八十一条：快照对象库 `session/snapshot_store`（原 `packages/core/src/session/snapshot-store.ts`）
+
+**范围**
+
+- 迁移原 TS `SnapshotStore`：内容寻址对象库（SHA-256 十六进制、zlib deflate 压缩、`objects/<hash前2位>/<hash其余>` 分片路径、临时文件排他创建 + fsync + 原子改名、目标已存在直接去重、读取先校验哈希格式再解压并重算 SHA-256 校验完整性）与每会话快照索引（`idx/<sessionId>.jsonl` append-only、写入覆盖 `ts` 并 fsync、读取逐行容错跳过坏行并告警、不改写索引）。
+- 把第七十九条暂放在 `harness/pipeline` 的 `SnapshotStore` trait、`SnapshotFuture`、`SnapshotPhase`、`SnapshotFile`、`SnapshotRecord` 收回 `session/snapshot_store` 定义（与 TS 模块边界一致，session 不反向依赖 harness），`harness/pipeline` 公开重导出保持已有调用方不变；新增真实实现 `FileSnapshotStore` 并实现 `SnapshotStore` 端口，接入 `ToolPipeline`。
+- 修改 `Cargo.toml` / `core/Cargo.toml` 增加 `flate2`（按重构计划采用 `zlib-rs` 后端，禁用默认特性）以兼容 Node `zlib.deflate/inflate` 的 RFC1950 zlib 格式（不能用 raw deflate）；不迁会话目录布局、会话锁、回滚执行逻辑（已在 pipeline 中）。
+
+**调研来源（本地 `E:\Projects\reference` + Claude Code 官方文档）**
+
+- **原 TS 实现与调用方**：`packages/core/src/session/snapshot-store.ts` 全文（`put` 先算 hash → mkdir 分片目录 → `access` 存在即返回 → `deflateAsync` → `${target}.${randomUUID()}.tmp` `wx` 写入 + `sync()` + `close()` → `rename`，遇 `EEXIST` 删临时文件返回 hash；`get` 校验 `/^[a-f0-9]{64}$/` → `readFile` → `inflateAsync` → sha256 比对否则 `Snapshot object integrity check failed: <hash>`；`appendRecord` 校验 `/^[A-Za-z0-9_-]+$/` → mkdir `idx` → append 写入 `{...record, ts: now().toISOString()}\n` + `sync()`；`readRecords` 缺失返回 `[]`，按非空行逐行 `JSON.parse` + `snapshotRecordSchema`，坏行跳过并按 `Skipped invalid snapshot record at line N of <sid> index[(truncated tail)]: <message>` 告警，不回写文件；schema 校验顺序与六条精确文案：`Expected snapshot object`、`Invalid snapshot record`、`Invalid snapshot phase`、`Invalid snapshot file entry`、`Invalid snapshot file path or operation`、`Invalid snapshot before hash`、`Invalid snapshot after hash`；`ts` 非字符串时省略，`before/after` 必须是 string 或 null）。调用方：`harness/pipeline.ts` 的 before/after/rollback 记录、回滚与检查点读取；`core.ts` 回滚步骤/任务；`packages/core/tests/session-workspace.test.ts:204` 用真实 `SnapshotStore` 写入 before/after 对象与 `after` 记录再走 `rollbackStep`；`fs-error.ts` 中 `isExists` 仅判定 `EEXIST`。
+- **Claude Code（官方文档）**：`https://code.claude.com/docs/en/checkpointing`、`https://code.claude.com/docs/en/agent-sdk/file-checkpointing`、`https://code.claude.com/docs/en/claude-directory`：自动跟踪文件编辑工具的改动，每个发起轮次的 prompt 产生一个 checkpoint，保留最近 100 个 checkpoint 的文件快照；丢弃旧 checkpoint 时删除不再被任何保留 checkpoint 引用的快照文件（每个文件的首次快照除外），快照随会话保存，resume 后仍可 `/rewind`；SDK file checkpointing 在 Write/Edit/NotebookEdit 修改前保存备份，rewind 删除新建文件、恢复被修改文件，跳过 symlink/hard link/父目录指向变化/备份不可安全读取的文件，且不回退 Bash 直接改的文件。属于“按会话保存文件快照 + 引用保留清理”的产品级做法，但没有公开底层对象库格式与压缩策略。
+- **DeepSeek Harness**：`packages/attachment/attachment-local/src/store.ts` 的内容寻址附件对象库：`sha256` 十六进制分片目录，临时文件 `O_EXCL` 流式写入并同步哈希，`fsync` 后通过硬链接发布，遇 `EEXIST` 校验既存目标摘要防损坏，发布后置只读并（POSIX）逐级 fsync 父目录到边界；读取校验摘要。其 `session-checkpoint*` 是会话压缩/语义重放检查点，不是工作区文件快照。可借鉴：内容寻址不可变对象 + 临时文件落盘发布 + 读取校验完整性；但不照搬硬链接/只读权限/目录 fsync（与原 TS 格式与平台行为不同）。
+- **Codex**：本地 `codex-rs` 中的 `guardian_checkpoint.rs`、`history/compaction_checkpoint.rs` 是会话/审批历史与压缩窗口检查点，`shell_snapshot.rs` 是 shell 环境快照，未发现等同于 Moros 的工作区文件内容寻址快照对象库；文件改动通过补丁/工具执行与回放审计处理，回滚更多依赖会话差异/外部版本控制。
+- **Grok Build**：`xai-chat-state/src/persistence.rs` 的 `ChatPersistence` 提供 `replace_history` 用于压缩/rewind，`actor/queries.rs` 的 rewind 是按 prompt 索引截断对话；本地 crate 中未发现按会话保存文件内容对象库的实现；rewind 主要是会话层语义。
+- **pi agent**：`packages/coding-agent/src/core/session-manager.ts` 只持久化会话 JSONL 条目；文件级检查点由示例扩展 `examples/extensions/git-checkpoint.ts` 用 `git stash create` 每轮记录 ref、分叉时 `git stash apply`、agent settled 后清空；核心无文件快照对象库。说明轻量 harness 倾向把文件回滚交给 git/扩展，而 Moros 的按工具精确 before/after 对象库更细粒度。
+- **ZCode**：`sqlite-session-store.ts` 的 `commitConversationRewind`、`SessionRevert`、消息 JSON 的 `snapshot` 字段与 active-branch 投影表明其 rewind 账本存 SQLite 并保留旧分支，协议层提供 `conversationFileRewindPreview`；在可见代码中未发现独立 JSONL 内容寻址文件快照库，且其存储形态为 SQLite 事务而非对象分片目录。
+
+**六问结论**
+
+1. **是否做复杂化**：没有。原 TS 的公开语义必须全保留（压缩对象路径与哈希、去重、完整性校验、索引坏行容错与告警文案、`ts` 覆盖、sessionId 校验）。不添加外部引用计数 GC、对象加密、对象压缩级别配置、目录 fsync 平台分支、SQLite/硬链接发布/只读属性等 DeepSeek 级强化；快照记录语义（before/after/rollback、回滚冲突检测与恢复）继续由已完成的 pipeline 负责，store 只做不可变对象与索引日志。
+2. **有没有更好的实现方案**：
+   - **压缩不阻塞异步线程**：`flate2` 的 deflate/inflate 是同步 CPU 操作，放入 `tokio::task::spawn_blocking`（持有内容拷贝并在阻塞池压缩），保持 `put/get` 异步接口不卡 tokio worker；哈希计算（SHA-256）保持在内存上直接算，`put` 先查目标存在再做压缩，避免已有对象的无用压缩开销（对齐 TS 的 access-first 性能选择）。
+   - **类型归位**：把 `SnapshotStore` trait 与四个记录类型从 `harness/pipeline` 移到 `session/snapshot_store` 定义，pipeline 通过 `pub use` 重导出；session 不依赖 harness，与 TS 模块关系一致且不破坏现有 `moros_core::harness::{SnapshotStore, ...}` / `harness::pipeline::*` 导入路径。
+   - **原子发布与清理**：临时文件使用 `create_new(true)` 排他创建，`write_all` + `flush` + `sync_all` 完成落盘后再 `rename`；成功/遇到已存在/其他 rename 错误均清理临时文件（比 TS 只在 `EEXIST` 清理更干净）。并发 `put` 同一内容在 Windows 上 rename 失败可能报 `ERROR_ACCESS_DENIED` 而非 `EEXIST`，因此 rename 失败后检查目标是否存在：目标已在则按并发去重成功处理并删临时文件，否则保留原错误并清理临时文件。
+   - **精确兼容索引容错**：不直接用 serde 反序列化 `SnapshotRecord`，而是先解析 `serde_json::Value` 再按 TS 的字段校验顺序手工构造，保留六条精确错误文案、`ts` 非字符串省略、未知字段忽略、`before/after` 缺失与 `null` 不同（缺失非法）；坏行只告警不改写，最后一行总带 ` (truncated tail)` 后缀（对齐 TS 对截断尾的判定）。
+   - **错误类型化**：`SnapshotStoreError` 区分 I/O、非法 hash、非法 sessionId、完整性校验失败、解压失败、阻塞任务失败、序列化失败；`Display` 对齐 TS 关键错误文案，pipeline 端口实现统一转 `String`。
+   - **复用既有基础设施**：时间戳复用 `session/event_store` 的 UTC ISO8601 生成器（把 `current_iso8601` 提升为 `pub(crate)`），不引 `chrono`；`fs_error::is_missing_path` 复用，rename 冲突按目标是否存在判断；`uuid` v4 复用现有依赖生成临时文件后缀；`sha2` 复用现有依赖。
+3. **能否用最小代码实现**：可以。新增 `core/src/session/snapshot_store.rs`（类型/trait 归位 + 真实 `FileSnapshotStore` + 选项/错误 + 模块单测）与 `core/tests/session_snapshot_store.rs`；`pipeline.rs` 仅替换本地类型定义为重导出，`session/mod.rs` 增加导出；`Cargo.toml` 仅新增 `flate2` 一项依赖。没有新增 `async-trait`/`futures`/`chrono`。
+4. **性能是否达到最好**：`put` 命中已有对象只做一次 SHA-256 + `metadata/access`，不读文件、不压缩；未命中时一次压缩 + 一次临时文件顺序写 + fsync + rename，无多次拷贝（内容仅一次 `to_vec` 交给阻塞线程）；`get` 一次读 + 阻塞池解压 + 一次 SHA-256 校验；索引 `read_records` 全量读一次、跳过坏行 O(n)，`append_record` 每次打开追加+写一行+fsync（索引记录很少，避免常驻 fd）；所有文件元数据/读写走 Tokio 异步 API，CPU 压缩隔离在阻塞池；对象按 2 位分片避免单目录文件过多；与原 TS 的 I/O 次数和字节操作同阶。
+5. **主流 agent harness 是否一致 / 差异与对齐**：
+   - **一致处**：内容寻址不可变对象（DeepSeek 附件对象库、Claude Code 文件快照、Moros 快照库均以内容哈希去重/校验）；临时文件落盘并永久发布后再对外可见（TS + DeepSeek）；读取时校验完整性（DeepSeek 读摘要校验 + Moros `get` 解压后重算 SHA-256）；快照记录按会话独立持久化、与对话生命周期绑定（Claude Code 快照随会话保存可 resume 回滚 + Moros 每会话索引）；文件回滚只覆盖工具编辑过的文件、不撤销 Bash 直接改动（Claude Code 官方文档语义与 Moros pipeline 只在 Write 工具前后拍快照一致）。
+   - **差异与独立判断**：
+     - Claude Code 是“文件内容快照 + checkpoint 引用保留清理（最近 100 个）+ 首次快照保留”，不共享公共对象库格式；Moros 保持自己的 SHA-256+zlib 对象库与按会话 append-only 索引，便于桌面端/命令行直接共享与回放，不引入引用计数 GC（目录留存策略在后续会话管理/清理阶段处理）。
+     - DeepSeek 附件对象库在 `EEXIST` 时校验既存对象摘要并逐级 fsync 父目录、硬链接发布、只读权限；Moros 按原 TS 采用 access-first 快速去重 + rename，避免每次重复 `put` 都解压/读整个对象，也不做目录 fsync（Windows 无目录 fsync，且原格式未要求）；完整性错误在 `get` 时 fail-closed，不以损坏对象覆盖/静默跳过。
+     - Codex/Grok 的“checkpoint/rewind”主要是会话/审批/压缩历史，pi 把文件检查点交给 git 扩展，ZCode 用 SQLite 事务保存 rewind 账本；Moros 的按工具 before/after + 内容寻址对象库更细粒度，本次不改变存储形态（不迁 SQLite、不依赖 git）以保持旧快照可直接打开。
+     - 压缩格式严格对齐 Node zlib 的 RFC1950 zlib 流（flate2 zlib-rs 后端），不采用 raw deflate 或自研格式；不追求压缩字节与 Node 完全一致（zlib 压缩器实现不同），只保证任意 Node/Moros 生成的 zlib 流双向可解且明文 SHA-256 一致。
+6. **功能设计是否合理**：合理。`FileSnapshotStore` 只有三个职责：内容对象 `put/get`（不可变、内容寻址、校验）、会话索引 `append_record/read_records`（容错只读消费）、实现 pipeline 端口；回滚逻辑、冲突检测、恢复计数留在 pipeline，避免存储层理解工作区路径与权限。索引采用 append-only + 坏行跳过告警，保证单条损坏不拖垮整个会话历史，也与第七十九条 pipeline 的 `read_records` 语义一致；对象按哈希分片便于文件系统扩展；`put` 不验证既有对象内容是与 TS 一致的性能权衡（写入后立即 `get` 会校验完整性）。边界：不做对象 GC/保留策略；索引与对象不做跨进程写锁（由后续 `session_lease`/会话管理约束）；`put` 写入临时文件失败、写盘失败或 rename 失败会清理临时文件并返回错误（不会留下半截对象作为正式对象）；`read_records` 对合法 JSON 但 `seq` 为负数/非 u64 的记录按 `Invalid snapshot record` 跳过（TS `Number.isInteger` 会接受负数，Rust `SnapshotRecord.seq: u64` 类型更严格，属于可接受收紧）；压缩数据损坏返回解压错误而非完整性错误；不做 POSIX 目录 fsync 与只读权限设置（与原 TS 一致，深层掉电/恶意本地修改不在保证范围）。
+
+**实现设计（先记录后实现）**
+
+- `session/snapshot_store.rs` 定义：
+  - 公开类型：`SnapshotStore` trait、`SnapshotFuture`、`SnapshotPhase`、`SnapshotFile`、`SnapshotRecord`（含 serde 派生与字段顺序 `id/phase/seq/files/ts`，`ts` 为空省略序列化）；`FileSnapshotStore`（Clone + Debug，内部 `Arc<Inner>` 持有 root/now/告警回调）；`SnapshotStoreOptions { now: Option<SnapshotClock>, on_recovery_warning: Option<SnapshotWarningCallback> }`（Default 用系统 UTC、无告警；`new`/`with_now`/`with_recovery_warning`）；`SnapshotClock = EventClock`、`SnapshotWarningCallback = EventWarningCallback`；`SnapshotStoreError`。
+  - 路径：对象 `root/objects/<hash[..2]>/<hash[2..]>`；索引校验 sessionId（非空且全部 `[A-Za-z0-9_-]`）后 `root/idx/<sessionId>.jsonl`；缺失/非法 sessionId 返回 `InvalidSessionId`。
+  - `put(content)`：`sha256_hex(content)` → mkdir 分片目录 → `fs::metadata(target)` 存在直接返回 hash（NotFound 继续，其他错误抛出）→ `spawn_blocking` 用 `ZlibEncoder(Vec::new(), Compression::default())` 写 zlib 流 → 临时文件 `<target>.<uuid>.tmp` `create_new` 写入+`flush`+`sync_all` → rename 到 target；rename 失败时若目标已存在视为并发去重成功并删临时文件，其他错误删临时文件并报错；写临时文件失败也删临时文件。
+  - `get(hash)`：校验 64 位小写十六进制 `[0-9a-f]` → 读对象文件 → `spawn_blocking` `ZlibDecoder` `read_to_end` → 重算 sha256 与 hash 比较，不等返回 `Snapshot object integrity check failed: <hash>`。
+  - `append_record(session_id, record)`：校验 sessionId → mkdir `idx` → 覆写 `record.ts = Some(now())` → 序列化单行 + `\n` → `OpenOptions { create, append }` → `write_all` + `flush` + `sync_all` → 关闭；失败直接抛 I/O/序列化错误。字段序列化顺序保持 `id,phase,seq,files,ts`，`op` 为 `create/modify/delete`，`phase` 为 `before/after/rollback`，`before/after` 为 `null` 或哈希字符串。
+  - `read_records(session_id)`：校验 sessionId → 读索引，缺失返回空；按非空行逐行解析 `serde_json::Value`，再按 TS 顺序校验：非对象→`Expected snapshot object`；`id` 字符串、`seq` 非负整数、`files` 数组→否则 `Invalid snapshot record`；`phase` 枚举→否则 `Invalid snapshot phase`；每个 file 非对象→`Invalid snapshot file entry`；`path` 字符串且 `op` 枚举→否则 `Invalid snapshot file path or operation`；`before` 必须 string/null→否则 `Invalid snapshot before hash`；`after` 同理→`Invalid snapshot after hash`；`ts` 仅字符串保留；坏行跳过并回调告警 `Skipped invalid snapshot record at line {N} of {session_id} index{truncated}: {message}`（最后一行追加 ` (truncated tail)`），返回成功记录列表，绝不改写文件。
+  - `impl SnapshotStore for FileSnapshotStore`：四个方法委托固有方法并 `.map_err(|e| e.to_string())`。
+- 类型归位：`core/src/harness/pipeline.rs` 删除本地 `SnapshotFuture/SnapshotStore/SnapshotPhase/SnapshotFile/SnapshotRecord` 定义，改为 `pub use crate::session::snapshot_store::{SnapshotFile, SnapshotFuture, SnapshotPhase, SnapshotRecord, SnapshotStore};`；`core/src/session/event_store.rs` 将 `current_iso8601` 提升为 `pub(crate)` 复用；`core/src/session/mod.rs` 注册并导出新模块与全部公开类型/错误/选项/trait。
+- 依赖：根 `Cargo.toml` workspace dependencies 增加 `flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }`，`core/Cargo.toml` 增加 `flate2.workspace = true`。
+- 测试：模块单测覆盖 schema 校验顺序与六条精确文案、hash/sessionId 校验、UTC 时钟与选项默认；集成测试覆盖 put/get 内容与对象路径/已知 SHA-256 向量、重复 put 去重与不重写、空内容、坏 hash/缺失对象/压缩损坏/完整性校验失败、Node/Python zlib 夹具解压、zlib 头与解压回读、append 覆盖 ts 与索引文件结构、多记录顺序/空行过滤/未知字段/`ts` 非字符串忽略、坏行跳过与 `(truncated tail)` 告警且文件不改写、sessionId 非法拒绝、缺失索引返回空且不创建目录、并发 put 无临时文件残留、`Arc<dyn SnapshotStore>` 端口适配、`ToolPipeline` 使用真实 `EventStore` + `FileSnapshotStore` 执行写工具生成 before/after 记录与对象、读取并经真实存储回滚删除新建文件。
+- 更新本日志：进度表改已完成，补实际产出/校验结果/边界。
+
+**实现产出**
+
+- 新增 `core/src/session/snapshot_store.rs`（822 行：实现 + 6 个模块单测）：
+  - 类型/trait：`SnapshotStore`（`put/get/append_record/read_records`，异步 future `SnapshotFuture<'a, T>`）、`SnapshotPhase::{Before,After,Rollback}`、`SnapshotFile`、`SnapshotRecord`、`SnapshotClock = EventClock`、`SnapshotWarningCallback = EventWarningCallback`、`SnapshotStoreOptions`（`new/with_now/with_recovery_warning`）、`SnapshotStoreError::{Io, Serialize, InvalidHash, InvalidSessionId, Integrity, Decompress, Blocking}`。
+  - 真实存储：`FileSnapshotStore::new/with_options` + 固有异步方法 `put/get/append_record/read_records` + `impl SnapshotStore for FileSnapshotStore`；`Clone` 共享 `Arc<Inner>`，无内存缓存/常驻 fd。
+  - 关键实现：SHA-256 十六进制对象寻址与 `objects/<前2位>/<其余62位>` 路径；`put` 先 `metadata` 去重、`spawn_blocking` 做 zlib deflate（`flate2` + `zlib-rs`，`Compression::default()`）、UUID 临时文件 `create_new` + `write_all` + `flush` + `sync_all` + `rename`；rename 失败时检查目标是否存在以吸收 Windows 并发 `ERROR_ACCESS_DENIED`，失败路径尽力删除临时文件；`get` 先校验小写 64 位 hex、`spawn_blocking` 做 zlib inflate、重算 SHA-256 并校验完整性；`append_record` 校验 `[A-Za-z0-9_-]+` sessionId、覆盖 `ts` 使用可注入时钟（默认 `current_iso8601`）、写紧凑单行 JSON + `\n` + `sync_all`；`read_records` 缺失索引返回空且不创建目录，逐行 `Value` 解析 + TS 顺序手动 schema 校验（未知字段忽略、`ts` 仅保留字符串、`before/after` 必须是 string/null、`seq` 接受 `1.0`/`1e2` 等非负整数但拒绝负数），坏行按精确格式告警且不回写文件。
+- 新增 `core/tests/session_snapshot_store.rs`（719 行，11 个 tokio 集成测试）：
+  1. `put_get_round_trip_uses_sha256_zlib_and_known_vectors`（"abc"/空内容已知哈希、zlib 流头校验、二进制内容、重复 put 仅 3 个对象）
+  2. `put_existing_object_returns_hash_without_reading_or_rewriting_it`（已验证 access-first 去重不读改写既存对象）
+  3. `get_rejects_invalid_missing_corrupt_and_tampered_objects`（非法 hash 文案、NotFound、坏 zlib 解压错误、哈希不匹配完整性错误精确文案）
+  4. `get_decodes_zlib_streams_generated_by_python_zlib`（Python zlib 生成的含中文内容与空内容夹具可正常解压且 SHA-256 一致）
+  5. `append_record_overwrites_ts_and_writes_compact_ordered_lines`（ts 覆盖、时钟计数、三阶段、空 files、紧凑 JSON 键顺序、逐行精确比对）
+  6. `read_records_skips_bad_lines_warns_exactly_and_never_rewrites_index`（空行过滤、行号按非空行、schema 告警、JSON 解析告警、最后坏行 `(truncated tail)`、文件字节不变、无回调静默）
+  7. `read_records_reports_each_schema_error_in_ts_order`（七类 schema 错误逐条精确告警文案）
+  8. `missing_index_returns_empty_without_creating_dirs_and_bad_session_ids_fail_closed`（缺失索引零副作用、7 种非法 sessionId 拒绝、合法 id 通过）
+  9. `concurrent_puts_dedupe_without_leaving_temp_files`（12 个相同内容并发 + 8 个不同内容并发；9 个对象、无 `.tmp`、分片路径/文件名长度校验、每个内容可回读）
+  10. `file_store_implements_trait_and_harness_reexports_are_identical`（`Arc<dyn harness::SnapshotStore>` 调用、trait 错误转字符串、`harness` 重导出与 `session` 类型同型）
+  11. `tool_pipeline_writes_before_after_records_and_objects_through_file_store`（真实 `EventStore` + 真实 `FileSnapshotStore` 接入 `ToolPipeline` 写 `notes.txt`：Before/After 两条记录、相对路径 `notes.txt`、create 操作、after 对象哈希与内容、对象文件存在、事件流含 `ToolCall`/`ToolResult`、索引两行；随后 `rollback_step(false)` 通过真实存储删除新建文件，`plan.files/removed/restored` 正确、索引新增 Rollback 行共三行、文件已不存在）
+- 修改：`core/src/session/mod.rs`（注册 `snapshot_store`，重导出 10 项：`FileSnapshotStore/SnapshotClock/SnapshotFile/SnapshotFuture/SnapshotPhase/SnapshotRecord/SnapshotStore/SnapshotStoreError/SnapshotStoreOptions/SnapshotWarningCallback`，更新模块注释）；`core/src/harness/pipeline.rs`（删除本地快照类型/trait 定义，改为 `pub use crate::session::snapshot_store::{...}`，公开路径 `moros_core::harness::{SnapshotStore,...}` 与 `harness::pipeline::*` 不变）；`core/src/session/event_store.rs`（`current_iso8601` 改 `pub(crate)`）；`Cargo.toml`（workspace 依赖加 `flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }`）；`core/Cargo.toml`（加 `flate2.workspace = true`）；`Cargo.lock`（新增 `flate2` 1.1.11、`zlib-rs` 0.6.10 等 16 行）。
+- 日志进度表第 81 行已在写日志时为“进行中”，现改为“已完成”。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过（期间修正测试中 `u16 % 31` 的 `manual_is_multiple_of` 提示，改用 `is_multiple_of(31)`）。
+- 模块单测：`cargo test -p moros-core --lib snapshot_store` → **6 passed, 0 failed**（225 过滤）。
+- 集成测试：`cargo test -p moros-core --test session_snapshot_store` → **11 passed, 0 failed**；针对并发发布竞态压力运行：首次 30 次迭代中曾出现 1 次 Windows `rename` 并发 `AccessDenied`，修复为“rename 失败后目标存在即去重成功并清理临时文件”，随后连续 30 次全过、修改后再 20 次全过（含最终 11 个用例），无 `.tmp` 残留。修复后再次 5 轮全量工作区测试全部通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**992 passed, 0 failed**（第八十条后 975 + 本次 6 模块单测 + 11 集成测试 = 992）。
+- 依赖拉取备注：本机 `rsproxy.cn` 对新依赖 `flate2`/`zlib-rs` 下载返回 504，校验时通过临时 Cargo 配置指向可达的 SJTUG 镜像（`$env:TEMP\moros-cargo-home`，仓库内 Cargo 配置未改动）完成拉取并缓存；`Cargo.lock` 已更新。首次一次全量运行出现 1 例失败，后续 7 轮全量复跑（含连续 5 轮及最终验证）均 992/992 通过，未再复现（历史已知 `llm_client` 本地端口偶发不稳定）。
+
+**已知边界**
+
+- 不做对象 GC / checkpoint 保留策略（Claude Code 最近 100 个 checkpoint 清理不迁入本存储模块，留给后续会话清理/管理）；对象与索引不提供跨进程写锁，沿用单写者假设（后续 `session_lease` 约束）。
+- `put` 对已存在对象只做存在性检查不读取/校验内容（对齐 TS 的 access-first 性能取舍）；若外部篡改对象，`get` 会以解压错误或 `Snapshot object integrity check failed: <hash>` fail-closed。并发同内容 `put` 在 Windows 的 `AccessDenied` 发版竞态只在目标确实存在时吞并为去重成功，其余错误照常上抛并清理临时文件。
+- 索引解析 JSON 语法错误文案来自 `serde_json`（与原 Node `JSON.parse` 文案不同），schema 七类错误文案与告警前缀/截断尾后缀精确对齐 TS；`seq` 因 Rust 类型为 `u64`，拒绝负整数（TS `Number.isInteger(-1)` 为 true），属于文档化收紧；`1.0`/`1e2` 等非负整数值浮点按整数接受；`ts` 缺失或非字符串在读取记录中省略。
+- 不写 POSIX 目录 `fsync`、不设对象只读权限（与原 TS 一致；Windows 无目录 fsync）；解压异常包装为 `Failed to decompress snapshot object <hash>: <message>` 而非完整性错误，只有解压成功且 SHA-256 不匹配才报完整性错误。
+- 旧快照数据兼容通过“相同路径布局 + SHA-256 明文哈希 + Python/Node 同格式 RFC1950 zlib 夹具 + 相同索引 JSON 形状”验证；未接入真实旧磁盘样本目录做端到端回滚，真实 `FileSnapshotStore` 的端到端回滚覆盖为写工具新建文件场景（修改/删除文件的回滚路径由既有 pipeline 内存端口测试覆盖）。
+- 未新增跨进程文件锁、对象大小上限、流式压缩/解压；`put` 会一次性持有明文副本与压缩结果在阻塞池中，符合当前快照文件规模与原 TS 行为。
+
+### 2026-12-20 第八十二条：会话租约 `session/session_lease`（原 `packages/core/src/session/session-lease.ts`）
+
+**范围**
+
+- 迁移原 TS `SessionLease` / `SessionLeaseOwner` / `SessionBusyError` / `SessionLeaseOptions`：会话目录下 `session.lock` 的独占创建（wx）、占用者 JSON（`pid/token/startedAt/heartbeatAt/host`）、默认 5 秒心跳、默认 30 秒过期、心跳超时或持有进程不存在视为 stale、`force` 强制接管、`release` 幂等释放且不误删被其他持有者替换的锁、心跳写失败连续期间只回调一次、`SessionBusyError` 精确诊断文案。
+- 保持与原 TS 的锁文件格式、默认值、抢占/过期规则和与旧 `session.lock` 的互操作性；不迁 `Core.acquireSessionLease/releaseSessionLease` 的进程内映射、延迟释放和 `#withSessionLease`（属后续 `core/session-manager` 阶段），不迁会话目录创建、事件流追加（事件存储已负责）。
+
+**调研来源（本地 `E:\Projects\reference` + Claude Code 官方文档）**
+
+- **原 TS 实现与调用方**：`packages/core/src/session/session-lease.ts` 全文：
+  - 常量 `LEASE_FILENAME = "session.lock"`、`DEFAULT_HEARTBEAT_MS = 5_000`、`DEFAULT_STALE_MS = 30_000`。
+  - owner JSON 字段 `pid`、`token`（默认 `randomUUID()`）、`startedAt`/`heartbeatAt`（`now().toISOString()`）、可选 `host`；`SessionBusyError` 文案 `Session ${sessionId} is in use by ${owner.host ?? "another process"} (pid ${owner.pid})`。
+  - `acquire`：`open(path, "wx")` 成功写入 owner JSON + `\n` 并关闭，启动心跳定时器并 `.unref()`；`EEXIST` 时读取 owner（损坏/缺失视为 `undefined`），`stale = existing === undefined || isStale(existing, now(), staleMs)`；非 `force` 且非 `stale` 抛 `SessionBusyError`；否则 `unlink(path).catch(() => undefined)` 后重试一次 `attempt`；仍失败则读当前 winner 抛 `SessionBusyError(sessionId, winner ?? owner)`。
+  - `isStale`：`Date.parse(heartbeatAt)` 非有限直接 stale；`now - heartbeat > staleMs` 为 stale；否则 `!isProcessAlive(pid)`。`isProcessAlive` 用 `process.kill(pid, 0)`，`EPERM` 视为存活，其余错误视为不存在。
+  - 心跳：每 `heartbeatMs` 更新内存 `owner.heartbeatAt = new Date().toISOString()` 并 `writeFile(path, JSON.stringify(owner)+"\n")`；成功清 `heartbeatErrorReported`，失败首次回调 `onHeartbeatError`、连续失败不重复；`#pendingWrite` 记录在飞写。
+  - `release`：`#released` 幂等标记 → `clearInterval` → 等待 `#pendingWrite?.catch` → 读当前 owner，若 token 不同则不删 → `unlink(path).catch(() => undefined)`。
+  - 调用方：`packages/core/src/core.ts` 的 `#sessionLeases` / `acquireSessionLease` / `releaseSessionLease` / `hasSessionLease` / `#withSessionLease`（幂等持有、释放收尾等待、心跳失败告警 `Session lease heartbeat failed for <id>: <message>. Writes are blocked until the session is reopened.` 并中止当前回合、`force` 仅用于用户确认接管）；`packages/core/tests/session-lease.test.ts` 两个用例（释放后 `session.lock` 删除、重复释放无副作用；释放进行中立即重新抢租约不撞自己残留锁）；`packages/core/tests/session-workspace.test.ts` 与 `packages/desktop/tests/core-host.test.ts` 验证持有/冲突 `SessionBusyError`/force 流程。TS 本身没有心跳续期、stale 接管、force、损坏锁的独立单测（本阶段在 Rust 补齐）。
+- **DeepSeek Harness**：`packages/session/session-persistence-jsonl/src/lease.ts` 与 `session-persistence-sqlite/src/lease.ts`（及其 `tests/lease.spec.ts`）：`session.lock` 使用内核写锁（POSIX `flock(LOCK_EX|LOCK_NB)`，失败争用 `EAGAIN/EWOULDBLOCK` 映射 `SessionAlreadyOwnedError`；Win32 用独立内核句柄，`EBUSY` 映射已占用）；锁由内核在 close/进程死亡时自动释放，**不做心跳过期、不删除活锁文件**，POSIX 上锁定后校验 `(dev, ino)` 与路径当前文件一致（最多 3 次重试，防锁文件被 unlink+recreate 后锁到旧 inode）；释放只关 fd/句柄，POSIX 保留锁文件；跨进程测试覆盖两实例互斥、延迟物化首次写入才加锁、崩溃释放、inode 替换重试、释放失败仍解除进程内占用。可借鉴：锁文件原子可见性、所有权校验；但其“永久锁 + 内核释放”与 Moros 旧格式（PID/心跳/stale/force + 释放删锁）不兼容。
+- **Codex**：`codex-rs/memories/write/src/workspace_lock.rs` 与 `user-verification/src/lifecycle_lock.rs` 用 Rust 标准库 `std::fs::File::try_lock()`（稳定文件 `create(true).truncate(false)`，`TryLockError::WouldBlock` 表示争用）持有 RAII 锁，drop 关闭文件即释放；生命周期锁带可取消轮询等待（50ms 间隔 + 超时），工作区锁从不删除/替换锁文件；未发现按会话 PID 心跳/过期的锁文件格式。其安全零 unsafe 的 `File::try_lock` 值得注意，但同样会改变 Moros 的 `session.lock` 旧语义与 `force` 接管契约。
+- **Grok Build**：`crates/codegen/xai-grok-workspace-daemon/src/daemonize.rs` 的 `PidFile` 用 advisory `flock`（`fs2`/标准 `try_lock_exclusive`）独占单例锁，pidfile 内记录 PID 仅作诊断/接管目标，崩溃或 drop 关闭 fd 内核释放；接管时先终止旧进程再等锁，不绕过 flock；`xai-grok-file-lock` 提供有界等待文件锁与 POSIX 本地 acquire slot（Windows 无 slot），错误仅把 `TryLockError::WouldBlock` 当争用。没发现按会话的心跳租约 JSON 锁。
+- **ZCode**：`zcode-server-cli/src/runtime/lock.ts` 的 `DataRootLock` 用 `ownerToken` + `pid` + `processIdentity` JSON 锁文件，`acquire` 先 `wx` 创建再写内容；发现旧锁时用 `rename` 到独立 quarantine 路径、读取 quarantine 内容确认仍是观察到的 `raw` 才删除（`claimStalePath`），并用 `${path}.recovery` 门串行化回收；释放也用 `release-` quarantine 并核对 `ownerToken` 后才删；Linux 用 `/proc/<pid>/stat` starttime + boot_id 防 PID 复用/僵尸，macOS 用固定时区 `ps`，读不到身份按 PID 存活兜底，Windows 无进程身份；`atomicFileLock.ts` 用目录锁 + 单一 `owner-<token>.json`，仅当 owner 退出（`process.kill(pid,0)` 非 ESRCH）或 ownerless 超过 grace 才回收；专门处理 Windows 锁目录 delete-pending 的 `EPERM/EACCES` 并只把 `EEXIST` 当作已占用。可借鉴：原子发布避免半截锁、quarantine + token/raw 校验避免误删新持有者锁、Windows 路径占用差异；其 recovery gate/进程身份超出本阶段且会新增旁路文件。
+- **pi agent**：核心会话 JSONL 持久化（`packages/coding-agent/src/core/session-manager.ts` 等）没有每会话跨进程写租约/心跳锁；`packages/coding-agent/src/core/auth-storage.ts` 仅对 `auth.json` 用 `proper-lockfile` 目录锁并用 Windows 重试规避删除挂起，与本会话独占写锁场景无关。
+- **Claude Code**：公开文档未给出本地交互会话锁文件格式；官方 `self-hosted-environments` 文档描述服务端 runner 租约：runner 认领会话后持续 poll 刷新 lease，poll 本身兼作心跳，runner 停止 poll 后 lease 约 60 秒失效，服务端可重新排队给其他 runner。其“心跳续租 + 超时失效”概念与 Moros 心跳/stale 规则一致，但实现位于服务端，不涉及本地 `session.lock` 文件互操作。
+
+**六问结论**
+
+1. **是否做复杂化**：没有。保留原 TS 全部公开行为与磁盘 JSON 格式，不引入内核 flock/File::try_lock 双轨锁、额外 recovery 门文件、进程身份（Linux `/proc` starttime / macOS `ps`）、RAII Drop 自动删锁、JSONL 流式物化延迟加锁等超出本模块的机制；只在锁文件发布/接管/释放/心跳覆盖四个危险窗口做局部安全加固，不改变 `session.lock` 对外契约。
+2. **有没有更好的实现方案**：
+   - **原子发布避免半截锁**：TS `open(wx)` 后写内容是两阶段，竞争窗口内另一进程会读到空/半截锁并误判 stale 接管；Rust 先在会话目录写唯一临时文件 `.session.lock.<uuid>.tmp`（`create_new`，写入紧凑 JSON + `\n`、`flush`、关闭），再用 `hard_link(temp, session.lock)` 以“目标存在则失败”的原子语义发布完整锁文件，成功后删除临时链接；目标已存在（含 Windows 返回 `PermissionDenied` 但目标存在）视为占用返回 `false`。借用 DeepSeek 附件不可变对象“临时文件→永久发布”与 ZCode `wx` 语义，且不要求锁文件持有内核 fd。
+   - **stale/force 接管用 quarantine 核对**：不再 `unlink(path)` 直接删；先 `rename(session.lock, .session.lock.takeover.<uuid>.tmp)` 原子移走，读取 quarantine 内容与接管前观察到的 `raw` 比较：一致才删除；若期间已被新持有者替换（内容不一致）则用 `hard_link(quarantine, session.lock)` 独占恢复（目标已被占据则保留 quarantine 不覆盖新锁，心跳/释放检测到丢失后 fail-closed）。修复 TS 常见 race：A 观察旧锁→B 发布新锁→A 的 unlink 把 B 的新锁删掉，导致 A、B 同时认为持锁。
+   - **心跳写前校验所有权且不重建缺失锁**：每 tick 在写前读取当前锁 owner，必须存在且 token 与本租约一致才写入；缺失/损坏/被替换不再 `writeFile` 重建或覆盖新持有者锁，改为上报一次心跳错误并停止心跳（fail-closed，后续写入由上层中止）。心跳使用注入时钟（TS 心跳误用 `new Date()` 忽略注入 `now`，本实现统一用注入时钟，测试可确定性验证续期与过期）。
+   - **释放用 quarantine 校验 token**：先取消并等待在飞心跳完成（`tokio::sync::Mutex<()>` 串行化心跳写与释放前等待，替代 TS 的 `#pendingWrite`），再读 owner；token 不同直接返回；否则 `rename` 到 release quarantine 并核对 token 后才删，若发现已是他人锁则独占恢复；rename/清理错误尽力吞掉，对齐 TS `release` 的幂等 best-effort 语义。
+   - **跨平台进程存活探测**：新增极小依赖 `process_alive = "0.2"`（仅 Unix `libc` / Windows `windows-sys`，自身封装 unsafe，`core` 保持 `#![forbid(unsafe_code)]`）；`state(pid).is_alive()` 的 `Unknown` 按非存活处理（与 TS Windows `OpenProcess` 失败等价；Unix 仅 EPERM 罕见场景，会话锁属于同用户主目录），并提供 `is_process_alive` 选项注入测试桩，避免测试依赖 OS 进程状态。
+   - **最小时间实现**：复用 `event_store` 的 UTC ISO8601 格式化（将 `format_iso8601` 提升为 `pub(crate)`）输出 `startedAt/heartbeatAt`；不引 `chrono`/`time`，在其中实现严格 RFC3339 UTC 偏移解析与 `days_from_civil` 计算毫秒差，解析失败按 stale（对齐 `Date.parse` 非有限）。
+   - **类型化错误**：`SessionBusyError { session_id, owner }` 保留结构化 owner 与精确 Display；`SessionLeaseError::{Io, Serialize, Busy(Box<SessionBusyError>)}` 便于上层识别占用；`Busy` 载荷装箱以满足 `clippy::result_large_err`（避免把 128 字节 owner 塞进每个 `Result`），对外仍提供 `is_busy()` / `busy_owner()` 与 `From<SessionBusyError>`；`SessionLeaseOptions` 公开字段 + `Default`（对齐 `EventStoreOptions` 风格），无隐藏全局单例。
+3. **能否用最小代码实现**：可以。新增 `core/src/session/session_lease.rs`（实现 + 模块单测）与 `core/tests/session_lease.rs`；`session/mod.rs` 注册导出；`event_store.rs` 仅把 `format_iso8601` 改 `pub(crate)`；`Cargo.toml`/`core/Cargo.toml` 仅新增一个极小依赖 `process_alive`。无 `tokio-util` 之外的异步运行时依赖（复用现有 `CancellationToken`/Tokio time）、无 `nix`/`chrono`/`fs2`。
+4. **性能是否达到最好**：acquire 正常路径仅 mkdir 无（调用方准备目录）→ 临时文件创建/写入/关闭 → 一次 `hard_link` → 删除临时文件，无轮询无 sleep；冲突路径最多一次读锁 + 一次 rename/quarantine/restore + 第二次发布，无压缩/重 IO；心跳每 5 秒一次读校验 + 一次小 JSON 覆盖写，无文件句柄常驻（避免长跑进程 fd 泄漏），`heartbeat_ms = 0` 完全不 spawn 任务；释放取消任务后一次读 + 一次 rename + 一次读 token + 删除，无常驻定时器泄漏；心跳/释放等待用 Tokio Mutex，无忙等；锁文件 JSON 极小（<300 字节），一次读写可忽略。
+5. **主流 agent harness 是否一致 / 差异与对齐**：
+   - **一致处**：跨进程独占写入以保护“读最后 seq→追加”不产生重复 seq（所有参照 harness 都承认该需求）；原子发布锁文件/稳定所有权校验（DeepSeek inode 校验、ZCode quarantine、Grok 锁文件保留、Moros hardlink/quarantine）；释放/崩溃后允许后来者接管；Windows 文件占用/删除差异需显式处理（ZCode、pi、DeepSeek 均有专门分支）。
+   - **差异与独立判断**：
+     - **内核锁 vs 心跳/PID 锁**：DeepSeek（flock/Win32 内核句柄）、Codex（std `File::try_lock`）、Grok Build（flock PidFile）都用内核锁，进程死亡立即释放、无需心跳/stale，也不会误判 PID 复用；这是更现代/更可靠的机制，但会改变 Moros `session.lock` 的 JSON 格式、释放删文件行为与 `force`/stale 接管契约，并与仍按旧协议运行的 TS 进程/旧版本不兼容。本阶段遵循重构计划“记录 PID + 进程内令牌；抢占/过期规则不变”，保留心跳/stale/force；可在后续大版本统一升级为内核锁（届时需迁移旧锁读取与 `force` 语义）。
+     - **stale 回收安全**：ZCode 用 recovery gate + quarantine + 进程身份，DeepSeek 绝不过期活锁；本实现取其中低复杂度高收益部分（原子发布、quarantine 内容核对、心跳/释放 token 校验），不加 recovery gate 与进程身份。残余边界：多进程同一瞬间对旧 stale 锁执行抢占仍存在极窄交叉窗口（无双持有者原子 CAS），心跳会在下一周期发现锁丢失并 fail-closed；与 ZCode 相比少了 `.recovery` 旁路文件，与 TS 相比已消除最常见“误删新锁”race。
+     - **进程存活判定**：ZCode 额外核对进程启动身份防 PID 复用；本实现与 TS、pi/ZCode 旧路径一致用 PID 存活 + 心跳超时双重判定（PID 复用且心跳新鲜时最长延迟到 staleMs 过期，不会立即误接管活心跳锁）。
+     - **Claude Code** 是服务端 runner lease（约 60 秒心跳失效后重排队），与 Moros 本地文件租约概念一致但无本地格式可对齐；pi 核心没有会话写锁，仅 auth 文件目录锁；本模块补齐的是 Moros 现有的本地跨进程写保护，不改变任务/服务端租约模型。
+6. **功能设计是否合理**：合理。`SessionLease` 只管理单个会话目录的独占写租约生命周期（acquire/owner/release + 后台心跳），不负责 Core 的 `#sessionLeases` map、延迟释放、写操作包装（`#withSessionLease`），这些由后续 `session_manager`/`core` 组合；磁盘锁文件保持兼容 JSON 形状与旁路文件地位（不进入事件流/导出）；`release` 幂等且仅在 token 匹配时删除，防止误删接管者锁。边界：不自动 Drop 释放（对齐 TS 显式 release；泄漏由心跳超时接管兜底）；`acquire` 不创建会话目录（对齐 TS，缺失目录返回 I/O NotFound）；`pid` 要求 `1..=u32::MAX` 的正整数（TS 只查 `typeof number`，损坏锁宽容度略收紧且更安全）；quarantine/临时文件名以 `.session.lock.` 开头、正常路径全部清理，进程崩溃可能遗留隐藏临时文件但不影响锁识别（可能需后续清理）；`hard_link` 需要同目录所在文件系统支持硬链接（NTFS/APFS/ext4 等常规本地盘 OK，FAT/exFAT 等不支持文件系统的行为为报错而非回退）；心跳只在上层调用 `release` 后停止，未 release 的存活实例持续续期；不提供锁状态查询/列表 API（读锁文件属上层诊断）。
+
+**实现设计（先记录后实现）**
+
+- `session/session_lease.rs` 公开：
+  - 常量：`LEASE_FILENAME = "session.lock"`、`DEFAULT_HEARTBEAT_MS = 5_000`、`DEFAULT_STALE_MS = 30_000`。
+  - 类型：`SessionLeaseOwner { pid: u32, token: String, started_at, heartbeat_at, host: Option<String> }`（serde 字段名 `pid/token/startedAt/heartbeatAt/host`，`host` 缺省不序列化）；`SessionLeaseClock = Arc<dyn Fn() -> SystemTime + Send + Sync>`；`ProcessAliveChecker = Arc<dyn Fn(u32) -> bool + Send + Sync>`；`HeartbeatErrorCallback = Arc<dyn Fn(&str) + Send + Sync>`；`SessionLeaseOptions { pid: Option<u32>, token: Option<String>, now: Option<SessionLeaseClock>, heartbeat_ms: u64, stale_ms: u64, host: Option<String>, force: bool, process_alive: Option<ProcessAliveChecker>, on_heartbeat_error: Option<HeartbeatErrorCallback> }`（`Default` 用默认 5s/30s、无覆盖、无回调；`new()` 同默认）；`SessionBusyError { session_id: String, owner: SessionLeaseOwner }`（Clone/Debug/PartialEq/Eq + Display 精确文案）；`SessionLeaseError::{Io(std::io::Error), Serialize(serde_json::Error), Busy(Box<SessionBusyError>)}`（Display/Error/From；`Busy` 装箱控制枚举体积；`is_busy()` / `busy_owner()` 快捷判断）。
+  - `SessionLease`：`acquire(directory, session_id)`（默认选项）与 `acquire_with_options(directory, session_id, options)` 异步返回 `Result<SessionLease, SessionLeaseError>`；`owner() -> SessionLeaseOwner` 克隆当前内存 owner（含最新心跳时间）；`release(&self).await` 幂等无返回值（对齐 TS 永不 reject）。
+- 锁读写：
+  - `parse_owner(raw) -> Option<SessionLeaseOwner>`：`serde_json::Value` 对象；`pid` 必须 `as_u64` 且 `1..=u32::MAX`；`token/startedAt/heartbeatAt` 必须 string；`host` 仅 string 保留；未知字段忽略，缺字段/类型错/JSON 坏返回 `None`。
+  - `format_iso8601` 复用；`parse_iso8601_millis` 支持 `YYYY-MM-DDTHH:MM:SS(.fraction)?(Z|±HH:MM)`，校验日期时间范围，用 `days_from_civil` 和偏移换算 UTC 毫秒，非法返回 None。
+  - `is_stale(owner, now_ms, stale_ms, alive)`：heartbeat 毫秒解析失败→true；`now_ms - heartbeat_ms > stale_ms as i128`→true；否则 `!alive(owner.pid)`。
+  - 默认 `process_alive(pid) = process_alive::state(Pid::from(pid)).is_alive()`。
+- 发布/接管/释放辅助：
+  - `publish_lock(path, raw) -> Result<bool, SessionLeaseError>`：同目录唯一临时文件 `.session.lock.<uuid>.tmp` `create_new` 写入 `raw` + `flush` + close → `tokio::fs::hard_link(temp, path)`；`Ok` 清临时文件返回 `true`；失败时若目标已存在（`AlreadyExists` 或 metadata 存在）清临时文件返回 `false`；其他错误清临时文件并抛 `Io`。
+  - `takeover_lock(path, observed_raw)`：`rename(path, .session.lock.takeover.<uuid>.tmp)`；NotFound→返回（视为已空）；成功读 quarantine：若 observed_raw 为 Some 且内容不同则 `hard_link(quarantine, path)` 独占恢复并清理 quarantine（恢复失败保留 quarantine 不覆盖新锁）；否则删除 quarantine；其他错误忽略并继续第二次发布（对齐 TS unlink.catch 后重试）。
+  - `release_owned_lock(path, token)`：读当前 owner，若 Some 且 token 不同直接返回；否则 `rename(path, .session.lock.release.<uuid>.tmp)`，NotFound 返回；读取 quarantine owner，若 Some 且 token 不同则 `hard_link` 独占恢复并清理；否则删除；所有错误吞掉。
+- `acquire_with_options` 流程：构造 owner（pid/token/host 默认、`startedAt = heartbeatAt = format_iso8601(now())`）→ `publish_lock`；失败则读 raw/owner；`stale = owner.is_none() || is_stale(...)`；`!force && !stale` 抛 `Busy{existing}`；否则 `takeover_lock(path, raw)` → 第二次 `publish_lock`；成功则构建 `Inner`（path/heartbeat_ms/now/on_heartbeat_error/`write_lock: tokio::sync::Mutex<()>`/`state: StdMutex<State{owner,heartbeat_error_reported}>`/`released: AtomicBool`/`cancel: CancellationToken`）并按 `heartbeat_ms > 0` spawn 心跳任务；第二次失败读 winner 抛 `Busy{winner.unwrap_or(owner)}`。
+- 心跳任务：持 `Weak<Inner>`；`loop { select! { _ = cancel.cancelled() => break, _ = sleep(heartbeat_ms) => {} }; if released break; let guard = write_lock.lock().await; if released break; 读锁文件 owner 校验 token（读取失败/缺失/解析失败/token 不同 → 上报心跳错误一次并 break，不写入不重建）；更新 state owner.heartbeat_at = format(now())(在 state 锁内取值后释放)；打开 `OpenOptions::write(true).truncate(true)` 不 create，写入新 JSON + `\n` + flush；成功清 `heartbeat_error_reported`，失败首次回调 `on_heartbeat_error(error_message)` 且连续失败不重复，继续下一 tick；drop guard }`。错误文案统一 `Session lease heartbeat failed: <display>`? 回调参数用底层错误字符串（IO/serialize/ownership lost 文案），上层 Core 再拼会话 ID 前缀；日志/边界说明。
+- `release`：`released.swap(true)` 已释放直接返回 → `cancel.cancel()` → 获取并释放 `write_lock`（等待在飞心跳完成）→ 取出并 await 心跳 `JoinHandle`（任务见取消/已释放退出）→ `release_owned_lock(&path, &token)`；不返回错误。
+- `event_store.rs`：`format_iso8601` 改 `pub(crate)`；`session/mod.rs` 注册并重导出全部公开项；`Cargo.toml`/`core/Cargo.toml` 增加 `process_alive = "0.2"`。
+- 测试计划：模块单测（owner JSON 解析/字段/非法 pid/未知字段、owner 序列化字段顺序与 host 省略、ISO8601 解析/时区偏移/非法输入、is_stale 边界 `== stale_ms` 不算过期/进程死/心跳非法、BusyError 文案与错误 Display、options 默认值）；集成测试（首次获取写锁内容与 owner 快照、重复获取返回 Busy+精确 owner/文案、force 接管、心跳超时 stale 接管、心跳新鲜但进程死亡接管、损坏/缺字段/非字符串/非法 pid 锁接管、`stale_ms` 边界、心跳续期与自定义时钟、heartbeat_ms=0 禁用心跳、心跳在锁被替换后报错一次、不覆盖新锁、释放幂等、释放不删被替换锁、释放立即重新获取、并发 acquire 仅一成功其余 Busy 且 owner 一致、快速 acquire/release 不与心跳写竞争残留、无临时/quarantine 文件残留）。
+
+**实现产出**
+
+- 新增 `core/src/session/session_lease.rs`（831 行，含 13 个模块单测）：`LEASE_FILENAME`、`DEFAULT_HEARTBEAT_MS`、`DEFAULT_STALE_MS`、`SessionLeaseOwner`、`SessionLeaseClock`、`HeartbeatErrorCallback`、`ProcessAliveChecker`、`SessionLeaseOptions`（公开字段 + `Default`/`new`）、`SessionBusyError`、`SessionLeaseError`（`Io` / `Serialize` / `Busy(Box<SessionBusyError>)`，`is_busy` / `busy_owner`）、`SessionLease`（`acquire` / `acquire_with_options` / `owner` / `release`）。
+- 新增 `core/tests/session_lease.rs`（551 行，13 个集成测试）。
+- 修改：
+  - `core/src/session/mod.rs`：注册 `pub mod session_lease`，重导出全部 11 个公开项，模块注释补充会话锁。
+  - `core/src/session/event_store.rs`：`format_iso8601` 从私有提升为 `pub(crate)` 供租约复用，无行为变化。
+  - 根 `Cargo.toml` / `core/Cargo.toml` / `Cargo.lock`：新增唯一直接依赖 `process_alive = "0.2"`（无 unsafe 暴露；`core` 保持 `#![forbid(unsafe_code)]`）。
+- 实际实现行为：
+  - 获取：构造 owner（pid 默认 `std::process::id()`、token 默认 UUID v4、`startedAt = heartbeatAt = format_iso8601(now())`、可选 host）→ `publish_lock` 写同目录唯一临时文件并 `hard_link` 原子发布 `session.lock`（目标存在返回占用，临时文件必清理；不存在目录返回 `Io` + `NotFound`，不自动建目录）；失败读 raw/owner，owner 无效或 `is_stale` 为 true 才接管；`!force && !stale` 返回 `Busy`（owner 为现有锁解析结果，Display 精确对齐 TS）；stale/force 通过 `takeover_lock` 将锁 rename 到 `.session.lock.takeover.<uuid>.tmp`，读取 quarantine 与原观察 raw 比对：一致或原观察缺失则删除，不一致则 `hard_link` 独占恢复（不覆盖新锁，必要时保留 quarantine）后再次发布；第二次发布失败读 winner，返回 `Busy{winner.unwrap_or(候选 owner)}`（对齐 TS fallback）。
+  - 过期判定：`parse_iso8601_millis(heartbeatAt)` 失败 → stale；`now - heartbeat > stale_ms`（严格大于，`==` 不超时）→ stale；否则 `!process_alive(pid)` → stale；`force` 跳过两者；默认 `process_alive` 用 `process_alive::state(Pid::from(pid)).is_alive()`（`Unknown` 视为非存活）；时钟与进程探测均可通过 options 注入。
+  - 心跳：`heartbeat_ms > 0` 时启动 Tokio 任务（`Weak<LeaseInner>` + `CancellationToken` + `tokio::time::sleep`，无强引用环）；每次 tick 先 `write_lock` 串行化、检查 `released`，读取当前 `session.lock` 并校验 token（缺失/不可读/损坏/被替换 → 上报一次错误并停止，不写入不重建）；校验通过后以注入时钟更新内存 `owner.heartbeat_at`，打开原锁文件 `write(true)`（不 create）→ `seek(0)` → 写入完整 JSON + `\n` → `set_len` → `flush`（不 truncate 先制造空窗）；成功清连续错误标记，I/O/序列化失败首次回调 `on_heartbeat_error(message)`、连续失败不重复；`heartbeat_ms == 0` 不 spawn 任务。
+  - 释放：`released.swap(true)` 幂等；cancel 心跳 → 等待 `write_lock`（等在飞心跳落盘）→ join 心跳任务 → 读当前锁，若 token 属于他人直接返回；否则 rename 到 `.session.lock.release.<uuid>.tmp` 并核对 quarantine token，仍是自己才删，若期间被替换则 `hard_link` 独占恢复；rename/删除错误全部 best-effort 吞掉，无返回值（对齐 TS `release` 永不 reject）。
+  - `owner()` 返回带最新心跳时间的 owner 快照；`SessionBusyError` 文案：有 host 用 host，否则 `"another process"`，如 `Session session-1 is in use by tui (pid 4242)`。
+- 测试覆盖：模块单测 13 个（owner 序列化字段顺序/host 省略与包含、合法解析忽略额外字段/坏 host 忽略、损坏/非法 pid/token/字段拒绝、ISO8601 UTC 小数/±偏移/闰日与非法格式拒绝、`format_iso8601`↔`parse_iso8601_millis` 往返、`is_stale` 严格超时边界与进程存活/未来心跳/坏时间、Busy/错误 Display 与 `is_busy`/`busy_owner`、默认选项常量、当前进程真实判活、心跳错误回调去重与成功后重置、原子发布与临时文件清理、quarantine 恢复新锁、quarantine 删除匹配/损坏锁）；集成测试 13 个（首次获取写盘与释放删锁+无临时文件、重复获取 Busy owner/精确文案、无 host 文案、force 接管且旧 lease 释放不删新锁、`stale_ms` 相等不超时/加 1ms 超时/新心跳但进程死接管、损坏/非 JSON/缺字段/pid 0/坏心跳时间锁接管、心跳按注入时钟续期、`heartbeat_ms=0` 禁用心跳、心跳遇替换只回调一次且不覆盖新 owner、锁缺失不重建、释放幂等与 12 轮 1ms 心跳快速释放无残留/无复活、6 路并发 acquire 仅一个成功且其余 Busy owner 一致、缺失目录返回 `Io NotFound` 且不建目录）。
+
+**校验结果**
+
+- 环境：Windows PowerShell 7.6.4，`RUSTUP_AUTO_INSTALL=0`、`CARGO_TARGET_DIR=D:\Environment\Rust\moros-target`、`CARGO_HOME=%TEMP%\moros-cargo-home`（SJTUG 镜像；仓库 Cargo 配置未改），`core` 保持 `#![forbid(unsafe_code)]`。
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets -- -D warnings`：通过（修复 `result_large_err`：`Busy` 载荷装箱；折叠 if；测试布尔断言风格）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1018 passed, 0 failed**（85 个测试结果组；上一阶段基线 992，新增 26 个测试：模块单测 13 + 集成测试 13；`moros-core --lib` 244 个测试全过）。
+- 稳定性：`cargo test -p moros-core --test session_lease --quiet` 连续 10 轮 13/13 全过（覆盖 1ms 心跳快速释放与并发获取用例）。
+
+**已知边界**
+
+- 未实现 `Core` 层 `#sessionLeases` 映射、`acquireSessionLease` 幂等/并发折叠、`releaseSessionLease` 等待在飞释放、`#withSessionLease` 包装与心跳失败后中止回合（属后续 `session_manager`/`core` 接线阶段）。
+- 未采用 DeepSeek/Codex/Grok 的内核锁（`flock` / `File::try_lock`）作为实际锁机制：为兼容既有 `session.lock` JSON 协议、TS 进程与 `force` 语义而保留 PID+心跳文件锁；后续大版本若全端切换内核锁需另做协议迁移。
+- 未加 ZCode 式 `.recovery` 恢复门与进程启动身份（`/proc` starttime、`ps`）；多进程同一瞬间对旧 stale 锁的并发回收存在极窄交叉窗口（非原子 CAS），最坏情况下可能在下一心跳周期（≤5s）才发现锁丢失并 fail-closed 上报错误；常见双进程“误删新锁”race 已由 quarantine raw 核对 + 独占恢复消除。
+- `hard_link` 需要会话目录所在文件系统支持硬链接（NTFS/APFS/ext4 等本地盘正常；FAT/exFAT 等会返回 I/O 错误，未做回退）；quarantine 恢复遇目标路径已被第三持有者占据时保留隐藏 `.session.lock.*.tmp` 文件且不覆盖新锁，进程崩溃也可能遗留同类隐藏临时文件，不影响锁识别与后续 acquire（尚无启动清理）。
+- 默认进程存活探测把 `process_alive::State::Unknown` 当作非存活（Windows `OpenProcess` 失败/Unix 例外权限错误）；与 TS `process.kill(pid,0)` 把 `EPERM` 当存活在跨用户场景有细微差异，会话锁位于用户主目录通常同用户，且仍受新鲜心跳 + 进程存活双条件保护；需要时可注入自定义 `process_alive`。
+- `pid` 仅接受 `1..=u32::MAX` 的 JSON 非负整数（TS 仅校验 `typeof number`，浮点/负数/0 在 Rust 被视为损坏锁并按 stale 接管，更安全）；`heartbeatAt` 解析支持 `YYYY-MM-DDTHH:MM:SS(.fraction)?(Z|±HH:MM)`（含大小写 Z/任意小数位截断到毫秒），不支持 JS `Date.parse` 的非标准日期字符串，解析失败按 stale。
+- 心跳覆盖写采用原文件 `write` + `seek(0)` + `set_len` + `flush`，极端并发读者仍可能看到瞬间截短/尾部残留（正常写为小 JSON 单次系统调用，风险窗口极小；未引入内核锁/原子替换）；`release` 与 TS 一样 best-effort 吞掉 rename/unlink 失败，无法保证权限错误时一定删除锁文件。
+- `SessionLease` 不实现 `Drop` 自动异步释放（对齐 TS 显式 `release`；未释放且实例被 drop 时后台任务停止、锁文件由 stale/force 兜底接管）；`acquire` 不创建会话目录（对齐 TS）；无额外锁状态查询/清理 API。

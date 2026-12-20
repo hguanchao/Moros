@@ -23,6 +23,8 @@ htmd.workspace = true
 sys-locale.workspace = true
 scraper.workspace = true
 sha2.workspace = true
+flate2.workspace = true
+process_alive.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

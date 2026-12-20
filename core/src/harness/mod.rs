@@ -7,6 +7,7 @@ pub mod approval_scope;
 pub mod command_text;
 pub mod hooks;
 pub mod path_sandbox;
+pub mod pipeline;
 pub mod policy;
 pub mod question_broker;
 pub mod review;
@@ -29,6 +30,12 @@ pub use path_sandbox::{
     PathPlatform, PathSandboxError, PathSandboxOptions, RealpathFn, RealpathFuture,
     is_inside_spill_directory, qualify_workspace_path, resolve_sandbox_path,
     unqualify_workspace_path, validate_windows_path,
+};
+pub use pipeline::{
+    ApprovalMode, CheckpointRestore, MonotonicClock, PipelineEventFuture, PipelineEventSink,
+    PipelineOptions, PipelineResult, RequestApproval, RequestApprovalFuture, RollbackPlan,
+    SnapshotFile, SnapshotFuture, SnapshotPhase, SnapshotRecord, SnapshotStore, ToolOutputCallback,
+    ToolPipeline,
 };
 pub use policy::{
     AccessDecision, PolicyId, PolicyOverlay, PolicyProfile, ResourceAccess, ToolRateLimit,
