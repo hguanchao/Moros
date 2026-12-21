@@ -105,6 +105,30 @@
 | 阶段 3 · `session/image-url`（远程图片 URL 守卫抓取：长度/协议/凭据/主机校验、DNS 全地址公网检查与连接 IP 固定、重定向逐跳重验、HTML 预检、8 MiB 流式上限、10s 总超时与取消、输出 `SessionImageInput`） | 已完成 | 见下方 2026-12-20 第八十五条 |
 | 阶段 3 · `session/session-export`（会话导出纯渲染：JSON 可回放快照、Markdown 人读记录、自包含 HTML、31 种事件标签/正文与 8000 UTF-16 单元裁剪、可注入导出时间） | 已完成 | 见下方 2026-12-20 第八十六条 |
 | 阶段 3 · `session/session-meta`（会话元数据派生与列表投影：`SessionMeta`/`SessionState` 契约、完整事件流派生、16KB 头窗口 + 8KB 尾窗口读取、`session.state.json` 旁路覆盖、损坏会话跳过告警与元数据校验） | 已完成 | 见下方 2026-12-20 第八十七条 |
+| 阶段 3 · `session/session-manager`（会话基础生命周期：`Session` 句柄、`create`/`open`/`openForMutation`/`delete`/`directory`、目录预留与定位、`normalizeWorkspaceRoots` 多根校验） | 已完成 | 见下方 2026-12-20 第八十八条 |
+| 阶段 3 · `session/session-manager`（会话列表与前缀解析：`list` 项目过滤/8 路并发/损坏跳过/哈希碰撞过滤/确定性排序，`resolveId`/`resolveIdForMutation`） | 已完成 | 见下方 2026-12-20 第八十九条 |
+| 阶段 3 · `session/session-manager`（会话改名：标题清洗/首行截断/空白折叠、追加 `session.renamed`、合并写 `session.state.json`、刷新会话元数据快照） | 已完成 | 见下方 2026-12-21 第九十条 |
+| 阶段 3 · `session/session-manager`（会话归档/取消归档：追加 `session.archived`、合并写 `session.state.json` 保留标题、刷新快照 `archived`/`updatedAt`） | 已完成 | 见下方 2026-12-21 第九十一条 |
+| 阶段 3 · `session/session-manager`（会话刷新：`EventStore::reload` 重读磁盘事件流、`derive_session_meta` 重新派生并替换快照） | 已完成 | 见下方 2026-12-21 第九十二条 |
+| 阶段 3 · `session/session-manager`（自动命名资格判定：`isAutoTitleable` 读取状态投影 `title` 与流首行 created 标题，判断是否仍为未命名哨兵） | 已完成 | 见下方 2026-12-21 第九十三条 |
+| 阶段 3 · `session/session-manager`（会话分叉：`fork(source, uptoSeq?)` 复制截止序号前的事件、保留 `ts`/`corr`、新流重新编号并继承模式与工作区根） | 已完成 | 见下方 2026-12-21 第九十四条 |
+| 阶段 3 · `services/session`（Core 会话访问与分页列表门面：创建/打开/前缀解析/精确 ID 轻量打开、普通与归档会话分页、最近会话 ID） | 已完成 | 见下方 2026-12-21 第九十五条 |
+| 阶段 3 · `services/session`（Core 事件读取与订阅门面：订阅实时事件、按 seq/分页回读原始事件、读取输入替换折叠后的生效对话与对话分页） | 已完成 | 见下方 2026-12-21 第九十六条 |
+| 阶段 3 · `services/session`（Core 会话租约协调：进程内持有表/按会话异步串行门、获取/幂等复用/释放/冲突强制接管、心跳失败告警与 fail-closed、持租约刷新会话快照） | 已完成 | 见下方 2026-12-21 第九十七条 |
+| 阶段 3 · `services/session`（Core 临时租约执行与租约引用计数：`#withSessionLease` 复用/临时获取+刷新、`leaseUses` 计数与延迟释放、RAII 取消清理、显式获取取消延迟释放） | 已完成 | 见下方 2026-12-21 第九十八条 |
+| 阶段 3 · `services/session`（Core 会话分叉：`forkSession` 在源租约内读取事件、复制前缀与 `user.input`/`tool.result` 引用附件、附件复制失败时删除分叉会话并保留原错误） | 已完成 | 见下方 2026-12-21 第九十九条 |
+| 阶段 3 · `services/session`（Core 会话管理串行队列与改名/归档：`#withSessionManagement` 同会话串行、租约与刷新、`renameSession`、`archiveSession`） | 已完成 | 见下方 2026-12-21 第一百条 |
+| 阶段 3 · `services/session`（Core 归档会话恢复与删除：`restoreArchivedSession`、`deleteArchivedSession`、`SessionNotArchived` 校验与租约释放） | 已完成 | 见下方 2026-12-21 第一百零一条 |
+| 阶段 3 · `services/session`（Core 会话删除与批量删除：`deleteSession`、`deleteSessions`、删除前关闭事件句柄、单项失败隔离与租约释放） | 已完成 | 见下方 2026-12-21 第一百零二条 |
+| 阶段 3 · `services/session`（Core 空会话清理：`discardEmptySession`、仅 `session.created`/`mode.switched` 判定为空、保留有活动/改名/归档会话与租约释放） | 已完成 | 见下方 2026-12-21 第一百零三条 |
+| 阶段 3 · `services/session`（Core 租约绑定会话句柄表：`getSessionLeaseSession`、`Session::clone` 共享事件流、同会话管理按 ID 复用租约句柄、刷新/变更后同步注册表、删除时关闭租约句柄事件流） | 已完成 | 见下方 2026-12-21 第一百零四条 |
+| 阶段 3 · `services/session`（Core 有序关闭：`dispose`、`Disposed` 守卫、等待活跃 `leaseUses` 归零、租约句柄 `flushDurable`+`close`、释放全部租约与句柄表、并发 dispose 等待同一收尾） | 已完成 | 见下方 2026-12-21 第一百零五条 |
+| 阶段 3 · `services/session`（Core 会话级放行作用域表：`sessionApprovedScopes`/`approvedScopesFor` 懒创建共享集合、删除/归档删除/空会话清理/`dispose` 清理，仅内存不落盘） | 已完成 | 见下方 2026-12-21 第一百零六条 |
+| 阶段 3 · `services/session`（Core 接入后台/子代理任务管理器：有运行任务时管理写操作返回 `SessionHasRunningTasks`、删除/归档删除/批量删除/空清理成功后 `forget_session`、`dispose` 关闭两个任务管理器） | 已完成 | 见下方 2026-12-21 第一百零七条 |
+| 阶段 3 · `services/session`（Core 会话运行/管理互斥状态机：`sessionRuns` / `sessionManagementActive` / `assertSessionIdle` / `withSessionRun`、`SessionBusy` 错误、RAII 取消清理、管理队列与任务检查前置忙检查） | 已完成 | 见下方 2026-12-21 第一百零八条 |
+| 阶段 3 · `services/session`（Core 会话 Plan/Spec 叠加层状态：`setSessionPlan` / `isSessionPlan` / `planSinceSeq`、`startSpec` / `resumeSpec` / `leaveSpec` / `getActiveSpec`、目录分配与进度推断、删除/空清理/`dispose` 清理） | 已完成 | 见下方 2026-12-21 第一百零九条 |
+| 阶段 3 · `services/session`（Core 批准计划：`approvePlan` 读取进入计划模式后的最新提交、写入 `.moros/plans/<stem>.md`、追加带 `corr` 的 `plan.approved` 事件、成功退出计划模式并返回路径与实现指令；管理队列/租约保护、并发重复批准拒绝、写失败保留状态可重试） | 已完成 | 见下方 2026-12-21 第一百一十条 |
+| 阶段 3 · `services/session`（Core 批准规格阶段：`approveSpecStage` 读取当前阶段最后一次 `spec` 工具提交、写入 `<slug>/<stage>.md`、推进 `requirements → design → tasks → implementation`、末阶段关闭叠加层并返回实现指令；管理队列/租约保护、写失败保留阶段可重试、并发批准串行推进） | 已完成 | 见下方 2026-12-21 第一百一十一条 |
 
 ---
 
@@ -6233,3 +6257,1665 @@
 - 时间戳校验为手写 RFC3339 形状 + 日历范围校验，覆盖 Zod `datetime({ offset: true })` 的常见边界；不计算实际时区换算值（Zod 也不校验这种语义）。Windows mtime 为负值（1970 前）时沿用 `format_iso8601` 现有 `unwrap_or_default` 回退到 epoch，未单独扩展。
 - `read_session_meta` 通过 `EventRecord` 反序列化首行，沿用现有 Rust 事件 schema 的少量宽松处（如 `Option` 字段对 JSON `null` 的接受；TS Zod optional 拒绝 `null`），未为本模块改动事件 schema；后续需要严格对齐时应在事件层统一处理。
 - `read_session_meta` 对除 `NotFound` 之外的打开/读取/解析错误统一告警并返回 `None`；`read_session_state` 任何错误都静默回退为空状态（与 TS 一致）。
+
+---
+
+## 2026-12-20 · 第八十八条：`session/session-manager` 会话基础生命周期
+
+**状态**：已完成
+
+**范围**
+
+- 迁移 `packages/core/src/session/session-manager.ts` 的会话句柄与基础存储生命周期：
+  - `Session`：持有 `meta`、`EventStore`、`directory`，提供元数据/事件流/目录访问与 `append`。
+  - `SessionManagerOptions`：可注入 `now`（返回 `SystemTime` 的时钟）、`randomBytes`（会话 ID 随机源）、`onRecoveryWarning`。
+  - `create`：解析 `projectRoot`/`workspaceRoot`、`normalizeWorkspaceRoots`、按 `<root>/sessions/<projectDirName>/<id>` 预留目录、生成默认 `id`（ULID，碰撞时自动追加 4 位 hex 后缀；显式重复 ID 报错）、构造 `SessionMeta` 并追加 `session.created`。
+  - `open`：定位目录、构造 `EventStore`、加载事件流、完整流派生 `SessionMeta`。
+  - `openForMutation`：定位目录、用第八十七条 `read_session_meta` 轻量投影元数据后返回未加载事件流的句柄；元数据不可用报 `Session metadata is unavailable`。
+  - `delete`：递归删除会话目录，best-effort 回收已空的项目目录。
+  - `directory`：在所有项目目录中定位会话目录，旧布局不命中。
+  - 私有 `#reserveSessionDirectory`、`#locateSessionDirectory`、`#createEventStore` 对应 Rust 私有 helper。
+  - 在 `project_dir.rs` 补齐 `normalizeWorkspaceRoots`：主根解析、非空校验、`roots[0]` 必须与主根归一化一致、按平台规则去重并保留原始写法。
+- 不包含：`list`（目录遍历 + 8 路并发 + 排序）、`resolveId` / `resolveIdForMutation`（前缀解析）、`rename` / `archive` / `refresh` / `isAutoTitleable` / `readCreatedTitle` / `writeState`、`fork`；后续分阶段迁移。
+- **不改目录结构、不新增依赖**（`uuid` 已在 `core` 直接依赖中，用于撞名后缀）。
+
+**六家调研**
+
+- **Grok Build**（`crates/codegen/xai-grok-shell/src/session/persistence.rs`、`xai-grok-shell/src/session/storage/*`）：按工作区/会话 ID 组织目录，`JsonlStorageAdapter::init_session` 初始化会话并写 `summary.json`，`new_with_explicit_dir` 可显式指定子会话目录；摘要写入走带锁的原子路径避免并发覆盖；`delete_session_history` 先远端后本地、缺失本地会话视为幂等成功，并清理搜索索引。可借鉴：目录级唯一身份 + 元数据投影分离、删除后清索引/空壳；差异：Moros 没有远端同步/索引，删除采用本地硬删除且不存在时报错（保持 TS 契约），空项目目录 best-effort 回收。
+- **pi agent**（`packages/coding-agent/src/core/session-manager.ts`）：默认目录把 cwd 编码为 `~/.pi/agent/sessions/--<path>--`，会话 ID 用 `uuidv7()`，文件名为 `timestamp_id.jsonl`；`newSession` 只构造首行 header（`type:"session"`, `version`, `id`, `timestamp`, `cwd`, `parentSession`），首次写入才落盘；加载时查找 header、做格式版本迁移并重写；`assertValidSessionId` 限制字符集。Moros 改用“归一化路径 SHA-256 前 16 位”目录名（避免明文路径进目录名、Windows 大小写统一），并且一会话一目录可放附件/快照等边车文件；身份/created 首行与严格校验思路一致。
+- **Codex**（`codex-rs/rollout/src/recorder.rs`、`rollout_file_name.rs`）：路径为 `<codex_home>/sessions/YYYY/MM/DD/<timestamp>_<thread-id>_<rollout-id>.jsonl`，`precompute_new_rollout_path` 纯计算；`open_log_file` 递归建父目录、追加写并保证换行结尾；创建时写入 `SessionMeta` 首条记录，另配 writer lock 和 SQLite 状态库/索引；`resume` 直接打开已有 rollout。可借鉴：创建路径确定且可预测、首条记录固定元数据、父目录懒创建；Moros 保留项目哈希 + ULID 目录结构，不复刻日期分层与 SQLite 状态库。
+- **DeepSeek Harness**（`packages/session/session-persistence-jsonl/src/{format,storage,generation}.ts`）：JSONL 首行是不可变 `SessionHeader`，格式校验/迁移有显式 catalog；`registerCreated` 对重复会话 ID 抛 `SessionAlreadyExistsError`，写入通过 `acquireWriteLease` 串行化，支持崩溃撕裂尾行的校验/截断。Moros 用排他 `mkdir` 预留目录在文件系统层保证同一会话 ID 只有一个创建者（无需额外 lease 文件），自动生成 ID 碰撞时追加随机后缀重试；会话内并发写保护由独立 `SessionLease` 模块负责。
+- **opencode / ZCode**：两者都将会话元数据持久化在 SQLite `session` 表；`createSession` 插入/更新 id、project_id、workspace_id、directory/path、roots 等字段，ZCode 按 `directory`/`roots` 过滤，删除为 soft delete（`time_deleted`），opencode 同样提供软删除/迁移。可借鉴：创建时显式保存工作区目录与多根信息、ID 唯一约束；Moros 保持文件式会话目录，`roots` 写入 `session.created` 事件，删除按 TS 为硬删除。
+- **Claude Code**（官方文档 https://code.claude.com/docs/en/agent-sdk/session-storage 、https://code.claude.com/docs/en/sessions ）：会话按项目工作目录保存为项目目录下的 `<session-id>.jsonl`，支持按 session ID resume 与从已有会话 fork；会话存储接口按 session ID 读取/写入 transcript。可借鉴：项目目录分区 + session ID 作为唯一键 + resume 按 ID 重载；Moros 额外保留可注入时钟/随机源、显式多根校验与目录空壳回收。
+- **独立判断与对齐**：六家共同采用「稳定项目/工作区分区 + 唯一会话 ID + 固定首条身份记录 + 显式存在性/重复校验」。Moros 的 SHA-256 项目哈希目录 + 每会话目录 + ULID 与主流一致；DeepSeek/Codex 的显式 duplicate error 与排他创建对齐，Grok/DeepSeek 的删除清理思想对应 Moros 空项目目录回收。Moros 不引入 SQLite、日期分层或远端软删除语义；保留 TS 的「删除不存在会话报错」行为，并比 TS 更早校验 `forkedFrom`，避免失败后留下空会话目录。
+
+**六问**
+
+1. **是否做复杂化**：没有。只迁移会话句柄与创建/打开/删除/定位五件事，不提前塞入列表并发、前缀解析、改名/归档、fork 或索引；复用 `project_dir`/`session_id`/`session_meta`/`EventStore`/`fs_error`，新增逻辑集中在 `session_manager.rs` 与 `project_dir.rs` 的约 30 行多根归一化。没有引入锁服务、数据库或新 crate。
+2. **是否有更好实现方案**：① 时钟统一为 `Arc<dyn Fn() -> SystemTime + Send + Sync>`，同一时钟同时驱动 `create_session_id_at`、`format_iso8601` 元数据时间与注入 `EventStore` 的事件时间，避免 ISO 字符串反解析；② `open` 直接用 `EventStore::load()` 返回的 `Arc<Vec<EventRecord>>` 做 `derive_session_meta`，不复制整段事件；③ `open_for_mutation` 复用 `read_session_meta`，不加载事件流；④ 显式 ID 和 `forked_from`、roots 校验放在创建目录前，失败零副作用；⑤ 撞名后缀复用现有 `uuid` v4 前 4 位 hex，避免为随机后缀引入 `getrandom` 新调用路径或 JSON 持久化；⑥ 错误用类型化 `SessionManagerError` 包装底层错误并保留 TS 关键文案。
+3. **能否用最小代码实现**：可以。新增 `core/src/session/session_manager.rs`（实现 + 模块单测）与 `core/tests/session_manager.rs`；`project_dir.rs` 补 `WorkspaceRootsError` 与 `normalize_workspace_roots`（含单测）；`session/mod.rs` 注册并重导出。无 `Cargo.toml`/`Cargo.lock` 改动；公开面为 `Session`、`SessionManager`、`SessionManagerOptions`、`CreateSessionOptions`、`SessionManagerClock`、`SessionManagerError`、`WorkspaceRootsError`、`normalize_workspace_roots`。
+4. **性能是否最好**：`create` 仅一次 `create_dir_all`（项目目录）+ 一次排他 `create_dir`（会话目录）+ 一次 `session.created` 追加，无目录扫描；`locate` 只读 `sessions/` 一层并逐个 `metadata` 候选路径，不读事件流；`open` 复用 `EventStore::load` 的共享事件向量零拷贝派生；`open_for_mutation` 只做已有的头 16KB/尾 8KB/state 小读；`delete` 一次 `remove_dir_all` + 一次空目录检查。时钟与告警回调用 `Arc` 共享，不在每次操作复制闭包；仅构造首条事件/元数据时克隆小字段。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）**：一致。六家都以稳定分区（工作区/项目）+ 唯一会话 ID + 固定首条 header/created 记录 + 重复/存在性校验为创建/打开核心；多根/显式目录在 ZCode（roots/directory）、Codex（runtime_workspace_roots）中均有对应字段，Moros 用 `workspaceRoot` + 有序 `roots` 且要求首根等于主根，约束更明确；删除上 Grok 幂等、opencode/ZCode 软删、Moros 硬删并清理空项目目录——属产品取舍而非逻辑缺陷，保持 TS 行为并在边界说明。无需向任何一家改动既有契约。
+6. **功能设计是否合理**：合理。项目目录哈希确定性避免启动扫描且保护明文路径；会话一目录方便边车文件；排他 `mkdir` 是跨进程原子的唯一性保证，配合 ULID 自动后缀处理随机源碰撞，显式 ID 重复明确报错；`created` 事件记录完整工作区/分叉来源，元数据始终由事件流派生；`open`（完整加载）与 `openForMutation`（轻量元数据 + 懒加载事件）区分清晰，避免只为改标题/归档就加载全历史；删除空项目目录减少空壳；错误类型化便于上层区分不存在/非法/存储损坏。边界：管理器不负责 `SessionLease` 租约；`create` 在追加 `session.created` 失败时可能留下刚预留的空目录（与 TS 相同，后续可做补偿清理）；`locate` 若同一 ID 存在于多个项目目录返回遍历到的第一个（与 TS 一致，正常不会发生）；`list`/`resolveId` 未迁移，不能做前缀匹配。
+
+**实现设计**
+
+- `core/src/session/project_dir.rs`：
+  - 新增 `WorkspaceRootsError { Empty, FirstRootNotPrimary }`，`Display` 对齐 TS 文案（`At least one workspace root is required`、`The first workspace root must be the primary workspace root`）并实现 `Error`。
+  - 新增 `pub fn normalize_workspace_roots(primary_root: &Path, roots: Option<&[PathBuf]>) -> Result<Vec<PathBuf>, WorkspaceRootsError>`：`resolve_project_path(primary_root)`；`roots` 为 `None` 时用 `[primary]`；空列表返回 `Empty`；逐个 `resolve_project_path`，用 `normalize_project_root` 检查首根等于主根否则 `FirstRootNotPrimary`；按 `normalize_project_root` 结果去重并保留首次出现的原始写法；返回规范化绝对路径列表。
+- `core/src/session/session_manager.rs`：
+  - 类型：`SessionManagerClock = Arc<dyn Fn() -> SystemTime + Send + Sync>`；`SessionManagerOptions { now, random_bytes, on_recovery_warning }` + `Default` + builder `with_now`/`with_random_bytes`/`with_recovery_warning`；`CreateSessionOptions { mode, title, id, forked_from, workspace_root, roots }` + `Default`；`SessionManagerError`（`InvalidSessionId` / `SessionExists { id }` / `SessionNotFound { id }` / `SessionMetadataUnavailable` / `InvalidWorkspaceRoots` / `SessionId` / `EventStore` / `Metadata` / `Io`）+ `From` 转换 + `Display`/`Error`。
+  - `Session { meta, events: EventStore, directory: PathBuf }`：`Debug`；`meta(&self) -> &SessionMeta`、`events(&self) -> &EventStore`、`directory(&self) -> &Path`、`async fn append(&self, event: NewEvent) -> Result<EventRecord, SessionManagerError>`。
+  - `SessionManager { root, now, random_bytes, on_recovery_warning }`：`new(root)` / `with_options(root, options)`；`async fn create(&self, project_root: impl AsRef<Path>, options: CreateSessionOptions) -> Result<Session, SessionManagerError>`：解析主根与可选 `workspaceRoot`（`resolve_project_path`），有 `roots` 时用 `normalize_workspace_roots(workspace_or_project, Some(roots))`；业务校验（`forked_from` 若存在须满足 `is_valid_session_id`）先于预留目录；`project_directory = root/sessions/project_dir_name(&resolved_root)`；id 为显式 `id`（`allow_suffix=false`）或 `create_session_id_at(now(), random_bytes)`（`allow_suffix=true`），预留目录后再次取时钟 `format_iso8601(now())` 生成 `created_at`/`updated_at`；构造 `SessionMeta`（title 默认 `DEFAULT_SESSION_TITLE`、mode 默认 `Mode::Creator`、路径字段转 lossy 字符串、可选字段省略）并创建懒加载 `EventStore`；追加 `Event::SessionCreated { payload }`（沿用 meta 字段），返回 `Session`。
+  - `async fn open(&self, id: &str) -> Result<Session, SessionManagerError>`：`locate_session_directory` → `create_event_store` → `events.load()` 拿 `Arc<Vec<EventRecord>>` → `derive_session_meta(id, &records)` → `Session`。
+  - `async fn open_for_mutation(&self, id: &str) -> Result<Session, SessionManagerError>`：定位目录 → `read_session_meta(&directory, id, |msg| warning(msg))` → `None` 返回 `SessionMetadataUnavailable` → 未加载事件流的 `Session`。
+  - `async fn delete(&self, id: &str) -> Result<(), SessionManagerError>`：定位 → `remove_dir_all` → 取父项目目录，`read_dir.next_entry()` 为 `Ok(None)` 时 `let _ = remove_dir(project_dir).await`。
+  - `async fn directory(&self, id: &str) -> Result<PathBuf, SessionManagerError>`：`locate_session_directory`。
+  - 私有 helper：`reserve_session_directory(project_directory, requested_id, allow_suffix)` 校验 id、`create_dir_all(project_directory)`、循环排他 `create_dir(project_directory/candidate)`，命中 `AlreadyExists` 时显式 ID 返回 `SessionExists`，否则 `candidate = "{requested_id}-{uuid_v4 前4位小写hex}"`；`locate_session_directory(id)` 校验 id、读 `sessions/`（缺失 → `SessionNotFound`，其他错误 → `Io`），遍历目录项 `file_type().is_dir()` 后 `metadata(sessions_root/entry/id)` 是目录即返回，找不到 → `SessionNotFound`；`create_event_store(directory)` 用 `EventStoreOptions { now: Some(Arc::new(move || format_iso8601(clock()))), on_recovery_warning: Some(callback), ..Default::default() }` 指向 `directory/stream.jsonl`。
+- `core/src/session/mod.rs`：注册 `pub mod session_manager`；重导出 `CreateSessionOptions`、`Session`、`SessionManager`、`SessionManagerClock`、`SessionManagerError`、`SessionManagerOptions`、`normalize_workspace_roots`、`WorkspaceRootsError`。
+- 测试：`project_dir.rs` 单测覆盖 roots 缺省/空/主根不匹配/去重与保留写法；`session_manager.rs` 模块单测覆盖选项 builder 与 helper（时间格式/后缀等）；`core/tests/session_manager.rs` 集成测试覆盖创建目录与 `session.created`、默认值、显式/自动 ID 碰撞、非法/重复 ID、多根归一化与错误、非法 `forkedFrom`、`open` 完整派生与坏流错误、`openForMutation` 不加载事件流与告警/不可用、跨项目 `directory` 定位与旧布局不命中、`delete` 清理与空项目目录回收、时钟注入事件时间、默认配置可创建。
+
+**实现产出**
+
+- 新增 `core/src/session/session_manager.rs`（482 行：420 行实现 + 62 行模块单测 2 个）。公开 API：
+  - `SessionManagerClock = Arc<dyn Fn() -> SystemTime + Send + Sync>`；`SessionManagerOptions { now, random_bytes, on_recovery_warning }`（`Default`，builder：`with_now` / `with_random_bytes` / `with_recovery_warning`）；`CreateSessionOptions { mode, title, id, forked_from, workspace_root, roots }`（`Default`）。
+  - `SessionManagerError { InvalidSessionId, SessionExists { id }, SessionNotFound { id }, SessionMetadataUnavailable, InvalidWorkspaceRoots, SessionId, EventStore, Metadata, Io }`，实现 `Display`/`Error`/`From`。
+  - `Session { meta, events, directory }`：`meta()`、`events()`、`directory()`、`async append(NewEvent) -> Result<EventRecord, SessionManagerError>`。
+  - `SessionManager`：`new(root)` / `with_options(root, options)` / `async create` / `async open` / `async open_for_mutation` / `async delete` / `async directory`；私有 `reserve_session_directory`（排他 `create_dir`；显式 ID 重复报 `Session X already exists`，自动 ID 碰撞追加 `Uuid::new_v4().simple()` 前 4 位小写 hex）、`locate_session_directory`（单层 `sessions/` 遍历 + 候选 `metadata`）、`create_event_store`（注入时钟与告警回调到 `EventStore`）。
+  - 实现细节：`create` 先做 roots 与 `forked_from` 校验，再预留目录；同一时钟驱动 `create_session_id_at`、`format_iso8601` 的 `createdAt`/`updatedAt` 与注入 `EventStore` 的 `now`；默认 `title = New session`、`mode = creator`；`open` 复用 `EventStore::load()` 的共享 `Arc<Vec<EventRecord>>` 直接派生元数据；`open_for_mutation` 复用 `read_session_meta` 不加载事件流；`delete` 递归删除后 `next_entry()` 为空才 best-effort `remove_dir` 项目目录。
+- 修改 `core/src/session/project_dir.rs`（225 行）：新增 `WorkspaceRootsError { Empty, FirstRootNotPrimary }` 与 `normalize_workspace_roots(primary_root, roots: Option<&[PathBuf]>)`，保留原始写法、按 `normalize_project_root` 去重、`None` 等价单主根；新增 3 个单测（默认单根、空/首根不匹配、去重与 Windows 大小写）。
+- 修改 `core/src/session/mod.rs`：注册 `session_manager` 模块并重导出 `CreateSessionOptions`、`Session`、`SessionManager`、`SessionManagerClock`、`SessionManagerError`、`SessionManagerOptions`、`normalize_workspace_roots`、`WorkspaceRootsError`。
+- 新增 `core/tests/session_manager.rs`（692 行，10 个 `#[tokio::test]`）：固定时钟/随机源下的创建元数据与 `session.created` 事件、默认值与 `open` 从 `user.input` 派生标题、非法/重复显式 ID 与自动 ID 碰撞后缀、`workspaceRoot`/`roots` 归一化与空/首根错误零副作用、非法 `forkedFrom` 不建目录、`open` 完整流派生与坏流错误/缺失/非法 ID、`open_for_mutation` 不加载事件流（损坏尾行仍可用）、state 覆盖与恢复告警/元数据不可用、跨项目 `directory` 定位与旧布局不命中、`delete` 递归删除和空项目目录回收、默认管理器创建/重开。
+- 未新增依赖、未改 `Cargo.toml`/`Cargo.lock`、未改目录结构。
+
+**校验结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过、零警告（修正 `derivable_impls`、`redundant_closure`、测试 `cloned_ref_to_slice_refs`）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1101 passed, 0 failed，91 组**（上一阶段 1086/90，净增 15：模块单测 2 + project_dir 单测 3 + 集成测试 10）。
+- 集成测试过程中暴露一个测试夹具问题：两个不同项目使用同一固定随机源生成相同默认 ID，`directory` 按 TS 语义返回遍历到的第一个项目目录；改为显式不同 ID 后通过，同时确认该边界行为。
+- 本次改动仍未提交（上一阶段提交见 `2a82d2a refactor(core): 迁移会话标识、标题、图片拉取、导出与元数据投影（阶段 83-87）`）。
+
+**已知边界**
+
+- 未迁移：`list`（项目/会话目录遍历、8 路并发、排序与哈希碰撞过滤）、`resolveId` / `resolveIdForMutation`、`rename` / `archive` / `isAutoTitleable` / `readCreatedTitle` / `writeState`、`fork`，均留待后续分阶段完成。
+- `Session` 目前元数据只读快照（`meta()` 返回 `&SessionMeta`），尚未实现 `refresh_meta`；改名/归档/刷新阶段会补上安全的元数据更新机制。
+- 管理器不获取 `SessionLease` 租约；并发写保护仍由独立租约模块负责。`create` 若在校验通过后 `session.created` 追加失败，可能留下已预留的空会话目录（与 TS 相同）；`delete` 为硬删除、无回收站，且会话不存在时报错（Grok 为幂等成功，差异见调研）。
+- 同一会话 ID 若人为同时存在于多个项目目录，`locate_session_directory` 返回遍历到的第一个（与 TS 一致，正常 ULID 不会发生；测试用固定随机源时需显式 ID）。
+- 目录定位逐项目 `read_dir` + `metadata`，耗时随项目目录数线性增长；项目哈希碰撞的按明文 `projectRoot` 过滤只在后续 `list` 中实现。Windows 上路径字符串使用 Rust 本机分隔符（与 Node `path.resolve` 输出一致）。
+
+## 2026-12-20 · 第八十九条：`session/session-manager` 会话列表与前缀解析
+
+### 范围
+
+- 对应原 `packages/core/src/session/session-manager.ts` 的 `list(projectRoot?)`、`resolveId(spec)`、`resolveIdForMutation(spec)` 与私有 `#readMetas(dirs)`；不改 `Core` 层分页/搜索/归档过滤（`listSessionsPage`、`listArchivedSessions` 仍待后续 Core 编排阶段）。
+- 产出：`SessionManager::list(Option<&Path>) -> Vec<SessionMeta>`、`SessionManager::resolve_id(&str) -> Result<String, SessionManagerError>`、`SessionManager::resolve_id_for_mutation(&str) -> Result<String, SessionManagerError>`，新增错误 `AmbiguousSessionPrefix { spec, ids }`；`list` 不加载完整事件流，只复用 `read_session_meta` 的头部/尾部有界读取。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/persistence.rs` 通过 `summary.json` 枚举本地会话，`most_recent_local_summary_for_cwd_in_view` 按 cwd 过滤并选最近摘要；未检索到会话 ID 前缀解析逻辑，旧版同 ID 跨 cwd 只作为列表歧义问题处理（`session_title_resolve_tests.rs` 注释）。
+- **pi agent**：`packages/coding-agent/src/core/session-manager.ts` 的列表全量扫描会话目录并按 modified 时间倒序（`sort((a,b)=>b.modified.getTime()-a.modified.getTime())`）；`main.ts::resolveSessionPath` 对看起来像路径的参数直接按路径解析，否则先用 `findLocalSessionByExactId` 只读头部精确命中，再 `SessionManager.list(cwd)` 用 `.find((s) => s.id.startsWith(arg))` 取**第一个**前缀匹配，最后回退全项目 `listAll` 精确/首个前缀匹配——pi 不做歧义拒绝。
+- **Codex**：`codex-rs/rollout/src/list.rs` 扫描 rollout 文件，`HEAD_RECORD_LIMIT = 10`、`USER_EVENT_SCAN_LIMIT = 200`、`MAX_SCAN_FILES = 10_000`，按 mtime/created 排序；ID 查找走 `find_rollout_path_by_rollout_id` 精确匹配，没有前缀解析。
+- **Claude Code**：仅官方文档（`https://code.claude.com/docs/en/sessions`、`https://code.claude.com/docs/en/agent-sdk/session-storage`），会话按完整 session ID 列出与恢复，未见公开的前缀匹配契约。
+- **DeepSeek Harness**：`packages/session/session-persistence-jsonl` 以不可变 `SessionHeader` 按精确 session ID 定位；`packages/session-query/session-query/src/list-metadata.ts` 做列表元数据投影；检索未发现前缀解析。
+- **opencode / ZCode**：opencode `packages/core/src/session/store.ts`（及 `packages/cli-rs/crates/store/src/sessions.rs`）与 ZCode `apps/zcode-cli/packages/adapters/src/storage/session-store/repositories/sessions.ts` 都用 SQLite 会话表，`listSessions` 支持 project/workspace/directory/roots 过滤，排序均为 `time_updated desc, id desc`，ID 为精确查找，不做前缀解析。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只增加一个目录项中间结构与 8 路并发元数据读取；直接复用已有 `read_session_meta`、`normalize_project_root`、`project_dir_name`，不引入索引文件、缓存或新依赖。
+2. **是否有更好的实现方案？** TS 用 worker 池 + 游标。Rust 用 `tokio::task::JoinSet` + `Arc<AtomicUsize>` 共享游标，保持最多 8 路并发和按索引回填结果，比引入 `futures::stream::buffer_unordered` 更省依赖；`resolveId` 精确命中只调目录定位，不触发列表扫描。
+3. **能否用最小代码实现？** 可以。`resolve_id_for_mutation` 一行委托；`resolve_id` 复用 `list(None)` 做前缀过滤；`list(Some(project))` 只读对应哈希目录，不遍历所有项目。
+4. **性能是否最好？** 列表只读每个会话头部窗口与 `session.state.json`/尾部窗口，不加载完整 `stream.jsonl`；8 路异步并发避免串行 I/O 放大；项目列表只做一级目录扫描；排序为内存中 `O(n log n)`；精确 ID 解析为 O(项目目录数) 定位，不做全量元数据读取。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **排序**：TS 仅按 `updatedAt` 稳定排序（同一时间戳依赖文件系统发现顺序）；opencode/ZCode 的“最新在前”是 `time_updated desc, id desc`。本实现取升序 `(updated_at asc, id asc)`，经 `listSessionsPage` 的 `.reverse()` 后正好等价于 `updated_at desc, id desc`，跨平台确定且对齐主流，因此对齐并替换 TS 的隐式稳定排序。
+   - **前缀解析**：pi 取第一个前缀匹配，可能静默打开错误会话；Moros TS 要求唯一匹配并拒绝歧义（`Ambiguous session prefix "<spec>": id1, id2`），更安全且更适合多会话管理，保留 Moros 契约；其余四家均为精确 ID，不冲突。
+   - **错误处理**：TS `resolveId` 用 `catch {}` 吞掉精确定位的所有异常再查列表；Rust 只对 `SessionNotFound` 回退前缀列表，其他 I/O 错误原样传播，避免把权限/磁盘错误伪装成“不存在”，属于更合理的行为修正并在此记录差异。
+   - **列表容错**：目录缺失返回空；其他错误通过 `on_recovery_warning` 告警并跳过；损坏会话跳过不影响正常会话；按 `projectRoot` 明文过滤哈希碰撞，均与 TS 一致，也与各家“列表尽量可用”的做法一致。
+   - **`resolveIdForMutation`**：与 TS 一致，当前仅委托 `resolveId`，待后续租约阶段在调用侧包写租约，不在解析器内重复逻辑。
+6. **功能设计是否合理？** 合理。`list(Option<&Path>)` 直接映射 TS 的可选项目根参数；管理器只负责存储层列表与 ID 解析，分页、搜索、归档过滤、租约校验留在上层；前缀歧义错误携带完整候选集合，调用方可直接展示。
+
+### 实现设计
+
+- `core/src/session/session_manager.rs`：
+  - 常量 `LIST_CONCURRENCY: usize = 8`；私有 `SessionDirectoryEntry { directory, id }`。
+  - `list(&self, project_root: Option<&Path>) -> Vec<SessionMeta>`：读 `<root>/sessions`（缺失返回空，其他错误 `Cannot read sessions directory ...` 告警并返回空）；给了项目根时只取 `sessions_root.join(project_dir_name(project_root))`，否则枚举一级项目目录；逐个读项目目录（缺失跳过，其他错误告警并继续），只收集目录项；收集完用 `read_session_metas` 并发读取；给了项目根时按 `normalize_project_root(meta.project_root) == normalized` 过滤哈希碰撞；按 `(updated_at, id)` 升序排序返回。
+  - `read_session_metas`：空输入直接返回；`Arc<Vec<SessionDirectoryEntry>>` + `Arc<AtomicUsize>` + `JoinSet` 启动 `min(8, len)` 个 worker；worker 抢索引调 `read_session_meta` 并保留 `(index, Option<SessionMeta>)`；主任务按索引回填，保证结果顺序与收集顺序无关。
+  - `resolve_id(&self, spec)`：先 `is_valid_session_id`，不合法返回 `InvalidSessionId`；`locate_session_directory(spec)` 命中返回 `spec`；仅 `SessionNotFound` 回退 `list(None)`，按 `meta.id.starts_with(spec)` 过滤；1 个返回该 ID，0 个返回 `SessionNotFound { id: spec }`，多个返回 `AmbiguousSessionPrefix { spec, ids }`（ids 保持列表顺序）；其他定位错误传播。
+  - `resolve_id_for_mutation` 委托 `resolve_id`。
+  - `SessionManagerError::AmbiguousSessionPrefix` 的 `Display` 为 `Ambiguous session prefix "{spec}": {ids.join(", ")}`，`source()` 返回 `None`。
+- `core/src/session/mod.rs`：无需新增导出（方法挂在已有 `SessionManager`，错误枚举已在导出列表）。
+- 文档：进度表第八十九条改为“已完成”，补充校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过（修复了测试中 `SessionNotFound { id }` 部分移动后借用的问题）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1109 passed, 0 failed，91 组**（上一阶段 1101/91，净增 8 个集成测试）。
+- `session_manager` 集成测试由 10 个增至 18 个：空/缺失列表静默、项目过滤与 `(updatedAt, id)` 排序、损坏会话告警跳过及非目录忽略、哈希碰撞按明文 `projectRoot` 过滤、精确命中只定位不读事件流、精确优先/唯一前缀/歧义/不存在/非法 ID 与 `resolve_id_for_mutation` 委托、非 NotFound I/O 告警与传播、12 会话并发列表顺序稳定；模块单测补充 `AmbiguousSessionPrefix` 文案断言。
+- 集成测试中哈希碰撞用例最初直接 `fs::rename` 正在持有事件流句柄的会话目录，被 Windows 拒绝（`PermissionDenied`）；改为在独立数据根创建后复制流文件到错误哈希目录，避免依赖文件句柄关闭时机。
+
+### 已知边界
+
+- `list` 每次调用都重新扫描目录并读取每个会话的有界元数据，没有内存缓存/索引（与 TS 一致）；`list(Some(project))` 只扫描单个哈希目录，`list(None)` 随项目目录数线性增长。
+- 8 路并发读取的告警回调可能以非确定性顺序触发；`JoinSet` worker 若发生 panic（`read_session_meta` 正常不会 panic），该 worker 未回填的条目会被跳过，不额外告警。
+- 分页、标题搜索、归档过滤（`listSessionsPage` / `listArchivedSessions`）属于 Core 编排层，未在本阶段实现；`list` 返回全部会话（含归档），排序为升序 `(updatedAt, id)`。
+- `resolve_id` 前缀查找会全量执行一次 `list(None)`，复杂度随会话数线性增长；精确 ID 命中只做目录定位，不读事件流、不扫描其他会话。
+- 哈希碰撞过滤与目录哈希都基于 `normalize_project_root` 的路径解析与 Windows 小写化，不做符号链接 `canonicalize`（与 TS 一致）。
+- 改名/归档/刷新/`isAutoTitleable`/`readCreatedTitle`/`writeState`、`fork`、`SessionLease` 接线仍留待后续阶段；`resolve_id_for_mutation` 当前只是 `resolve_id` 的委托，租约由调用侧后续叠加。
+
+## 2026-12-21 · 第九十条：`session/session-manager` 会话改名与状态投影写回
+
+### 范围
+
+- 对应原 `packages/core/src/session/session-manager.ts` 的 `rename(session, title)`、`Session.refreshMeta` 在改名路径上的元数据更新，以及私有 `#writeState(directory, patch)` 的合并写回能力（本阶段只由 `rename` 使用）。
+- 不改 `archive`、`isAutoTitleable`、`readCreatedTitle`、`refresh`、`fork`，也不改 Core 层租约编排；`Core::renameSession` 的接线留待 Core 阶段。
+- 产出：`SessionManager::rename(&self, session: &mut Session, title: &str) -> Result<(), SessionManagerError>`，新增错误 `EmptySessionTitle`（`Session title must not be empty`），私有标题清洗函数与私有 `write_state` 状态合并写回。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-pager/src/app/dispatch/session/modal.rs::dispatch_rename_session` 先调 `xai-grok-shell::session::persistence::sanitize_rename_title`：删除 C0/C1 与 bidi/格式控制字符，再 `trim`；空标题提示 `Couldn't rename session: title must not be blank` 并拒绝；成功后立即更新本地 `display_name` 并发出 `RenameSession` effect 持久化（另有 reset-to-auto 清除手动标题）。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts::setSessionName` 调用 `session-manager.ts::appendSessionInfo`：先把 `[\r\n]+` 替换为空格并 `trim`，再向会话文件追加一条 `session_info` 记录；`getSessionName` 反向遍历取**最新一条** `session_info`（空名表示显式清除标题）。文件名/目录不变，事件日志本身即名称来源，没有单独的列表状态文件。
+- **Codex**：`codex-rs/core/src/util.rs::normalize_thread_name` 仅 `trim` 并拒绝空名；`thread_processor.rs::thread_set_name` 成功后发送 `ThreadNameUpdated` 通知；`thread_name_persistence.rs` 集成测试要求“空线程命名后重启仍可恢复名称”，说明名称持久化不依赖已有用户回合。
+- **Claude Code**：官方文档只公开会话重命名/恢复等用户入口，未公开内部持久化与列表投影格式，本阶段不引入额外外部存储约定。
+- **DeepSeek Harness**：`packages/.../model.ts` 更新会话标题前执行 `title.trim()`，同时更新 inventory 与快照；网关输入 schema 也以 `.transform(value => value.trim())` 约束标题。
+- **opencode / ZCode**：opencode `packages/core/src/session/session.ts::Session.rename` 先校验会话存在，再发布 `SessionEvent.Renamed`；`projector.ts` 消费事件后 `setSession(db, sessionID, { title, time_updated: event.created })` 更新 SQLite 投影。ZCode `sessions.ts::updateSession` 同步更新 `title`、`title_source`、`title_message_id`、`time_title_updated` 与 `time_updated` 列，标题来源可区分手动/自动。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。改名只做四步：清洗标题 → 追加 `session.renamed` → 合并写 `session.state.json` → 更新内存元数据快照；复用已有 `sanitize_session_title`、`first_line`、`read_session_state`、`atomic_write_file`，不新增依赖、缓存或锁。
+2. **是否有更好的实现方案？** 沿用“事件流为唯一事实源 + 旁路状态文件加速列表”的 TS 设计：改名必须追加事件，保证 `open`/导出/回放能看到完整历史；`session.state.json` 只是列表投影覆盖值。写入顺序保持 TS 的“先 append 再 writeState”：事件成功而状态写失败时，事实源不丢历史，`open` 仍能派生出新标题。Rust 中用 `&mut Session` 更新快照，避免为了可变元数据引入 `Mutex/RwLock` 和 guard 复杂度。
+3. **能否用最小代码实现？** 可以。新增一个标题清洗函数（约 15 行）、一个状态合并写回函数（约 15 行）和 `rename`（约 20 行）；`write_state` 后续可直接给 `archive` 复用。
+4. **性能是否最好？** 改名只追加一条事件 + 原子替换一个很小的状态文件，不重读/重写完整事件流；标题清洗是线性扫描且只处理传入字符串；列表仍走有界头尾窗口 + 状态文件，不因改名增加扫描成本。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **事实源与投影**：六家都把“名称变更”持久化在事件/日志/数据库记录中，列表/界面只是投影；opencode 甚至明确走事件发布 + projector 更新 SQLite。Moros 保留 `session.renamed` 事件为权威来源，同时写 `session.state.json` 让列表不必全量读取尾部事件，逻辑与主流一致，因此保留。
+   - **标题清洗**：Grok 过滤控制字符和 bidi 后 trim；pi 规范换行并 trim；Codex/DeepSeek trim 并拒绝空名。Moros TS 会把 C0/DEL 控制符替换为空格、保留首行、60 码位截断、折叠空白并拒绝空标题，比单纯 trim 更严格且保持 CLI/TUI 展示稳定；本阶段保持该契约以对齐既有 TS 行为和测试，不额外引入 Grok 的 bidi 过滤（属于产品行为变更，若需要后续单独决策）。
+   - **空标题**：Grok、Codex、DeepSeek、Moros 都拒绝空名；pi 允许空名表示清除标题。Moros 是标题必填的会话模型，保留拒绝空标题并返回明确文案。
+   - **更新内存快照**：TS 在 rename 成功后同步更新 `session.meta.title/updatedAt`；Rust 同样在事件与状态写成功后更新 `Session` 快照，调用方无需重新 `open` 即可看到新标题和事件时间。
+6. **功能设计是否合理？** 合理。`rename` 需要目标 `Session` 句柄，说明调用方已完成定位/打开；参数取 `&mut Session` 显式表达“会更新快照”，无隐藏全局状态。空标题在建事件/写状态之前拒绝，避免产生脏数据；状态写回合并已有 `archived` 字段，不会因改名意外丢失归档标记。
+
+### 实现设计
+
+- `core/src/session/session_manager.rs`：
+  - 新增错误 `SessionManagerError::EmptySessionTitle`，`Display` 为 `Session title must not be empty`，`source()` 为 `None`。
+  - 新增私有 `clean_session_title(title: &str) -> String`：严格按 TS 顺序 `sanitize_session_title` → `first_line(.., SESSION_TITLE_LIMIT)` → 将连续 JS 空白折叠为单个空格（使用 `session_title::is_js_whitespace`）。
+  - 新增私有 `SessionManager::write_state(&self, directory, patch: SessionState) -> Result<(), SessionManagerError>`：`read_session_state` 读取当前投影（缺失/损坏回退默认）→ 按字段合并（patch 的 `Some` 覆盖，否则保留 current）→ `serde_json::to_string` + 换行 → `atomic_write_file` 原子替换 `session.state.json`。
+  - 新增 `pub async fn rename(&self, session: &mut Session, title: &str) -> Result<(), SessionManagerError>`：清洗后为空返回 `EmptySessionTitle`；追加 `Event::SessionRenamed { payload: SessionRenamedPayload { title: clean.clone() } }`；`write_state(..., SessionState { title: Some(clean.clone()), archived: None })`；成功后更新 `session.meta.title = clean` 与 `session.meta.updated_at = event.ts`。
+  - 模块头部注释更新：改名与状态投影写回已实现，剩余归档/自动命名/刷新/fork。
+- `core/tests/session_manager.rs`：补充改名集成测试（事件追加与状态文件、标题清洗/截断/空白折叠、空标题拒绝、状态合并保留归档、快照刷新、列表与重新打开可见）。
+- 文档：进度表第九十条改为“已完成”，补充校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1113 passed, 0 failed，91 组**（上一阶段 1109/91，净增 4 个集成测试）。
+- `session_manager` 集成测试由 18 个增至 22 个：改名追加 `session.renamed` + 写 `session.state.json` + 刷新快照并验证 list/open/openForMutation；控制字符替换、空白折叠、CJK 截断 60 码位补省略号；空标题/纯控制字符拒绝且不产生事件或状态文件；带递进时钟验证 `updatedAt` 更新，并验证状态合并保留 `archived`、剥离未知字段、事件流与列表投影在手工状态场景下的权威关系；模块单测补充 `EmptySessionTitle` 文案断言。
+
+### 已知边界
+
+- `rename` 不负责租约获取/Core 层 `#withSessionManagement` 编排；调用方需持有该会话句柄并负责写保护，`&mut Session` 仅保证 Rust 层面的可变借用唯一性。
+- 沿用 TS 顺序：先追加 `session.renamed` 再写 `session.state.json`。若状态文件写入失败，事件已落盘、返回 I/O 错误，内存快照不会更新；`open` 仍可从事件流派生新标题，但列表投影在下次成功写入前可能仍是旧标题。
+- 状态合并遵循 `SessionState` 已知字段（`title`/`archived`）：读取时损坏或未知字段在下次写入时被丢弃（与 TS Zod 解析后重写一致）。
+- 标题清洗保持 Moros TS 契约：C0/DEL 控制字符替换为空格、取首行、60 码位截断、JS 空白折叠、空标题拒绝；不额外过滤 bidi/格式控制字符（Grok 的做法，属产品行为变更，留待单独决策）。
+- `rename` 不重新扫描目录或校验会话是否仍存在；目录被外部删除时由事件流追加返回 I/O 错误。
+- `archive`、`isAutoTitleable`/`readCreatedTitle`、`refresh`、`fork` 与 Core 接线仍待后续阶段；`write_state` 已作为私有辅助函数就位供归档复用。
+
+## 2026-12-21 · 第九十一条：`session/session-manager` 会话归档与取消归档
+
+### 范围
+
+- 对应原 `packages/core/src/session/session-manager.ts` 的 `archive(session, archived)`；复用第九十条的私有 `write_state` 合并写回。
+- 不改 `isAutoTitleable`、`readCreatedTitle`、`refresh`、`fork` 与 Core 租约/归档恢复编排（`restoreArchivedSession`、`deleteArchivedSession` 留待 Core 阶段）。
+- 产出：`SessionManager::archive(&self, session: &mut Session, archived: bool) -> Result<(), SessionManagerError>`；无新增错误枚举。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：本地源码未检索到本地会话归档实现；仅在权限白名单看到 `archived_sessions` 目录前缀（`crates/.../mod.rs`），其余 archive 命中均为 `/feedback` 打包 tar.gz 的无关逻辑，本阶段无法对齐其归档存储细节。
+- **pi**：`packages/coding-agent/src` 中未检索到会话归档/`archived` 标记（仅 bug report 的 zip archive），会话列出与恢复机制中不包含归档功能。
+- **Codex**：`codex-rs/state/src/runtime/threads.rs` 的 `mark_archived` 将 `archived_at` 置为时间并更新 `rollout_path`、`updated_at` 后 upsert 元数据；`mark_unarchived` 清空 `archived_at`；SQL 使用 `archived = 1, archived_at = updated_at` 标记并支持 `archived_only` 过滤；归档还伴随 rollout 文件路径迁移/修复逻辑。
+- **Claude Code**：官方文档公开会话列表/恢复等用户入口，未公开归档字段或内部存储契约；本阶段不引入额外存储约定。
+- **DeepSeek Harness**：`workspace-controller` 提供 `archiveSession(sessionId, { stopActivity? })`、`unarchiveSession`、`archiveAllSessions`；归档状态体现在 workspace 的 `members` 与 `archived` 列表分组（测试夹具可见 `{ members, archived }`），批量归档在存在运行中任务时整体拒绝（`workspace/sessions-active`），单会话归档可带停止活动选项；不修改会话日志头。
+- **opencode / ZCode**：opencode `Session.archive` 在已归档时直接返回（幂等 no-op），否则发布 `SessionEvent.Archived`，`Session.unarchive` 对称；由 projector 更新数据库中的归档时间与 `time_updated`。ZCode `sessions.ts::softDeleteSession` 使用 `time_deleted = coalesce(time_deleted, ?)` 幂等软删除，保留消息/片段与活动时间；会话仓储中未单独设置归档位。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`archive` 只复用 `write_state`，追加一条 `session.archived` 事件并更新内存快照，与 `rename` 结构完全对称，不需要新增字段或依赖。
+2. **是否有更好的实现方案？** 沿用 TS 的“事件流为权威 + `session.state.json` 为列表投影”方案：归档/取消归档都写显式布尔事件，`open` 可派生真实状态，`list` 用状态投影加速；状态写回只 patch `archived`，合并时保留 `title`。不移动会话目录（Codex 会迁移 rollout 文件），避免破坏边车文件路径与外部引用，和 TS 行为一致。
+3. **能否用最小代码实现？** 可以。新增一个公有 `archive` 方法（约 25 行），复用 `write_state` 与 `SessionArchivedPayload`，无重复清洗/IO 逻辑。
+4. **性能是否最好？** 归档只追加一条事件 + 原子写一个小状态文件 + 更新内存快照；不重读事件流、不移动目录、不改变列表扫描方式。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **持久化形态**：opencode 用事件 + projector 更新数据库，Codex 用持久化 `archived_at` 元数据，DeepSeek 用 workspace 的 archived 分组，ZCode 用软删除时间戳；共同点是归档是持久化的元数据状态、不物理销毁会话。Moros 追加 `session.archived` 事件并同步写状态投影，与主流一致。
+   - **幂等语义**：opencode 已归档时直接跳过、ZCode 软删除幂等（`coalesce`）；TS Moros 每次都追加事件。本阶段保留 TS 的显式追加：`archive(session, false)` 可对已未归档会话明确落一条事件并刷新投影，且不依赖可能过期的 `session.meta.archived` 做跳过判断；重复调用只会多一条历史事件，状态正确，不引入快照过期导致的漏写风险。
+   - **文件移动**：Codex 归档会迁移 rollout 路径并更新 `rollout_path`；Moros 会话 ID 路径被附件/导出等引用，移动目录会破坏现有目录契约，且 TS 不移动，因此不对齐 Codex 的物理迁移，只保持逻辑归档状态。
+   - **运行中会话约束**：DeepSeek 批量归档检查运行中任务（单会话可 stopActivity）；Moros 的租约/停止活动保护由 Core 编排层负责，存储层 `archive` 只做事件与投影写入，与 TS 分层一致。
+6. **功能设计是否合理？** 合理。单一 `archived: bool` 同时覆盖归档与取消归档，`&mut Session` 明确更新快照；写状态时只 patch `archived`，不会因归档覆盖手动标题；事件时间同步刷新 `updatedAt`，与 opencode 归档更新 `time_updated`、TS `refreshMeta` 行为一致。
+
+### 实现设计
+
+- `core/src/session/session_manager.rs`：
+  - 导入 `SessionArchivedPayload`。
+  - 新增 `pub async fn archive(&self, session: &mut Session, archived: bool) -> Result<(), SessionManagerError>`：
+    1. 追加 `Event::SessionArchived { payload: SessionArchivedPayload { archived } }`（事件 ts 由事件流存储/管理器时钟分配）。
+    2. 调 `Self::write_state(&session.directory, SessionState { title: None, archived: Some(archived) })`，合并保留现有 `title`。
+    3. 更新 `session.meta.archived = archived` 与 `session.meta.updated_at = event.ts`。
+  - 模块头部注释更新：归档已实现，剩余自动命名/刷新/fork。
+- `core/tests/session_manager.rs`：补充归档/取消归档集成测试（事件追加、状态合并保留标题、快照刷新、list/open/open_for_mutation 可见、递进时钟下 `updatedAt` 更新、重复归档语义）。
+- 文档：进度表第九十一条改为“已完成”，补充校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1115 passed, 0 failed，91 组**（上一阶段 1113/91，净增 2 个集成测试）。
+- `session_manager` 集成测试由 22 个增至 24 个：归档/取消归档追加 `session.archived` 事件、状态合并保留 `title`、快照 `archived`/`updatedAt` 刷新、`list`/`open`/`open_for_mutation` 三路可见性、重复归档为显式事件追加；递进时钟下验证归档与取消归档分别刷新 `updatedAt`，且列表投影更新的时间等于末条事件时间。
+
+### 已知边界
+
+- `archive` 不获取租约、不停止运行中的回合、不检查任务是否活跃；这些属于 Core 编排层（DeepSeek 的 stopActivity/active 检查在本存储层之外）。
+- 沿用 TS：重复调用 `archive(session, true)` 或 `archive(session, false)` 仍会追加事件并刷新 `updatedAt`，不做 opencode 式 no-op 跳过；状态始终正确但历史中会保留重复事件。
+- 先追加事件再写状态文件：若状态写入失败，事件已落盘且返回 I/O 错误，内存快照不更新；`open` 能从事件流派生正确归档状态，但列表投影可能暂时滞后。
+- 不移动会话目录或重写 `rollout_path`（不同于 Codex 的物理迁移）；会话目录与附件路径保持稳定。
+- 状态写入会保留已有的 `title`，但损坏或带未知字段的旧状态文件在下次写入时仍会被规范化为已知字段。
+- `isAutoTitleable`/`readCreatedTitle`、`refresh`、`fork` 与 Core 的归档恢复/归档删除编排仍待后续阶段。
+
+## 2026-12-21 · 第九十二条：`session/session-manager` 会话刷新
+
+### 范围
+
+- 对应原 `packages/core/src/session/session-manager.ts` 的 `refresh(session)`；用于 Core 在持有写租约、执行修改前刷新内存快照（`#withSessionManagement` 中 `await this.#sessions.refresh(session)`）。
+- 不改 `isAutoTitleable`/`readCreatedTitle`、`fork` 与 Core 租约编排。
+- 产出：`SessionManager::refresh(&self, session: &mut Session) -> Result<(), SessionManagerError>`；无新增错误枚举。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`xai-grok-pager` 的 `dispatch_load_session` / gateway `load_session` 在打开或恢复会话时从持久化存储重新加载会话历史并发送 `SessionLoaded` 重置界面状态；本地源码未发现对已存在内存句柄做原地 refresh 的 API，权威数据在重新加载时从磁盘读取。
+- **pi**：`SessionManager` 在构造/恢复时通过 `_setSessionFile` → `_loadEntries` 从会话文件读取完整 entries 重建内存状态，没有对旧句柄原地刷新的方法；切换/恢复会话会重新加载文件。
+- **Codex**：app-server 的 `load_thread`/`read_thread` 通过 `thread_manager.get_thread` 获取线程；resume 从持久化的 rollout/线程元数据重建会话，长驻状态由 manager 统一管理，调用方拿到的都是当前权威快照。
+- **Claude Code**：官方文档公开会话恢复（resume）语义，未公开内存刷新 API 或内部存储格式。
+- **DeepSeek Harness**：会话持久化采用 JSONL 世代存储与持久化视图，读取事件通过视图 `readEvents` 从存储读取；不存在依赖旧内存对象长期不刷新的设计，世代切换时视图会重新加载。
+- **opencode / ZCode**：opencode 会话信息由 SQLite 表 + projector 维护，查询直接读当前投影；ZCode `getSession`/`mustGetSession` 每次按 ID 查询 `session` 表当前行，都不维护可能过期的内存快照。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`refresh` 只调用已有 `EventStore::reload()` 与 `derive_session_meta`，然后替换 `session.meta`，不新增存储、缓存或依赖。
+2. **是否有更好的实现方案？** 采用全量重载事件流而不是增量读尾部：完整元数据需要折叠全部 `mode.switched`、`session.renamed`、`session.archived` 事件，尾窗口只够列表投影；`EventStore::reload` 已负责清空内存缓存、丢弃旧句柄并从磁盘重新加载（保留监听器与刷盘状态），直接复用最可靠。刷新不读取 `session.state.json`，因为事件流才是权威源，状态文件只是列表缓存；这与 TS 的 `deriveSessionMeta(id, events)` 完全一致。
+3. **能否用最小代码实现？** 可以。新增一个方法约 12 行：`reload` → `derive_session_meta` → 替换快照。
+4. **性能是否最好？** `refresh` 只在持有写租约的管理操作前调用（Core 的 rename/archive/restore 等路径），需要读取完整事件流以确保元数据正确，属于低频控制面操作；列表仍走有界头尾窗口，不会因本方法变慢。重载由 `EventStore` 复用底层加载逻辑，不重复实现 I/O。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - 各家都坚持“持久化存储是权威、界面/调用方不能长期信任过期内存快照”：Grok/pi 重新加载文件，Codex 通过 thread manager /resume 重建，opencode/ZCode 直接读数据库投影，DeepSeek 通过持久化视图读取。Moros `refresh` 在写操作前重新读事件流并重算元数据，逻辑一致。
+   - TS 在 `reload()` 成功后调用 `deriveSessionMeta`，若派生失败（例如缺 `session.created`）错误抛出且 `session.meta` 保持旧值；Rust 保持相同顺序：先完成 reload 与 derive，成功后才整体替换快照，避免半更新。
+   - 列表投影状态不参与 refresh：若状态文件与事件流不一致，refresh 后以事件流派生为准（与 TS 一致，也符合“事件流唯一事实源”）。
+6. **功能设计是否合理？** 合理。修改前先刷新可避免陈旧快照导致 CAS/状态判断错误（例如 restore/delete 检查 `archived` 或自动命名复查）；`&mut Session` 与 rename/archive 一致，显式表达快照会被替换；返回 `Result` 传播事件流读取/损坏校验错误。
+
+### 实现设计
+
+- `core/src/session/session_manager.rs`：
+  - 新增 `pub async fn refresh(&self, session: &mut Session) -> Result<(), SessionManagerError>`：
+    ```rust
+    let records = session.events.reload().await?;
+    let meta = derive_session_meta(&session.meta.id, records.as_slice())?;
+    session.meta = meta;
+    Ok(())
+    ```
+  - 错误通过已有 `From<EventStoreError>`、`From<SessionMetaError>` 转换。
+  - 模块头部注释更新：刷新已实现，剩余自动命名与 fork。
+- `core/tests/session_manager.rs`：补充刷新集成测试（另一管理器打开同一会话追加改名/归档/用户输入事件，旧句柄 `refresh` 后标题、归档状态、`updatedAt` 与事件读取结果均更新，之后继续追加 seq 连续）。
+- 文档：进度表第九十二条改为“已完成”，补充校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1116 passed, 0 failed，91 组**（上一阶段 1115/91，净增 1 个集成测试）。
+- `session_manager` 集成测试由 24 个增至 25 个：另一管理器打开同一会话依次改名、归档并追加带新时间戳的用户输入后，旧句柄 `refresh` 能读到 4 条事件、更新标题/归档状态/`updatedAt`，之后继续 `append` 的 `seq` 从 5 连续，列表投影一致。
+
+### 已知边界
+
+- `refresh` 需要 `&mut Session`，不获取租约；调用方必须在持有写租约/串行化管理队列时使用（由后续 Core 阶段接线保证）。
+- 全量重载事件流，复杂度 O(事件数)，不提供增量刷新；只用于低频管理操作前的快照校正，不用于列表路径。
+- refresh 只以事件流为权威，不读取 `session.state.json`：若状态文件存在仅写入投影的手动覆盖（正常 rename/archive 都会写事件），刷新后快照会回到事件流派生值（与 TS 一致）。
+- 若 `EventStore::reload` 成功但 `derive_session_meta` 失败（如缺少 `session.created`），事件存储内存缓存已重载而 `session.meta` 保持旧快照，错误向上传播，调用方应视该会话存储损坏（与 TS reload → derive 顺序一致）。
+- 重载沿用 `EventStore::reload` 语义：清空内存事件、丢弃旧文件句柄并按路径重开，保留监听器与刷盘状态。
+- `isAutoTitleable`/`readCreatedTitle`、`fork` 与 Core 租约接线仍待后续阶段。
+
+## 2026-12-21 · 第九十三条：`session/session-manager` 自动命名资格判定
+
+### 范围
+
+- 对应原 `packages/core/src/session/session-manager.ts` 的 `isAutoTitleable(session)` 与私有 `#readCreatedTitle(directory)`。
+- 不改 Core 的标题任务调度/租约与默认首行派生策略，不改 `fork`；本阶段只实现存储层的“是否允许自动命名”判定。
+- 产出：`SessionManager::is_auto_titleable(&self, session: &Session) -> bool`；无新增错误枚举（所有读取/解析失败 fail-safe 返回 `false`）。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`session_notification.rs` 处理 `SessionSummaryGenerated` 时读取 `meta[TITLE_IS_MANUAL_META_KEY]`：手动标题（`Some(true)`）才更新 `display_name`/`generated_session_title`；自动摘要只更新 `generated_session_title`，绝不覆盖已有 `display_name`（测试名：`auto_title_notification_does_not_clobber_existing_display_name` / `auto titles must not promote to display_name`）；`title_unpin_committed` 跟踪显式 reset-to-auto 状态。
+- **pi**：`packages/coding-agent/src` 中会话名称只由显式 `setSessionName` → `appendSessionInfo` 写入 `session_info` 项，读取最新一条；未检索到自动 LLM 标题生成逻辑，因此没有自动命名与手动命名的抢写判断。
+- **Codex**：线程名称通过显式 `thread_set_name` 持久化并广播 `ThreadNameUpdated`；`app-server-client/src/cloud.rs::save_native_thread_name` 在云端自动命名时复用同一 `set_thread_name`（不占用对话命令队列）；本地核心没有“未命名哨兵 + 自动覆盖门控”的独立判定，名称以最后一次显式写入为准。
+- **Claude Code**：官方文档未公开自动命名资格或内部标题来源字段，不引入额外约定。
+- **DeepSeek Harness**：`session-title` 定义 `SessionTitleSource = fallback | provider | user`；`user` 来源注释明确“显式用户重命名会 pin 住标题，自动生成停止调度”，`SessionTitleService` 在用户改名时 supersede 进行中的自动标题任务；显式 `refresh()` 是唯一的 deliberate unpin。标题以 `session/title` 日志事件为准，用户改名 `messageSeqs` 为空。
+- **opencode / ZCode**：opencode `session/title.ts` 维护 in-flight 生成 watch，`SessionEvent.Renamed` projector 将进行中任务标为 `renamed`（即使新标题文本相同也作废），并用 `TitleChanged` 让更新的标题获胜；`isUntitled(session)` 判断根 fallback 未命名。ZCode `sessions.ts` 有 `title_source`（`default` / `first_input` / `generated` / `custom`），`updateSession` 支持 `expectedTitleSources` CAS：自动标题只允许在来源仍为 `default/first_input/generated` 时写入，`custom` 手动标题不会被覆盖（测试 `expectedTitleSources` 验证）。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只做两个只读检查：状态投影里是否已有 `title`，以及事件流首行 `session.created` 的标题是否是未命名哨兵；不需要额外字段、锁或新错误类型。
+2. **是否有更好的实现方案？** 沿用 TS 的两级判定：先读 `session.state.json`（`title !== undefined` 直接判定不可自动命名，覆盖用户改名与已写回的自动标题），再读取流首行 `session.created.title` 并用 `is_unnamed_session_title` 判断哨兵。读首行只取头部 `HEAD_WINDOW_BYTES`（16KB），不加载完整事件流；任何 I/O、UTF-8/JSON 解析或事件类型不符都返回 `false`（宁可跳过命名，也不误覆盖）。这比 Grok/DeepSeek 额外维护来源枚举 + pin 状态更轻，和当前 Moros 的 `session.state.json` 投影模型一致。
+3. **能否用最小代码实现？** 可以。`is_auto_titleable` 约 10 行，加一个私有 `read_created_title` 约 15 行；复用 `read_session_state`、`EventRecord` 反序列化、`is_unnamed_session_title` 与 `HEAD_WINDOW_BYTES`。
+4. **性能是否最好？** 只读一个很小的状态文件 + 最多 16KB 的流头部缓冲；不读尾部、不扫描全流、不产生告警日志。自动命名在调度前和写回前各检查一次，成本可忽略。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **手动标题保护**：Grok 用 manual meta 标记阻止自动摘要覆盖 `display_name`；opencode 在 `Renamed` 时作废进行中生成；ZCode 用 `title_source` + `expectedTitleSources` CAS 阻止 `generated` 覆盖 `custom`；DeepSeek 用 `source: user` pin 住标题并停止自动调度。Moros 用 `state.title` 存在即拒绝自动命名，在效果上等价于“已显式落盘标题（手动或此前自动写回）后不再自动接管”，与主流一致。
+   - **创建即命名保护**：Moros 的 `is_unnamed_session_title` 把非默认 `session.created.title`（如 `Code review`、`Fork of …`、`Subagent task`）排除在自动命名之外；opencode 的 `isUntitled` 同样只对根 fallback 未命名会话生成初始标题，逻辑一致。
+   - **失败策略**：读取/解析失败返回 `false`，不抛错、不误接管；比其他家更保守，符合 Moros TS 注释“宁可跳过命名也不误接管”。
+   - **来源枚举取舍**：Grok/ZCode/DeepSeek 用显式来源/手动标记字段能区分“自动写回”与“用户手改”，并在自动重试/再生成时保留能力；Moros 当前没有标题来源字段，`rename` 写回 `state.title` 后即不可再自动命名（一次性）。这是 TS 既有产品契约，本阶段保持不改，避免在重构中引入未约定的数据结构；若未来需要“自动标题可再生成、仅用户改名 pin 住”，应单独设计来源字段（已在边界记录）。
+6. **功能设计是否合理？** 合理。方法只读、幂等、无副作用；返回 `bool` 而非 `Result` 与 TS `Promise<boolean>` 及 fail-safe 语义一致；`&Session` 足够提供目录，不要求可变快照，便于在调度与写回两条路径调用。
+
+### 实现设计
+
+- `core/src/session/session_manager.rs`：
+  - 导入 `HEAD_WINDOW_BYTES`、`is_unnamed_session_title` 与 `tokio::io::AsyncReadExt`。
+  - 新增 `pub async fn is_auto_titleable(&self, session: &Session) -> bool`：
+    1. `read_session_state(&session.directory).await`，若 `state.title.is_some()` 返回 `false`。
+    2. `let Some(created_title) = read_created_title(&session.directory).await else { return false };`
+    3. 返回 `is_unnamed_session_title(&created_title)`。
+  - 新增私有 `async fn read_created_title(directory: &Path) -> Option<String>`：打开 `stream.jsonl`，`take(HEAD_WINDOW_BYTES as u64).read_to_end` 读头部；按 UTF-8 lossy 转字符串取第一个 `\n` 前的内容；`serde_json::from_str::<EventRecord>` 解析；仅当事件为 `Event::SessionCreated { payload }` 时返回 `Some(payload.title.clone())`，其他情况/错误返回 `None`。
+  - 模块头部注释更新：自动命名已实现，剩余 `fork`。
+- `core/tests/session_manager.rs`：补充自动命名资格判定集成测试。
+- 文档：进度表第九十三条改为“已完成”，补充校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1118 passed, 0 failed，91 组**（上一阶段 1116/91，净增 2 个集成测试）。
+- `session_manager` 集成测试由 25 个增至 27 个：默认/未命名哨兵标题可自动命名，`Code review` 等创建即命名会话被拒绝；手动 `rename` 后拒绝；仅状态投影写入 `title` 也拒绝；仅 `archived` 不影响资格；缺失流、损坏 JSON、首事件不是 `session.created` 三类异常均 fail-safe 返回 `false`。
+
+### 已知边界
+
+- 资格判定依赖 `session.state.json` 作为“已有显式标题”的投影标记：若手动 `rename` 后状态文件被删除/损坏（或当时状态写入失败），而事件流首行仍是未命名哨兵，本方法可能返回可自动命名（与 TS 一致，因为不扫描全流里的 `session.renamed`）。若需要更强保证，应后续设计标题来源字段或全流折叠，不在本阶段偏离 TS 契约。
+- 只读取 `stream.jsonl` 头部 `HEAD_WINDOW_BYTES`（16KB）首行；若 `session.created` 单行超过该窗口，解析失败按 fail-safe 返回 `false`。
+- 读取/解析失败不触发恢复告警回调，静默返回 `false`（与 TS `catch { return undefined }` 一致）。
+- 当前把任何已写入 `state.title` 的会话（包括此前自动写回的标题）都视为不可再自动命名，没有来源枚举/pin 区分；这是 TS 的既有一次性自动命名契约。
+- 不检查租约/运行状态，调用方应在写回前于租约内复查本方法以完成 CAS（Core 阶段接线）；本方法自身只读、幂等、无副作用。
+- `fork` 与 Core 接线仍待后续阶段。
+
+## 2026-12-21 · 第九十四条：`session/session-manager` 会话分叉
+
+### 范围
+
+- 对应原 `packages/core/src/session/session-manager.ts` 的 `fork(source, uptoSeq?)`；在截止序号内把源会话事件复制到新会话，返回新会话句柄与复制条数。
+- 不改 Core 的 `forkSession` 包装（租约、附件复制与失败清理）、不改事件 schema、不新增存储文件或依赖。
+- 产出：`SessionManager::fork(&self, source: &Session, upto_seq: Option<u64>) -> Result<ForkResult, SessionManagerError>` 与公开结构 `ForkResult { session, copied }`；无新增错误枚举。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-pager/src/app/dispatch/session/fork.rs` 的 `dispatch_fork_resolved` 在客户端创建新的占位 Agent（`build_fork_placeholder`，`AgentSession.forked_from = Some(parent_id)`），普通分叉发 `Effect::ForkSession` 调 `x.ai/session/fork`，worktree 分叉复用 `CreateWorktreeSession` 并传 `load_session_id: parent_session_id`；服务端持久化实现不在本地参考仓库。可见契约是父会话保留、新会话独立 id 并记录来源父 id。
+- **pi**：`packages/coding-agent/src/core/agent-session-runtime.ts::fork(entryId, { position })` 默认 `before` 定位到所选用户条目的父 leaf，`at` 直接取所选条目；`session-manager.ts::createBranchedSession(leafId)` 沿 `getBranch(leafId)` 取路径，剔除 label 并重挂 `parentId`，用新 session id + 新 JSONL 头（`parentSession` 指回原会话文件）写出分支会话，原会话文件不变。它是树形条目分支，对 Moros 的线性事件流等价于“取前缀复制”。
+- **Codex**：app-server 的 `ThreadForkParams` 支持按 `last_turn_id` / `before_turn_id` 截断历史（`thread_processor.rs` 调 `truncate_rollout_after_turn_id` / `truncate_rollout_before_turn_id`），可编造/恢复分叉设置；持久化分叉立即物化自己的 rollout（“Persistent forks materialize their own rollout immediately”），源 rollout 保持不变，线程记录 `forked_from_id` 与父线程名/设置。
+- **Claude Code**：官方文档未公开会话分叉的内部存储与事务契约；本阶段不据此引入额外字段或文件格式。
+- **DeepSeek Harness**：`packages/core/session/src/fork.ts::buildForkSeed(events, boundary)` 复制到 `boundary` 的包含式前缀，追加 `session/end-seed`（`inherited: true`）并用 `openTurnClosers(..., { kind: "forked" })` 关闭被截断的未闭合 turn/step；`packages/api/session-controller/src/commands.ts::forkSession` 校验 boundary 必须命中已持久化事件，生成新 `childId`、准备 workspace 与元数据后 `source.data.fork(...)`，代码内明确记录“创建失败后删除 child”尚待补齐。
+- **opencode / ZCode**：opencode `packages/core/src/session.ts::Session.fork({ sessionID, before? })` 先定位 `before` 消息或最新消息边界，缺边界报 `ForkEmptyError`；发布 `SessionEvent.Forked` 由 projector 在事务中建子会话（新 id、`fork_session_id`、`fork_boundary`、`title: forkTitle(parent.title)`，继承 directory/path/agent/model/metadata/permission/instructions 并把父消息内联媒体复制为子会话 blob），源会话行不改写。ZCode `packages/core/src/runtime/methods/session-fork.ts::createForkedSession` 与 `sqlite-session-store.ts::commitForkBundle` 在单个 SQLite 事务内创建 child（`parent_id` 指向源会话）、按值复制 messages/parts（part 的附件 URI 仍指向源会话附件目录）并复制 prompt 快照；事务失败回滚，同一 command fact 重试幂等返回已有 child。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`fork` 只做“读源流 → 新建会话 → 按序克隆前缀事件”，复用已有 `EventStore::load`、`SessionManager::create`、`Session::append` 与 `NewEvent` builder；新增一个结果结构与方法，不引入树形分支、合成关闭事件或事务日志。
+2. **是否有更好的实现方案？** 采用“一次 `load()` 拿源事件快照 + 过滤借用 + 逐条 append”的方案：`load()` 返回共享 `Arc<Vec<EventRecord>>`，避免像先 `read()` 克隆整批事件再复制；新建会话前先读源，源流读取失败不会留下孤儿会话。复制每条事件时用 `NewEvent::new(record.event.clone()).with_ts(record.ts.clone())`，仅在 `corr` 存在时 `with_corr`，seq 交给新流重新分配；这等价于 TS 重新配对 `type`/`payload`/`corr`/`ts`，并保持未知字段/可选字段序列化契约。`upto_seq` 用 `Option<u64>` 对齐 `seq >= 1` 的无符号语义：`None` 复制全部，`Some(0)` 或 `Some(1)` 复制 0 条，超过末序号自动夹到末序号。不引入 pi 的条目树、DeepSeek 的合成 closers（Moros 事件流没有未闭合 turn 状态机，凭空插入未知事件会破坏 31 类事件与导出契约）、也不在存储层复制附件（TS 在 Core 层处理，需与 `AttachmentStore`/租约一起接线）。
+3. **能否用最小代码实现？** 可以。`ForkResult` 2 个公开字段；`fork` 约 35 行（读源、求 limit、组装 `CreateSessionOptions`、循环 append、返回计数），无重复 I/O、无新增 helper；`workspace_root`/`roots` 只在源 `Some` 时传入，保持 legacy 单根的 `None` 语义。源 `meta` 与目录不改写。
+4. **性能是否最好？** 控制面低频操作，一次源流全量读取（已有 `EventStore` 内存缓存命中时 O(1) 取 `Arc`），按 `seq` 过滤只克隆需要复制的事件，每次 `append` 走既有串行写缓冲与批量刷盘；不重读源文件、不复制整份源记录列表、不额外扫描目录。返回后新会话 `Session` 已持有事件缓存，后续可直接继续追加；若只读分叉结果，仍可走 `list`/`open` 的头尾窗口投影。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **新独立会话 + 父来源**：Grok `forked_from`、pi `parentSession`、Codex `forked_from_id`、DeepSeek 新 `childId`、opencode 子会话 id + `fork_session_id`、ZCode `parent_id` 都是新 id 并保留来源关系；Moros 用新 ULID 目录 + `session.created.forkedFrom = source.meta.id`，一致。
+   - **截断复制且源会话不变**：六家都复制源会话的某个前缀到独立存储，不改写源会话。Moros 复制 `seq > 1 && seq <= limit` 的全部事件并保留原 `ts`/`corr`、新流 seq 从 1 重新编号；差异是边界粒度：Grok/Codex 按 turn、pi 按 entry、opencode 按消息、DeepSeek 按持久化事件 seq，Moros 与 TS 按原始 seq，属于本项目线性日志模型下的自然对应；不额外拒绝切在工具调用中间的 seq（与 TS 一致，由上层选边界）。
+   - **标题与元数据继承**：opencode 用 `forkTitle(parent.title)` 派生、Codex 继承父线程名/设置、ZCode 继承工作区与元数据；Moros 沿用 TS 的精确标题 `Fork of {source.meta.title}`，并继承 `mode`、`workspaceRoot`、`roots`（以及 `projectRoot`），与产品既定契约一致；该标题不是未命名哨兵，后续自动命名不会覆盖它（与第九十三条衔接）。`archived` 不在 `create` 中继承（新会话从 false 开始）；若归档事件落在被复制前缀内，重新 `open`/派生会得到归档状态，属于 TS 同构边界。
+   - **附件与原子性**：opencode 复制媒体 blob、ZCode 按值复制 part 但附件 URI 复用源目录；Moros 的 TS 在 Core 层 `forkSession` 才复制 `user.input`/`tool.result` 引用的图片附件，并在附件复制失败时删除新会话；本存储层只负责事件流，与 TS 分层一致，不越层依赖附件存储。ZCode 有 SQLite 事务回滚、DeepSeek 也把失败清理列为 TODO，TS 的 `fork` 逐条 append 失败会留下已创建的部分会话；本阶段保持 TS 简式行为并记录边界，不做未约定的回滚逻辑，避免在低频异常路径增加复杂度。
+6. **功能设计是否合理？** 合理。`source: &Session` 保证不改源句柄，返回完整 `Session` 与 `copied` 计数（对齐 TS `{ session, copied }`），调用方可立即继续追加或交给 UI；`upto_seq: Option<u64>` 明确“缺省全部/指定截止”的两种语义；标题、来源、模式、工作区根继承全部封装在存储层，Core 后续只需叠加租约、附件复制与失败清理。
+
+### 实现设计
+
+- `core/src/session/session_manager.rs`：
+  - 新增公开结构 `#[derive(Debug)] pub struct ForkResult { pub session: Session, pub copied: usize }`（不 derive Clone，`Session` 不可 Clone；字段公开对齐 `ConversationEventsPage` 等结果结构风格）。
+  - 新增 `pub async fn fork(&self, source: &Session, upto_seq: Option<u64>) -> Result<ForkResult, SessionManagerError>`：
+    1. `let events = source.events.load().await?;`（先读源，失败直接返回，不建新目录）。
+    2. `last_seq = events.last().map(|record| record.seq).unwrap_or(0)`；`limit = upto_seq.map_or(last_seq, |seq| seq.min(last_seq))`。
+    3. 用 `source.meta` 组装 `CreateSessionOptions { mode: Some(source.meta.mode), title: Some(format!("Fork of {}", source.meta.title)), forked_from: Some(source.meta.id.clone()), workspace_root: source.meta.workspace_root.as_deref().map(PathBuf::from), roots: source.meta.roots.as_ref().map(|roots| roots.iter().map(PathBuf::from).collect()), ..Default::default() }`，调用 `self.create(&source.meta.project_root, options)`。
+    4. 遍历 `events` 中 `record.seq > 1 && record.seq <= limit`：`NewEvent::new(record.event.clone())`，`with_ts(record.ts.clone())`，有 `corr` 时 `with_corr(corr.clone())`，`session.append(...)`，成功计数 `copied += 1`；出错直接返回错误。
+    5. 返回 `ForkResult { session, copied }`。
+  - 模块头部注释更新：`fork` 已实现，剩余 Core 编排接线。
+- `core/src/session/mod.rs`：重导出 `ForkResult`。
+- `core/tests/session_manager.rs`：补充 fork 集成测试（前缀/截止夹取、事件字段与 ts/corr 保留、新流 seq 重编号、源会话不变、模式与工作区根/多根继承、标题 `Fork of …` 与自动命名资格）。
+- 文档：进度表第九十四条改为“已完成”，补充校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1122 passed, 0 failed，91 组**（上一阶段 1118/91，净增 4 个集成测试）。
+- `session_manager` 集成测试由 27 个增至 31 个：
+  - `fork_copies_prefix_events_with_contiguous_seq_and_preserved_metadata`：按截止 `seq` 只复制源前缀（含已替换输入事件），新流 seq 连续为 `[1,2,3]`，`ts`/`corr`/事件载荷保留；新会话标题 `Fork of Source`、`forkedFrom`、项目根与模式正确；源事件与快照不变；分叉后双方继续追加互不影响（新流 seq 4、源流 seq 5）；`open`/`list` 可见分叉及其标题/来源。
+  - `fork_default_and_clamped_limits_copy_expected_event_counts`：`None` 复制全部 3 条、`Some(0)` 与 `Some(1)` 复制 0 条、`Some(3)` 复制 2 条、超过末序号 `Some(999)` 夹到 3 条；五次分叉 ID 全部唯一，源流保持 4 条。
+  - `fork_inherits_mode_workspace_roots_and_title_contract`：`Mode::Standard`、`projectRoot`、`workspaceRoot`、多根 `roots` 同时写入新 `session.created` 与元数据；`open` 重派生结果与分叉句柄一致；`list` 投影一致；`Fork of Source` 不是未命名哨兵，自动命名资格为 `false`。
+  - `fork_propagates_source_stream_errors_without_creating_session`：源流中部插入损坏行后通过 `open_for_mutation` 取得未加载事件流的句柄，`fork` 返回 `EventStore` 错误且项目目录仍只有源会话一个子目录（先读源再创建，失败不留孤儿会话）。
+
+### 已知边界
+
+- 存储层 `fork` 不获取租约、不停止源会话活动、不复制图片附件、不在附件复制失败时清理新会话；这些属于后续 Core `forkSession` 编排（租约 + `AttachmentStore` 复制 + 失败删除），与 TS 分层一致。
+- 源流读取失败发生在创建新会话之前，不会留下新目录；但新会话创建后逐条 `append` 若中途发生 I/O 错误，已复制的前缀与新目录会保留（不做回滚清理），与 TS `session-manager.ts::fork` 一致（DeepSeek 也仍有同类清理 TODO，ZCode 依赖 SQLite 事务）。`ForkResult` 与 `Session` 均不实现 `Clone`。
+- `upto_seq` 类型为 `Option<u64>`：`None` 复制全部，`Some(0)`/`Some(1)` 复制 0 条，大于末序号自动夹到末序号；TS 的 `Math.max(0, Math.min(uptoSeq, lastSeq))` 对负数夹 0 的行为在无符号类型上由调用方/传输层保证（本方法不接受负数）。
+- 新流 `seq` 由 `EventStore::append` 重新分配；因为源流从 1 连续且复制从 `seq > 1` 开始，复制后前缀的 seq 数值与源会话对应事件相同，测试按连续序列 `[1,2,3]` 校验。
+- 标题边界：源会话在分叉前若执行过 `rename`，复制流会包含该 `session.renamed` 事件。分叉刚由 `create` 返回的 `session.meta().title` 为 `Fork of {源当前标题}`；随后 `open`/重派生会折叠复制过来的 `session.renamed`，标题变为源会话最后一次改名标题。TS 同样复制全部事件且返回即时快照，保留该契约以保证 `readEvents(forked).slice(1)` 与源事件逐条一致；若产品要求重开后仍显示 `Fork of …`，需在 Core/产品层另行决定是否写状态投影或改写事件，不在本阶段擅自偏离。
+- 同理，若源会话的 `session.archived` 事件落在复制前缀内，`create` 后的分叉句柄初始 `archived = false`，而 `open`/重派生会按复制事件得到 `archived = true`（TS 同构边界）；归档状态不属于 `create` 继承字段。
+- 分叉不会因为 `session.renamed` 或 `session.archived` 等重复事件做去重/改写，逐条原样克隆载荷、`corr`、`ts`；不校验截止序号是否落在语义完整边界（如工具调用中间），由调用方选择 `upto_seq`。
+- Core 的租约、附件复制、失败清理与分页/导出接线仍待后续阶段。
+
+## 2026-12-21 · 第九十五条：`services/session` 会话访问与分页列表门面
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的会话读/访问门面：`createSession`、`openSession`、`resolveSessionId`、`openSessionForMutation`、`listSessions`、`listSessionsPage`、`listArchivedSessionsPage`、`latestSessionId`。
+- 新建 `core/src/services/mod.rs` 与 `core/src/services/session.rs`，作为 `core.ts` 按领域拆 service 的第一块；持有并复用 `SessionManager`。
+- 不迁 `#restoreSessionRuntime`（依赖模型配置与运行期 session model/effort 状态）、事件订阅/读取门面、会话租约协调、管理队列、改名/归档/删除/恢复、`forkSession` 附件复制与失败清理；这些留待后续阶段。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/agent/handlers/session.rs` 的 `x.ai/session_summaries/workspace_list` 调 `list_summaries(None)` 后按 `cwd` 用 `BTreeMap` 分组返回 `all_sessions`；`workspace_list_recent` 把请求 `limit` 夹到 `min(10_000)` 后调 `persistence.rs::list_recent_summaries` 并逐条 `backfill_session_summary`；`xai-grok-pager` 的 `/resume` 选择器另有查询防抖、深度搜索与 cursor 重锚逻辑（`dispatch/tests/session/load.rs`），说明“最近/分组列表”和“搜索分页”分属不同入口、列表可截断。
+- **pi**：`packages/coding-agent/src/core/session-manager.ts` 的 `SessionManager.listAll` 扫描 `.jsonl` 会话文件，限制并发（会话信息 10、目录发现 64）并按节流周期发布部分结果；`sortSessionInfos` 固定按 `modified` 降序（最新在前）；manager 层没有搜索、归档或游标分页，由界面层筛选。
+- **Codex**：`codex-rs/app-server-protocol/src/protocol/v2/thread.rs::ThreadListParams` 支持不透明 `cursor`、`limit`、`archived: Option<bool>`（true 只返回归档、false/null 只返回未归档）、`search_term`、`sort_key`/`sort_direction`（默认 created_at 降序）、cwd/provider/source/included/excluded 等过滤；`thread_processor.rs` 的 `/thread/list` 默认 `THREAD_LIST_DEFAULT_LIMIT = 25`、上限 `THREAD_LIST_MAX_LIMIT = 100`，统一校验并下推过滤与游标，响应返回 `next_cursor`。
+- **Claude Code**：官方文档公开会话浏览与恢复入口，未公开分页游标、排序或归档过滤的内部存储契约；本阶段不新增额外约定。
+- **DeepSeek Harness**：`packages/acp/acp/src/index.ts::listSessions` 拒绝非绝对 `cwd`，用不透明游标（记录排序锚点），从持久化列表排除当前活跃/激活中/subagent/origin 非法或 cwd 非法的条目，按 `createdAt` 降序再按 sessionId 比较排序，按可配置 `sessionListPageSize` 切页，仅当仍有剩余时返回 `nextCursor`。
+- **opencode / ZCode**：opencode `Session.list` 默认 `DefaultListLimit = 50`，游标为带 `{id, time, direction}` 的锚点（支持 previous/next）；`SessionStore.list` 支持 directory/project/search GLOB/archived/parent 过滤，固定按 `time_updated` 与 `id` 双向排序，previous 方向反转结果，非法游标报 `InvalidListCursorError`。ZCode `repositories/sessions.ts::listSessions` 用 SQL 过滤 `time_deleted is null`/未 purge/project/workspace/directory/path/roots/taskTypes、可选正数 limit，固定 `order by time_updated desc, id desc`；协议层 `server-operations.ts::listSessions` 默认 `limit: 50` 并按 workspace 解析目录会话。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只是在 `SessionService` 上包一层读取/浏览门面：复用 `SessionManager` 的 create/open/openForMutation/resolveId/list，不引入新存储、索引、缓存或查询语言；分页、搜索和归档过滤按 TS 规模在内存中完成。
+2. **是否有更好的实现方案？** 沿用 TS 的 offset 游标而不是 Codex/opencode/DeepSeek 的锚点游标：Moros 桌面端与现有调用方契约是 `cursor:number + nextCursor`，且列表本身已经过 `SessionManager::list` 按 `(updatedAt,id)` 排序，内存切片实现最短且行为可直接对照。`list_sessions_page` 对 `list(Some(project_root))` 一次调用后过滤归档/关键词、反转成最新在前、再分页；`list_archived_sessions_page` 对全局 `list(None)` 一次调用后先取归档项与去重 `projects`（`projects` 必须在 query/projectRoot 过滤之前计算，供归档页筛选器始终展示所有含归档会话的项目），再按项目、查询过滤并按 `updatedAt` 降序 + `id` 升序排序后分页。标题搜索用 `trim().to_lowercase().contains(...)` 近似 TS `trim().toLocaleLowerCase().includes(...)`；limit 默认 50 并 clamp 到 `1..=100`，cursor 用 `usize`（负值由传输层夹 0）。`open_session_for_mutation` 保留 TS 的完整 ID 防御性校验（`A full session ID is required` 独立错误），`open_session` 保留“先前缀解析再完整加载事件流”的语义。
+3. **能否用最小代码实现？** 可以。`SessionService` 仅持有 `SessionManager`（支持 `new` 与注入现有 manager 的 `with_manager`，并保留 `manager()` 供后续服务/测试使用）；新增 `SessionServiceError`（仅 `FullSessionIdRequired` + 透传 `SessionManagerError`）、4 个轻量 options/result 结构、`clamp_limit` 与 `paginate` 两个纯函数；无重复目录扫描或分页逻辑。
+4. **性能是否最好？** 列表/分页只调用一次 `SessionManager::list`（头尾 16KB/8KB 窗口、最多 8 路并发、不读全量事件流），之后在内存中 O(n) 过滤/排序/切片；`latestSessionId` 复用同一次列表取末项，不额外扫描。`open_session` 需要完整事件流校验所以走 `open`；`open_session_for_mutation` 走轻量投影不加载事件流。`projects` 用排序去重 O(n log n)，相对磁盘读取成本可忽略；没有为了分页重复读磁盘。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **列表与存储解耦、按最后活动时间倒序、分页有界**：opencode/ZCode 固定 `time_updated desc, id desc`，Codex 默认降序并按 `1..=100` 夹取（默认 25），opencode/ZCode 协议默认 50，pi 最新在前，Grok 最近列表有上限；Moros `list_sessions_page` 默认 50、上限 100、最新在前（`SessionManager::list` 升序反转；同时间戳下 id 随反转降序，与 opencode/ZCode `desc, desc` 一致），请求方差异仅在默认 50 vs Codex 25、offset vs 锚点游标，保持 TS/Moros 桌面端既有契约不强行换游标。
+   - **搜索与归档过滤**：Codex/opencode/ZCode 在查询层支持下推过滤，DeepSeek 过滤活跃与非法条目；Moros 沿用 TS 的标题子串（大小写不敏感）与 `includeArchived` 布尔语义，并把“仅归档”做成跨项目 `list_archived_sessions_page`（返回 `projects` 供项目筛选），覆盖 Codex `archived: true` 与桌面归档页需求。opencode 的标题 GLOB 区分大小写且语法不同，Moros 保持产品语义的子串包含，不照搬 GLOB。DeepSeek ACP 排除当前活跃会话，Moros 列表仍返回全部磁盘会话，租约/活跃判断属于后续租约阶段，不在只读列表层过滤。
+   - **按项目过滤与规范化**：TS 的 `listSessionsPage(projectRoot)` 只列该项目；归档页 `projectRoot` 用 `normalizeProjectRoot(resolve(...))` 做规范化比较，Moros 用 `normalize_project_root` 对齐（Windows 小写路径），并保留 `projects` 为未受 query/project 过滤影响的全部归档项目列表。
+   - **项目排序差异**：TS `localeCompare` 是 locale 相关排序，Rust 用确定性字典序 `sort/dedup`；对 ASCII 路径一致，非 ASCII 项目路径顺序按字节序，作为边界记录。
+   - **打开协议**：openSession 接受完整 ID 或唯一前缀并加载完整事件流，openSessionForMutation 要求精确完整 ID 且不加载流；与 TS 及主流“列出轻量、打开校验/按需加载”的分层一致。`#restoreSessionRuntime` 依赖尚未迁移的 LLM 配置/会话运行期覆盖状态，本阶段暂不执行，留待运行期服务接线。
+6. **功能设计是否合理？** 合理。`SessionService` 作为 `Core` 门面的第一块领域服务拥有 `SessionManager`，后续租约/队列/事件订阅/修改操作都在同一 service 上逐步扩展；分页 options 都有 `Default`，调用方按需填 cursor/limit/query；归档页同时返回 `projects` 和是否 `next_cursor`，直接支撑桌面归档页筛选与“加载更多”；只读方法不碰租约，不修改状态。
+
+### 实现设计
+
+- 新增 `core/src/services/mod.rs`：`pub mod session;`。
+- 新增 `core/src/services/session.rs`：
+  - `SessionService { sessions: SessionManager }`：`new(data_dir)`、`with_manager(manager)`（测试/门面注入配置过的 manager）、`manager()`。
+  - `SessionServiceError::{FullSessionIdRequired, Session(SessionManagerError)}`，Display/Source/From；Full 文案固定 `A full session ID is required`。
+  - 方法：
+    - `create_session(&self, project_root: impl AsRef<Path>, options: CreateSessionOptions) -> Result<Session, SessionServiceError>`
+    - `open_session(&self, session_spec: &str) -> Result<Session, SessionServiceError>`：`resolve_id` → `open`
+    - `resolve_session_id(&self, session_spec: &str) -> Result<String, SessionServiceError>`：`resolve_id_for_mutation`
+    - `open_session_for_mutation(&self, session_id: &str) -> Result<Session, SessionServiceError>`：`open_for_mutation` 后校验 `meta.id == session_id`
+    - `list_sessions(&self, project_root: Option<&Path>) -> Vec<SessionMeta>`
+    - `latest_session_id(&self, project_root: &Path) -> Option<String>`：列表末项 id
+    - `list_sessions_page(&self, project_root: &Path, options: SessionListPageOptions) -> SessionListPage`
+    - `list_archived_sessions_page(&self, options: ArchivedSessionsPageOptions) -> ArchivedSessionsPage`
+  - 结构：`SessionListPageOptions { cursor, limit, query, include_archived }`、`SessionListPage { items, next_cursor }`、`ArchivedSessionsPageOptions { cursor, limit, query, project_root }`、`ArchivedSessionsPage { items, projects, next_cursor }`。
+  - 常量 `DEFAULT_PAGE_LIMIT = 50`、`MAX_PAGE_LIMIT = 100`；`clamp_limit`、`paginate` 纯函数。
+- `core/src/lib.rs`：新增 `pub mod services;`。
+- 新增 `core/tests/session_service.rs`：集成测试覆盖创建/前缀与精确打开、列表与最近会话排序、普通分页（归档过滤/大小写搜索/反转排序/limit clamp/翻页）、归档分页（projects 去重排序、query/projectRoot 过滤、倒序分页）以及模块单测错误文案/limit clamp。
+- 文档：进度表第九十五条改为“已完成”，补充校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1128 passed, 0 failed，92 组**（上一阶段 1122/91，净增 6 个测试：新增 `session_service` 集成测试 4 个 + `services::session` 模块单测 2 个）。
+- `core/tests/session_service.rs` 4 个集成测试：
+  - `create_open_resolve_and_open_for_mutation_follow_contract`：`create_session` 显式 ID；`resolve_session_id` 支持完整 ID 与唯一前缀；`open_session` 按前缀解析并加载完整事件流（1 条 created）；`open_session_for_mutation` 精确完整 ID 成功、用前缀失败为 `SessionNotFound`；未知 ID、非法 ID、歧义前缀 `alpha-` 返回对应 `SessionManagerError`；`SessionService::new` 默认构造可创建并列出项目会话。
+  - `list_sessions_and_latest_session_id_order_by_activity`：递进时钟创建同项目 `first`、`second` 与其他项目 `other`，向 `first` 追加事件后项目列表升序为 `["second","first"]`，`latest_session_id` 分别返回 `first`/`other`，空项目返回 `None`；全项目列表按活动升序 `["second","other","first"]`。
+  - `list_sessions_page_filters_archives_searches_clamps_and_paginates`：默认排除归档并按更新时间倒序 `["c","a"]`；`include_archived=true` 得 `["b","c","a"]`；`limit=0` clamp 为 1 且 `next_cursor=1`；cursor 1/2 按每页 1 条翻到 `["a"]` 后无游标；越界 cursor 99 返回空且无游标；`query="  ALPHA "`（trim + 大小写不敏感）匹配归档与非归档标题 `["b","a"]`；`limit=500` 上限处理后返回全部匹配；仅活跃搜索只返回 `a`；无匹配返回空。
+  - `list_archived_sessions_page_filters_sorts_projects_and_paginates`：三个项目分别造归档/活跃会话，归档分页按归档事件先后倒序为 `["e","d","a"]`，`projects` 去重排序只含含归档会话的 p1/p2（不含仅活跃的 p3）；`query=" alpha "` 得 `["d","a"]` 且 `projects` 不变；按项目 p2（路径含 `sub/..` 规范化）得 `["e","d"]`，p1 得 `["a"]`，无归档的 p3 为空且 `projects` 仍为全局两项；`limit=1` 翻页 `e`→`d`→`a`，`limit=0` 夹 1，越界 cursor 为空。
+- 模块单测：`error_display_and_source_match_contract`（FullSessionIdRequired 文案与 source 链）、`clamp_limit_defaults_and_clamps_to_contract_range`（None→50、0→1、1/100 边界、101/usize::MAX→100）。
+
+### 已知边界
+
+- `open_session` 仅先前缀解析并加载/校验完整事件流，不执行 TS `#restoreSessionRuntime`（读取最后 `llm.request` 恢复会话级模型与 reasoning effort 等运行期覆盖）；该行为依赖尚未迁移的模型解析与运行期服务，留待运行时/模型阶段接线；当前不改变事件流与元数据。
+- 分页保持 TS offset 语义：`cursor`/`limit` 为 `usize`（无符号），TS 负 cursor/limit 的夹 0/夹 1 行为由调用方或 IPC 边界在传入前处理；越界 cursor 返回空页且 `next_cursor=None`；默认 limit 50、范围 `1..=100`。`list_sessions_page` 在 `SessionManager::list` 的 `(updatedAt, id)` 升序结果上整体反转，因此同 `updatedAt` 时 id 降序、与 opencode/ZCode `time_updated desc, id desc` 一致；TS 只按 `updatedAt` 稳定排序后反转，同时间目录顺序可能不同，Rust 结果确定性更强。
+- 搜索用 Rust `trim().to_lowercase().contains`（Unicode 简单小写 + 标题子串包含），不是 JS locale 敏感的 `toLocaleLowerCase`；极少数语言特殊大小写（如土耳其 İ/ı）可能与 TS 运行时略有差异。归档页 `projects` 用字典序 `sort/dedup`，不是 `localeCompare`；ASCII 路径一致，非 ASCII 路径按字节序。
+- `open_session_for_mutation` 的 `FullSessionIdRequired` 是沿用 TS 的防御性校验：当前 `SessionManager::open_for_mutation` 按目录精确 ID 定位，传前缀会先返回 `SessionNotFound`，因此该分支仅在 manager 返回的 `meta.id` 与请求不一致时触发；保留固定英文文案与错误类型，后续替换 manager 实现时仍生效。
+- `SessionService` 当前只持有只读/基础访问所需的 `SessionManager`，尚未接入租约协调、管理串行队列、事件读取/订阅、会话修改与 `forkSession` 附件复制清理；列表也不过滤当前活跃/正在使用的会话（由后续租约与管理层处理）。不是跨任务共享的同步原语，调用方按服务实例使用。
+- `latest_session_id` 取 `list(Some(project_root))` 末项，沿用 `(updatedAt, id)` 升序；同时间戳时取 id 较大者。`list_archived_sessions_page` 的 `projects` 在 query/projectRoot 过滤之前从全部归档会话计算，过滤后即使无 items 仍返回完整项目列表。
+- Core 后续事件读取门面、租约/管理队列与修改操作仍待后续阶段。
+
+## 2026-12-21 · 第九十六条：`services/session` 事件读取与订阅门面
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `subscribeEvents`、`readEvents`、`readEventsPage`、`readConversationEvents`、`readConversationEventsPage`，扩展已存在的 `SessionService`。
+- 复用 `EventStore` 已有的 `subscribe` / `read` / `read_page` / `read_conversation` 能力，不新增存储、索引、后台任务或依赖。
+- 不迁 `refreshSessionUnderLease`（依赖租约协调器）与任何会话写操作；不改原始事件流、不改输入替换折叠算法。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`xai-grok-shell/src/agent/mvp_agent/agent_ops.rs` 注释说明重连后 `load_session` 要等待旧 actor 刷完磁盘再回放 `updates.jsonl`，`acp_agent.rs` 的 `load_session`/`resume_session` 走同一加载路径；`mvp_agent/mod.rs` 解析 `_meta.noReplay`（客户端已有 transcript 时跳过网关回放），并给回放通知打 leader client 标记单播；`acp_handler/session_notification.rs` 同时处理 `x.ai/session_notification`（实时流）与回放路径的 `x.ai/session/update`，按 session id 路由。即历史回放与实时通知是同一事件流的两个阶段。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts::subscribe(listener)` 把监听器放入 `_eventListeners` 并返回取消订阅闭包；会话是 append-only 条目（JSONL + 树），`session-manager.ts::buildSessionProjection(entries, leafId)` 先沿分支取路径，再折叠 `context_edit` 覆盖与最新 compaction checkpoint 得到生效 messages，原始 entries 不改写。
+- **Codex**：`codex-rs/app-server-protocol/src/protocol/v2/thread.rs::ThreadTurnsListParams` 对已持久化 thread 提供不透明 cursor、limit、sortDirection（默认降序）、itemsView（summary/full）翻页，`ThreadTurnsListPage` 返回 `nextCursor` 与 `itemsRevision`（供 `thread/resume` 前后比对复用已完成 turn 数据）；它是 turn 级分页而非原始事件页，持久层仍是只追加 rollout。
+- **Claude Code**：官方文档未公开事件订阅、原始日志分页或内部投影水位的存储契约；本阶段不据此增加额外机制。
+- **DeepSeek Harness**：`packages/api/session-controller/src/history/controller.ts::history` 把一次 observation 转为分页：校验 `throughSeq` 不超过 observation.cursor，用 `beforeSeq` + `maxMessages` + cut 调用 `paginate`，按时间顺序返回 records 与 `hasMore`；同文件还提供 `projections`（`asOfSeq` 基线）；`client/sessions/session.ts` 以 `beforeSeq` 向前翻页并记录 baseSeq，说明按 seq 增量/向前翻页与投影水位分离。
+- **opencode / ZCode**：opencode `packages/core/src/session.ts::log` 接受 `{ sessionID, after?, follow? }`，从 `after` 开始回放持久事件并在 `follow` 时继续实时订阅，直接过滤 durable session 事件与 Bus 同步标记；`messages` 支持 `before` 消息 id + limit 向前取页。ZCode `packages/core/src/runtime/methods/config.ts::subscribeEvents(sink)` 把 sink 放入 `eventSinks` 集合并返回从集合删除的退订函数；子 runtime 事件按子 `sessionId` 扇出到外部 sink 而不重新 append；`sessionEntries` 按 `time_created, rowid` 升序读事件条目并支持类型过滤（存储层不内建分页）。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。5 个方法全部薄封装已有 `EventStore` 能力；除 `SessionServiceError` 增加 `EventStore(EventStoreError)` 变体外，不新增结构类型，直接复用已有的 `EventReadOptions`、`EventPageOptions`、`EventRecord`、`ConversationEventsPage`、`EventSubscription`。
+2. **是否有更好的实现方案？** 沿用“原始流回读 + 实时订阅可组合”的模型：`subscribe_events` 直接委托 `EventStore::subscribe` 返回 RAII `EventSubscription`（可显式 `unsubscribe` 或 drop 自动退订），不自己维护监听器数组；`read_events` / `read_events_page` 直接复用 `EventStore` 的闭区间过滤与 `before_seq` 向上翻页（limit 缺省 200 clamp 1..=500）。`read_conversation_events_page` 必须先 `read_conversation()` 折叠整条输入替换对话，再在折叠结果上按原始 `seq` 过滤：因为替换事件会截断被替换输入及其后的旧分支，先取原始页再折叠会得到错误页；折叠结果 seq 严格递增，用 `partition_point(|r| r.seq < before_seq)` O(log n) 找到上界（优于 TS 从尾部循环线性扫描，语义等价），再 `start = end.saturating_sub(limit)` 切最后 `limit` 条，返回完整 `revision_seq` / `last_seq` 水位。`before_seq` 缺省为 `last_seq.saturating_add(1)`（全部折叠事件），`before_seq = 0/1` 返回空页；limit 缺省 200 clamp `1..=500`（与 TS 一致，常量放在 service 层）。`read_conversation_events` 只返回折叠后的 `events`，不暴露水位（与 TS 一致）。
+3. **能否用最小代码实现？** 可以。`services/session.rs` 增加约 60 行（5 个方法 + 2 个分页常量 + 错误变体/From/source 分支）；不复制 EventStore 逻辑、不改 EventStore 公共 API、测试复用已有集成测试文件和折叠语义。
+4. **性能是否最好？** 订阅是 O(1) 注册/退订，事件追加落盘后由 `EventStore` 统一扇出，按订阅者顺序调用，无轮询、无异步通道积压；`read_events` 走已有懒加载缓存且只克隆匹配区间；`read_events_page` 复用 EventStore 的索引窗口截取，避免扫描全量事件；对话分页只折叠一次对话（输入替换 fold 必须 O(n)），上界用二分 `partition_point`，只克隆返回页；不重复读盘、不重复折叠。`read_conversation_events` 为 TS 同构的完整投影副本，桌面端历史翻页应使用分页版本。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **“先补历史、再跟实时”**：Grok `load_session` 回放 `updates.jsonl` 后接实时 `session_notification`（且支持 `noReplay`）；opencode `log({after, follow})` 在一个接口里回放后转实时；Moros 保持 TS 的“`read_events`/`read_events_page` 回读 + `subscribe_events` 订阅，由调用方组合”的分层，事件只追加、订阅回调在落盘后按追加顺序送达，与主流一致。未引入 opencode 的 `follow` 长流或自动重连；断线补齐由调用方用最后 seq 继续 `read_events`，不改变 `EventStore` 语义。
+   - **原始事件向前翻页**：DeepSeek history 用 `beforeSeq + maxMessages` 返回按时间顺序的页与 `hasMore`；opencode messages 用 `before + limit`；Codex turn 列表用 cursor + limit；Moros 沿用 TS 的 `before_seq` 不含上界 + `limit`（默认 200、上限 500）返回按 `seq` 升序的页，不额外返回 `has_more`（桌面以页首 seq 作为下一次 `before_seq`，页空即到头），与 `EventStore` 及 TS 契约一致。Codex 的 turn summary/itemsView 是 turn 级定制的载荷裁剪；Moros 返回完整 `EventRecord` 副本，保持 raw log 全事件类型一致。
+   - **输入替换后的生效对话投影与水位**：pi 在读取路径折叠替换/compaction 而不改写原始条目；DeepSeek 区分事件页与 projection baseline（`asOfSeq`）；Moros 的 `read_conversation_events` / `read_conversation_events_page` 先折叠输入替换（保留原始 seq、`revision_seq`、`last_seq`），翻页在折叠后结果上进行；旧分支游标（指向被替换掉的 seq）仍按当前投影取“原始 seq < beforeSeq”的事件（对齐 TS 测试），不按旧分支原始前缀返回；不引入 compaction checkpoint 投影，因为 Moros 压缩事件由循环层处理且 TS Core 此方法只做 `events.readConversation()`。
+   - **订阅回调与退订**：pi 返回退订闭包、ZCode sink 集合返回删除闭包、opencode Bus 流按 after/follow；Moros 直接返回 `EventSubscription`（RAII + `unsubscribe` 幂等），drop 即退订，回调签名 `Fn(&EventRecord)` 不克隆整条记录给多个监听者；监听器异常由 EventStore 既有机制记告警不阻断追加，保持既有存储契约。
+   - **边界与错误**：DeepSeek 会拒绝超过 cut 的 `throughSeq`；Moros/TS 的 `before_seq` 超过末 seq 时返回全部满足条件的折叠事件，`before_seq <= 1` 返回空页，不视为错误；损坏事件流在读取时返回 `SessionServiceError::EventStore(EventStoreError)`，保留底层 Display/source，不吞错。
+6. **功能设计是否合理？** 合理。读/订阅方法不需要租约与写队列，直接挂在 `SessionService`；`subscribe_events` 和 `read_events` 接受调用方已有的 `&Session`，不强制经服务创建；`read_conversation_events_page` 返回既有 `ConversationEventsPage` 携带 `revision_seq`/`last_seq` 水位，前端可据此判断替换与是否继续加载；复用现有 options 结构避免双套分页参数。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - `SessionServiceError` 新增 `EventStore(EventStoreError)`，Display 委托错误，`source()` 返回 `Some(error)`，`From<EventStoreError>`。
+  - 新增常量 `DEFAULT_CONVERSATION_PAGE_LIMIT = 200`、`MAX_CONVERSATION_PAGE_LIMIT = 500`。
+  - `SessionService` 新增：
+    - `subscribe_events<F>(&self, session: &Session, listener: F) -> EventSubscription where F: Fn(&EventRecord) + Send + Sync + 'static`
+    - `read_events(&self, session: &Session, options: EventReadOptions) -> Result<Vec<EventRecord>, SessionServiceError>`
+    - `read_events_page(&self, session: &Session, options: EventPageOptions) -> Result<Vec<EventRecord>, SessionServiceError>`
+    - `read_conversation_events(&self, session: &Session) -> Result<Vec<EventRecord>, SessionServiceError>`
+    - `read_conversation_events_page(&self, session: &Session, options: EventPageOptions) -> Result<ConversationEventsPage, SessionServiceError>`：`read_conversation()` 一次 → limit clamp → `before_seq` 缺省 `last_seq + 1` → `partition_point` 求上界 → `start = end.saturating_sub(limit)` 切片克隆 → 返回 `ConversationEventsPage`。
+- `core/tests/session_service.rs`：新增测试覆盖订阅顺序/退订/drop、原始读取闭区间与分页 clamp/边界、输入替换折叠后的整段对话与分页（含旧分支游标、默认 limit/0/500 clamp、revisionSeq/lastSeq 水位）、损坏流错误映射。
+- 文档：进度表第九十六条改“已完成”，补充校验结果与边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1132 passed, 0 failed，92 组**（上一阶段 1128/92，净增 4 个集成测试；`session_service` 集成测试由 4 个增至 8 个，模块单测仍为 2 个）。
+- `core/tests/session_service.rs` 新增 4 个集成测试：
+  - `event_subscription_delivers_appended_events_in_order_and_unsubscribes`：订阅后追加两条事件按追加顺序收到 seq `[2,3]`；显式 `unsubscribe` 重复调用安全，退订后追加 seq4 不再收到；第二个订阅收到 seq5，drop `EventSubscription` 后追加 seq6 不再收到。
+  - `read_events_and_page_filter_by_seq_and_clamp_limit`：默认读取全部 `[1..5]`；闭区间 `from_seq=2,to_seq=4` 得 `[2,3,4]`；仅 `from_seq=5` 得 `[5]`；反向区间返回空；`read_events_page` 默认返回全部；`before_seq=4,limit=2` 得 `[2,3]`；`limit=0` clamp 1 返回最新一条 `[5]`；`before_seq=99,limit=500` 返回全部；`before_seq=1` 返回空。
+  - `read_conversation_events_and_page_fold_input_replacements`：原始流 7 条连续 seq，经两次输入替换（首次替换 seq3、第二次替换 seq5）后折叠为 `[1,2,7]`，末尾替换事件保留空文本与 `replaces_input_seq=Some(5)`；`read_conversation_events` 只返回事件；分页默认全部且水位 `revision_seq=7,last_seq=7`；`limit=2` 得 `[2,7]`；`before_seq=7` 得 `[1,2]`；`before_seq=2` 得 `[1]`；旧分支游标 `before_seq=4` 仍按当前投影返回 `[1,2]`；`before_seq=1` 返回空并保留水位；`before_seq=None,limit=0` clamp 1 得 `[7]`；`limit=999` clamp 500 得全部 `[1,2,7]`。
+  - `event_read_errors_map_to_event_store_variant`：向源流中部插入非法行后通过 `open_session_for_mutation` 取得未加载流的句柄，`read_events` 与 `read_conversation_events_page` 均返回 `SessionServiceError::EventStore(_)`，且错误 `source()` 非空。
+
+### 已知边界
+
+- `subscribe_events` 只订阅当前 `Session` 所持 `EventStore` 的本地追加事件（落盘后、按追加顺序同步回调）；不跨进程监听其他窗口写入，也不提供自动重连或 `follow` 长流。外部进程写入需调用方对 `Session` 执行 `refresh`（后续管理/租约阶段）或重新打开后才能看到。历史回读与实时订阅由调用方组合（先订阅再回读，重复事件按 `seq` 去重），与 TS Core 契约一致，不提供复合 watch API。
+- 返回的 `EventSubscription` 依赖 `EventStore` 内部弱引用：`Session` 被 drop 后订阅自动失效；`unsubscribe()` 幂等，drop 时也会自动退订。监听器 panic/异常告警沿用 `EventStore` 既有机制，不在 service 层重复捕获。
+- `read_events` 返回 `Vec<EventRecord>` 克隆副本（`EventStore::read` 既有契约）；`read_conversation_events` 每次调用都完整折叠一遍输入替换对话并克隆全部生效事件，不缓存投影；大历史场景应使用 `read_conversation_events_page`。对话分页每次调用也会完整折叠（输入替换 fold 需顺序扫全流）后按 `seq` 二分切页，无跨请求投影缓存；`read_conversation_events_page` 不做 compaction 投影，仅折叠 `user.input.replacesInputSeq`，与 `EventStore::read_conversation` 及 TS Core 一致。
+- 分页游标为 `before_seq`（不含该 `seq`），缺省为 `last_seq + 1`（`u64` 饱和加）；`before_seq > last_seq` 或 `0/1` 不报错，分别返回全部或空页；limit 缺省 200、clamp `1..=500`，`usize` 不接受负数（TS 负数由上层/传输层按产品行为处理）。对话分页返回 `ConversationEventsPage { events, revision_seq, last_seq }`，不返回 `has_more`，调用方用页首 `seq` 继续翻页或遇空页停止。
+- 旧分支游标（指向被替换掉的原始 seq）按“当前折叠投影中 seq < before_seq”取页，不会还原替换前的旧分支事件；与 TS 测试契约一致。
+- `SessionServiceError::EventStore` 原样透传 `EventStoreError`，不做损坏流修复或降级；底层 `Display`/`source` 保持。
+- 读与订阅操作不检查租约、不刷新事件缓存、不修改任何事件/状态；租约协调、`refreshSessionUnderLease`、会话管理串行队列、修改操作与 `forkSession` 附件复制清理仍待后续阶段。
+
+## 2026-12-21 · 第九十七条：`services/session` Core 会话租约协调
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的进程内租约协调部分：`acquireSessionLease` / `releaseSessionLease` / `hasSessionLease` / `refreshSessionUnderLease`，以及心跳失败后的告警与写阻塞状态；底层磁盘锁复用第八十二条已迁移的 `SessionLease`。
+- 在 `SessionService` 上增加租约协调器：进程内持有表（会话 ID → 已取得 `SessionLease`）、心跳失败标记、按会话 ID 的异步串行门；`SessionServiceOptions` 提供 `process_id` / `host_kind` / `on_warning` 与租约时钟/心跳/过期/进程存活检查测试接缝。
+- 不迁 `#withSessionLease` 的 `leaseUses` 引用计数/延迟释放、`#sessionLeaseSessions` 保存 `Session` 句柄、`getSessionLeaseSession` 与 `dispose()` 的租约收尾；这些依赖管理队列、共享会话句柄与 Core 运行期生命周期，留待后续阶段接线。不改 `SessionLease` 磁盘协议、事件流与目录结构。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/agent/mvp_agent/session_registry.rs` 为每个会话保存 `dispatch_lock`（`Rc<tokio::sync::Mutex<()>>`）与 `config_mutation_lock` / `live_orphan_heal_lock`（`Arc<tokio::sync::Mutex<()>>`），按会话 ID 串行化会话级动作，不设全局锁；`session_lifecycle.rs::teardown_live_session_before_delete` 注释强调删除前必须先硬停活跃会话并等旧线程/子代理收尾，避免删除与活跃写者竞争。没有跨进程的按会话心跳租约（第八十二条已记录其 daemon PidFile/flock 仅用于单例进程）。
+- **pi**：`packages/coding-agent/src/core/session-manager.ts` 直接以同步 `appendFileSync` 追加 JSONL、`writeFileSync` 重写会话文件，没有每会话跨进程写租约或引用计数协调，默认单进程单写者；与 Moros 桌面端可能多窗口/多进程打开同一会话的约束不同。
+- **Codex**：`codex-rs/app-server/src/request_processors/thread_list_state.rs` 与 `thread_processor/resume_permit.rs` 以 `ThreadListState`（`RwLock<()>` + FIFO `Mutex` + `Semaphore(1024)`）协调 resume 探针与列表写操作：规范线程 ID 的 resume 可按同一线程队列共享探针，路径/历史/不确定来源升级为独占，列表变更持有独占许可；属于进程内请求排序，不是磁盘租约。
+- **Claude Code**：沿用第八十二条调研：公开本地 CLI 无会话锁文件格式契约；官方 `self-hosted-environments` 文档描述服务端 runner 认领会话后持续 poll 续租（约 60 秒失效后重新排队），体现“持租约执行 + 心跳失效 + 重新打开”同一概念，但位于服务端而非本地文件锁。
+- **DeepSeek Harness**：`packages/session/session-persistence-jsonl/src/lease.ts` 以 `session.lock` 内核写锁（POSIX `flock` / Win32 独占句柄）实现每会话 `SessionWriteLease`，进程内 `session-controller/src/agent.ts` 将 `SessionAlreadyOwnedError` 映射为 `session/writer-held`，并优先复用已发布 `liveAgent`；写锁与活跃 agent 登记分离，第二次打开被明确拒绝。
+- **opencode / ZCode**：opencode `packages/core/src/effect/keyed-mutex.ts` 的 `KeyedMutex.makeUnsafe<Key>()` 用 `Map<Key, { semaphore, users }>` 提供按 key 信号量：同 key 排队、不同 key 互不阻塞、无持有者/等待者时自动删除条目；`packages/core/src/session/inbox.ts` 用 `KeyedMutex<SessionSchema.ID>` 串行化单会话 inbox 变更。ZCode 本地仓库只有桌面服务壳层（`packages/services/src/zcode-session/zcodeSessionService.ts`、`zcodeAgentService.ts`），缺 Rust agent runtime 源码：可见 `activeClientsByWorkspaceKey` 按 workspace 管理 runtime client，换代时核对 client 身份后清理，服务层对运行时 `Session is not active` 竞态做重试；无可对照的会话租约/心跳实现。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。磁盘独占、心跳、stale 判定、force 接管与安全释放全部复用 `SessionLease`，本阶段只加一层很小的进程内协调：`HashMap<id, Arc<SessionLease>>` + `HashSet<id>` 失败标记 + 按会话 ID 的异步串行门；不新造锁协议、不引入全局锁、不增加额外后台任务或依赖。
+2. **是否有更好的实现方案？** 用“同步短临界区 + 按会话异步门”替代 TS 的 Promise 映射：状态表用 `std::sync::Mutex` 只在 O(1) 的插入/删除/查询时短暂持有，绝不在持锁期间 await；需要跨 await 串行化同一会话的获取/释放时，用按 ID 弱引用缓存的 `tokio::sync::Mutex<()>`（借用 opencode `KeyedMutex` 与 Grok `dispatch_lock` 的按 key 思路），不同会话完全并行。并发获取被门串行化后，后到者看到已持有直接幂等成功（等价 TS 复用 pending Promise），不存在重复写锁。并发释放/重新获取也在同一道门上排队，释放方先把内存条目移除再 await 删除锁文件，获取方等门释放后才去拿磁盘锁，从结构上消除“释放进行中重新抢撞上自己残留 session.lock”的窗口。心跳失败回调只在该会话仍登记为本实例持有租约时标记失败并告警，避免已释放/已被接管旧租约的迟到回调污染状态；`acquire_session_lease` 对已失败租约执行显式重开（移除旧条目 → 等待旧租约安全释放 → 重新走磁盘获取并清失败），`refresh_session_under_lease` 在心跳失败时 fail-closed 返回错误（对应 TS 注释“Writes are blocked until the session is reopened”），相比 TS 只在私有 `#withSessionLease` 检查失败更安全。错误文案对齐 TS：未持租约 `Session lease is required`，心跳失败 `Session lease heartbeat failed; reopen the session to continue`，告警 `Session lease heartbeat failed for <id>: <message>. Writes are blocked until the session is reopened.`。
+3. **能否用最小代码实现？** 可以。只改 `core/src/services/session.rs`（新增 `SessionServiceOptions`、内部 `LeaseCoordinator` 与 4 个公开方法，复用 `SessionLease`/`SessionLeaseOptions`/`SessionLeaseError`）和 `core/tests/session_service.rs`；不新增文件、不新增依赖、不修改 `SessionLease` 与 `SessionManager`。
+4. **性能是否最好？** 是这一层能做到的轻量形态：`has_session_lease` 为一次短同步哈希查询 O(1)；获取/释放只在同会话上串行，跨会话并发不受影响；异步门按 Weak 引用缓存，会话空闲后不长期积累；心跳告警只在 `SessionLease` 首次失败时触发一次；`refresh_session_under_lease` 仅做两次短状态检查后调用已有的 `SessionManager::refresh`（EventStore reload），不轮询、不复制会话流、无全局状态锁争用。没有比复用已有 `SessionLease` 更短且保持协议兼容的实现。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **磁盘单写者 + 进程内活跃表分离**：DeepSeek 把 `SessionWriteLease`（磁盘内核锁）放在持久化层、把活跃 agent 复用与 `session/writer-held` 映射放在 session-controller；Moros 同样让 `SessionLease` 只管 `session.lock`，由 `SessionService` 的持有表决定本实例是否持租约，冲突由 `SessionBusyError` 透传，方向一致。差别是 Moros 保留旧版 JSON + 心跳/stale/force 协议（第八十二条已确认），未升级内核锁。
+   - **按会话 key 的异步串行化**：opencode `KeyedMutex` 的同 key 排队/异 key 并行、Grok `dispatch_lock`/`config_mutation_lock` 的每会话互斥、Codex `ThreadListState`/`ResumePermit` 按规范 thread ID 共享或独占排序，都是“按实体 ID 局部串行而非全局串行”；Moros 的按会话异步门与这些一致，并用 Weak 缓存自动回收条目（对齐 opencode `users === 0` 删除条目的意图）。
+   - **释放/重开不撞自己**：DeepSeek 通过锁句柄释放与延迟物化处理同进程重复打开；Moros TS 释放在后台进行时立刻清内存表，本阶段在同一按 ID 门上等待释放完成再重新获取，避免自己残留锁导致误判 Busy，行为与 TS 测试契约一致且无星型等待。
+   - **心跳失败 fail-closed 与重新打开**：Claude Code runner 停止续租即失效、重新排队；Moros 心跳失败立即标记会话租约不可用于写并告警，必须在 `refresh_session_under_lease` 前先重开（`acquire_session_lease` 重试或释放后重新获取），符合“租约失效即停止写入”的主流原则。
+   - **未对齐部分**：Grok/Codex 的删除前中止活跃写者与 `ThreadListState` 全队列排序依赖会话管理队列/运行期循环，本阶段不引入；pi 无跨进程会话锁，Moros 面向桌面多进程保留更严格的独占租约，不强求与 pi 一致。ZCode 本地缺 runtime 源码，不做租约实现上的强行对齐。
+6. **功能设计是否合理？** 合理。租约是 Core 服务层跨进程写保护协调，放在 `SessionService` 内、由 `&Session` 或会话 ID 驱动，不污染事件存储与元数据派生；`SessionServiceOptions` 通过 `with_options` 注入进程 ID、宿主类型、告警回调与租约参数，默认值即 TS 的 5s 心跳/30s 过期；调用方自己持有 `Session`，`refresh_session_under_lease` 用 `&mut Session` 更新调用方快照，避免了 Rust `Session` 非 Clone 却要在 Core 长存句柄的错位（`getSessionLeaseSession` 留待共享句柄设计阶段处理）。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 新增 `ServiceWarningCallback = Arc<dyn Fn(&str) + Send + Sync>` 与 `SessionServiceOptions`（`process_id: Option<u32>`、`host_kind: Option<String>`、`on_warning: Option<ServiceWarningCallback>`、`lease_clock: Option<SessionLeaseClock>`、`lease_heartbeat_ms: Option<u64>`、`lease_stale_ms: Option<u64>`、`lease_process_alive: Option<ProcessAliveChecker>`，实现 `Clone + Default`）。
+  - `SessionService` 增加 `leases: LeaseCoordinator`；`new`/`with_manager` 使用默认 options，新增 `with_options(sessions, options)`。
+  - 内部 `LeaseCoordinator`：`state: Arc<StdMutex<LeaseState>>`（`leases: HashMap<String, Arc<SessionLease>>`、`failed: HashSet<String>`）、`operation_locks: StdMutex<HashMap<String, Weak<AsyncMutex<()>>>>`、租约配置字段与告警回调；`operation_lock(id)` 返回按 ID 复用的弱引用异步门，创建新门时清理已失效 weak 条目。
+  - `acquire_session_lease(&self, session: &Session, force: bool) -> Result<(), SessionServiceError>`：在按 ID 门上串行；已持有且未失败直接返回 `Ok`；已失败则先移除记录、await 旧租约安全释放再重新获取；构造 `SessionLeaseOptions`（注入 `pid/host/clock/heartbeat/stale/process_alive/force` 与心跳失败回调），成功后记录租约、清失败标记；磁盘错误映射 `SessionServiceError::SessionLease`。
+  - `release_session_lease(&self, session_id: &str)`：在按 ID 门上串行；先清失败标记并移出持有表（`has_session_lease` 立即变 false），再 await `SessionLease::release`；无租约静默返回。
+  - `has_session_lease(&self, session_id: &str) -> bool`：同步查询持有表。
+  - `refresh_session_under_lease(&self, session: &mut Session) -> Result<(), SessionServiceError>`：未持租约返回 `LeaseRequired`，心跳失败返回 `LeaseHeartbeatFailed`，否则调用 `SessionManager::refresh(session)`。
+  - `SessionServiceError` 增加 `LeaseRequired`、`LeaseHeartbeatFailed`、`SessionLease(SessionLeaseError)`，补 Display / Source / From；常量错误文案与 TS 对齐。
+- `core/tests/session_service.rs`：新增集成测试覆盖租约获取/幂等/冲突 Busy/强制接管/安全释放/重复释放、持租约刷新前置条件与外部修改重载、心跳失败告警/阻塞刷新/重开恢复、并发释放与获取不自撞。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1136 passed, 0 failed，92 组**（上一阶段 1132/92，净增 4 个集成测试；`session_service` 集成测试由 8 个增至 12 个，模块单测仍为 2 个并补充了租约错误文案与 source 断言）。
+- `core/tests/session_service.rs` 新增 4 个集成测试：
+  - `session_lease_acquire_release_respects_busy_force_and_ownership`：获取租约前无 `session.lock`，获取后创建且 `has_session_lease` 为真、重复获取幂等；第二个服务实例（不同 hostKind）获取返回 `SessionServiceError::SessionLease`，`is_busy()`、`busy_owner().host == Some("first")`，Display 精确为 `Session leased is in use by first (pid <当前进程>)`；`force=true` 接管成功；原持有者释放后 `has` 变假但不会删掉接管者的锁文件；接管者释放删除锁文件，重复释放无副作用。
+  - `refresh_session_under_lease_requires_lease_and_reloads_disk_changes`：未持租约返回 `LeaseRequired`（文案 `Session lease is required`）；获取租约后另一个 manager 绕过租约追加 `session.renamed`，刷新前快照标题/事件数仍是旧值，`refresh_session_under_lease` 后标题变为 `Renamed`、事件 seq 为 `[1, 2]`。
+  - `heartbeat_failure_warns_blocks_refresh_and_acquire_reopens`：10ms 心跳实例获取租约后删除 `session.lock`，2 秒内收到精确告警 `Session lease heartbeat failed for heartbeat: Session lock is missing or owned by another process. Writes are blocked until the session is reopened.`；`has_session_lease` 仍为真，刷新返回 `LeaseHeartbeatFailed`（文案 `Session lease heartbeat failed; reopen the session to continue`）；再次 `acquire_session_lease(..., false)` 触发重开成功、重建锁文件并清失败标记，刷新成功；释放后锁文件删除。
+  - `concurrent_release_and_acquire_do_not_self_conflict`：持有租约后 `tokio::join!` 同时执行释放与重新获取，两者都完成且获取不报 Busy，最终释放后 `has_session_lease` 为假、无 `session.lock`。
+- 模块单测 `error_display_and_source_match_contract` 追加 `LeaseRequired` / `LeaseHeartbeatFailed` 文案与无 source、`SessionLeaseError::Io` 透传 Display 与 source 链断言。
+
+### 已知边界
+
+- 本阶段只迁租约生命周期与持租约刷新，不迁 `#withSessionLease` 的 `leaseUses` 引用计数、`#deferredLeaseReleases` 延迟释放、`#leasesIdle` 等待与 `#sessionLeaseSessions` 保存 `Session` 句柄（`getSessionLeaseSession`）；因此批量多步操作期间的共享租约计数、显式 release 的延迟语义、管理队列与 `dispose()` 的租约统一收尾仍待后续阶段实现。当前 `release_session_lease` 总是立即释放（无引用计数守卫）。
+- `SessionService` 不自动保存或释放调用方的 `Session`；`refresh_session_under_lease` 需要 `&mut Session` 以更新调用方快照。服务 drop 并不等价 TS `dispose()`，不会等待/释放仍登记的租约；调用方须显式 `release_session_lease`（后续 Core dispose 阶段补统一关闭与事件流 flush/close）。
+- `has_session_lease` 仅表示本服务内部持有表已登记**已成功发布磁盘锁**的租约：获取进行中（尚未拿到锁文件）返回 false，与 TS 将 pending Promise 提前放入映射略有差异；并发获取同一会话在同一按会话异步门上等待，先到者拿到后，后到者幂等返回成功。释放时先从持有表移除（`has` 立即变 false）再 await 删除锁文件；此窗口内并发获取会在异步门上等待释放完成后重新获取，不会撞上自己残留的 `session.lock`。不同会话的获取/释放互不阻塞。
+- 心跳失败时本服务仅标记失败并调用 `on_warning`，不会直接中止尚未迁移的会话回合/事件循环；`has_session_lease` 仍保持 true 直到释放或重开，`refresh_session_under_lease` 以 `LeaseHeartbeatFailed` 拒绝刷新；再次调用 `acquire_session_lease` 视为显式重开：先移除失败条目并 await 旧 `SessionLease::release`（所有权令牌匹配才删锁，不误删接管者锁），再重新获取磁盘锁并清失败。若重开时磁盘锁仍被其他持有者占用，返回 `SessionLease` Busy 且本服务持有表为未持有；这与 TS `acquireSessionLease` 对已有失败租约直接返回旧 Promise 的行为不同，是本阶段独立判断后的 fail-closed 重开语义。
+- 迟到心跳回调只在该会话仍登记为本服务持有的租约时才会标失败/告警；已释放或被 `force` 接管的旧租约不会污染当前状态。心跳失败后会停止该租约心跳循环（沿用 `SessionLease` 行为），不会自动重试续租。
+- `SessionServiceOptions` 增加的 `lease_clock` / `lease_heartbeat_ms` / `lease_stale_ms` / `lease_process_alive` 是为配置与确定性测试提供的接缝（TS CoreOptions 未暴露），缺省仍使用系统时钟、`DEFAULT_HEARTBEAT_MS=5000`、`DEFAULT_STALE_MS=30000` 与 `process_alive`；`process_id` / `host_kind` / `on_warning` 对应 TS Core 的 `processId` / `hostKind` / `onWarning`。
+- 租约仍只是服务层协作约束：`SessionManager`、`Session::append`、`EventStore`、`SessionManager::rename/archive` 等底层 API 本身不检查租约；直接绕过服务写入或外部进程并发写不受本层拦截，须等后续管理队列/修改操作统一走服务租约与串行队列。`refresh_session_under_lease` 信任本服务持有表，不会在每次刷新时重新核对磁盘锁文件中 token（磁盘丢失/接管由心跳失败检测触发 fail-closed），刷新过程中与绕过租约的外部写者也不保证原子快照，沿用 TS 依赖租约占有的假设。
+- 本阶段没有新增真实跨进程并发测试（沿用第八十二条 `session_lease` 的锁文件/接管/过期/故障测试及本阶段同进程双服务实例 host/token 冲突测试）；管理队列、修改操作、附件复制清理与 `dispose()` 仍待后续阶段。
+
+## 2026-12-21 · 第九十八条：`services/session` 临时租约执行与租约引用计数
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `#withSessionLease` / `#retainLease` / `#dropLeaseUse` 与 `releaseSessionLease` 中依赖 `#leaseUses` / `#deferredLeaseReleases` 的部分：有租约时复用，无租约时临时获取并先刷新会话，再用 `leaseUses` 引用计数保护多步/并发操作，显式 `releaseSessionLease` 在仍有使用者时延迟到最后一次使用结束再释放；显式 `acquireSessionLease` 取消延迟释放。
+- 在 `SessionService` 上新增 `with_session_lease(&self, session: &mut Session, force: bool, operation)`，闭包接收 `&mut Session` 并在租约保护下执行异步写操作；闭包返回 `Result<T, SessionServiceError>`。
+- 不迁 `#leasesIdle` / `dispose()` 的全局空闲等待与统一收尾、`#sessionManagementQueues` / `#withSessionManagement`、`#sessionLeaseSessions` / `getSessionLeaseSession`、修改操作与附件复制；不改 `SessionLease` 磁盘协议、目录结构或新增依赖。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/agent/mvp_agent/session_lifecycle.rs::close_active_session` 通过 `dispatch_lock(id)` 取得 `tokio::sync::MutexGuard`，拿锁后重新核对 resident handle 仍为同一 channel（身份二次检查，失败返回 `Superseded`），完成状态落盘/硬停后在收尾前显式 `drop(intake_guard)`；`tokio::sync::MutexGuard` 天然 RAII，异常/提前返回自动释放。`session_registry.rs` 的 `dispatch_lock` / `config_mutation_lock` 只做每会话互斥，不需要引用计数或磁盘租约。
+- **pi**：`packages/coding-agent/src/core/tools/file-mutation-queue.ts::withFileMutationQueues` 用按路径的 `Promise` 链串行化文件写操作，`try { return await fn(); } finally { releaseNext(); ... }` 保证正常/异常都推进队列，并仅在 `fileMutationQueues.get(key) === chainedQueue` 时删除条目（避免迟到清理误删后继队列）；是 scoped 操作清理与身份校验的参考，没有会话写租约/引用计数。
+- **Codex**：`codex-rs/app-server/src/request_processors/thread_list_state.rs` 的 `ThreadListResumePermit` 持有 `SemaphorePermit` 与可选 admission/order guard，`finish_probe()` 提前释放排队与进入守卫但保留许可证，`upgrade()` 消费共享 permit 后在 FIFO 顺序下重新申请独占许可；`thread_processor.rs` 在共享探针发现来源不可共享时 `permit.upgrade().await?` 后重试；守卫靠 Rust 所有权与 Drop 在请求结束/报错时释放。属于请求作用域许可，不是磁盘租约。
+- **Claude Code**：沿用第八十二条调研：服务端自托管 runner 认领会话后靠持续 poll 续租，约 60 秒不续租则租约失效并可重新排队；作用域绑定 runner 生命周期而不是引用计数。本地 CLI 未公开会话锁/引用计数契约，不据此新增行为。
+- **DeepSeek Harness**：`packages/session/session-persistence-jsonl/src/index.ts` 的写打开流程先 `tracker.claimWrite(id)` 阻止同进程重复写句柄，再 `acquireLease` 获取磁盘写锁并交给 `JsonlSessionHandle`；任何打开失败都在 catch 中 await `lease?.release()` 并 `tracker.releaseClaim(id)`，且释放失败与原错误聚合保留诊断，即“作用域句柄持有锁 + 失败路径必释放 + 进程内 claim 与磁盘锁分离”；没有按使用次数延迟释放的共享租约。
+- **opencode / ZCode**：opencode `packages/core/src/effect/keyed-mutex.ts::KeyedMutex.withLock` 用 `users` 计数持有者与等待者，`Semaphore.withPermit(effect)` 的 `Effect.ensuring` 在成功/失败/中断时递减 users，归零删除条目，`session/inbox.ts` 用它串行化会话 inbox 变更；是引用计数与作用域释放的直接同类实现。ZCode 本地仅桌面服务壳层：`packages/services/src/zcode-agent/zcodeAgentService.ts` 在旧 client 迟到清理时校验 `activeClientsByWorkspaceKey.get(key)?.client !== client` 直接返回，避免误删换代后的新 client 状态，体现“清理必须核对当前身份/代际”的约束，无会话租约引用计数。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只在第九十七条的租约协调器上增加 `uses: HashMap<String, usize>` 与 `deferred_releases: HashSet<String>` 两张内存表及一个很小的 RAII `LeaseUseGuard`，不引入新的锁文件协议、后台常驻任务、额外依赖或管理队列；`with_session_lease` 直接组合已有 `acquire_session_lease`、`SessionManager::refresh` 与租约释放。
+2. **是否有更好的实现方案？** 用 Rust 2024 的 `AsyncFnOnce(&mut Session) -> Result<T, SessionServiceError>` 接收异步闭包，闭包可直接借用参数并在 `.await` 后继续使用，无需 `BoxFuture`、手工 Pin 或生命周期变通，零堆分配包装；这是 Rust 侧对 TS 闭包 `operation: () => Promise<T>` 的最短等价写法。状态表统一用短临界区 `StdMutex`：`begin_use` 在同一临界区内判定心跳失败、记录 `existing` 并递增 uses，避免“读取存在性”和“登记使用”之间被 release 抢占；`release` 在按会话异步门内再检查 uses，仍有使用者只登记 `deferred_releases` 返回，否则移除内存条目并 await 磁盘释放，避免 release 与并发使用/获取竞态。`drop_use` 在最后一次使用结束且存在延迟释放标记时触发释放；`acquire_session_lease` 命中已有健康租约时清除延迟释放标记（对齐 TS 显式长期持有取消临时延迟释放）。相比 TS：
+   - 取消安全：TS 靠 `try/finally` 处理异常（JS Promise 无法被调用方中途取消），Rust 增加 `LeaseUseGuard` 的 `Drop`：若外部 future 在操作中途被丢弃，仍同步递减引用计数并在需要时通过当前 Tokio runtime `spawn` 完成延迟/临时租约释放；正常完成路径 `finish().await` 也先派生释放任务再等待，若等待期间被取消，释放任务仍会跑完，避免锁文件残留在有效心跳租约里。
+   - 闭包检查：`begin_use` 在失败心跳状态下直接返回 `LeaseHeartbeatFailed`，不递增 used、不调用闭包，与 TS `#withSessionLease` 先查 `#sessionLeaseFailures` 一致；获取临时租约后、刷新成功后失败同样由 guard 清理并释放临时租约。
+3. **能否用最小代码实现？** 可以。只改 `core/src/services/session.rs`（`LeaseCoordinator` 改为 `Arc` 共享、新增 uses/deferred 状态、`LeaseUseGuard` 与 `with_session_lease`）和 `core/tests/session_service.rs`；不新增文件、依赖或改动 `SessionLease` / `SessionManager` / 事件流格式。
+4. **性能是否最好？** uses/deferred 全是 O(1) 哈希操作，只在短暂同步临界区内修改，不跨 await 持锁；已有长期租约时 `with_session_lease` 零磁盘 IO、零额外任务；只有需要临时获取或延迟释放时才发生一次 `session.lock` 获取/删除；需要异步释放时派生一个小 Tokio 任务并等待句柄（每次临时租约收尾一次，成本远小于一次锁文件删除；取消丢弃时释放任务自动继续，无轮询/无定时器）。没有重复刷新：仅当本次是“新取得临时租约”时刷新一次，已有租约复用路径不重复 reload 全量事件流（与 TS 注释一致）。`LeaseCoordinator` 改为 `Arc` 只增加一次分配，换来取消安全清理和后续 dispose 共享句柄能力。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **作用域许可/守卫 + 异常必清理**：Grok `intake_guard`、Codex `ThreadListResumePermit`、DeepSeek 写句柄失败路径释放、pi `finally` 推进队列都是“作用域结束/失败必清理”；Moros 的 `with_session_lease` + `LeaseUseGuard` 与此一致，并用 Rust Drop 覆盖 future 被取消的情况，比 TS 和多数参考更严谨。
+   - **使用计数 + 延迟释放**：opencode `KeyedMutex` 以 `users` 计数在保持者/等待者归零后删除条目；Moros `leaseUses` 记录正在进行的临时/多步写操作，`releaseSessionLease` 在使用中只标记延迟释放，最后一次使用结束才删锁，方向一致。差异是 opencode 的 users 还包含等待者并用于删除互斥条目，Moros 仅统计租约使用者，释放磁盘锁还要等待获取/删除串行门完成，继续沿用第八十二条锁协议。
+   - **显式长期持有覆盖延迟释放**：TS 已有 `acquireSessionLease` 命中现有租约时 `deferredLeaseReleases.delete(id)`；本阶段保留该语义——临时使用期间显式调用 `acquire_session_lease` 后，最后使用结束不再自动释放，与“用户明确选择长期独占该会话”的主流模型一致（见 DeepSeek live agent / 桌面 TUI 独占会话的区分）。
+   - **失败/冲突清理**：DeepSeek 打开失败释放锁并保留原错误；Moros `with_session_lease` 临时获取冲突（Busy）或刷新/闭包报错都会清理 uses 且临时租约立即释放，不吞错误、不泄漏锁文件。心跳失败不调用操作闭包，与“租约不可用即 fail-closed”一致。
+   - **未对齐部分**：Grok/Codex 的请求队列/身份二次核对、DeepSeek 的 in-process tracker 与内核锁、opencode 的 Effect 中断保证与等待者计数都不在本阶段实现；Moros 仍未迁 `#leasesIdle` 等待与 `dispose()`（后续 Core 生命周期阶段），也未迁管理串行队列（后续管理阶段）与 `getSessionLeaseSession`（共享 Session 句柄设计阶段）。
+6. **功能设计是否合理？** 合理。租约使用计数和临时执行属于 Core 写协调层，放在 `SessionService` 与 `LeaseCoordinator` 内，不污染存储层；`with_session_lease` 让后续 `forkSession` / 管理操作 / 回滚等只需要声明“这段异步写操作需要租约”，自动获得复用/临时获取/刷新/释放语义；使用 `&mut Session` 与现有 `Session` 非 Clone 模型一致，不强迫服务长存可变会话句柄；错误复用已有 `LeaseHeartbeatFailed` 与 `SessionLease` 变体，不增加无意义错误类型。边界上暂不返回 `leaseUses` 快照或手工 begin/end API，避免调用方绕过 RAII。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - `LeaseState` 新增 `uses: HashMap<String, usize>`、`deferred_releases: HashSet<String>`；`SessionService.leases` 改为 `Arc<LeaseCoordinator>`，供 `LeaseUseGuard` 在 Drop 中安全保留共享引用。
+  - `LeaseCoordinator`：
+    - `begin_use(self: &Arc<Self>, session_id) -> Result<(LeaseUseGuard, bool), SessionServiceError>`：同一临界区检查 `failed`（返回 `LeaseHeartbeatFailed`）、记录当前是否已有 `leases` 条目、递增 `uses`。
+    - `mark_deferred(session_id)` 写入 `deferred_releases`；`acquire` 命中健康已有租约或成功写入新租约时清除 `deferred_releases`（显式获取取消延迟释放）。
+    - `release(session_id)` 在按会话异步门内检查 `uses`：仍有使用者只加入 `deferred_releases` 返回；否则清失败标记、移除内存租约并 await `SessionLease::release`。
+    - `drop_use(session_id) -> bool`：递减 uses；归零移除条目，若 `deferred_releases` 命中则移除并返回 true 触发释放。
+  - 新增 `LeaseUseGuard { coordinator: Arc<LeaseCoordinator>, session_id: String, active: bool }`：`finish().await` 执行 `drop_use`，需要释放时 spawn 释放任务并等待句柄；`Drop` 在 future 被提前丢弃且仍 active 时同步递减 uses，需要释放且有 Tokio runtime 时 spawn 清理任务。
+  - `SessionService::with_session_lease<T, F>(&self, session: &mut Session, force: bool, operation: F) -> Result<T, SessionServiceError>`，`F: AsyncFnOnce(&mut Session) -> Result<T, SessionServiceError>`：`begin_use` → 若原本无租约则 `acquire_session_lease(session, force)` + `mark_deferred` + `sessions.refresh(session)` → 执行 `operation(session).await` → 无论成功/失败 `guard.finish().await` 清理。
+- `core/tests/session_service.rs`：新增集成测试覆盖临时租约获取/刷新/释放与已有租约复用、重叠使用计数与释放延迟到最后一次使用、显式获取取消延迟释放、心跳失败/冲突/闭包错误时的清理、以及 future 被丢弃时的取消清理。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1142 passed, 0 failed，92 组**（上一阶段 1136/92，净增 6 个集成测试；`session_service` 集成测试由 12 个增至 18 个，模块单测仍为 2 个）。
+- `core/tests/session_service.rs` 新增 6 个集成测试：
+  - `with_session_lease_reuses_existing_lease_and_releases_temporary_lease`：无租约时临时获取，闭包内 `has_session_lease` 为真并追加 seq2，返回后租约已释放、`session.lock` 不存在、事件为 `[1, 2]`；显式长期获取后闭包内复用同一租约并追加 seq3，返回后仍持有且锁文件存在，显式释放后清空、事件为 `[1, 2, 3]`。
+  - `release_session_lease_defers_until_last_use_and_overlapping_uses_keep_lease`：第一个临时使用阻塞在闭包内，第二个 `with_session_lease` 对同一会话（另一句柄）复用已有租约完成且不提前释放；此时显式 `release_session_lease` 只登记延迟释放，`has_session_lease` 与锁文件保持；结束第一次使用后临时租约与锁文件才释放。
+  - `explicit_acquire_during_temporary_use_cancels_deferred_release`：临时使用闭包等待期间显式 `acquire_session_lease` 命中已有租约并清除延迟释放；闭包结束后租约保持长期持有且锁文件仍在，显式释放后删除。
+  - `with_session_lease_rejects_failed_heartbeat_without_calling_operation`：删除锁文件触发 10ms 心跳失败告警后，`with_session_lease` 返回 `LeaseHeartbeatFailed`，闭包调用计数保持 0，失败租约仍登记；显式释放后清除。
+  - `with_session_lease_cleans_up_temporary_lease_on_conflict_and_operation_error`：另一服务持有锁时临时获取返回 `SessionLease` Busy、闭包未调用、本服务未登记租约；闭包返回 `SessionManagerError::InvalidSessionId` 时原错误透传且临时租约与 `session.lock` 已清理。
+  - `dropped_with_session_lease_future_cleans_up_use_and_releases_lock`：在 `tokio::select!` 中等到闭包开始后丢弃整个 `with_session_lease` future（不放行闭包），守卫 Drop 回收引用计数并派生释放任务，2 秒内 `has_session_lease` 变假且锁文件删除。
+
+### 已知边界
+
+- `#leasesIdle` 与 `dispose()` 尚未迁移：`with_session_lease` 完成后不会通知全局租约空闲等待者，服务 drop 也不会自动释放仍登记的长期租约；`#sessionManagementQueues` / `#withSessionManagement`、`#sessionLeaseSessions` / `getSessionLeaseSession`、修改操作与 `forkSession` 附件复制清理仍待后续阶段。
+- `release_session_lease` 在存在活跃 uses 时只写 `deferred_releases` 并立即返回，不等实际释放完成（对齐 TS）；实际释放发生在最后一次使用结束的 `LeaseUseGuard::finish` 中。若期间又显式 `acquire_session_lease` 且租约健康，则清除延迟释放标记，租约转为长期持有。
+- `with_session_lease` 复用已有长期租约时不刷新事件流（对齐 TS `#withSessionLease` 仅在临时获取分支刷新）；调用方若需要看到其他写入需显式 `refresh_session_under_lease` 或走后续带刷新的管理入口。临时获取分支在获取成功后、执行闭包前强制 `SessionManager::refresh`，防止无租约期间的其他进程写入造成旧 lastSeq。
+- 心跳失败只在 `begin_use` 时检查：操作开始后若心跳失败，不会中途取消闭包在飞操作（回合中止/管理入口检查留待会话循环与管理队列阶段）；闭包结束后若持有临时租约仍按正常/取消清理路径处理。`force` 仅在本次需要临时获取时生效，复用已有租约时与 TS 一样忽略。
+- 取消安全依赖 Tokio runtime：守卫 Drop 在同步回收 uses/deferred 后通过 `Handle::try_current()` 派生异步释放；若 future 在没有 Tokio runtime 的上下文中被丢弃，异步释放无法派生，需后续显式 `release_session_lease` 或等待 stale 接管清理。正常 `finish().await` 会派生释放任务并等待句柄，若等待期间被取消，释放任务仍继续运行。尚未为释放任务设置超时或错误上报（`SessionLease::release` 自身吞掉清理错误并保证幂等）。
+- 闭包固定返回 `Result<T, SessionServiceError>`，调用方其他错误须转换成该错误类型；不支持返回任意错误类型。`begin_use` 与 `release` 通过同一个同步状态锁原子判定 uses/leases/failed，但不同会话之间并行；同一会话的显式获取/释放仍经第九十七条的按会话异步门串行。
+- 临时租约尚未接入真实会话管理写操作；当前仅提供底层执行 API 与测试验证，管理队列接线、真实回滚/分叉/重命名等使用场景留待后续阶段。
+
+## 2026-12-21 · 第九十九条：`services/session` Core 会话分叉
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts::forkSession(source, uptoSeq?)`：在源会话租约保护下复制事件前缀，随后复制 `user.input` / `tool.result` 引用的图片附件；附件任一复制失败时删除新分叉会话并抛出原错误。
+- 复用第九十四条 `SessionManager::fork`（事件前缀与元数据继承）、第九十八条 `SessionService::with_session_lease`（临时/已有租约、刷新与清理）与既有 `AttachmentStore`；不改事件 schema、不改存储层 fork 语义、不新增依赖。
+- 产出：`SessionService::fork_session(&self, source: &mut Session, upto_seq: Option<u64>) -> Result<ForkResult, SessionServiceError>` 与 `SessionServiceError::AttachmentStore(AttachmentStoreError)` 映射。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-pager/src/app/session_startup.rs::fork_session_params` 构造 `x.ai/session/fork` 参数（`sourceSessionId`、`sourceCwd`、`newCwd`、`sessionKind: "fork"`，可选 `newSessionId` / `sourceWorkspaceDir`）；`effects/mod.rs` 在发送前用 `ensure_session_id_available` 预检新 ID，RPC 返回 error 时走 `TaskResult::ForkSessionFailed`，成功后读取 `newSessionId` 切到新会话。本地参考仓库只含客户端 pager，服务端持久化与附件复制由服务端 RPC 内部完成，客户端不做逐文件复制或回滚。
+- **pi**：`packages/coding-agent/src/core/agent-session-runtime.ts::fork(entryId, { position })` 先校验条目与位置（默认 `before` 定位到所选 user 条目的父 leaf，`at` 取条目本身），持久化会话打开当前 JSONL 后调用 `SessionManager::createBranchedSession(targetLeafId)` 生成新的分支会话文件（`parentSession` 指回源文件），随后 `teardownCurrent("fork", ...)` 并切换到新 runtime；源会话文件不改写。pi 的图片内容内联在 JSONL 条目里，没有独立附件目录需要复制；创建失败在切换 runtime 之前抛出，旧 runtime 尚未被拆除。
+- **Codex**：`codex-rs/app-server/src/request_processors/thread_processor.rs` 的 `thread/fork` 按 `last_turn_id` / `before_turn_id` 截断源 rollout，调用 `fork_thread_from_history` 立即物化子线程自己的 rollout，并记录 `forked_from_id`；源 rollout 保持只读，分叉、复制、设置继承都在 app-server 内完成，客户端只负责请求与刷新线程列表。
+- **Claude Code**：官方文档未公开会话分叉的内部存储、附件复制或失败回滚契约；本阶段不据此新增额外字段或文件格式。
+- **DeepSeek Harness**：`packages/core/session/src/fork.ts::buildForkSeed` 复制包含边界的源事件前缀，追加 `session/end-seed`（`inherited: true`）并对未闭合 turn/step 追加 `forked` closers；`packages/core/session-data/src/data.ts::buildForkCreation` 校验边界是连续且已持久化的事件、继承 `cwd` 并记录 `parentSource` 共享前缀；`packages/api/session-controller/src/commands.ts::forkSession` 在子数据创建后 `agents.createFromData`，失败分支明确注释“待 Sessions 可删除时在此清理 childId”。本地代码未见对图片附件的逐项复制，附件引用保留在事件载荷中；失败清理仍是 TODO。
+- **opencode / ZCode**：opencode `packages/core/src/session.ts::Session.fork` 先解析 `before`/`through` 边界（缺失报 `ForkEmptyError` / `MessageNotFoundError`），发布 `SessionEvent.Forked`；`session/projector.ts::projectFork` 在投影中按批复制 source 已完结消息到新 `session_id`，并在父位置决定使用 blob 时用 `SessionBlob.externalizeRow` / `SessionBlob.split` 把内联媒体外置到子会话 blob、登记 `recordRefs`，源消息行不改写。ZCode `sqlite-session-store.ts::commitForkBundle` 用 `begin immediate` 包住子会话、`copyForkMessages`（消息/parts、goal、entries、initial input、command fact）写入，任何一步异常 `rollback` 后重抛；同一 `sourceCommandId` 重试命中已有 command fact 返回已有 child，part 附件 URI 复用源会话附件目录、不额外复制。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`fork_session` 只是把已有拼图接起来：`with_session_lease(source, false, ...)` 保证整个分叉期间源会话受租约保护并在无长期租约时先刷新；`source.events().load()` 取共享事件快照；从 `seq > 1 && seq <= limit` 的 `user.input` / `tool.result` 收集去重 `attachmentId`；调用 `SessionManager::fork` 创建子会话；逐项复制附件；任一附件复制失败就 best-effort 删除子会话并返回原错误。不引入树形分支、事务日志、并发复制框架或新存储格式。
+2. **是否有更好的实现方案？** 采用“先读源事件快照 → 先计算附件集合 → 再 `sessions.fork` → 再复制附件”的固定顺序，与 TS 一致：读取源失败不会留下子会话；附件集合用 `BTreeSet` 去重且顺序确定，同一附件被多条事件重复引用时只复制一次。选择顺序复制而不是 TS 的 `Promise.all`：本地图片附件通常只有少量几个，顺序复制避免为每个文件派生任务/分配 JoinSet，并在失败时没有任何仍在飞的写入需要等待，删除半成品目录更确定；若未来会话出现大量大附件再按 profiling 结果并行化。`AttachmentStore` 是无状态的 `Copy` 单元结构，方法内直接 `AttachmentStore::new()`，不增加 `SessionService` 字段或构造参数。
+3. **能否用最小代码实现？** 可以。`SessionServiceError` 只增加一个 `AttachmentStore(AttachmentStoreError)` 变体及 `Display`/`Source`/`From` 三处透传；`fork_session` 约 40 行（读快照、算 limit、收集附件 ID、调用 fork、复制循环、失败删除），无新增 helper、无新依赖、无存储层改动。
+4. **性能是否最好？** 控制面低频操作。事件快照直接复用 `EventStore::load()` 的 `Arc<Vec<EventRecord>>`（临时租约路径刚刷新过时直接命中缓存）；扫描只借用事件、仅在收集附件 ID 时克隆字符串，不克隆整个事件列表；被多事件引用的附件按 ID 只读/写一次；每条附件一次 `get` + 一次 `put`（`tokio::fs` 异步 I/O，不阻塞 executor）；顺序复制没有任务调度开销，且通常附件数远小于事件数；事件复制本身仍走第九十四条既有的逐条 append 与批量刷盘，无重复读取源文件、无额外目录扫描。失败路径只多发一次 `remove_dir_all`（清理子会话），不影响成功路径。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **独立子会话 + 源会话不变**：Grok / pi / Codex / DeepSeek / opencode / ZCode 都创建新会话并保留父来源，源历史不改写；Moros 用新 ULID 目录、`forkedFrom = source.meta.id`、`Fork of {title}`，一致。
+   - **复制边界**：Moros 沿用 TS / DeepSeek 的包含式事件前缀（`seq <= limit`，`upto_seq` 缺省全部、超过末序号夹取），不采用 pi 的条目树、Codex 的 turn、opencode 的消息或 DeepSeek 的合成关闭事件；这是第九十四条已定的线性日志模型契约，Core 层不重新解释边界。
+   - **附件复制**：opencode 在复制消息时把内联媒体外置为子会话 blob 并登记引用，ZCode / DeepSeek 复用源附件引用（不复制），pi / Codex 随 JSONL/rollout 自主持有；Moros 选择把 `user.input` / `tool.result` 引用的图片附件复制到子会话目录，使子会话目录自包含、删除源会话不会破坏子会话附件，与 TS 及 opencode 的自我持有方向一致。只复制这两类事件的 `images`，不复制 `spillPath` 等无关路径，是 TS 既定契约。
+   - **失败原子性**：ZCode 用 SQLite 事务回滚，opencode 把复制放进投影流程，DeepSeek 仍留清理 TODO；Moros TS 的 Core 层明确“附件复制失败时删除新会话并抛原错误”，Rust 对齐并在任何 `get`/`put` 失败后 best-effort 删除子会话（忽略清理错误，保留原错误）。`SessionManager::fork` 内部逐条 append 中途失败仍无回滚，属于第九十四条已记录边界，不在本层重复包装。
+   - **租约作用域**：整个分叉（读源、创建子会话、复制附件、失败清理）都在 `with_session_lease(source, false, ...)` 内；无长期租约时自动临时获取、刷新源快照并在结束后释放，已有租约时复用且不越权释放；子会话是新 ID，不额外持锁（尚未返回给其他写者）。这与 Grok/DeepSeek 在源会话一致性保护下由服务端统一编排、以及 TS `Core.forkSession` 一致。
+6. **功能设计是否合理？** 合理。API 放在 `SessionService`，签名 `fork_session(&self, source: &mut Session, upto_seq: Option<u64>) -> Result<ForkResult, SessionServiceError>` 与 TS 返回 `{ session, copied }` 同构；`&mut Session` 是为了临时租约获取后刷新源快照；返回的 `Session` 可直接继续追加或交给 UI。新增独立 `AttachmentStore` 错误变体保留错误来源链，不把附件 I/O 失败伪装成会话或事件错误。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `BTreeSet`、`AttachmentStore`、`AttachmentStoreError`、`Event`、`ForkResult`。
+  - `SessionServiceError` 增加 `AttachmentStore(AttachmentStoreError)`；`Display` 委托、`source()` 返回 `Some(error)`、`From<AttachmentStoreError>` 转换。
+  - `SessionService::fork_session`：
+    1. 在 `with_session_lease(source, false, async |source| { ... })` 内执行；
+    2. `events = source.events().load().await?`；`last_seq = events.last().map_or(0, |record| record.seq)`；`limit = upto_seq.map_or(last_seq, |seq| seq.min(last_seq))`；
+    3. 遍历 `record.seq > 1 && record.seq <= limit`，对 `Event::UserInput` 与 `Event::ToolResult` 的 `payload.images` 收集 `attachment_id` 到 `BTreeSet<String>`；
+    4. `let ForkResult { session: forked, copied } = self.sessions.fork(source, upto_seq).await?;`；
+    5. 顺序 `store.get(source.directory(), id)` → `store.put(forked.directory(), id, content)`；复制过程包成 `Result<(), AttachmentStoreError>`，失败时 `let _ = self.sessions.delete(&forked.meta.id).await;` 并 `return Err(SessionServiceError::AttachmentStore(error))`；
+    6. 成功返回 `ForkResult { session: forked, copied }`。
+- `core/tests/session_service.rs`：
+  - 新增图片事件构造辅助（`user_input_with_images` / `tool_result_with_images`）与 `UserInputImage` 构造辅助；
+  - 新增集成测试：前缀事件与 `user.input`/`tool.result` 附件复制及全量分叉；已有长期租约复用不释放；附件复制失败删除子会话并保留原错误；临时租约刷新过期源快照后复制；心跳失败拒绝分叉且不创建子会话；
+  - 模块单测 `error_display_and_source_match_contract` 补充 `AttachmentStore` 变体断言。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补充校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1147 passed, 0 failed，92 组**（上一阶段 1142/92，净增 5 个集成测试；`session_service` 集成测试由 18 个增至 23 个，模块单测仍为 2 个）。
+- `core/tests/session_service.rs` 新增 5 个集成测试：
+  - `fork_session_copies_prefix_events_and_attachments`：源会话 `seq2` user.input 引用 `earlier-image`、`seq3` tool.result 引用 `tool-image` 与重复的 `earlier-image`、`seq4` user.input 引用 `later-image`；`fork_session(Some(3))` 返回 `copied=2`、标题 `Fork of Source`、`forkedFrom="source"`，子事件为 created + 前两条且载荷保留；`earlier-image` 与 `tool-image` 字节完整复制到子目录、`later-image` 未被复制；源事件仍 4 条且临时租约与 `session.lock` 已清理。随后 `fork_session(None)` 返回 `copied=3`（4 条事件），三张附件都逐字节复制。
+  - `fork_session_reuses_existing_lease_without_releasing_it`：显式长期租约下分叉复制 1 条事件、`forkedFrom` 正确，调用返回后租约仍登记且 `session.lock` 仍在；显式释放后才清空锁。
+  - `fork_session_cleans_up_forked_session_when_attachment_copy_fails`：事件先引用存在附件 `a-good` 再引用缺失附件 `z-missing`（按 `BTreeSet` 顺序 `a-good` 已写入后失败）；返回 `SessionServiceError::AttachmentStore(AttachmentStoreError::Io(NotFound))`，项目列表只剩源会话（子会话目录已删除），源会话事件与附件完好，临时租约与锁已清理。
+  - `fork_session_temporary_lease_refreshes_stale_source_snapshot`：源句柄缓存仅 1 条事件时由另一轻量句柄追加 `external write`；`fork_session(None)` 临时获取租约并刷新源快照后返回 `copied=1`，源句柄与子会话均看到 2 条事件且文本为 `external write`，结束后临时租约释放。
+  - `fork_session_rejects_failed_heartbeat_before_creating_fork`：删除锁文件触发 10ms 心跳失败告警后，`fork_session` 返回 `LeaseHeartbeatFailed`，项目列表仍只有源会话、失败租约仍登记，显式释放后清除。
+- 模块单测 `error_display_and_source_match_contract` 追加 `SessionServiceError::AttachmentStore(InvalidAttachmentId)` 文案 `Invalid attachment id` 与 `source()` 有值断言。
+
+### 已知边界
+
+- `SessionManager::fork` 内部逐条 append 中途失败时的回滚仍未实现（第九十四条边界）；本阶段只在“事件前缀复制成功之后、附件 `get`/`put` 任一失败”时删除子会话。若删除子会话自身失败（例如文件被外部占用），清理按 TS 约定 best-effort 忽略错误，保留原附件错误，可能残留不完整子目录。
+- 附件复制为顺序执行而非并发，换取更小的调度开销与失败后无在飞写入、清理更确定；大量大附件场景若成为瓶颈再评估并行。`AttachmentStore` 为无状态单元结构，方法内直接构造，不增加服务字段。
+- 只复制前缀事件中 `user.input` 与 `tool.result` 的 `payload.images` 引用附件，且同 ID 通过 `BTreeSet` 去重只复制一次；不复制 `spill_path` 或其他未来事件类型的附件引用（对齐 TS）。
+- 复用已有长期租约时沿用 `with_session_lease` 语义：不自动刷新源事件流（调用方需要最新快照时走临时租约路径或显式刷新）；临时租约路径在分叉前刷新源快照。操作开始后的心跳失败不会中途取消已开始的复制，沿用第九十八条边界。
+- 分叉目标返回的是新会话 `Session` 句柄，不为其额外获取租约；调用方若需继续写入应按普通会话流程获取/使用租约。`upto_seq = Some(0)`/`Some(1)` 会创建 `copied=0` 的空分叉，负数由传输层在转为 `u64` 前处理。
+- 管理队列（`#withSessionManagement`）、`renameSession`/`archiveSession`/`deleteSession` 等修改操作与 `#leasesIdle`/`dispose` 仍待后续阶段接入。
+
+## 2026-12-21 · 第一百条：`services/session` Core 会话管理串行队列与改名/归档
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `#withSessionManagement`（同会话管理操作串行 + 租约保护 + 刷新）与第一批管理操作 `renameSession` / `archiveSession`。
+- 复用既有的 `SessionManager::rename` / `SessionManager::archive`（追加入口事件并更新 `state.json` 投影）和 `SessionService::with_session_lease`（临时/已有租约、刷新与清理）。
+- 产出：内部 `ManagementCoordinator` 的按会话 FIFO 锁；`SessionService::rename_session(&mut Session, &str)` 与 `archive_session(&mut Session, bool)`。
+- 不在本阶段：`#assertSessionIdle`（`sessionRuns` / `sessionLoops`）、后台/子代理任务运行检查、`#sessionLeaseSessions` 句柄复用、`restoreArchivedSession` / `deleteArchivedSession` / 批量删除 / `discardEmptySession` / `deleteSession`，以及 `dispose` / `leasesIdle`。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`xai-grok-pager/src/app/dispatch/session/modal.rs::dispatch_rename_session` 先用 `sanitize_rename_title` 清洗标题，空白标题直接提示 “Couldn't rename session: title must not be blank” 并拒绝发送；有效标题乐观更新 `display_name` 后发出 `Effect::RenameSession`，经 `x.ai/session/rename` RPC 传递 `sessionId` / `title` / `cwd` / `kind`，失败返回 `TaskResult::RenameSessionFailed`（`ResetSessionTitle` 额外保存旧显示名与旧自动标题用于回滚）。本地仓库仅含客户端 pager，归档/列表投影在服务端，无客户端管理队列实现。
+- **pi**：`packages/coding-agent/src/core/session-manager.ts::appendSessionInfo` 将名称中的换行替换为空格并 trim，追加一条 `session_info` 条目（带 `parentId = leafId` 与 ISO 时间戳）；`getSessionName` 从尾部反向扫描最近的 `session_info`，空名称表示显式清除，并按 `fileEntries` 引用与长度做增量缓存。改名是纯 append-only 事件语义，不重写历史；本地 SessionManager 未见归档状态字段。
+- **Codex**：`app-server/src/request_processors/thread_processor.rs::thread_set_name_response_inner` 用 `normalize_thread_name` 校验（空名报 `thread name must not be empty`），先取得 `thread_list_state_permit`（列表状态许可）再调用 `update_thread_metadata(..., include_archived=false)`；`thread_archive_response` 展开子线程树、逐个 `prepare_thread_for_archive` 后调用 `archive_threads` 并携带 `writer_lock_thread_ids`；`thread_delete.rs` 先做子线程/侧边会话归属与存储 preflight 校验，`prepare_thread_for_delete` 后按后代逆序再根的顺序删除。服务端写操作统一受 thread list/writer 锁保护。
+- **Claude Code**：参考仓库中没有开源实现，官方文档也未公开会话改名/归档的存储事务或管理队列契约；本阶段不据此新增额外字段或文件格式。
+- **DeepSeek Harness**：`packages/api/session-controller/src/commands.ts::rename` 先 `resolveAgent(sessionId)`，再调用 `session-title/src/index.ts::SessionTitleService.rename`：规范化后为空抛 `SessionTitleInvalidError`（映射 `session/title-invalid`），先 supersede 在途自动标题生成，再追加 `session/title` 事件（`source: { kind: "user" }` 钉住标题，后续用户消息不再触发自动命名），返回规范化标题与事件 `seq`；客户端 `manager.rename` 成功后把 title 投影应用到对应 `seq`。
+- **opencode / ZCode**：opencode `packages/core/src/session/session.ts` 的 `rename` 先 `get(sessionID)` 确认存在再发布 `SessionEvent.Renamed`；`archive` / `unarchive` 具备状态幂等（已是目标状态则不发布事件）；投影器把事件写入数据库。ZCode `packages/adapters/src/storage/session-store/repositories/sessions.ts::updateSession` 只更新本次输入拥有的列（含 `title_source` 的 `expectedTitleSources` CAS 守卫），改名只更新 `time_title_updated` 而不改变会话活动时间；`softDeleteSession` 使用 `coalesce(time_deleted, ?)` 保持幂等并保留消息。本地代码由 SQLite 单写者串行化，没有与 TS 相同的进程内按会话 Promise 队列。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。管理队列只新增一个按会话 ID 索引的 `Weak<AsyncMutex<()>>` 表（与既有 `LeaseCoordinator::operation_lock` 同构）和私有的 `with_session_management` 包装；`rename_session` / `archive_session` 各自只有几行：进入队列 → 取/复用租约 → 在租约内刷新快照 → 调用既有 `SessionManager::rename` / `archive`。不新造事务日志、不新造存储字段、不复制事件流。
+2. **是否有更好的实现方案？** 使用 `tokio::sync::Mutex<()>` 的 weak 映射而不是 TS 的 Promise 尾链：`tokio::sync::Mutex` 本身按等待顺序公平唤醒，等待者直接挂在内核等待队列上，无需为每个操作额外创建 `Promise`、`release` 闭包和尾指针；操作结束或取消后 `MutexGuard` 自动释放，不会因为提前 return / panic / future drop 卡死队列；weak 表在下次获取时 prune，空闲后不长期保留锁对象。管理锁按 `session_id` 隔离，不同会话并行，同一会话覆盖“排队 → 租约 → 刷新 → 写入”整段。闭包直接操作调用方的 `&mut Session`，调用后句柄元数据立即更新，不需要像 TS 那样维护 `#sessionLeaseSessions` 才能让调用方看到结果。
+3. **能否用最小代码实现？** 可以。`ManagementCoordinator` 约 25 行，`with_session_management` 约 15 行，`rename_session`/`archive_session` 各 6 行；无新依赖、无新错误变体、无 `SessionManager` 改动、无新存储文件；私有 `force` 参数预留给后续批量删除等管理操作，本阶段两个方法固定传 `false`。
+4. **性能是否最好？** 改名/归档是低频管理写操作。普通路径只做一次 per-session 锁获取（无等待时无竞争）；已有长期租约时只刷新一次事件流（管理包装内显式刷新，保证跨句柄写入后不基于旧 `seq` 追加）；无长期租约时 `with_session_lease` 临时获取后刷新一次，管理包装再刷新一次——与 TS `#withSessionLease` + `#withSessionManagement` 的行为一致，多一次本地 `reload` 但保证管理操作落盘前一定是刚激活租约且最新快照，避免为省一次刷新引入额外状态耦合；后续若 profiling 显示热点可再合并临时路径刷新。真正写入仍复用 `SessionManager::rename/archive` 的单条事件 append 与状态文件写入，无事件全量扫描、无额外目录遍历。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **追加事件 + 投影**：Grok（服务端按 rename 请求更新）、pi（追加 `session_info`）、DeepSeek（追加 `session/title` 并钉住标题）、opencode（发布 `Renamed`/`Archived` 事件 + 投影）、Moros TS（追加 `session.renamed`/`session.archived` 写 `state.json`）都是不改写历史、通过新事件表达最新状态；Rust 复用 `SessionManager::rename/archive`，一致。
+   - **标题校验**：Grok / DeepSeek / Codex 均拒绝空白标题，pi 对名称去换行并 trim；Moros `SessionManager::rename` 用 `clean_session_title` 清洗后为空返回 `EmptySessionTitle`，一致。
+   - **归档幂等性差异**：opencode 已归档时 `archive` 直接 no-op，Codex 已归档时 `archive_thread_ids` 为空直接返回；Moros TS 的 `archiveSession` 每次都追加 `session.archived` 并更新 `updatedAt`。独立判断：Moros 的事件流把 `updatedAt` 定义为末条事件时间，重复归档更新活动时间是现有契约；跳过事件会让列表排序行为与 TS 不一致，因此本阶段保留 Moros TS 语义而不照搬 opencode/Codex 的 no-op；如需去重，应在产品层明确后再改 `SessionManager::archive` 而非在服务层偷偷吞掉操作。
+   - **串行化与一致性**：Codex 通过 `ThreadListState` 许可与 `writer_lock_thread_ids` 串行化存储写，opencode 依赖数据库单写者/事务，ZCode 只更新目标列避免整行覆盖；Moros 采用 TS 的按会话管理队列 + 写租约 + 写前刷新，防止同会话并发改名/归档基于同一 `seq` 追加或互相覆盖 `state.json`，且不阻塞其他会话。
+   - **API 形态差异**：TS `renameSession` 忽略传入的 `session` 句柄而操作 Core 内部租约会话；Rust `Session` 是独占句柄，`rename_session(&mut Session, ...)` / `archive_session(&mut Session, ...)` 直接更新调用方句柄，避免双句柄缓存漂移；底层语义一致。
+   - **空闲门差异**：TS 在排队后和取租约后两次 `#assertSessionIdle`，并在租约内检查 `backgroundTasks.hasRunning` / `subagentTasks.hasRunning`；Rust 的 `runSession` / `sessionLoops` 尚未迁移，`SessionService` 也未持有后台/子代理任务管理器，因此本阶段仅串行化管理写操作并刷新快照；等运行循环与任务管理器接入 `SessionService` 后必须补上忙状态检查，作为已知边界明确记录，不塞空实现。
+6. **功能设计是否合理？** 合理。管理队列是服务内部实现细节，不暴露给调用方；公开 API 与既有 `fork_session` 风格一致，直接接收 `&mut Session` 并更新句柄元数据；错误全部沿用 `SessionServiceError::Session(SessionManagerError)`（含 `EmptySessionTitle`、`SessionNotFound`、租约错误等），不新增重复错误类型；后续按 ID 操作（恢复/删除/清理）可在同一私有 `with_session_management` 上复用 `open_session_for_mutation` 的完整 ID 校验与租约释放。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 新增 `ManagementCoordinator { queues: StdMutex<HashMap<String, Weak<AsyncMutex<()>>>> }`，`lock(session_id) -> Arc<AsyncMutex<()>>` 复用仍存活的锁，失效 weak 在创建新锁时清理。
+  - `SessionService` 增加 `management: Arc<ManagementCoordinator>` 字段，构造器初始化。
+  - 私有 `with_session_management<T, F>(&self, session: &mut Session, force: bool, operation: F) -> Result<T, SessionServiceError>`：按 `session.meta().id` 获取并 `lock().await`；在 `with_session_lease(session, force, ...)` 内先 `self.sessions.refresh(current).await?`，再执行 `operation(current).await`；所有错误与提前返回自动释放队列锁与租约。
+  - `pub async fn rename_session(&self, session: &mut Session, title: &str) -> Result<(), SessionServiceError>`：管理包装内调用 `self.sessions.rename(current, title).await?`。
+  - `pub async fn archive_session(&self, session: &mut Session, archived: bool) -> Result<(), SessionServiceError>`：管理包装内调用 `self.sessions.archive(current, archived).await?`。
+  - 模块文档补充 `renameSession` / `archiveSession` / 管理队列。
+- `core/tests/session_service.rs`：
+  - `rename_session_updates_events_state_and_caller_handle`：验证改名事件、`updated_at`、`state.json`、列表投影与临时租约释放；空标题返回 `EmptySessionTitle` 且不追加事件。
+  - `archive_session_updates_archived_state_and_listing`：验证归档/取消归档事件、状态投影、归档列表与普通列表过滤，租约释放。
+  - `management_mutation_reuses_existing_lease_and_refreshes_stale_snapshot`：长期租约下外部句柄追加事件后，旧句柄改名能刷新到最新 `seq`，租约不被提前释放。
+- `core/src/services/session.rs` 模块单测：
+  - `management_queue_serializes_same_session_and_allows_other_sessions`：用通道卡住第一个同会话操作，断言第二个同会话操作不进入闭包、其他会话可并行进入；释放后第二个操作按序看到前一个写入并更新快照。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补充实际校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1151 passed, 0 failed，92 组**（上一阶段 1147/92，净增 4 个测试：`session_service` 集成测试由 23 个增至 26 个；`services::session` 模块单测由 2 个增至 3 个）。
+- `core/tests/session_service.rs` 新增 3 个集成测试：
+  - `rename_session_updates_events_state_and_caller_handle`：创建 `Original` 会话后改名 `"  Renamed Session  "`，清洗为 `Renamed Session`；追加 `session.renamed`（seq2）且 `updated_at` 与事件 `ts` 一致，`read_session_state` 的 `title` 为 `Renamed Session`，列表投影同步；临时租约与 `session.lock` 已清理。随后改名为空白返回 `SessionServiceError::Session(SessionManagerError::EmptySessionTitle)`，会话标题、事件数（2）不变，租约与锁仍未残留。
+  - `archive_session_updates_archived_state_and_listing`：归档后 `session.meta().archived = true`、追加 `session.archived(true)`、`state.json` 为 `archived = true`，默认会话分页过滤掉该会话、归档分页返回该会话；临时租约释放。取消归档后 `archived = false`、追加 `session.archived(false)`、回到普通分页并移出归档分页，租约释放。
+  - `management_mutation_reuses_existing_lease_and_refreshes_stale_snapshot`：显式长期租约下由另一轻量句柄追加 `external write`，旧句柄缓存仍为 1 条事件；`rename_session` 刷新后追加 `session.renamed` 到 seq3（未与外部写入撞 seq），标题更新为 `After External`，租约仍登记且锁文件保留；显式释放后锁删除。
+- `core/src/services/session.rs` 模块单测新增 1 个：
+  - `management_queue_serializes_same_session_and_allows_other_sessions`：用 oneshot 卡住同会话第一个 `with_session_management` 操作并在闭包内追加事件；第二个同会话操作在 80ms 窗口内未进入闭包，证明按会话串行；其他会话操作可在第一个未释放时立即进入闭包（不同会话不互相阻塞）；释放后第二个同会话操作进入闭包看到 2 条事件（已刷新到第一个写入后的快照），并按序完成；全部操作结束后 weak 锁表强引用计数归零。
+
+### 已知边界
+
+- 空闲门尚未接线：TS 的 `#assertSessionIdle`（`sessionRuns` / `sessionLoops`）、`#sessionManagementActive` 对 `runSession` 的反向互斥，以及 `#backgroundTasks.hasRunning` / `#subagentTasks.hasRunning` 检查依赖尚未迁移的运行循环与任务管理器接入 `SessionService`；本阶段只保证管理写操作之间按会话串行，不会阻塞未来 `runSession`、后台任务或子代理任务，接入这些功能时必须补齐两次空闲检查与租约内任务检查，不能省略。
+- `#sessionLeaseSessions` 尚未实现：管理方法直接操作调用方的 `&mut Session` 并在租约内刷新，不维护服务端共享会话句柄；后续按 ID 的恢复/删除操作将各自通过 `open_session_for_mutation` 打开轻量句柄，现有长期租约仍复用同一磁盘锁但不会与调用方句柄共享内存缓存（每次写前刷新）。绕过管理队列、直接调用底层 `Session::append` / `SessionManager` 的并发写不在队列保护范围内。
+- 临时租约路径会刷新两次（`with_session_lease` 获取临时租约后刷新一次，`with_session_management` 在租约内再刷新一次），与 TS `#withSessionLease` + `#withSessionManagement` 一致；这样做保证跨句柄写入和租约激活后的快照必然最新，低频率下可接受，后续若 profiling 需要可合并。
+- 归档重复操作不 no-op：与 Moros TS `SessionManager::archive` 一致，每次归档/取消归档都追加事件并推进 `updatedAt`；不采用 opencode/Codex 的已归档跳过语义，以免改变列表活动时间契约。
+- 公开方法接收 `&mut Session`，依赖会话句柄来自 `SessionManager` / `SessionService` 因而 `meta.id` 必为完整规范 ID；本阶段没有按字符串 ID 的入口，`FullSessionIdRequired` 校验将在 `restore_archived_session` / `delete_archived_session` / 批量删除等 ID 入口中通过 `open_session_for_mutation` 落实。
+- 队列锁表采用 weak 引用并按需惰性清理；操作取消或 panic 时 `tokio::sync::MutexGuard` 自动释放，不会卡死后续同会话操作（临时租约清理沿用第九十八条 `LeaseUseGuard::drop` 边界）。
+- `restoreArchivedSession` / `deleteArchivedSession` / `deleteSessions` / `discardEmptySession` / `deleteSession`、`#sessionLeaseSessions`、`#leasesIdle` / `dispose` 仍待后续阶段迁移。
+
+## 2026-12-21 · 第一百零一条：`services/session` Core 归档会话恢复与删除
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `restoreArchivedSession(sessionSpec)` 与 `deleteArchivedSession(sessionSpec)`：先按完整 ID 或唯一前缀解析目标，在按会话管理队列与租约内轻量打开并刷新快照，确认仍处于归档状态；恢复追加 `session.archived(false)` 并返回会话句柄，删除销毁目录、释放租约并返回删除前的会话句柄。
+- 复用第一百条的 `ManagementCoordinator`、租约协调、`open_session_for_mutation` 完整 ID 校验、`SessionManager::archive` / `SessionManager::delete`，仅把管理执行核心抽成持锁版本并新增按 ID 打开会话的管理包装。
+- 产出：`SessionServiceError::SessionNotArchived`（对应 TS `SessionNotArchivedError`）、`restore_archived_session(&str) -> Result<Session, SessionServiceError>`、`delete_archived_session(&str) -> Result<Session, SessionServiceError>`。
+- 不在本阶段：`deleteSessions` 批量删除、`discardEmptySession`、`deleteSession`、`#closeSessionEvents` / `#sessionLeaseSessions`、`#leasesIdle` / `dispose`、运行中会话/后台任务互斥检查。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`xai-grok-pager/src/app/actions/defaults.rs` 提示顶层会话行忙碌时先 Ctrl+X 取消回合，空闲后 2 秒内再按一次才永久删除；`effects/mod.rs` 的 `Effect::DeleteSession` 向服务端发送 `x.ai/session/delete`（`{sessionId, cwd}`），响应含 `error` 时返回 `DeleteSessionFailed`，成功返回 `DeleteSessionComplete` 并执行 `after` 导航；本地仅客户端 pager，没有归档恢复 RPC 的客户端实现，删除与归档状态由服务端持久化。
+- **pi**：`packages/coding-agent/src/core/session-manager.ts` 聚焦 JSONL 分支与 `session_info` 名称条目，本地核心没有归档标志或“仅归档可删”的恢复/删除事务；`keybindings.ts` 只登记 `app.session.delete` / `deleteNoninvasive` 界面动作，由 TUI 触发，未要求归档前置条件。
+- **Codex**：`app-server/src/request_processors/thread_processor.rs::thread_unarchive_response` 先查子线程树再调用 `thread_store.unarchive_threads`（失败回退为仅根 ID 并告警），从存储恢复线程后重建 `Thread`、重新计算状态并附加名称；`thread_archive_response` / `thread_delete.rs` 均先 `prepare_thread_*` 并通过 writer lock / preflight 处理子线程与侧边会话，删除顺序为后代逆序再根，失败时由 store 错误返回且不提前发删除通知。
+- **Claude Code**：参考仓库中没有开源实现，官方文档未公开归档会话恢复/删除的存储事务与锁契约；本阶段不据此新增额外字段或文件格式。
+- **DeepSeek Harness**：归档状态不在单个 Session 事件流里，而由 `workspace-controller` 的 Workspace registry 维护 `archivedSessionIds`（客户端 `model.archiveSession` / `unarchiveSession` 接收 Host 返回的完整归档集合）；`session-controller/src/archived-session-gate.ts::underArchivedSession` 在模型步骤入口检查归档集合及子代理祖先，归档会话及其后代不能继续执行步骤；本地代码未见“仅已归档可删”的单会话硬删除 API。
+- **opencode / ZCode**：opencode `packages/core/src/session/session.ts` 的 `unarchive` 先 `get(sessionID)`，若已不在归档态直接 no-op，否则发布 `SessionEvent.Unarchived`，投影器将 `time_archived` 置空；`Session.remove` 先中断执行、等待 idle、取消后台 job、关闭 transport、收集子会话，再发布 `Deleted`（投影器 `SessionBlob.releaseSession` / `repl.releaseSession` 后删除行）并按顺序递归删除子会话，父先于子删除。ZCode v4 `deleteSession` 要求宿主具备 `deleteSession` 能力，CLI 先写软删除再关闭运行实例；`session-data/index.ts` 注释记录过一次修复：不能在文件删除前就发布 `session.removed`，因为文件删除可能因 EACCES/EBUSY 失败，后来改为只做驻留去激活；实际物理删除走独立 `purgeSessionData` 流程并收集 deleted/kept/failed。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。把第一百条的 `with_session_management` 拆成“取队列锁”和“持锁执行核心”两步，新增按 ID 的管理包装（排队后 `open_session_for_mutation` 轻量打开再走同一持锁核心）；两个公开方法只做 ID 解析、归档态校验和调用既有 `SessionManager::archive(false)` / `SessionManager::delete`，再加一个无来源的错误变体 `SessionNotArchived`。
+2. **是否有更好的实现方案？** 解析 ID 在排队前完成（与 TS 一致：参数非法/不存在/前缀歧义不占管理队列），管理包装在取得同会话锁后才打开轻量句柄，避免等待期间文件已被其他操作删掉；归档状态必须在“持锁 → 取/复用租约 → 刷新事件快照”之后判断，而不是信任 `open_for_mutation` 从 `state.json` 读到的旧投影，防止恢复/删除过程中状态被并发改写。删除成功后在管理包装外调用 `release_session_lease`，与 TS 相同且在目录已删除后安全移除内存租约并停心跳（`SessionLease::release` 对缺失锁路径静默返回），避免残留租约继续对不存在的目录心跳报警。返回删除前的 `Session` 快照，保留 TS 调用方需要的元数据（标题、归档状态等）。
+3. **能否用最小代码实现？** 可以。持锁核心约 10 行，按 ID 包装约 8 行，两个公开方法各约 12 行，错误枚举加 1 个变体及 `Display`/`source` 分支；不改 `SessionManager`、不新增字段、不新增依赖、不改存储格式。
+4. **性能是否最好？** 恢复/删除是低频管理操作。解析 ID 走现有 `resolve_id_for_mutation`（精确命中只定位目录，失败才做列表前缀匹配）；轻量打开只读 `state.json` 不读全量流；真正校验前只刷新一次事件流（临时租约路径同第一百条最多两次，沿用其边界）；恢复只追加一条 `session.archived(false)` 事件并写状态投影；删除直接 `remove_dir_all` 会话目录并尝试回收空项目目录；删除后不再保留心跳任务。返回的 `Session` 是删除前已加载快照，不额外重读已删除目录。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **归档状态恢复**：Moros TS 通过追加 `session.archived(false)` 事件恢复并把状态投影写回 `state.json`；opencode 也通过 `Unarchived` 事件把 `time_archived` 置空；Codex 通过存储 `unarchive_threads` 恢复线程树并重建状态；DeepSeek 通过 Workspace registry 移出归档集合并解除模型步骤门控。Rust 沿用 Moros 事件溯源模型，复用 `SessionManager::archive(false)`，与 TS/opencode 一致。
+   - **非归档会话处理差异**：opencode `unarchive` 对未归档会话幂等 no-op；Moros TS `restoreArchivedSession` / `deleteArchivedSession` 在刷新后的当前会话上检查 `archived`，不满足抛 `SessionNotArchivedError`。独立判断：恢复用显式错误可让 UI 发现列表状态过期，删除场景更是安全关键——必须先确认“当前确实已归档”才允许物理删除，避免通过归档删除入口误删活跃会话；因此两处都对齐 TS 的 fail-closed 错误语义，而不照搬 opencode 的幂等 no-op。
+   - **删除前置与并发安全**：opencode 删除前中断执行、等待 idle、取消 job 并关闭 transport，ZCode 区分软删除与物理 purge 且避免文件删除失败时提前宣告删除，Codex 用 preflight + writer lock 保护子线程树。Moros 本阶段通过同会话管理队列 + 租约 + 刷新后复查归档态保证管理写之间串行且不会基于旧投影删除；运行循环、后台任务、子代理任务与事件句柄关闭尚未接入 `SessionService`，这些前置检查与 `#closeSessionEvents` 仍留待后续阶段，与第一百条空闲门边界一致。
+   - **删除后资源清理**：Moros TS 在成功删除后调用 `releaseSessionLease(sessionId)` 并清理 approvedScopes/background/subagent 记录；Rust 当前只持有租约与目录，删除后释放租约，其他内存表尚未迁移，待对应模块接入时补 `forget`/清理；不会像 ZCode 旧实现那样在文件删除失败时提前宣告成功——`SessionManager::delete` 失败直接返回错误，租约保留给调用方重试/释放。
+   - **ID 解析与返回句柄**：TS 先用 `resolveIdForMutation` 接受唯一前缀，再在管理包装内校验 `session.meta.id === sessionId`（否则 `A full session ID is required`）；Rust 的 `with_session_management_by_id` 通过 `open_session_for_mutation` 保留同样的完整 ID 校验，并返回打开/刷新后的 `Session` 句柄供恢复/删除调用方继续读取元数据，符合 Rust 独占句柄模型。
+6. **功能设计是否合理？** 合理。`SessionNotArchived` 放在 `SessionServiceError` 而不是低层 `SessionManagerError`：TS 的 `SessionNotArchivedError` 虽然定义在 `session-manager.ts`，实际只由 Core 在持租约校验后抛出，Rust 放在服务层避免污染存储层无状态 API；`with_session_management_by_id` 返回 `(Session, T)` 让调用方在操作完成后拿到已打开句柄，同时不把内部管理锁和轻量打开细节暴露为公开 API；恢复返回更新后的会话句柄，删除返回删除前快照，语义清晰；后续 `deleteSessions` / `discardEmptySession` / `deleteSession` 可直接复用该按 ID 管理包装，并在此基础补事件关闭与任务清理。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - `SessionServiceError` 新增 `SessionNotArchived`：`Display` 为 `Session is not archived`，`source()` 为 `None`。
+  - 把 `with_session_management` 拆分为：
+    - `with_session_management_locked`：调用方已持有同会话管理锁，执行 `with_session_lease` → 租约内 `sessions.refresh` → `operation`。
+    - `with_session_management`：按 `session.meta().id` 取并锁定管理锁，再调用持锁核心（改名/归档继续复用）。
+    - `with_session_management_by_id<T, F>`：按传入完整 `session_id` 取并锁定管理锁，然后 `open_session_for_mutation(session_id)` 轻量打开并校验精确 ID，再调用持锁核心，返回 `(Session, T)`。
+  - `restore_archived_session(&self, session_spec: &str) -> Result<Session, SessionServiceError>`：`resolve_session_id` → `with_session_management_by_id(..., false, ...)` 内检查刷新后的 `meta.archived`（false 返回 `SessionNotArchived`）→ `self.sessions.archive(current, false).await?` → 返回会话句柄。
+  - `delete_archived_session(&self, session_spec: &str) -> Result<Session, SessionServiceError>`：`resolve_session_id` → 按 ID 管理包装内检查刷新后的 `meta.archived`（false 返回 `SessionNotArchived`）→ `self.sessions.delete(&session_id).await?` → 包装成功后 `self.release_session_lease(&session_id).await` → 返回删除前会话句柄。
+  - 模块文档补充两个方法。
+- `core/tests/session_service.rs`：
+  - `restore_archived_session_restores_session_and_rejects_active_session`：归档后通过唯一前缀恢复，验证事件、状态文件、列表投影、租约释放；对未归档会话恢复返回 `SessionNotArchived` 且不追加事件。
+  - `delete_archived_session_rejects_active_session_without_deleting`：未归档会话拒绝删除，目录、列表与租约保持。
+  - `delete_archived_session_deletes_session_and_releases_lease`：显式长期租约下删除已归档会话，验证返回快照元数据、目录与项目列表清空、租约内存登记与锁文件清除，再次解析删除返回 `SessionNotFound`。
+- `core/src/services/session.rs` 模块单测：`error_display_and_source_match_contract` 追加 `SessionNotArchived` 文案与 `source().is_none()` 断言。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补充实际校验结果与已知边界。
+
+### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：零警告通过。
+- `cargo test --workspace --quiet --no-fail-fast`：**1154 passed, 0 failed，92 组**（上一阶段 1151/92，净增 3 个集成测试；`session_service` 集成测试由 26 个增至 29 个，模块单测仍为 3 个，原错误契约单测追加 `SessionNotArchived` 断言）。
+- `core/tests/session_service.rs` 新增 3 个集成测试：
+  - `restore_archived_session_restores_session_and_rejects_active_session`：归档 `restore-session` 后用唯一前缀 `restore-se` 调用 `restore_archived_session`，返回句柄 `meta.id` 为完整 `restore-session`、标题保留、`archived = false`；事件流为 3 条且 seq3 是 `session.archived(false)`，`updated_at` 与事件 `ts` 一致，`state.json` 的 `archived = false`；普通分页可见、归档分页为空；临时租约与锁文件已清理。再次恢复返回 `SessionNotArchived`（文案 `Session is not archived`、`source()` 为 `None`），不追加事件、无锁残留。
+  - `delete_archived_session_rejects_active_session_without_deleting`：未归档会话调用 `delete_archived_session` 返回 `SessionNotArchived`，目录存在、列表仍 1 条、无租约与 `session.lock` 残留。
+  - `delete_archived_session_deletes_session_and_releases_lease`：创建并归档 `deleted-session`，显式持有长期租约后用唯一前缀 `deleted-se` 删除；返回删除前句柄（`id = deleted-session`、标题 `To Delete`、`archived = true`）；会话目录及 `session.lock` 均不存在、项目列表为空、`has_session_lease` 为 `false`；再次用完整 ID 删除返回 `SessionServiceError::Session(SessionManagerError::SessionNotFound)` 且无新租约残留。
+- 模块单测 `error_display_and_source_match_contract` 追加 `SessionServiceError::SessionNotArchived` 的 Display 与无来源断言。
+
+### 已知边界
+
+- 运行态清理前置未接线：opencode 删除前会中断执行、等待 idle、取消 job、关闭 transport，Codex 会 preflight 并借助 writer lock 处理子线程树；Moros 当前 `SessionService` 还没有运行循环、后台任务、子代理任务管理与 `#closeSessionEvents`，本阶段只保证同会话管理写串行、租约保护、刷新后复查归档态与成功删除后释放租约；接入运行循环/任务/事件句柄管理时必须补上空闲、任务停止与事件关闭检查（与第一百条空闲门边界一致）。
+- `SessionNotArchived` 文案为 Rust 统一英文 `Session is not archived`（TS 原文为中文“会话已不在归档状态”）；错误放在服务层 `SessionServiceError` 而非 `SessionManagerError`，仅由持租约刷新后的管理操作触发。
+- 恢复/删除接受完整 ID 或唯一前缀：前缀解析在排队前经 `resolve_session_id`（`resolve_id_for_mutation`）完成，若解析后到打开前会话被删除会返回存储层 `SessionNotFound`；打开由 `open_session_for_mutation` 校验精确完整 ID，若解析与打开之间会话被改写归档态，则在租约内刷新后重新检查，fail-closed 抛出 `SessionNotArchived`。
+- `delete_archived_session` 返回删除前的 `Session` 句柄快照，仅元数据可用；其目录与事件流已销毁，调用方不应再用该句柄读写。删除成功后 `release_session_lease` 无返回值地清理内存租约并停止心跳；删除失败时临时租约仍由 `with_session_lease` 自动释放，已有长期租约保持原状由调用方处理。`SessionManager::delete` 若在 `remove_dir_all` 中途报错则可能留下部分目录且不会回滚，属于底层删除边界。
+- 临时租约路径刷新两次（`with_session_lease` + 管理包装）沿用第一百条取舍；返回恢复结果前不会额外刷新，`SessionManager::archive` 已同步更新句柄元数据。
+- `deleteSessions` 批量删除、`discardEmptySession`、`deleteSession`、`#closeSessionEvents`、`#sessionLeaseSessions`、`#leasesIdle` / `dispose` 仍待后续阶段迁移。
+
+- `deleteSessions` 批量删除、`discardEmptySession`、`deleteSession`、`#closeSessionEvents`、`#sessionLeaseSessions`、`#leasesIdle` / `dispose` 仍待后续阶段迁移。
+
+## 2026-12-21 · 第一百零二条：`services/session` Core 会话删除与批量删除
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `deleteSession(sessionId)` 与 `deleteSessions(sessionIds, options?: { force?: boolean })`：按完整会话 ID 在同一管理队列与租约内刷新快照，关闭事件写句柄后销毁会话目录，并在成功后释放租约；批量删除逐项执行、单项失败不阻断其余删除，返回 `{ deleted, failed }`。
+- 复用第一百条的 `with_session_management_by_id`（按 ID 排队 + 精确 ID 轻量打开 + 租约内刷新）、`SessionManager::delete` 与既有的 `release_session_lease`；将删除准备步骤（关闭当前句柄事件流）同步用于 `delete_archived_session` 的删除路径，保持各删除入口一致。
+- 产出：`DeleteSessionFailure`、`DeleteSessionsResult`、`SessionService::delete_session(&str) -> Result<(), SessionServiceError>`、`SessionService::delete_sessions(&[String], bool) -> DeleteSessionsResult`。
+- 不在本阶段：`discard_empty_session`（空会话清理）、`#sessionLeaseSessions` 句柄表、`#sessionApprovedScopes` / 后台 / 子代理任务清理表、运行循环与任务互斥检查、`dispose` / `leasesIdle`。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`xai-grok-pager/src/app/actions/defaults.rs` 明确“顶层会话行忙碌时 Ctrl+X 先取消运行中的回合，空闲后 2 秒内再次 Ctrl+X 才永久删除”；`effects/mod.rs::Effect::DeleteSession` 通过 `x.ai/session/delete`（`{sessionId, cwd}`）调用服务端删除，失败返回 `DeleteSessionFailed` 保留会话，成功返回 `DeleteSessionComplete` 并从选择器移除该项（`dispatch/session/load.rs::remove_session_from_pickers`）。本地客户端不直接操作会话文件，删除由服务端串行持久化处理。
+- **pi**：`packages/coding-agent/src/modes/interactive/components/session-selector.ts::deleteSessionFile` 优先调用系统 `trash` 将单个会话文件移入回收站（成功返回 `method: "trash"`），失败才回退 `unlink` 永久删除并返回错误；删除后从当前/全部列表过滤该路径并刷新。TUI 无批量事务删除，也没有归档前置条件；文件删除是单路径操作，不是事件流追加。
+- **Codex**：`app-server/src/request_processors/thread_delete.rs` 先解析根线程、收集 spawned 子线程与 side chat、校验父子关系与本地存储 preflight，逐个 `prepare_thread_for_delete`（停止/清理运行态），再按“后代逆序 + 根最后”调用 `thread_store.delete_threads`，全部成功后发送 `ThreadDeleted` 通知。单批失败会返回错误且不提前通知客户端。
+- **Claude Code**：参考仓库无开源实现，官方文档未公开会话删除的存储锁或批量事务契约；本阶段不据此新增额外字段或格式。
+- **DeepSeek Harness**：本地代码里归档由 `workspace-controller` registry 管理（`archivedSessionIds`），未发现与 Moros `deleteSession` / `deleteSessions` 直接对应的单会话/批量永久删除 API；`session-controller/src/agent.ts` 使用 `claims` / `resumes` 等登记机制防止同一会话被重复激活或并发处理，本阶段仅参考其会话生命周期互斥思路。
+- **opencode / ZCode**：opencode `packages/core/src/session.ts::Session.remove` 先 `execution.interrupt`、`execution.awaitIdle`、`jobs.cancelSession`、`transport.close`，再发布 `Deleted`（投影器释放 blob/repl 后删行）并按顺序递归删除子会话（父先删，避免子会话回报触发已删父级写入）；`unarchive` 幂等但删除无批量汇总结果。ZCode `session-data/permanent-deletion.ts::executeSessionDeletionWith` 先 `inspectMany` 做身份/引用/修订号校验，检查 `host.busy(id)`（创建中、请求计数、待交互、排队命令），再 `beginSessionDeletion` 写入持久删除屏障、逐个 `release` 驻留、`removeSession` 删文件、`completeSessionDeletion`、`forget`，失败返回 `incomplete` 供重试，避免文件删除失败却提前宣告完成；`session-data/index.ts` 还记录了不能在文件删除前提前发布 `session.removed` 的修复。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。新增私有的 `delete_managed_session(session_id, force)` 把“按 ID 管理包装 → 关闭事件句柄 → `SessionManager::delete` → 成功后释放租约”串起来；`delete_session` 只是 `force = false` 的单次调用，`delete_sessions` 顺序循环调用私有方法并收集成功/失败字符串，新增两个轻量结果结构和三个集成测试，无新依赖、无存储改动。
+2. **是否有更好的实现方案？** 复用第一百零一条的 `with_session_management_by_id`，批量删除和单删走同一条路径，确保同一会话的管理队列、精确 ID 校验、租约与刷新语义完全一致；单项错误用 `SessionServiceError::to_string()` 收集而不是提前返回，保证一个坏 ID 不影响其余删除（对齐 TS）。独立判断：TS `deleteSessions` 循环里漏掉了成功后的 `releaseSessionLease`，若该会话此前有长期租约会在目录删除后留下心跳；Rust 统一在 `delete_managed_session` 成功后释放租约（与 `deleteSession` / `deleteArchivedSession` 对齐），避免删除目录后继续心跳告警，不照搬这处遗漏。删除前对当前打开句柄调用 `events().close()`，尽量确保写句柄刷盘并关闭后再删目录（对齐 TS `#closeSessionEvents` 的尽力关闭语义）。
+3. **能否用最小代码实现？** 可以。两个公开结构共 15 行左右，私有删除方法约 10 行，两个公开方法共约 20 行，并把 `delete_archived_session` 删除前补一行 `current.events().close().await`；无 `SessionManager` 改动、无新错误变体、无服务构造参数变化。
+4. **性能是否最好？** 删除是低频管理操作。每个目标只做一次轻量打开、一次管理队列锁、一次租约复用/临时获取与刷新、一次 `close` 与一次目录递归删除；批量删除按输入顺序执行，避免同时拉起大量管理锁/租约/磁盘写入造成锁竞争与不可预期的删除顺序；结果收集只克隆 ID 和错误字符串，无额外列表扫描；成功后立即释放租约，不再保留心跳任务。单删与批删复用同一实现路径，没有重复 I/O。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **删除会前互斥与前置检查**：Grok 要求忙碌行先取消回合并空闲后确认，Codex `prepare_thread_for_delete` 先清理运行态，opencode 中断执行/等待 idle/取消 job/关闭 transport，ZCode 检查 `host.busy` 并写持久删除屏障。Moros TS `deleteSession` 通过 `#withSessionManagement` 的空闲门与后台任务检查保护；Rust 当前仅能串行化同会话管理操作并持租约刷新，运行循环/后台任务管理器尚未接入 `SessionService`，因此暂时无法拒绝运行中的会话——这是与主流和 TS 的已知差距，必须在对应模块接入时补齐，不能当作已对齐。
+   - **批量隔离失败**：Moros TS 逐项 try/catch 后继续并返回 `{deleted, failed}`；ZCode 采用预览/单步执行并返回 `deleted`/`blocked`/`incomplete` 状态；Rust 对齐 Moros TS 的批量语义（逐项执行、失败汇总、顺序输出、重复 ID 第二次按不存在失败），不引入 ZCode 的持久删除屏障或身份修订号（Moros 存储是单目录会话，无多文件事务）。
+   - **删除前关闭句柄/资源**：TS `#closeSessionEvents` 关闭租约会话句柄的 EventStore，Codex `prepare_thread_for_delete` 清运行态，opencode 关闭 transport/cancel job，ZCode 先 `release` 驻留再删文件。Rust 新增对当前操作句柄 `events().close()` 后删除目录，并对既有关闭句柄边界（服务端 `#sessionLeaseSessions` 中其他句柄尚不可见）做记录；`SessionLease::release` 对已删除目录静默返回，安全停止心跳。
+   - **删除后清理**：TS 清理 `sessionApprovedScopes` / `backgroundTasks.forgetSession` / `subagentTasks.forgetSession` 并释放租约；Rust 当前只有租约与目录，租约在所有删除入口成功后统一释放；其他内存表与任务管理器忘记逻辑待相应模块迁移时接入（边界与第一百/一百零一条一致）。`pi` 用回收站可恢复、Rust 与 TS 一致采用不可恢复目录删除。
+   - **API 语义**：TS `deleteSession(sessionId)` 与 `deleteSessions(sessionIds, {force})` 都接收完整 ID，不做前缀解析（前缀解析由调用方先做）；Rust 保持同一契约，`with_session_management_by_id` 内部的 `open_session_for_mutation` 拒绝前缀/非完整 ID，`delete_sessions` 暴露 `force: bool` 透传给租约抢占逻辑（对齐 TS `options.force`）。
+6. **功能设计是否合理？** 合理。`DeleteSessionsResult` / `DeleteSessionFailure` 字段与 TS 返回结构一致且全部公开可读；`delete_session` 返回 `Result<(), SessionServiceError>` 便于单删错误直接处理；`delete_sessions` 返回结果聚合而不抛整体错误，调用方可逐项展示失败原因；`delete_archived_session` 与通用删除共享“关闭句柄 → 删除目录 → 释放租约”顺序，降低路径分叉风险；`force` 参数仅影响租约抢占，不放宽任何权限校验。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 新增公开结构：
+    - `DeleteSessionFailure { pub id: String, pub error: String }`
+    - `DeleteSessionsResult { pub deleted: Vec<String>, pub failed: Vec<DeleteSessionFailure> }`（`Default` 可构造）
+  - 新增私有 `delete_managed_session(&self, session_id: &str, force: bool) -> Result<(), SessionServiceError>`：
+    1. `with_session_management_by_id(session_id, force, async |current| { current.events().close().await; self.sessions.delete(session_id).await?; Ok(()) }).await?;`
+    2. 成功后 `self.release_session_lease(session_id).await;`
+    3. 返回 `Ok(())`；任一步失败均不释放已有长期租约（临时租约由 `with_session_lease` 自动清理）。
+  - 新增 `pub async fn delete_session(&self, session_id: &str) -> Result<(), SessionServiceError>`：调用 `delete_managed_session(session_id, false)`。
+  - 新增 `pub async fn delete_sessions(&self, session_ids: &[String], force: bool) -> DeleteSessionsResult`：顺序遍历，成功 push `deleted`，失败 push `DeleteSessionFailure { id, error: error.to_string() }`。
+  - `delete_archived_session` 的删除闭包在 `sessions.delete` 前补 `current.events().close().await`。
+  - 模块文档补充 `deleteSession` / `deleteSessions`。
+- `core/tests/session_service.rs`：
+  - `delete_session_deletes_session_and_rejects_prefix_id`：完整 ID 删除成功（显式租约下目录清空、租约清理、重复删除返回 `SessionNotFound`）；前缀 ID 被拒绝且会话保留。
+  - `delete_sessions_reports_partial_failures_and_continues`：批量包含两个存在 ID 与一个不存在 ID，返回顺序成功的两个 ID 与一个失败项（错误文案非空且包含缺失 ID），两个目录均删除、租约清理。
+  - `delete_sessions_force_takes_over_foreign_lease`：另一服务实例持有租约时 `force=false` 删除失败且目录保留，`force=true` 成功接管并删除，释放对方内存租约登记。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补充实际校验结果与已知边界。
+
+### 校验结果
+
+- 定向测试：`cargo test -p moros-core --test session_service --quiet` → **32 passed; 0 failed**（新增 3 个集成测试，`core/tests/session_service.rs` 2043 行）。
+- 格式与 lint：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 均通过。
+- 全量测试：`cargo test --workspace --quiet --no-fail-fast` → **1157 passed; 0 failed; 92 组**（此前基线 1154，新增 3 个）。
+- 改动文件：`core/src/services/session.rs`（1107 行）、`core/tests/session_service.rs`、`docs/rust-refactor-log.md`；均为未提交状态（分支 `refactor/rust-core-desktop`，HEAD 仍为 `2a82d2a`）。
+
+### 已知边界
+
+- 空会话清理 `discardEmptySession` 未包含在本阶段，留待下一阶段迁移；`delete_session` / `delete_sessions` 不判断事件是否只有 `session.created` / `mode.switched`，也不判断活跃运行，调用方需自行做用户确认或空闲前置检查。
+- `SessionService` 尚未接入运行循环（`runSession` / `sessionRuns` / `sessionLoops`）、`BackgroundTaskManager` / `SubagentTaskManager` 与 `sessionApprovedScopes`，因此当前仅能串行化管理队列并做租约保护，无法像 TS `#assertSessionIdle` 或桌面端 `#hasPendingWork` 那样拒绝运行中/后台任务存活会话的删除；这些表和 `forget_session` 清理必须在对应模块迁移时补上。
+- `#sessionLeaseSessions` 句柄表尚未迁移，删除前只能关闭 `with_session_management_by_id` 刚打开的轻量句柄事件流（及 `delete_archived_session` 同路径），无法关闭其他调用方持有的 `Session` 句柄事件流；若外部句柄仍保持打开，底层 `remove_dir_all` 在 Windows 上可能因文件占用失败，该错误会传递到 `delete_session` 或批量失败清单。
+- 批量删除不释放无长期租约的调用方租约状态以外的额外内存表：`delete_managed_session` 成功后统一 `release_session_lease`（独立判断补齐了 TS `deleteSessions` 遗漏的释放）；失败项不释放已有长期租约，临时租约由 `with_session_lease` 自动清理。重复 ID 按顺序执行，第二次会以 `SessionNotFound` 记入失败清单。
+- `delete_session` 只接受完整会话 ID（对齐 TS），不接受前缀；`delete_sessions` 的 `force: bool` 透传租约抢占，测试覆盖了另一服务实例持租约时先失败、`force=true` 后成功删除的路径。
+- `SessionManager::delete` 若在 `remove_dir_all` 中途失败仍可能留下部分目录且不回滚；`SessionLease::release` 在目录已删除后静默停止心跳，无额外错误。
+- 待迁移项更新为：`discardEmptySession`、`#sessionLeaseSessions`、`#assertSessionIdle`（run/loop/任务互斥）、`#sessionApprovedScopes` / 后台与子代理 `forgetSession`、`#leasesIdle` / `dispose`。
+## 2026-12-21 · 第一百零三条：`services/session` Core 空会话清理
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `discardEmptySession(sessionId)`：在既有同会话管理队列与租约保护下刷新快照并读取事件，仅当全部事件都属于 `session.created` / `mode.switched` 时销毁会话目录并返回 `true`；只要出现任何其他事件（用户输入、模型/工具事件、改名、归档、模式/模型选择、反馈等）即返回 `false` 并保留会话。
+- 复用第一百条的 `with_session_management_by_id`、第一百零二条的“关闭当前操作句柄事件流 → `SessionManager::delete` → 成功后释放租约”删除模式；不新增存储格式、不修改事件 schema、不改变会话创建 API。
+- 产出：`SessionService::discard_empty_session(&self, session_id: &str) -> Result<bool, SessionServiceError>`。
+- 不在本阶段：调用方侧的“仅清理本进程新建会话”“启动时清理 10 分钟前陈旧空会话”策略、`#sessionLeaseSessions` 句柄表、运行循环/后台/子代理任务活跃检查、`#sessionApprovedScopes` 等内存表清理，以及将 Moros 会话创建改为延迟落盘（见六问第 2/5 条）。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`xai-grok-shell/src/session/persistence.rs` 的 `Summary::is_unused_optimistic_husk()` 将“未命名、0 条消息、无 fork 来源”的会话定义为“未使用的乐观空壳”，`persistence.rs` 列表逻辑与 `xai-grok-pager/src/app/session_startup.rs` 恢复选择都会过滤掉它；`storage/jsonl/mod.rs::list_sessions_recent` 也不返回这类 husk。另有 `cleanup_stale_sessions` 按 TTL（默认 30 天）清理陈旧会话目录，并通过 `mark_session_live` 标记存活会话避免误删。也就是说 Grok 对“从未产生内容的新会话”采用隐藏不列出 + 定期清理 + 用户确认后显式删除，而不是每次切换都同步删除。
+- **pi**：`packages/coding-agent/src/core/session-manager.ts` 的 `_hasConversation()` 要求出现 `role: "user"` 或 `"assistant"` 的消息后才首次创建会话文件；模型/思考等级/系统提示等 setup 条目只留在内存，打开又关闭而不聊天不会留下文件。注释明确“从用户消息（而不是第一条 assistant 回复）开始落盘，保证首轮未完成时提示词仍在磁盘上”，分支重写也遵守同一规则；另有 `SessionManager.inMemory` 模式。它从源头避免“空会话”，因此没有 `discardEmptySession` 这类清理 API。
+- **Codex**：`codex-rs/core/src/session/mod.rs` 的 `try_ensure_rollout_materialized` / `ensure_rollout_materialized` 把 rollout 文件落盘延迟到首次需要持久化的时机（回合记录、工具执行、历史/子会话等调用 `PersistContext`），新线程先在内存存在；`config_snapshot.ephemeral` 线程永不作持久化，`app-server/src/request_processors/thread_delete.rs::validate_root_thread_delete` 对未持久化线程直接报 `thread is not persisted and cannot be deleted`。与 pi 类似，它用延迟物化避免绝大多数空会话目录。
+- **Claude Code**：无本地开源实现；官方设置文档公开 `cleanupPeriodDays`，按最后一次活动时间保留本地会话记录（默认 30 天）并清理过期会话，未公开“空会话自动删除”的逐次清理契约。本阶段不据此新增字段或自动清理策略。
+- **DeepSeek Harness**：`packages/acp/acp/src/index.ts` 注释说明 `session/new` 时 attached log writer 的 flush 会把空会话持久化落盘；但 UI 层把空会话作为一等状态处理：`client/sessions/manager.ts::effectiveBlank(summary)` 基于 `SessionSummary.blank` 且未被 engaged 时隐藏；`api/session-controller/src/agent.ts::isBlank` 以 `openTurnStartSeq === null && lastTurn === 0` 判定空白；`createSession` 允许复用活的 blank Session，并在取得 writer 后重新检查空白（`ApiSessionStartedSinceObserved` 防竞态）。其思路是“空会话可存在但隐藏且可复用”，并非直接物理删除。
+- **ZCode**：V4 `commands/handlers/session-mgmt.ts::createSession` 注释明确 draft 语义：新会话固定 `persistence: "deferred"`，不写入 sqlite，直到首条发送在 `commands/prompt-turn.ts::startPromptTurnAfterPreflight` 中把 `record.persistence` 提升为 `immediate`；`v4-gateway.ts::isDraftSession` 过滤未发送首条输入的 deferred 草稿，避免幽灵 draft 进入 sessions-index/冷启动种子；空的 `firstInput` 在创建 record 前即被拒绝，guarded 配置应用失败会清理 draft。与 pi/Codex 同属“延迟持久化”，但通过显式持久化状态位与列表过滤实现。
+- **opencode**：`packages/core/src/session.ts::create` 立即发布 `SessionEvent.Created` 落库，没有空会话自动清理；`fork` 在无消息边界时返回 `ForkEmptyError`（`Cannot fork empty session`）；`remove` 是显式删除整棵会话树（先中断运行、等待 idle、取消 job、关闭 transport、先父后子）。它不把“空”作为删除依据，只阻止空会话 fork；与本阶段“仅清理从无对话活动的草稿”的 Moros/TS 契约不同，可作为反例记录。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。仅新增一个公开异步方法与 4 个集成测试，不增加配置、不增加结构体、不改 `SessionManager` / `EventStore`：复用 `with_session_management_by_id` 的管理队列 + 精确 ID + 刷新 + 租约，复用“关闭句柄 → 删除目录 → 释放租约”路径，用一次事件遍历 + 短路 `any` 判断是否为空。
+2. **是否有更好的实现方案？** 有更彻底的长期方向：pi 的“首条 user/assistant 消息才创建文件”、Codex 的 rollout 延迟物化、ZCode 的 deferred draft 都能从源头消除大部分空会话，Grok 的 husk 过滤与 DeepSeek 的 blank 隐藏/复用也避免了“出现再删”的抖动。但 Moros 当前 `SessionManager::create`/`SessionService::create_session` 的公开契约是创建即返回带 `id`、目录和 `session.created` 的 `Session`，桌面端/TUI/现有 1157 个测试均依赖该行为；在本阶段直接改成延迟落盘会影响创建、租约、列表、订阅、fork 等多个模块，属于跨切面的架构迁移，不应夹带进单一功能切片。因此在现有存储契约下，`discard_empty_session` 是保持 TS API 兼容、可供桌面端和 TUI 清理陈旧空会话的最小方案；同时把“未来若重做新建流程，应优先考虑延迟物化/草稿态”记为后续架构候选，而不是现在强行改创建流程。
+3. **能否用最小代码实现？** 可以。核心逻辑约 16 行：`with_session_management_by_id` 内 `load()` 命中刷新后的缓存事件快照，`matches!(event, Event::SessionCreated { .. } | Event::ModeSwitched { .. })` 白名单判定；有活动直接返回 `Ok(false)`；空则关闭当前句柄事件流、`sessions.delete`、成功返回 `Ok(true)` 并在管理包装外按结果释放租约。没有新增错误变体：不存在/前缀/损坏事件流分别透传 `SessionNotFound` 与事件流错误。
+4. **性能是否最好？** 是当前架构下的最小开销：管理包装的 `refresh` 已 `reload()` 一次事件流到内存，随后 `current.events().load()` 直接复用 `Arc<Vec<EventRecord>>` 缓存（`state.loaded` 为真时零磁盘读取）；`any` 在遇到首个非白名单事件时立即短路，典型有活动的会话只需看前两条事件即可返回 `false`；真正删除时才执行一次 `close` + 目录递归删除，且成功后立即释放租约停止心跳。没有复制事件、没有扫描目录、没有额外文件写入。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **避免空会话产生的架构**：pi（首条对话才落盘）、Codex（rollout 延迟物化 + ephemeral 不持久化）、ZCode（deferred 草稿不写 sqlite 且列表过滤）都在源头减少空会话；Grok（过滤 unused optimistic husk + TTL 清理）和 DeepSeek（blank 隐藏且可复用）也避免把空会话当作普通历史展示。Moros 当前“先创建目录再清理”与它们的方向不一致，这是既有创建契约决定的差距，已在第 2 条记录后续改造方向；本阶段不擅自改变创建行为，但 `discard_empty_session` 的判定保持严格保守，只删除从未产生任何活动的会话，避免误删 pi/DeepSeek 所强调的“首轮未完成但已有用户输入”“用户显式改名/归档”等有价值会话。
+   - **判定标准**：TS 只把 `session.created` 与 `mode.switched` 视为非活动事件，改名/归档属于用户显式动作必须保留；Rust 用 `Event` 枚举精确匹配这两个变体，语义完全一致，且避免依赖字符串比较 JSON `type`。opencode 仅禁止 fork 空会话而不自动清理，Grok 不直接删目录，说明主流并不主张在后台激进删除用户可见历史；因此该方法只应作为显式/调用方发起的清理原语，不自动挂到列表或查询路径。
+   - **租约处理**：TS `discardEmptySession` 未在成功后调用 `releaseSessionLease`（由调用方在切换/退出流程里另行释放）；Rust 独立判断在 `removed == true` 时主动 `release_session_lease`，与第一百零二条 `delete_session` / `delete_archived_session` 对齐，避免目录已删但本服务长期租约心跳继续运行并产生告警；`removed == false` 或出错时绝不释放已有长期租约（临时租约仍由 `with_session_lease` 自动清理），调用方在“有活动被保留”时仍保持原租约不变。
+   - **运行态/后台任务互斥与内存表清理**：TS `#withSessionManagement` 的 `#assertSessionIdle`、`backgroundTasks.hasRunning` / `subagentTasks.hasRunning` 以及 `#sessionApprovedScopes.delete` / `forgetSession` 在 Rust 尚未接线，当前只能做到管理队列串行、租约保护和事件流损坏 fail-closed；这是与 TS/Codex/ZCode/opencode“删除/清理前检查 busy”的已知差距，必须在运行循环和任务管理器迁移时补齐，不能视为已对齐。
+   - **错误语义**：TS 文档明确会话不存在或事件流损坏（`seq` 不连续/解析失败）时抛出错误；Rust 在管理包装的 `refresh` / `load` 阶段返回 `SessionServiceError` 并保持目录不动，符合 fail-closed 且与主流“busy/corrupt 不删除”一致。
+6. **功能设计是否合理？** 合理。签名 `Result<bool, SessionServiceError>` 明确区分三种结果：`Ok(true)` 已清理、`Ok(false)` 有活动/显式动作而保留、`Err(_)` 目标不存在/不是完整 ID/事件流损坏/租约忙等失败；不设 `force`（对齐 TS 该 API 无强制抢占参数），只接受完整会话 ID（不做前缀解析，需要前缀解析的调用方应先显式解析）；“只清理本进程新建”“启动时只清理 10 分钟前的陈旧空会话”“当前会话不动”等策略仍由桌面端/TUI 调用方按 TS 原逻辑控制，核心服务不内置时间窗口或进程归属假设，便于测试和复用。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 模块文档补充 `discardEmptySession`。
+  - 新增 `pub async fn discard_empty_session(&self, session_id: &str) -> Result<bool, SessionServiceError>`：
+    1. 调用 `with_session_management_by_id(session_id, false, async |current| { ... })`：排队取得同会话管理锁，通过 `open_session_for_mutation` 精确打开，临时或复用租约并刷新快照。
+    2. `let events = current.events().load().await?;`（命中刷新后的缓存）；判定 `has_activity = events.iter().any(|record| !matches!(record.event, Event::SessionCreated { .. } | Event::ModeSwitched { .. }))`。
+    3. `if has_activity { return Ok(false); }`。
+    4. `current.events().close().await;` → `self.sessions.delete(session_id).await?;` → `Ok(true)`。
+    5. 闭包成功后若 `removed` 为真调用 `self.release_session_lease(session_id).await`；返回 `Ok(removed)`。
+- `core/tests/session_service.rs`：
+  - `discard_empty_session_deletes_session_with_only_created_and_mode_switched`：新会话追加 `mode.switched` 后仍判为空，完整 ID 清理成功（目录、锁、租约、列表均消失），重复调用报 `SessionNotFound`；前缀 ID 被拒绝且会话保留。
+  - `discard_empty_session_keeps_sessions_with_activity_or_explicit_actions`：含 `user.input` 的会话返回 `false` 且已有长期租约保留；`rename_session`、`archive_session(true)` 后的会话返回 `false` 并保留目录，未持长期租约时不残留临时租约。
+  - `discard_empty_session_reports_corrupt_stream_and_preserves_directory`：破坏事件流 JSON 后返回 `SessionServiceError::Session(SessionManagerError::EventStore(_))`，目录与会话保留，无租约残留。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补充实际校验结果与已知边界。
+
+### 校验结果
+
+- 定向测试：`cargo test -p moros-core --test session_service --quiet` → **36 passed; 0 failed**（新增 4 个集成测试，`core/tests/session_service.rs` 2231 行）。
+- 格式与 lint：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 均通过。
+- 全量测试：首轮 `cargo test --workspace --quiet --no-fail-fast` 在无关的 `llm_client::client_and_per_call_retry_limits_compose` 遇到一次时序型失败（`llm_client.rs:82` 的 `read_http_request` 读超时，测试期望 3 秒内收到本地 mock 请求；与本次改动无关）；单独重跑 `llm_client` → **8 passed; 0 failed**，随后全量重跑 → **1161 passed; 0 failed; 92 组**（此前基线 1157，新增 4 个）。
+- 改动文件：`core/src/services/session.rs`（1137 行）、`core/tests/session_service.rs`、`docs/rust-refactor-log.md`；均为未提交状态（分支 `refactor/rust-core-desktop`，HEAD 仍为 `2a82d2a`）。
+
+### 已知边界
+
+- 本方法只提供“按完整会话 ID 清理空会话”的原语；“只清理本进程新建会话”“启动时只清理 10 分钟前创建且非当前的陈旧空会话”“退出时批量清理”等调用方策略仍留在桌面端/TUI（对应 TS `core-host.ts` / `adapter.ts`），服务层不内置进程归属、当前会话或时间窗假设。
+- `SessionService` 尚未接入运行循环（`runSession` / `sessionRuns` / `sessionLoops`）、`BackgroundTaskManager` / `SubagentTaskManager` 与 `sessionApprovedScopes`，无法像 TS `#assertSessionIdle` / `backgroundTasks.hasRunning` 那样在运行中或后台任务存活时拒绝清理（TS 这里会抛错而不是返回 `false`）；这些检查及 `forgetSession` / approved scopes 清理需在对应模块迁移时补上。
+- `#sessionLeaseSessions` 句柄表尚未迁移，清理前只能关闭 `with_session_management_by_id` 刚打开的轻量句柄事件流；若调用方自己仍持有打开写句柄的 `Session`，Windows 上 `remove_dir_all` 可能因文件占用失败并返回错误（目录保留或部分删除，不回滚）。
+- 结果语义：`Ok(true)` 已删除并主动 `release_session_lease`（独立判断补齐 TS 该 API 未释放、依赖调用方释放的差异）；`Ok(false)` 保留会话且不影响已有长期租约（临时租约由 `with_session_lease` 自动释放）；`Err(_)` 保留会话且已有长期租约保持原状。只接受完整会话 ID，不接受前缀；不提供 `force`，外部窗口持租约时按租约忙失败。
+- 事件流损坏（解析失败、`seq` 不连续等）在管理包装的 `refresh` 阶段 fail-closed 返回 `SessionServiceError::Session(SessionManagerError::EventStore(_))`（不是顶层 `SessionServiceError::EventStore`），目录不被删除、不会尝试自动截断或修复；损坏会话仍会占用磁盘并出现在列表读取的告警路径中，需调用方处理。
+- 会话仍保持当前 `SessionManager::create` 的立即落盘契约（创建即生成目录和 `session.created`）；本阶段未改成 pi/Codex/ZCode 式延迟物化或 DeepSeek 式 blank 复用，这是后续若重做创建流程时的架构候选。
+- 待迁移项更新为：`#sessionLeaseSessions`、`#assertSessionIdle`（run/loop/任务互斥）、`#sessionApprovedScopes` / 后台与子代理 `forgetSession`、`#leasesIdle` / `dispose`。
+
+## 2026-12-21 · 第一百零四条：`services/session` Core 租约绑定会话句柄表
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `#sessionLeaseSessions` 私有表与 `getSessionLeaseSession(sessionId)` 公开读取接口：在本服务持有会话租约期间登记一个与该租约绑定的会话句柄，供 `get_session_lease_session(&str) -> Option<Session>` 读取；租约释放（含延迟释放最终完成）或重新获取替换时同步注销/替换。
+- 配套迁移 TS `#withSessionManagement` 的句柄选择语义：按 ID 管理操作优先复用租约句柄表里的会话，而不是每次都从磁盘轻量打开；借用该句柄可让 `delete_session` / `delete_sessions` / `delete_archived_session` / `discard_empty_session` 在删除前关闭的正是租约句柄共享的事件写句柄（对齐 `#closeSessionEvents`）。
+- 为支持句柄表给 `Session` 增加 `Clone`：克隆共享同一个 `EventStore`（事件、订阅、写句柄、缓存与恢复告警）和目录路径，但各自持有独立的 `SessionMeta` 快照；刷新、管理操作、`refresh_session_under_lease` 和临时租约刷新后把最新快照同步回租约表，保证 `get_session_lease_session` 返回的元数据与最近一次服务内刷新/变更一致。
+- 产出：`Session` 实现 `Clone`；`SessionService::get_session_lease_session(&self, session_id: &str) -> Option<Session>`；`LeaseState` 新增租约句柄表；同会话按 ID 管理、刷新同步与删除关闭句柄路径接线。
+- 不在本阶段：`#leaseUses` 引用计数语义变更（沿用阶段 98 实现）、`dispose` / `#leasesIdle` 全量关闭流程、运行循环/后台/子代理任务使用租约句柄（对应模块尚未迁移）、非租约调用方自行打开的 `Session` 句柄追踪。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`xai-grok-active-sessions/src/lib.rs` 提供跨进程的 `ActiveSession { session_id, pid, ... }` 登记表（`register` 幂等按 `session_id` 覆盖并清理死 PID，`try_unregister` 供信号处理，文件锁 + 临时文件原子替换），只记录进程级存活元数据，不保存实际会话句柄；进程内真正共用的是会话 actor/通道（`AgentSession` 持有持久化 actor，客户端请求通过通道操作同一会话），新挂载不会另起第二套写句柄。对“按会话 ID 找回现有活跃句柄”的方向与本阶段一致，但 Grok 用 actor 独占替代多句柄共享。
+- **pi**：`AgentSessionRuntime` 只持有一个当前 `_session: AgentSession` 与 cwd 绑定服务；`switchSession` / `newSession` 先拆卸旧 runtime 再创建新 runtime，扩展上下文在替换后显式失效（`This extension ctx is stale after session replacement...`）。没有跨会话租约句柄表，也不支持同一会话并存多个句柄；它用“单当前句柄 + 替换”避免句柄分叉，Moros 需要多会话并行/多窗口租约，因此不能直接照搬单 current 模型。
+- **Codex**：`core/src/thread_manager` 维护按 `ThreadId` 索引的常驻 `Arc<CodexThread>`，`get_thread(thread_id)` 取回当前注册的同一句柄；`agent/control/residency.rs` 的 `V2Residency` 槽位与 residency guard 控制常驻子会话数量，驱逐前用 `Arc::ptr_eq` 校验“注册的还是目标句柄”避免误删替换后的新实例，并用 `V2ResidencySlot` 的 `Drop` 归还名额。其“按 ID 复用常驻句柄 + 操作期间 pin 住防止被替换”的设计是本阶段租约句柄表最接近的主流参照。
+- **Claude Code**：无本地开源实现；官方文档只公开按会话 ID 的 transcript 恢复与 `cleanupPeriodDays` 清理策略，没有公开多句柄租约表或进程内常驻句柄注册契约；本阶段不据此新增额外字段或磁盘结构。
+- **DeepSeek Harness**：`api/session-controller/src/agent.ts` 维护 `ctx.sessions`（已挂载 Session）与 `ctx.agents`（活跃 Agent）映射；`resolveAgent` / `liveAgent` 优先返回现有活跃 Agent，`resumes: Map<SessionId, Promise<Agent>>` 对并发恢复去重，`claims` 按会话 ID 串行化 claim/create 操作，`SessionAlreadyOwnedError` 拒绝同一会话的第二个写入持有者。其“同一会话只有一个活跃句柄 + 并发生命周期操作排队 + 失败/完成清理下标”的生命周期与本阶段租约句柄表高度一致。
+- **ZCode**：`zcode-protocol/session-residency.ts` 以 `context.sessions` 常驻表作为 `hasRuntime` 事实源，`deactivateSessionRecord` / `closeSessionRuntime` / `discardSessionRuntime` / `shutdownSessionRuntime` 通过 `SessionLifecycleController.dispose` 把“摘除注册表 + 异步关闭”合成事务；注释明确“registry 缺席不代表已经释放，只有 owner 确认关闭成功后才能恢复新实例”。本阶段租约表同样要求操作期间（`leaseUses`）延迟释放、最终完成后才移除句柄，且获取/释放由 `operation_lock` 串行化，避免旧释放清掉新租约句柄。
+- **opencode**：`packages/core/src/session.ts` 以事件存储/投影器为事实源，没有对应 `#sessionLeaseSessions` 的公开租约句柄表；运行态由 `session/execution` 管理，`Session.remove` 显式中断执行、等待 idle、取消 job、关闭 transport 并先父后子删除。它不缓存跨操作的可复用 session 句柄，每次操作通过 `result.get(sessionID)` 获取当前运行句柄，可作为“无租约句柄缓存”的对照；但 Moros 有跨窗口 `session.lock` 租约和 `#closeSessionEvents` 需求，需要 TS 式租约句柄表。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只在 `LeaseState` 增加一个 `HashMap<String, Session>`，`LeaseCoordinator` 增加 `session()` / `sync_session()` 两个小方法并在 `acquire` / `release` 两处维护生命周期；`SessionService` 增加一个只读 getter，并在已有的 `with_session_management_locked`、`with_session_lease`、`refresh_session_under_lease`、`with_session_management_by_id` 中接线；`Session` 仅补齐 `Clone` 派生和 2 行注释。没有新错误变体、没有新存储文件、没有新依赖。
+2. **是否有更好的实现方案？** 理论上最彻底的是让 `Session` 内部共享可变元数据（`Arc<RwLock<SessionMeta>>` 或内部可变全局句柄），使克隆像 TS 对象引用一样自动看到刷新，但 `Session::meta(&self) -> &SessionMeta` 当前返回直接引用，改成 guard/借用会破坏现有公开 API 与大量调用点，属于大规模接口迁移，违背最小实现原则。采用“克隆共享 `EventStore` + 独立元数据快照 + 服务在刷新/变更后同步注册表”的方案：事件、订阅、写句柄、缓存全部共享（不会产生第二个写句柄/监听器），注册表在管理操作后始终反映最新快照，调用方拿到 `get_session_lease_session` 返回的句柄即可读到最新元数据与实时事件；如需原调用方句柄也同步元数据，继续使用现有 `&mut Session` + `refresh_session_under_lease` 路径。另一个替代是只存 `EventStore` 不存 `Session`，但 `getSessionLeaseSession` 调用方需要 `meta.projectRoot/workspaceRoot/mode` 等信息（TS hooks/background/subagent 均直接读取），因此必须保存完整 `Session` 句柄。
+3. **能否用最小代码实现？** 可以。`Session` 派生 `Clone`；`LeaseState` 增加 `sessions`；`acquire` 健康幂等分支保留原句柄（缺失时补插），失败/陈旧替换分支移除旧句柄、成功后插入 `session.clone()`；`release` 在真正删除租约时移除句柄（有 `uses` 时延迟保留）；`sync_session` 仅在仍有租约时覆盖句柄；`with_session_management_by_id` 改为先查表命中即校验精确 ID 复用，未命中才 `open_session_for_mutation`；刷新后同步 1 次、管理闭包返回后同步 1 次；`with_session_lease` 临时租约刷新后同步 1 次；`refresh_session_under_lease` 刷新后同步 1 次。核心逻辑约 50 行。
+4. **性能是否最好？** 是。现有长期租约下，按 ID 管理（删除/恢复/清理空会话）不再执行 `open_session_for_mutation` 的目录扫描与元数据读取，直接命中内存 `HashMap`（O(1)）；`Session::clone` 只复制少量元数据字符串/路径并 `Arc::clone` 事件存储，不复制事件、不重开文件、不新增订阅或写句柄。`sync_session` 仅在低频管理/刷新路径执行，且只替换一个表项；注册表访问只用短暂同步锁，无异步等待。对比每次重新打开句柄，减少了磁盘 I/O，也让删除时 `close()` 作用于唯一的共享事件写句柄，避免 Windows 文件占用。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **按会话 ID 复用常驻句柄**：Codex `get_thread` 返回注册的 `Arc<CodexThread>`，DeepSeek `liveAgent` 优先返回 `ctx.agents`，ZCode `context.sessions` 作为 runtime 常驻事实源；Moros TS `#sessionLeaseSessions.get(id) ?? openForMutation(id)` 与本阶段实现完全同向，因此按 ID 管理优先复用租约句柄是对齐主流而非额外设计。
+   - **操作期间保持句柄、释放时移除**：ZCode 通过 lifecycle owner 在关闭完成后才允许新实例，Codex 通过 residency guard/pointer 校验防止驱逐替换；Moros 以 `leaseUses` 引用计数延迟释放 + `operation_lock` 串行化获取/释放，避免并发释放把新租约的句柄删掉，语义一致。心跳失败时保留句柄与租约登记直到重新获取或显式释放（TS 行为，写入仍 fail-closed），重新获取时先释放旧租约并移除旧句柄、成功后登记新句柄；健康时重复 `acquire` 幂等保留既有句柄（TS 不替换首次句柄）。
+   - **共享事件流而非重复写句柄**：Grok 以 actor 独占写路径、pi 以单当前 runtime 替换、opencode 每次从 execution 取当前句柄，都不允许并存两套写状态。Rust 的 `Session::clone` 共享同一个 `EventStore`（含写句柄、订阅、加载缓存），因此租约表、管理操作与调用方看到同一事件流，删除前 `current.events().close()` 会关闭共享写句柄，实质上补齐了第一百零二/一百零三条“只关闭管理包装自己打开的句柄”的差距；非租约调用方自己另开的句柄仍不在表内，边界继续保留。
+   - **元数据同步差异**：TS 存同一对象引用，刷新后表内 `meta` 自动更新；Rust 克隆的 `SessionMeta` 是独立快照，因此本阶段在刷新/管理闭包后显式 `sync_session`，使 `get_session_lease_session` 与最近一次服务内操作一致；这是 Rust 所有权模型下的必要适配，否则会出现“事件已刷新但 getSessionLeaseSession 仍返回旧 title/archived”的语义漏洞。原调用方手里旧句柄的 `meta` 不会自动同步（共享的是 EventStore），这是已知边界。
+   - **无租约场景**：未持长期租约时按 ID 管理仍打开轻量句柄，`with_session_lease` 临时获取租约期间会短暂登记该句柄并在最后一次使用结束后自动移除，不会把未持租约的句柄留在表中。
+6. **功能设计是否合理？** 合理。`get_session_lease_session(&self, session_id: &str) -> Option<Session>` 与 TS 名称/返回语义一致，按完整会话 ID 精确查表，不解析前缀；表项生命周期严格绑定租约（健康持有 → 存在；延迟释放等待活跃使用 → 保留；真正释放 → 移除；获取失败 → 不残留），因此调用方可把它当作“当前本实例持有租约的会话句柄”；`Session::clone` 的共享/独立部分有明确文档；刷新与变更后的同步避免陈旧元数据；删除/空会话清理/恢复等按 ID 管理直接收益于复用句柄与关闭共享事件写句柄，改动集中在服务层且不改变既有 `&mut Session` 方法的回调语义。
+
+### 实现设计
+
+- `core/src/session/session_manager.rs`：
+  - `Session` 派生改为 `#[derive(Debug, Clone)]`，文档注明克隆共享同一事件流、各自持有独立元数据快照。
+- `core/src/services/session.rs`：
+  - `LeaseState` 新增 `sessions: HashMap<String, Session>`。
+  - `LeaseCoordinator::acquire`：健康已持有分支保留既有句柄（若表项缺失则补插 `session.clone()`）；失败/陈旧租约替换分支在移除旧租约时同步移除旧句柄；新租约获取成功后插入 `session.clone()`；失败不插入。
+  - `LeaseCoordinator::release`：存在活跃 `uses` 时只记录延迟释放并保留句柄；真正释放时同时移除 `failed` / `leases` / `sessions`，再释放磁盘锁。
+  - 新增 `LeaseCoordinator::sync_session(&self, session: &Session)`：若该会话仍有租约登记，则用最新 `Session` 克隆替换句柄表项；无租约时不重新插入。
+  - 新增 `LeaseCoordinator::session(&self, session_id: &str) -> Option<Session>`。
+  - 新增 `SessionService::get_session_lease_session(&self, session_id: &str) -> Option<Session>`。
+  - `with_session_management_locked`：刷新快照后 `sync_session`，闭包返回后再次 `sync_session`（共享同一逻辑，避免成功后 title/archived 等更新丢失）。
+  - `with_session_management_by_id`：优先 `self.leases.session(session_id)`，命中时校验 `meta().id == session_id`（否则 `FullSessionIdRequired`）并复用；未命中才 `open_session_for_mutation`。
+  - `with_session_lease`：临时获取租约并刷新后 `sync_session(session)`；已有租约复用路径不覆盖已有句柄（除非管理包装后续刷新同步）。
+  - `refresh_session_under_lease`：刷新成功后 `sync_session(session)`。
+- `core/tests/session_service.rs`（新增 4 个集成测试）：
+  - `lease_session_registry_tracks_acquire_idempotency_and_deferred_release`：获取前无句柄；获取后返回同 ID/目录句柄且通过它追加事件能被原句柄读到；第二次用另一句柄获取幂等；在 `with_session_lease` 闭包内调用 `release_session_lease` 时表项保留、闭包结束后自动移除且锁文件消失。
+  - `refresh_and_temporary_lease_sync_registry_metadata`：临时 `with_session_lease` 刷新外部归档写入后，闭包内 `get_session_lease_session().meta().archived == true`，结束后表项移除；显式获取长期租约后模拟外部归档并 `refresh_session_under_lease`，调用方与表项元数据同步为归档状态，释放后清空。
+  - `management_by_id_reuses_leased_handle_and_restore_updates_registry`：归档后持长期租约，`restore_archived_session` 复用表内句柄并返回 restored 句柄；返回句柄与表内句柄 `archived == false`，共享事件流包含恢复事件；释放后表项为 `None`。
+  - `delete_session_closes_leased_handle_events_and_clears_registry`：通过 `get_session_lease_session` 返回句柄追加 `user.input`（保持写句柄打开，不手动 `close`），随后 `delete_session` 成功删除目录并释放租约/清空表项，验证共享事件句柄被关闭（Windows 无占用失败）。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补充实际校验结果与已知边界。
+
+### 校验结果
+
+- 定向测试：`cargo test -p moros-core --test session_service --quiet` → **40 passed; 0 failed**（新增 4 个集成测试，`core/tests/session_service.rs` 2459 行）。
+- 格式与 lint：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 均通过。
+- 全量测试：`cargo test --workspace --quiet --no-fail-fast` → **1165 passed; 0 failed; 92 组**（此前基线 1161，新增 4 个）。
+- 改动文件：`core/src/session/session_manager.rs`（887 行）、`core/src/services/session.rs`（1182 行）、`core/tests/session_service.rs`、`docs/rust-refactor-log.md`；均为未提交状态（分支 `refactor/rust-core-desktop`，HEAD 仍为 `2a82d2a`）。
+
+### 已知边界
+
+- `Session::clone` 共享 `EventStore`（事件序列、订阅、写句柄、加载缓存与恢复告警）和目录路径，但 `SessionMeta` 是独立快照；服务刷新/管理操作后会同步租约表与返回句柄，但调用方早先持有的另一个克隆句柄的 `meta` 不会自动回写（尽管其事件流可见新事件）。需要最新元数据的调用方应使用 `get_session_lease_session` 返回值或由 `&mut Session` / 返回 `Session` 的 API 直接更新原句柄；TS 中同一对象引用自动看到元数据更新，这是 Rust 所有权模型下的已知语义差异。
+- 由于事件写句柄在克隆间共享，对任一租约句柄调用 `events().close()` 会关闭所有共享该 `EventStore` 的句柄写句柄（之后追加会自动重开），这是删除前关闭租约句柄所需的行为，也意味着调用方不应在租约仍活跃时假设自己手里的克隆保留独立写句柄。
+- `get_session_lease_session` 只反映本 `SessionService` 实例登记持有的租约；其他进程或其他服务实例的租约不可见。未通过本服务 `acquire_session_lease` 的调用方自行打开的轻量 `Session` 不在表中，删除/清理时仍不会关闭这些非租约句柄，Windows 上仍可能因文件占用失败（已覆盖持有本服务租约句柄时的删除场景）。
+- 健康持有租约时重复 `acquire_session_lease` 幂等并保留首次登记的句柄（与 TS 一致；仅当表项异常缺失才补插传入句柄）；心跳失败期间保留租约表项与句柄、写入继续 fail-closed，重新获取时先移除旧租约/句柄，成功后登记新句柄，失败不残留。`sync_session` 只更新已有租约的句柄，不会把无租约会话插入表中；临时租约期间登记的句柄会在最后一次 `leaseUses` 结束、实际释放租约时移除，显式延迟释放期间继续保留。
+- `#withSessionRun`、hooks、background/subagent 任务尚未接入租约句柄表（对应运行循环/任务管理器尚未迁移）；这些路径未来应直接通过表内句柄追加事件与写租约关联记录。
+- `dispose` / `#leasesIdle` 尚未迁移：当前不会在服务销毁时批量 `flushDurable` / `close` 租约句柄事件流，也不会等待剩余 `leaseUses` 归零；释放租约仍由显式 `release_session_lease` 或临时租约结束驱动。
+- 待迁移项更新为：`#assertSessionIdle`（run/loop/任务互斥）、`#sessionApprovedScopes` / 后台与子代理 `forgetSession`、`#leasesIdle` / `dispose`，以及运行循环/hook/后台与子代理任务对租约句柄表的使用。
+
+## 2026-12-21 · 第一百零五条：`services/session` Core 有序关闭（`dispose`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `dispose()` 与会话服务已迁移相关的关闭职责：标记实例进入 disposed 状态；拒绝此后新的租约获取和 `with_session_lease` 写操作；等待已有活跃 `leaseUses` 全部结束（包括被取消/丢弃的 `with_session_lease` future 通过 `LeaseUseGuard::Drop` 清理）；对租约绑定句柄表内所有会话执行尽力 `flush_durable` 并 `close` 事件写句柄；最后释放全部租约（删除 `session.lock`、清空租约表/句柄表/失败标记/延迟释放标记）。
+- 新增 `SessionServiceError::Disposed`（Display 文案对齐 TS：`Core is disposed`，`source()` 为 `None`）；在 `with_session_lease` 与直接 `acquire_session_lease` 上做原子 fail-closed 守卫；关闭后只读路径（列表、打开、事件读取、订阅、解析等）仍可用，写操作因拿不到租约而失败。
+- 补齐内部 `#leasesIdle` 等价唤醒机制：`LeaseState.uses` 归零时用 `tokio::sync::Notify` 唤醒 `dispose()`，避免轮询；`dispose()` 由异步互斥锁串行化，确保首次调用完整收尾前并发调用不会提前返回，收尾完成后重复调用立即返回（幂等）。
+- 产出：`SessionService::dispose(&self)`、`SessionServiceError::Disposed`、`LeaseCoordinator` 关闭/等待辅助方法；模块文档补充 `dispose`。
+- 不在本阶段：运行循环中止（`#sessionLoops` / `#sessionPipelines` 未迁移）、memory 后台任务等待、`BackgroundTaskManager` / `SubagentTaskManager` dispose（服务尚未持有这两个管理器）、MCP/LSP 管理器关闭（未迁移）、有界超时关闭（TS `dispose` 无超时参数，Grok/Codex 的有界关闭思路记为后续增强候选）、`#assertSessionIdle`。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`xai-grok-shell/src/agent/activity.rs::flush_all_sessions(grace)` 在关闭时快照全部存活 session actor 的通道并发送 `SessionCommand::Shutdown(ShutdownKind::Graceful)`，循环等待通道全部关闭；到达到期时间仍存活的 actor 记录告警后继续退出，属于“尽力通知 + 有界等待 + 超时放行”。`xai-grok-pager/src/acp/spawn.rs` 在取消令牌触发后调用 `agent_rc.flush_all_sessions(SESSION_FLUSH_GRACE)`，并并行 drain 上传/遥测；`app/exit_timeout.rs` 还有兜底线程防止优雅退出卡死。`persistence.rs` 持久化 actor 通过 `FlushAndAck` 等 fsync 屏障保证已确认写入稳定落盘，关闭时先刷盘再退出 actor。对齐点：关闭前先等会话写入收尾并 flush；差异：Grok 有 grace 超时，Moros TS/本阶段 `dispose()` 无超时，必须等待活跃使用自然结束或取消。
+- **pi**：`AgentSessionRuntime.dispose()` 先 `await this.session.abort()` 中止当前回合，发出 `session_shutdown` 扩展事件，调用 `beforeSessionInvalidate`，再 `session.dispose()`（中止 retry/compaction/branch summary/bash、invalidate 扩展上下文、断开 agent 监听、清空事件监听、取消 cache warmer、清理 session 资源），最后等待模型运行时凭据写入收尾。核心顺序是“先中止并等待在飞工作 → 使旧上下文失效 → 清理订阅/句柄/资源”。对齐点：`dispose` 必须先把在飞写操作/租约使用收敛到零再关闭事件句柄和释放租约，不能边写边删锁；差异：pi 是单当前会话替换模型，没有跨窗口租约表。
+- **Codex**：`core/src/thread_manager.rs::shutdown_all_threads_bounded(timeout)` 快照所有已注册 `Arc<CodexThread>`，并发对每个线程执行 `tokio::time::timeout(timeout, thread.shutdown_and_wait())`，汇总结论为 `completed` / `submit_failed` / `timed_out`，成功的从管理器移除、未完成的继续保留供重试或检查；`CodexThread::shutdown_and_wait` 走会话 IO 关闭并等待退出。对齐点：关闭按快照逐个等待资源收尾、完成后清理注册表；差异：Codex 提供超时与失败分类，Moros 本阶段无超时参数且释放租约错误静默（与 TS `Promise.allSettled` 一致），后续可增加有界 dispose 报告。
+- **Claude Code**：无本地开源实现；官方文档只说明会话 transcript 落盘、`--resume` 恢复与 `cleanupPeriodDays` 保留期，没有公开 Core 级关闭/租约释放 API 契约；本阶段不据此引入新字段。
+- **DeepSeek Harness**：`api/session-controller/src/client/sessions/manager.ts::dispose()` 先置 `this.disposed = true`、中止并等待目录投影请求、快照并清空 `sessions`/`addresses` 表，再并行启动每个驻留 Session 的 `dispose()`，通过 `drainSessionDisposals()` 循环 `Promise.allSettled` 直到所有 disposal 结束；`session.ts::dispose()` 停止收件箱观察、结算未完成提交、递增 generation 使旧异步结果失效、清理历史并等待事件流 dispose。`service.ts` 关闭时先清作用域登记再等待 manager 收尾，且 `retain()` 在 `closed` 后抛出 `"Session Controller is disposed"`。对齐点：disposed 后拒绝新活动、快照清空注册表、等待在飞清理全部完成；本阶段 `dispose` 同样先拒绝新租约，再等在飞使用归零，最后统一关闭与释放。
+- **ZCode**：`zcode-protocol/server.ts` 关闭时先关闭运行时资源、断开客户端、中止插件操作与工作区生成控制器，对每个驻留 record 中止 `activeAbortController` 并对已就绪会话并行调用 `shutdownSessionRuntime`，未就绪的退订事件监听，最后 `Promise.allSettled` 汇总错误；`session-residency.ts::shutdownSessionRuntime` 走 lifecycle owner 的 `dispose`，且 `mode === "shutdown"` 时不删除持久会话数据（与删除/丢弃区分）。对齐点：关闭只释放驻留句柄/锁、保留磁盘会话数据，先停止新工作再逐项收尾；本阶段 `dispose` 不删除任何会话目录或事件。
+- **opencode**：`packages/core/src/session/run-coordinator.ts` 提供 `awaitIdle(key)` 递归等待 `execution.done` 直到该 key 无活跃执行，`Session.remove` 也先 `interrupt` 再 `awaitIdle` 才关闭 transport/删除；`filesystem/watcher.ts` 等资源用 `Effect.acquireRelease` 在 finalizer 中 `PubSub.shutdown`。对齐点：关闭/回收前必须等执行/使用收尾，资源按相反顺序释放；差异：opencode 没有全局 Core dispose 单一入口，而是按会话/资源作用域 finalizer 管理。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。新增内容集中在一个 `Disposed` 错误变体、`LeaseState.disposed: bool`、`dispose_lock: AsyncMutex<()>`、`leases_idle: Notify`，以及 `LeaseCoordinator` 的 `mark_disposed` / `wait_uses_idle` / `leased_sessions` / `leased_session_ids` 和 `SessionService::dispose()`；不新增后台任务、超时线程或外部依赖。`dispose` 主流程约 20 行：加锁去重 → 标记 disposed → 等待 `uses` 清空 → 快照句柄 flush/close → 释放全部租约。`drop_use` 只在原逻辑上补一句 `disposed` 判断与空表唤醒。
+2. **是否有更好的实现方案？** 有界关闭（Grok 的 grace、Codex 的 bounded timeout + 报告）更防卡死，但 TS `dispose()` 无超时参数，贸然增加超时默认值会改变语义（例如在活跃操作尚未结束时就先返回并留下锁），不适合作为本阶段默认行为；后续若要加，应设计成显式 `dispose_with_timeout` 并返回未完成列表，而不是偷偷截断。并发幂等采用 `dispose_lock` 串行化 + `mark_disposed()`：比 TS “看到 `#disposed` 立即返回”更严谨，保证第二个并发 `dispose()` 调用返回时第一个清理已完成。等待 `leaseUses` 采用“真实等待 `uses` 归零 + `Notify`”而不是 TS dispose 里对 `leaseUses` 做减一的技巧：Rust 侧 `uses` 是精确计数，直接等空表配合 `LeaseUseGuard::Drop` 通知即可覆盖取消/丢弃场景，逻辑更直白且无下溢隐患。
+3. **能否用最小代码实现？** 可以。`begin_use` 在状态锁内先检查 `disposed` 再检查心跳失败并递增 `uses`，保证“开始使用 vs 开始关闭”二选一原子生效；`acquire` 直接返回 `Result<(), SessionServiceError>` 以报告 `Disposed`，并在新建租约文件后重新检查 `disposed`，若关闭已开始则立即释放新租约并报错，避免锁泄漏；`drop_use` 在移除最后使用者后 `notify_waiters()`，且 `disposed` 时不再触发每个 guard 的延迟释放，交给 `dispose` 统一清理；`dispose` 取得 `dispose_lock` 后只需一次 `mark_disposed()`，等待空闲，快照句柄 `flush_durable`（忽略错误）后无论刷盘成功与否都 `close()`，再按会话 ID 逐个 `release`，最后无需额外清理结构。
+4. **性能是否最好？** 关闭是低频终结路径。正常运行时只增加一次状态锁内 `bool` 检查（`begin_use` / `acquire`）和每次 `drop_use` 的 `uses.is_empty()` 判断，无锁竞争、无异步开销；等待空闲使用 `Notify` 而非轮询，零 CPU 唤醒；flush/close 只对租约表内确实持有句柄的会话执行，不扫描磁盘/列表；释放租约按 ID 顺序执行，每个只做一次锁文件删除与心跳任务取消，数量等于活跃租约数，无额外数据复制（快照只克隆轻量 `Session` 句柄）。
+5. **主流 agent harness 是否一致（独立判断是否对齐）？**
+   - **关闭前收敛在飞写操作**：pi 先 abort 并 wait、ZCode 中止 controllers 并行 shutdown、opencode `awaitIdle`、DeepSeek 清空登记后 drain disposals、Grok flush 所有 actor；Rust `dispose` 先标记拒绝新租约，再等 `leaseUses` 归零，与主流“停止接收新工作 → 等在飞工作结束 → 释放资源”一致。取消中的 `with_session_lease` 通过 `LeaseUseGuard::Drop` 递减并唤醒，不会让 dispose 永久漏等或提前关闭写句柄。
+   - **刷盘与关闭事件句柄**：Grok 关闭前通过 fsync 屏障落盘持久化 actor；TS `dispose` 在释放租约前对 `#sessionLeaseSessions` 逐项 `flushDurable` + `close`。Rust 对租约句柄表内每个会话先尽力 `flush_durable` 再始终 `close`（即便 flush 失败也执行 close，`close` 自身还会尽力刷脏数据），随后再释放租约，顺序与 TS/主流一致：先落盘关句柄，再删锁文件，避免其他窗口在数据落盘前抢占锁看到不完整尾段。`EventStore::close` 共享同一事件流，因此所有克隆句柄写句柄一并关闭；关闭后不删除任何会话目录或事件。
+   - **关闭后拒绝新写入**：DeepSeek `retain()` 在 closed 后抛错、ZCode 中止活跃控制器、TS `#withSessionLease` 检查 `#disposed` 抛 `"Core is disposed"`。Rust 在 `begin_use` 原子拒绝新 `with_session_lease` 管理/写操作，并额外在直接 `acquire_session_lease` 上拒绝（TS 直接 acquire 未检查 disposed，关闭后仍可重新拿锁并留下心跳任务且再次 dispose 会提前返回，这是 TS 的生命周期漏洞，Rust 独立判断补上守卫）；只读路径保持可用，符合 TS 注释“调用后仍可读取事件流，但新回合需要重新创建实例”。
+   - **并发/重复关闭**：TS 第二次并发 `dispose()` 因 `#disposed` 已 true 立即返回，可能在首个 flush/close/release 尚未完成时对调用方宣称关闭完成；Rust 用 `dispose_lock` 让并发调用等到同一收尾完成后再返回，完成后重复调用立即返回；这是独立判断下的更安全语义，对正常“退出前调用一次 dispose”无额外成本。
+   - **无界等待差异**：Grok/Codex 用 grace/timeout 防止关闭无限挂起；TS 与本阶段 Rust 均无超时，活跃操作若永不结束（例如取消信号未触发/后台任务未接入）`dispose` 会一直等待；记录为已知边界与后续增强点，不在此阶段擅自引入默认超时。
+6. **功能设计是否合理？** 合理。`SessionService::dispose(&self)` 与 TS 同名、同“必须由宿主退出前调用”的职责，签名无需 `&mut self` 与现有 `Arc<SessionService>` 使用方式兼容；`Disposed` 错误文案与 TS 一致，便于桌面端/TUI 迁移时直接映射；关闭只影响租约与写入口，不删除持久数据、不改变 `SessionManager` 存储契约；`dispose` 与 `acquire`/`begin_use` 通过同一 `LeaseState` 锁协调，避免 TOCTOU（要么关闭开始前成功登记使用并被等待，要么使用被 `Disposed` 拒绝）；`drop_use` 在 disposed 时不触发单 guard 延迟释放，全部租约由 `dispose` 统一 flush/close 后按序释放，避免并发释放与关闭顺序竞争；重复调用幂等且并发调用等待完成，符合宿主关闭语义。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - `SessionServiceError` 新增 `Disposed`：Display `"Core is disposed"`，`source()` 返回 `None`。
+  - `LeaseState` 新增 `disposed: bool`；`LeaseCoordinator` 新增 `dispose_lock: AsyncMutex<()>` 与 `leases_idle: Notify`（`use tokio::sync::{Mutex as AsyncMutex, Notify}`）。
+  - `LeaseCoordinator::begin_use`：状态锁内先检查 `state.disposed` 返回 `Err(SessionServiceError::Disposed)`，再检查 `failed` 返回 `LeaseHeartbeatFailed`；已有租约判断与 `uses` 递增不变。
+  - `LeaseCoordinator::acquire` 返回类型改为 `Result<(), SessionServiceError>`：取得 `operation_lock` 后先检查 `disposed`；新租约文件创建成功后在状态锁内二次检查 `disposed`，若为真则释放刚创建的租约并返回 `Disposed`，不写入表；否则登记租约与句柄。`SessionService::acquire_session_lease` 直接返回该结果。
+  - `LeaseCoordinator::drop_use`：最后使用者移除后计算 `should_release = deferred && !disposed`，并在 `uses` 为空时调用 `leases_idle.notify_waiters()`；`LeaseUseGuard::finish` / `Drop` 沿用返回值，disposed 期间不单独触发延迟释放。
+  - 新增 `LeaseCoordinator::mark_disposed(&self) -> bool`：状态锁内若已 disposed 返回 `false`，否则置 `true` 返回 `true`。
+  - 新增 `LeaseCoordinator::wait_uses_idle(&self)`：使用 `Notify::notified()` + `tokio::pin!` + `enable()` 先注册唤醒再检查 `uses.is_empty()`，非空则 await，循环直至为空。
+  - 新增 `LeaseCoordinator::wait_operation_gates(&self)`：快照当前存活的 `operation_locks`，逐个短暂获取并释放，等待可能仍在执行的显式 `release_session_lease` 完成（对应 TS `await Promise.allSettled(this.#sessionLeaseReleases.values())`）。
+  - 新增 `LeaseCoordinator::leased_sessions(&self) -> Vec<Session>` 与 `leased_session_ids(&self) -> Vec<String>`（取 `leases` 与 `sessions` 键的并集，排序保证确定性）。
+  - 新增 `SessionService::dispose(&self)`：
+    1. `let _guard = self.leases.dispose_lock.lock().await;`
+    2. `if !self.leases.mark_disposed() { return; }`
+    3. `self.leases.wait_uses_idle().await;`
+    4. `self.leases.wait_operation_gates().await;`
+    5. 对 `self.leases.leased_sessions()` 中每个句柄：`let _ = session.events().flush_durable().await; session.events().close().await;`
+    6. 对 `self.leases.leased_session_ids()` 中每个 ID：`self.leases.release(&session_id).await;`
+  - 模块文档补充 `dispose`。
+- `core/tests/session_service.rs`（新增 4 个集成测试）：
+  - `dispose_flushes_closes_leased_handles_and_releases_all_leases`：两个会话持长期租约并经租约句柄追加事件（保持写句柄打开），调用 `dispose` 后租约/句柄表/锁文件全部清空、目录保留、关闭后只读 `open_session` 能读到已追加事件，重复 `dispose` 幂等返回。
+  - `dispose_waits_for_active_use_and_concurrent_calls_wait`：在 `with_session_lease` 闭包中挂起（oneshot 控制），启动 `dispose` 后确认其未完成、租约与句柄仍在，且此时新 `with_session_lease` 返回 `Disposed`；再启动第二个并发 `dispose`，确认两个 dispose 都等待首个清理；释放闭包后全部完成，锁文件与表项清空。
+  - `dispose_rejects_new_leases_and_write_operations_but_allows_reads`：`dispose` 后直接 `acquire_session_lease`、`with_session_lease`（闭包不得执行）、`rename_session`、`archive_session`、`fork_session`、`delete_session`、`discard_empty_session` 均返回 `Disposed`，会话目录与状态未被修改；列表、打开、读取事件仍正常；重复 `dispose` 直接返回。
+  - `dispose_completes_when_active_use_future_is_aborted`：活跃 `with_session_lease` 闭包等待 pending，`dispose` 进入等待后 abort 该任务，`LeaseUseGuard::Drop` 递减 uses 并唤醒 `dispose`，最终释放租约、清空锁文件与句柄表。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补充实际校验结果与已知边界。
+
+### 校验结果
+
+- `cargo test -p moros-core --test session_service --quiet`：**44 passed / 0 failed**（既有 40 + 新增 4）。
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过（exit 0）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1169 passed / 0 failed / 92 组**（阶段 104 基线 1165 + 新增 4；一次通过）。
+- 编译修正记录：初版 `LeaseCoordinator::acquire` 在 `SessionLease::acquire_with_options().await` 后检查 `state.disposed` 时把 `MutexGuard` 留在了 await 作用域，导致 `tokio::spawn` 的 future 不满足 `Send`；改为在独立块内判定并返回 `Option<SessionLease>`，块外再 `release().await`，消除跨 await 持锁。
+- 行数：`core/src/services/session.rs` 1289 行、`core/tests/session_service.rs` 2742 行、`docs/rust-refactor-log.md` 7479 行。
+
+### 已知边界
+
+- 本阶段仅关闭已迁移的会话服务资源：没有运行循环/pipeline 中止（`#sessionLoops`/`#sessionPipelines` 未迁移）、memory 后台任务等待、`BackgroundTaskManager`/`SubagentTaskManager` dispose（服务未持有）、MCP/LSP 管理器关闭；`#assertSessionIdle` 仍未迁移。
+- `dispose` 无超时/有界关闭：活跃 `leaseUses` 若永不结束或取消信号不触发，`dispose` 会持续等待；未引入 Grok 的 grace 或 Codex 的 `shutdown_all_threads_bounded` 式超时与结果报告，后续可显式设计 `dispose_with_timeout`，避免默认超时破坏“收尾完成才返回”的语义。
+- 关闭后只读路径（列表、打开、事件读取、订阅、解析）仍可用；`create_session` 以及直接通过 `SessionManager` 的操作未被禁止（与 TS 创建入口不检查 `#disposed` 一致，但通过本服务无法再获取租约）；`refresh_session_under_lease` 对无租约会话仍先返回 `LeaseRequired` 而非 `Disposed`。
+- `acquire_session_lease` 拒绝 disposed 是对 TS 漏洞的独立补齐（TS 直接 acquire 不检查 `#disposed`，关闭后仍可能重新拿锁并留下心跳任务）；并发 `dispose` 通过 `dispose_lock` 等待首个调用完成，收尾完成后重复调用立即返回（比 TS 第二次 `dispose` 在前一次尚未完成时立即返回更严谨）。
+- `flush_durable` 失败被忽略并继续 `close`（`close` 自身尽力刷脏数据），与 TS `flushDurable` + `close` 的关闭前尽力落盘意图一致；`release` 内部错误由既有租约机制告警/清理，不向 `dispose` 返回汇总结果。
+- 句柄表只覆盖经本服务 `acquire_session_lease` 登记的租约句柄；调用方自行打开的轻量 `Session` 不受本服务 flush/close 管理；租约释放后外部克隆句柄也不会被回收。
+- 进程被直接终止/崩溃不经过 `dispose`，由 OS 释放文件锁与租约 stale 机制兜底。
+
+## 2026-12-21 · 第一百零六条：`services/session` Core 会话级放行作用域表（`sessionApprovedScopes`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `#sessionApprovedScopes` / `#approvedScopesFor(sessionId)` 及删除路径上的 `#sessionApprovedScopes.delete(...)`：在 `SessionService` 中提供按会话 ID 懒创建的共享放行集合（`Arc<StdMutex<HashSet<String>>>`），同一会话的多条管线复用同一份集合，首次使用时创建空集合。
+- 生命周期清理：`delete_session`、`delete_sessions` 单项成功、`delete_archived_session`、`discard_empty_session` 返回 `true` 时从表中移除该会话表项（对齐 TS 的 map.delete，不主动清空仍被旧句柄持有的集合）；删除失败、归档删除因未归档失败、空会话因存在活动返回 `false` 时保留表项；`rename` / `archive` / `restore` / `fork` 不清理；`dispose` 收尾时清空全表（独立判断补齐：TS `dispose` 未清此表，内存表会随 Core 实例一直保留到 GC）。
+- 仅内存、不落盘、不读写配置或项目权限规则；不新增错误变体；不改变租约/管理队列顺序。
+- 不在本阶段：`#backgroundTasks.forgetSession` / `#subagentTasks.forgetSession`（两个任务管理器尚未迁移）、子代理/审查临时会话 finally 中的 `sessionApprovedScopes.delete`（对应运行流程尚未迁移，待其接入时复用本表清理能力）、`#assertSessionIdle` 与运行循环、管线实际构造时接线 `PipelineOptions.session_approved`（管线与循环尚未组合到本服务；本阶段先提供与 `PipelineOptions.session_approved` 类型完全一致的共享集合）。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-workspace/src/sandbox/grants.rs::record_grant` 中 `GrantScope::Session` 调用 `store.add_session(session_id, grant)`，会话授权按 hub session ID 存放；`end_session(session_id)` 清理该会话的 in-flight call 授权与 `store.clear_session(session_id)` 的会话行并 `refresh_live`，workspace/global 授权才写入持久存储；`crates/codegen/xai-grok-workspace/src/handle.rs:1680` 在会话结束时调度 `sandbox.end_session(&session_id)`。对齐点：会话级放行只属于会话生命周期、按 session ID 索引、会话结束/删除时应移除；独立内存表不持久化。差异：Grok 授权有 TTL、deny 优先、受保护路径校验与后台调用撤销，本阶段只迁移 Moros 的 `AllowSession` 作用域集合生命周期，不扩成完整 sandbox grant store。
+- **pi**：核心不内置会话级放行缓存；`packages/coding-agent/examples/extensions/permission-gate.ts` 由扩展在每次危险命令时弹窗决定，`packages/coding-agent/src/core/project-trust.ts` / `trust-manager.ts` 只管理项目信任并持久化。差异：pi 把权限策略交给扩展，没有与 `sessionApprovedScopes` 对等的内建集合；Moros TS 管线已有 `session_approved` 契约，本阶段保留该契约与内存生命周期，不改成扩展回调或新增配置。
+- **Codex**：`codex-rs/core/src/tools/sandboxing.rs::ApprovalStore` 是 `HashMap<String, ReviewDecision>`（键为序列化请求键），`SessionServices.tool_approvals: Mutex<ApprovalStore>` 随会话持有；`with_cached_approval` 检查所有键是否 `ApprovedForSession`，命中即跳过弹窗，用户选择 `ApprovedForSession` 时把每个键写入 store；`codex-rs/core/src/agent/control/residency.rs` 把非空 `tool_approvals` 视为会话状态而拒绝驱逐；`core/tests/suite/exec_policy.rs` 验证环境命令策略变化会使会话批准失效。对齐点：会话级批准缓存是内存结构、不跨会话共享、会话销毁即释放；差异：Codex 按每个请求键存储并由会话对象自身持有，Moros 只有一个 scope key 且由中心 `SessionService` 持有各会话集合，因此 Rust 必须在 `deleteSession` / `discardEmptySession` / `dispose` 显式移除表项，否则会留下泄漏；已对齐。
+- **Claude Code**：无本地开源源码；官方权限文档描述 allow/deny/ask 规则与用户选择“不再询问”时写入本地/项目设置文件，没有公开的核心级会话放行集合 API 或清理契约。对齐点：不把本阶段的内存放行集合写成配置文件，不新增项目规则持久化；差异：Claude Code 的长期放行走规则设置，本阶段保持 Moros TS 的会话内临时放行语义。
+- **DeepSeek Harness**：`packages/interaction/user-approval/src/types.ts` 的 `ApprovalOutcome` 只有 `allowed-once | rejected | cancelled | unavailable`（一次性放行），`approval/asked` 与 `approval/decided` 是会话日志的只增审计事件；`src/index.ts` 的会话审批策略覆盖通过持久事件 `approval/policy` 记录并由 projection 恢复，没有“本次会话内始终放行某工具/命令前缀”的缓存表。差异：DeepSeek 无对应的 allow-session 集合；Moros TS `AllowSession` 为内存表、不写事件日志、不落盘，保持这一契约，不把批准写进事件流（避免改变事件 schema 与回放语义）。
+- **ZCode**：`apps/zcode-cli/packages/core/src/permission/service.ts::PermissionService` 持有内存字段 `sessionRules: PermissionRuleset`，注释明确“一个实例 = 一个 app = 一个会话，所以随会话消亡不需要额外机制：重启 / 冷恢复 / `/new` 都会造一个空的新实例”；`grantSessionPermission(updates)` 只更新该内存规则；`packages/bootstrap/src/permission-options.ts` 的 `allowSession` 由 broker 应答侧合成 `sessionPermissionUpdates`，注释强调“纯内存，不落项目规则”，仅 `alwaysAsk` gate 使用。对齐点：会话级放行只存内存、不写项目规则、随会话生命周期消失；差异：ZCode 用“每会话新建 PermissionService 实例”自然释放，Rust 中心服务按 ID 存表，所以在删除/空清理/`dispose` 显式 `remove` / `clear` 等价于实例消亡；已对齐。
+- **opencode**：`packages/core/src/permission.ts::Permission.reply` 在 `reply === "always"` 且有 `save` 时调用 `PermissionSaved.add({ projectID, action, resources })` 写入 SQLite 的 saved 规则表（按 projectID 持久化，跨会话生效）；会话自身的权限覆盖存于 `session` 表并通过 `session.permissions` 事件持久化，`location-lifecycle.ts` 在会话移动/删除时通过 `InteractionSettlement` 结算待处理请求。差异：opencode 的 “always” 是项目级持久规则，会话覆盖也持久化；Moros TS 的 `AllowSession` 是单会话内存集合，重启即失效且不删除项目规则；本阶段保持 Moros 契约，不引入 SQLite/磁盘写入，避免把“本会话放行”误扩大为跨会话持久授权。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只在 `SessionService` 增加一个同步标准库互斥保护的 `HashMap<String, Arc<StdMutex<HashSet<String>>>>` 表、一个公开方法 `approved_scopes_for`、一个私有 `forget_approved_scopes`，并在 4 条成功删除路径 + `dispose` 各加一次清理；不引入异步锁、后台任务、TTL、持久化或新依赖。
+2. **是否有更好的实现方案？** 可选方案包括 `DashMap`/`RwLock`、把集合塞进 `LeaseState`、或改为持久化。表操作只在管线创建/删除/关闭时发生，`std::sync::Mutex` + `lock_unpoisoned` 单次短临界区最简单且与现有代码风格一致；放租约状态里会让临时租约释放、心跳失败或 `dispose` 释放租约时误影响审批缓存，且 TS 明确放行集合独立于租约、同会话跨管线共享，故独立表更合理；持久化会改变 TS 的“本会话放行”安全边界并引入磁盘/迁移问题，不做。清理采用“移除表项”而非清空集合内容，对齐 TS `Map.delete`，避免影响仍持有旧 `Arc` 的调用方；`dispose` 清空整表是独立生命周期收紧（无有效流程会在 disposed 后运行管线）。
+3. **能否用最小代码实现？** 可以。`approved_scopes_for` 一次加锁 `entry(...).or_insert_with(|| Arc::new(StdMutex::new(HashSet::new())))` 后克隆 `Arc` 返回；`forget_approved_scopes` 一次 `remove`；`dispose` 末尾一次 `clear`；删除路径的清理放在 `self.sessions.delete(session_id).await?` 成功之后，失败自然提前返回不清理。不需要 `Result`、不需要错误映射、不复制集合条目。
+4. **性能是否最好？** 是。放行集合本身仍由管线按 `Arc<Mutex<HashSet>>` 直接读写，热路径不经过全局表；只有开始新管线/删除会话/关闭服务时访问一次表，`HashMap` O(1)，临界区内无 await、无磁盘 IO、无扫描；`Arc` 共享零拷贝；删除与 `dispose` 移除表项后当外部句柄释放即可回收集合内存，长期运行不会因删除会话积累空表项。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 主流中带会话级放行的实现（Grok `end_session`、Codex 会话对象持有 `tool_approvals`、ZCode 每会话实例）都满足“仅内存、按会话隔离、会话结束/服务关闭即消失”；DeepSeek 无此缓存、pi 交扩展、opencode 走项目级持久规则。Moros TS 的集合语义本身合理，但清理只覆盖删除/空清理，`dispose` 遗漏清表；Rust 对齐删除与空清理清理，并在 `dispose` 收尾清空全表，且不持久化、不跨会话共享，与主流会话生命周期一致。
+6. **功能设计是否合理？** 合理。把表放在 `SessionService`（会话生命周期所有者）而不是 pipeline，因为同一会话多次运行/多条管线必须共享放行；`approved_scopes_for(&self, session_id)` 懒创建、无需先持租约（与 TS `#approvedScopesFor` 一致），返回与 `PipelineOptions.session_approved` 完全相同的 `Arc<Mutex<HashSet<String>>>` 类型，后续接线零转换；清理只在确认删除成功之后执行，失败保留用户已授予的会话放行；归档/改名/恢复不清理，符合“归档可恢复、改名不改变会话权限”；`dispose` 清空全表，避免已关闭服务长期持有放行记录。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - `SessionService` 增加字段 `approved_scopes: StdMutex<HashMap<String, Arc<StdMutex<HashSet<String>>>>>`（`StdMutex`/`HashMap`/`HashSet`/`Arc` 均已导入），`with_options` 初始化为 `StdMutex::new(HashMap::new())`。
+  - 新增公开方法 `pub fn approved_scopes_for(&self, session_id: &str) -> Arc<StdMutex<HashSet<String>>>`：加锁后 `entry(session_id.to_owned()).or_insert_with(|| Arc::new(StdMutex::new(HashSet::new())))` 并返回 `Arc::clone`；同会话重复调用返回同一 `Arc`。
+  - 新增私有方法 `fn forget_approved_scopes(&self, session_id: &str)`：加锁 `remove(session_id)`。
+  - `delete_archived_session`：在 `self.sessions.delete(&session_id).await?` 之后调用 `self.forget_approved_scopes(&session_id)`。
+  - `delete_managed_session`：在 `self.sessions.delete(session_id).await?` 之后调用 `self.forget_approved_scopes(session_id)`（覆盖 `delete_session` 与 `delete_sessions`）。
+  - `discard_empty_session`：在 `self.sessions.delete(session_id).await?` 成功之后、返回 `Ok(true)` 之前调用 `forget_approved_scopes`；返回 `false` 的活动会话分支不清理。
+  - `dispose`：在释放全部租约之后清空 `approved_scopes` 表（`lock_unpoisoned(&self.approved_scopes).clear()`）。
+  - 模块文档补充 `approvedScopesFor` / 会话级放行作用域表与清理说明。
+- `core/tests/session_service.rs`（新增 4 个集成测试；测试文件顶部补充 `HashSet` 与 `Weak` 导入，并加 `seed_approved_scopes` 辅助）：
+  - `approved_scopes_for_shares_one_lazy_set_per_session`：同 ID 返回同一 `Arc`（`Arc::ptr_eq`），初始为空；不同 ID 不共享；通过一个句柄插入后另一句柄可见，另一会话仍为空。
+  - `delete_session_and_batch_delete_forget_approved_scopes`：`delete_session` 后旧表项被移除（弱引用失效）、再次 `approved_scopes_for` 得到新的空集合；`delete_sessions` 批量删除中成功的会话清理表项，不存在的失败 ID 保留其已存在的集合且不阻断后续成功项。
+  - `archive_delete_and_empty_discard_forget_scopes_only_when_removed`：归档会话的放行集合在 `archive_session` 后保留，`delete_archived_session` 后移除；未归档会话调用 `delete_archived_session` 返回 `SessionNotArchived` 且保留集合；无活动空会话 `discard_empty_session` 返回 `true` 后移除；有用户输入活动的会话返回 `false` 且保留集合。
+  - `dispose_clears_approved_scopes_while_held_handles_keep_their_set`：`dispose` 后旧表项从 map 移除（弱引用在丢弃外部句柄后失效），但调用方已持有的旧 `Arc` 仍保留原内容；再次 `approved_scopes_for` 返回新的空集合。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补充实际校验结果与已知边界。
+
+### 校验结果
+
+- `cargo test -p moros-core --test session_service --quiet`：**48 passed / 0 failed**（既有 44 + 新增 4）。
+- `cargo fmt --all -- --check`：通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过（exit 0，测试辅助返回值用 `SharedApprovedScopes` / `WeakApprovedScopes` 类型别名消除 `type_complexity` 告警）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1173 passed / 0 failed / 92 组**（阶段 105 基线 1169 + 新增 4；一次通过）。
+- 行数：`core/src/services/session.rs` 1313 行、`core/tests/session_service.rs` 2928 行、`docs/rust-refactor-log.md` 7541 行。
+
+### 已知边界
+
+- `#backgroundTasks.forgetSession` / `#subagentTasks.forgetSession` 未包含（两个任务管理器尚未迁移）；子代理/审查临时会话 finally 中直接 `sessions.delete` 后的 `sessionApprovedScopes.delete` 待对应运行流程迁移时接入。直接调用 `SessionManager::delete` 会绕过本服务的放行表清理。
+- 管线尚未由 `SessionService` 组合构造：本阶段只提供与 `PipelineOptions.session_approved` 类型一致的共享集合；后续运行循环/管线接线时必须传入 `Some(self.approved_scopes_for(session_id))`，否则同会话跨管线共享放行的契约不会生效。
+- `approved_scopes_for` 不校验会话存在、不要求持有租约、不检查 `disposed`（对齐 TS `#approvedScopesFor` 的懒创建语义），因此可为任意 ID 建立表项；`dispose` 仅首次执行时清表，disposed 后再次调用 `approved_scopes_for` 仍会创建新的空表项，重复 `dispose` 因幂等早退不会再次清表；正常流程不应在 disposed 后构造管线。
+- 删除/归档删除/空会话清理失败时保留放行表项（与 TS 在成功路径内 `delete` 一致）；`delete_sessions` 失败项若提前调用过 `approved_scopes_for` 也会保留表项。无 TTL 或定时回收，依赖会话删除/空会话清理/`dispose` 释放表项。
+- 放行集合仅保存在本 `SessionService` 实例内存中，不落盘、不写入事件流、不跨服务实例或多窗口共享、进程重启即失效；归档/改名/恢复保留集合，不实现 opencode 式项目级持久 saved 规则或磁盘权限覆盖。
+
+## 2026-12-21 · 第一百零七条：`services/session` Core 接入后台/子代理任务管理器（`hasRunning` / `forgetSession` / `dispose`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `#withSessionManagement` 中后台/子代理任务检查（`backgroundTasks.hasRunning(sessionId) || subagentTasks.hasRunning(sessionId)` 抛出 `"Session has running background tasks"`）、`deleteSession` / `deleteSessions` / `deleteArchivedSession` / `discardEmptySession` 成功后的 `backgroundTasks.forgetSession` / `subagentTasks.forgetSession`、`dispose` 中的 `backgroundTasks.dispose()` / `subagentTasks.dispose()`。
+- 将两个已迁移的 Rust 任务管理器以可选 `Arc` 注入 `SessionServiceOptions`（缺省 `None`，不改变现有构造与测试）：
+  - `background_tasks: Option<Arc<BackgroundTaskManager>>`
+  - `subagent_tasks: Option<Arc<SubagentTaskManager>>`
+- 管理写操作（改名、归档/取消归档、恢复、归档删除、删除、批量删除、空会话清理，均走 `with_session_management` / `with_session_management_by_id`）在租约内、刷新快照前检查两个管理器的 `has_running(session_id)`；任一有未结算运行任务即返回新增错误变体 `SessionServiceError::SessionHasRunningTasks`（Display `"Session has running background tasks"`，`source` 为 `None`）。
+- 删除成功清理：`delete_session`、`delete_sessions` 单项成功、`delete_archived_session`、`discard_empty_session` 返回 `true` 时，在 `SessionManager::delete` 成功之后、放行作用域清理之后调用两个管理器的 `forget_session(session_id)`（只删除已结算任务记录，保留运行中任务）；删除失败或空会话有活动保留任务记录；`fork_session`/`rename` 失败等不触发。
+- 有界关闭：`dispose` 在标记 `disposed` 后、等待 `leaseUses` 归零前依次 `await` 两个任务管理器的 `dispose()`（终止/取消运行中任务并清空记录），随后沿用既有租约句柄刷盘/关闭/释放与放行表清空流程。
+- 不在本阶段：`#sessionRuns` / `#sessionManagementActive` / `#assertSessionIdle` 内存互斥状态机（运行循环/手动压缩/审批方法尚未迁移，等 `withSessionRun` 一起做）、`AgentLoop` / `#sessionLoops` 中止、memoryTasks 等待、MCP/LSP 关闭、子代理/审查临时会话 finally 中的额外 `forgetSession`（对应运行流程尚未迁移）、任务管理器内部实现不改动。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-workspace/src/session/mod.rs:162` 注释说明 `terminal_backend` 是会话生命周期的后台任务注册表与持久 shell，其子进程只会因 `kill_task`、`shutdown_terminal_backend`（`drop_session`/evict）或进程退出而终止；`crates/codegen/xai-grok-shell/src/session/acp_session_tests/cancel_running_task_tests.rs:898` 验证硬关闭（`kill_background_tasks = true`）中止运行回合并排空队列；`xai-grok-shell/src/session/acp_session_impl/cancel.rs` 也按父会话取消。对齐点：后台任务归属会话生命周期，会话关闭/驱逐时必须终止而非遗留；Moros TS 选择管理写操作遇运行中任务拒绝、`dispose` 统一关闭，Rust 对齐 TS 并由管理器执行进程树终止。差异：Grok 有持久 terminal backend 与 kill_task 工具、evict/drop 同步关闭路径；本阶段只接线已有 Rust 任务管理器。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts:2032` 注释明确从启动运行起会话即视为 busy；`agent-session-runtime.ts:456` 的 `dispose()` 先 `await this.session.abort()` 再发出 `session_shutdown` / `session.dispose()`；`tools/bash.ts:158-179` 通过 AbortSignal 触发 `killProcessTree(child.pid)`，CHANGELOG 也记录 shutdown 会终止已跟踪的 detached bash 子进程。对齐点：会话生命周期与后台工作绑定，关闭时中止并等待清理；差异：pi 没有独立的后台/子代理任务管理器与 `forgetSession`，busy 由 agent 运行状态表示，清理归结为 abort/杀进程树；Moros TS 有显式任务管理器，保留显式 `has_running` 拒绝与 `forget_session` 契约，不合并到运行状态。
+- **Codex**：`codex-rs/core/src/thread_manager.rs::remove_thread` 只从注册表移除运行时；`shutdown_all_threads_bounded(timeout)` 并发对每个线程 `timeout(thread.shutdown_and_wait())` 并报告 `Complete` / `SubmitFailed` / `TimedOut`，成功移除、未完成保留；`codex_thread.rs:1226` 暴露 `list_background_terminals`，app-server 提供 `thread/backgroundTerminals/list|clean|terminate`，测试在 `shutdown_and_wait()` 后 `remove_thread`。对齐点：会话/线程拥有后台 terminal 与子代理线程，销毁前先关闭/终止；差异：Codex 倾向于关闭线程后再移除（且有超时报告），不阻止重命名/删除；Moros TS 在管理写操作时遇运行中任务直接拒绝，避免误杀用户还在运行的工作，Rust 对齐 TS；`dispose` 关闭任务管理器方向与 Codex shutdown 一致，但延续无超时边界。
+- **Claude Code**：无本地开源源码；官方公开文档描述后台 Bash（`run_in_background`）与后台子代理属于当前会话任务，可在会话内查看/停止，但没有公开核心 API 说明“管理写操作忙检查”或 `forgetSession` 生命周期钩子。对齐点：不绕过现有任务管理器直接操作进程/磁盘，保留 Moros TS 的显式任务管理器契约；差异：Claude Code 的会话/进程生命周期由 CLI 宿主管理，本阶段不新增持久任务表或额外设置。
+- **DeepSeek Harness**：`packages/subagent/subagent/src/manager.ts::drain()` 置 `draining`、中止所有待物化任务并 `disposeRoots([...resident.values()])`，`agent/disposed` 触发 `close` / `finishDisposal`，`drainDescendants(parents)` 对选中子代理树 `controller.abort` + `disposeRoots`；`packages/shell/tool-bash/src/background.ts::processJob` 把后台进程注册为通用 job，`cancel` 中止 AbortController 并 `process.kill()`，`done` 等待进程结算。对齐点：后台任务按会话/父子树归属，关闭时取消并等待结算，已结算记录可清掉；差异：DeepSeek 有通用 Job 注册表、持久子代理目录与投影，Rust 现有任务管理器更轻量（内存记录 + 进程/取消令牌），本阶段只做生命周期接线，不扩展为持久 Job 系统。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/agent-runtime.ts:451-473 retire()` 先 `beginShutdown()`，等待 memory extraction 后循环 `while (residencyBlockingWork.size > 0 || hasRunningBackgroundTasks())` 订阅 workChanged 通知等待所有后台 Bash/Agent/Workflow 任务归零，再 `releaseRuntimeResources()`；`hasRunningBackgroundTasks` 注释明确统计后台 Bash/Agent/Workflow running；`runtime-task/registry.ts::hasRunningBackgroundRuntimeTask` 是权威判定。对齐点：后台/子代理运行状态是会话驻留与释放的硬门槛，不能在运行中直接删除/释放；Moros 管理写操作拒绝与 ZCode 的“运行中不得释放”一致，删除后的 `forget_session` 等价于清理已结算任务记录；差异：ZCode 的 retire 等待后台任务自然结束，Moros TS `dispose` 用管理器主动停止，保留 TS 语义。
+- **opencode**：`packages/core/src/session/stop-tree.ts::stopTree` 先取消会话待处理 inbox、`jobs.cancelSession(sessionID, { quiet: true })`、`sessions.interrupt(sessionID)` 并等待会话停止，再递归对子会话执行 `stopTree`；`session/store.ts::abandonSubtrees` 对已死会话清理仍 running 的 Job 行；`session/background.ts` 统一投影后台任务。对齐点：会话树与后台任务/子会话绑定，关闭/移除时清理任务与子会话并等待；差异：opencode 在 stop/remove 时主动取消任务，Moros TS 是管理写操作遇运行中任务拒绝、删除只清理已结算记录、`dispose` 才主动关闭，Rust 按 Moros TS 契约实现。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只在 `SessionServiceOptions` / `SessionService` 增加两个可选 `Arc` 字段、一个错误变体、两个小辅助方法（`ensure_no_running_tasks`、`forget_session_tasks`）和 4 处调用点（管理闭包内检查、3 个删除成功路径清理、`dispose` 关闭）；不改任务管理器内部代码，不新增锁、任务或持久化。
+2. **是否有更好的实现方案？** 考虑过让 `SessionService` 自己创建默认管理器，但 `SubagentTaskManager` 必须注入异步 `run` 回调（由未来 Core 宿主提供），且工具装配也要共享同一实例，因此由 `SessionServiceOptions` 注入 `Arc` 最合理；考虑过抽 trait 做任务状态接口，但两个具体类型已稳定、测试与宿主只需共享 `Arc`，引 trait 只会增加样板；考虑过删除时直接停止任务，但会改变 TS “运行中拒绝管理操作、避免误杀用户任务”的安全语义，不做；考虑过在 `SessionService` 另存任务表，会与真实管理器状态双写不一致，直接读管理器既有 `has_running` / `forget_session` 是唯一事实源。
+3. **能否用最小代码实现？** 可以。检查辅助用 `iter().any(has_running)` 两行；清理辅助两次可选调用；`dispose` 两次可选 `await`；错误 Display 直接匹配 TS 文案；`with_options` 在把 options 移交给 `LeaseCoordinator::new` 前克隆两个 `Arc`。缺省 `None` 时所有检查直接跳过，现有服务行为完全不变。
+4. **性能是否最好？** 是。仅管理写操作（改名/归档/恢复/删除/空清理）在租约闭包内多做两次 optional 判断，命中管理器时读其内部锁并遍历小型任务列表（有活动上限且已结算任务会裁剪），无磁盘 IO、无异步等待；读事件、分页、租约获取、流式订阅等热路径完全不受影响；`forget_session` 只在删除成功时 O(n) retain 小列表；`dispose` 复用管理器既有批量终止/等待逻辑，不重复遍历多次。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 六家均把后台命令/子代理任务绑定到会话或线程生命周期：Grok 设会话级 terminal backend 并在 drop/evict 终止子进程；pi 会话 busy 且 dispose 中止并杀 bash 进程树；Codex 线程 shutdown 后移除并清理后台 terminal；DeepSeek drain/disposeRoots 取消并等待子代理树/job；ZCode retire 等待 `hasRunningBackgroundTasks()` 归零；opencode stopTree 取消 jobs 并递归停止子会话。Moros TS 的“运行中拒绝管理写操作 + 删除成功清理已结算记录 + dispose 关闭任务管理器”是合理且更保守的实现；Rust 完整对齐 TS 并落在真实已迁移管理器上。差异在关闭是否有超时/是否等待自然结束，属于既有 `dispose` 无超时边界与后续可选改进，不改变本阶段一致性。
+6. **功能设计是否合理？** 合理。任务管理器属于会话资源生命周期，接线放在 `SessionService` 这一会话访问/租约/管理串行所有者最自然；检查放在 `with_session_management_locked` 的 `with_session_lease` 闭包内、刷新前，保证长期租约和临时租约路径都被覆盖且不会在检查通过后因刷新产生竞态（管理器状态同步变更、无 await 间隙）；清理严格放在 `SessionManager::delete` 成功之后，删除失败不丢任务记录也不影响已授予放行；`dispose` 先拒绝新工作再关闭任务管理器，随后等活跃租约使用归零并刷盘关闭会话句柄，不会在事件流关闭后仍有管理任务启动；`None` 注入保持无任务管理器的纯会话服务可独立使用和测试。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `crate::tools::builtins::{BackgroundTaskManager, SubagentTaskManager}`。
+  - `SessionServiceError` 新增 `SessionHasRunningTasks`，Display 为 `"Session has running background tasks"`，`source` 返回 `None`。
+  - `SessionServiceOptions` 新增 `pub background_tasks: Option<Arc<BackgroundTaskManager>>` 与 `pub subagent_tasks: Option<Arc<SubagentTaskManager>>`（默认 `None`，文档说明可选注入与共享）。
+  - `SessionService` 新增同名字段，`with_options` 在移交 options 给 `LeaseCoordinator` 前克隆两个 `Arc` 保存。
+  - 新增私有 `ensure_no_running_tasks(&self, session_id: &str) -> Result<(), SessionServiceError>`：任一管理器存在且 `has_running(session_id)` 为真返回 `Err(SessionHasRunningTasks)`。
+  - 新增私有 `forget_session_tasks(&self, session_id: &str)`：对两个管理器分别 `forget_session`。
+  - `with_session_management_locked`：提取 `session_id = session.meta().id.clone()`，在 `with_session_lease` 闭包内 `self.ensure_no_running_tasks(&session_id)?` 之后再 `sessions.refresh` / `operation`。
+  - `delete_archived_session`、`delete_managed_session`（覆盖 `delete_session`、`delete_sessions`）、`discard_empty_session` 的 `sessions.delete` 成功之后，在 `forget_approved_scopes` 之后调用 `forget_session_tasks`。
+  - `dispose`：在 `mark_disposed` 之后、`wait_uses_idle` 之前依次 `if let Some(...) { manager.dispose().await; }`。
+  - 模块文档补充任务管理器接线说明。
+- `core/tests/session_service.rs`：
+  - 新增测试辅助：`background_shell_options()`、`long_background_command()`、`hanging_subagent_manager()`（run 回调等待 `input.signal.cancelled()` 返回失败结果，便于无进程子代理测试）、`start_settled_subagent` / `start_settled_background`（启动后 stop 使其进入已结算但保留记录状态）。
+  - `management_operations_reject_session_with_running_tasks`：同时注入真实 `BackgroundTaskManager` 与 hanging `SubagentTaskManager`；后台任务运行期间校验 `rename_session`、`archive_session`、`delete_session`、`discard_empty_session`、`delete_sessions` 均返回 `SessionHasRunningTasks` 且文案/source 正确、目录与标题未被改动、批量删除失败项包含该错误；停止后台任务后启动运行中的子代理任务，再次校验改名/删除被拒绝；停止子代理后可正常改名。
+  - `delete_discard_paths_forget_tasks_and_dispose_closes_managers`：对 `delete_session`、`delete_archived_session`、`delete_sessions`、`discard_empty_session(true)` 分别预置已结算任务记录，断言成功后两个管理器中该会话记录被清空；对 `discard_empty_session` 返回 `false` 的活动会话断言已结算记录保留；启动运行中的后台任务与 hanging 子代理任务后调用 `service.dispose().await`，断言两个管理器所有记录清空且之后 `start` 返回 disposed 错误。
+- 文档：进度表与本节由“进行中”更新为“已完成”，补充校验结果与已知边界。
+
+### 校验结果
+
+- `cargo test -p moros-core --test session_service --quiet`：**50 passed / 0 failed**（既有 48 + 新增 2）。
+- `cargo fmt --all -- --check`：通过（首轮测试代码有换行差异，已 `cargo fmt --all` 后复检通过）；`cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过（exit 0）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1175 passed / 0 failed / 92 组**（阶段 106 基线 1173 + 新增 2；一次通过）。
+- 行数：`core/src/services/session.rs` 1370 行、`core/tests/session_service.rs` 3212 行、`docs/rust-refactor-log.md` 7608 行。
+
+### 已知边界
+
+- 运行中任务检查仅覆盖经 `with_session_management` / `with_session_management_by_id` 的管理写操作（改名、归档/取消归档、恢复、归档删除、删除、批量删除、空会话清理）；不阻止 `fork_session`、`refresh_session_under_lease`、直接 `with_session_lease` 写入、读取/列表/订阅等，与 TS `#withSessionManagement` 一致。`create_session` 也未被运行任务检查覆盖（新建会话不存在运行任务）。
+- 两个任务管理器为可选注入（默认 `None`）；未注入时所有检查跳过、清理与 `dispose` 为空操作，保持旧行为。未来 Core 门面必须把**同一对 `Arc`** 同时注入 `SessionServiceOptions` 与后台/子代理工具装配，否则 `has_running` / `forget_session` / `dispose` 观察不到工具侧启动的任务。
+- `dispose` 调用两个管理器的 `dispose().await` 无超时：后台管理器等待子进程关闭、子代理管理器等待 `run` 回调返回并结算；若自定义子代理 `run` 回调忽略取消令牌永不返回，`dispose` 会一直等待（延续阶段 105 无超时边界，未引入 Codex/Grok 式 grace 或结果报告）。
+- 任务管理器本身不检查租约或服务 `disposed`（只有管理器自身的 `disposed` 标志）；在运行循环/租约联动接入前，绕过管理队列直接调用管理器仍可能并发启动任务，与当前未迁移运行循环的边界一致。管理检查在 `with_session_lease` 闭包内、刷新前执行，临时租约路径先获取租约再检查，若租约获取失败或服务已 disposed 会先返回 `LeaseHeartbeatFailed` / `LeaseRequired` / `Disposed`。
+- 删除成功清理只移除已结算任务记录（`forget_session` 保留运行中任务，虽然检查已保证执行清理时无运行中任务）；删除失败、归档删除失败、空会话有活动均保留任务记录与放行作用域；`delete_sessions` 失败项错误文案为 `"Session has running background tasks"`。归档/取消归档/改名不清理任何任务记录。
+
+## 2026-12-21 · 第一百零八条：`services/session` Core 会话运行/管理互斥状态机（`sessionRuns` / `sessionManagementActive` / `assertSessionIdle` / `withSessionRun`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的：
+  - `#sessionRuns = new Set<string>()`、`#sessionManagementActive = new Set<string>()`；
+  - `#assertSessionIdle(sessionId)`（`#sessionRuns.has(id) || #sessionLoops.has(id)` 抛 `"Session is busy"`）；
+  - `#withSessionManagement` 外层排队后 `#assertSessionIdle`、进入 `#sessionManagementActive`、租约闭包内再次 `#assertSessionIdle` 后再检查后台/子代理任务；
+  - `#withSessionRun(session, operation)`（管理进行中或会话已有运行则 `"Session is busy"`，登记运行、走 `#withSessionLease`、finally 清理）。
+- 在 Rust `SessionService` 中新增单个 `SessionActivity` 内存协调器：一个 `StdMutex<ActivityState>` 保护 `session_runs` 与 `management_active` 两个 `HashSet<String>`，返回 RAII 守卫（`SessionRunGuard` / `ManagementActiveGuard`），在正常返回、错误、取消（Future drop）时都自动移除登记。
+- 新增错误变体 `SessionServiceError::SessionBusy`（Display `"Session is busy"`，`source` 为 `None`）。
+- 公开新 API `SessionService::with_session_run(&self, session: &mut Session, operation)`：开启一次会话运行（后续 `runSession` / `compactSession` 等运行入口复用），同一会话同时只允许一个运行，且与任何管理写操作互斥；运行期间仍走既有租约/临时租约/刷新逻辑，不新增排队或取消能力。
+- 管理操作接入：
+  - `with_session_management`：取得同会话 FIFO 管理锁后原子检查运行状态并登记 `management_active`，再进入既有“租约 + 任务检查 + 刷新 + 操作”流程；守卫在函数返回/错误/取消时自动清除。
+  - `with_session_management_by_id`：取得管理锁后先早检查（忙时不做磁盘打开），复用或轻量打开会话，再原子检查并登记 `management_active`，之后进入既有流程；`with_session_management_locked` 在租约闭包内、检查后台/子代理任务前再次 `assert_session_idle`（对齐 TS 注释“取租约期间别的入口可能启动了回合，落盘前再确认一次”的顺序）。
+- 不在本阶段：`AgentLoop` / `#sessionLoops`（运行循环尚未迁移，暂无真实循环映射可查；当前由 `session_runs` 承担运行占用事实，未来循环落地时与 `with_session_run` 统一登记）、`runSession` / `compactSession` / `approvePlan` / `approveSpecStage` 等具体调用方、运行中的消息排队/steer/interrupt、`#sessionPipelines` / `#titleTasks` / memoryTasks / MCP 关闭等。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/acp_session.rs:427-467` 状态里有 `running_task: Option<RunningTask>` 与 `pending_inputs: VecDeque`；`running_prompt_id` 暴露唯一 in-flight turn；`state_is_busy` 在 `running_task.is_some()`、`finalization_gate.is_active()` 或 `pending_inputs` 非空时为真；`is_session_idle_for_injection` 还要求无 stop/hook hold；`sweep_pending_inputs` 明确保护运行中 turn 的槽位。对齐点：单会话单活跃 turn，busy 是显式运行态事实，运行中不并发启动第二个 turn（额外输入排队）；差异：Grok 用完整 turn 状态机 + 队列，Rust 当前只迁到服务层互斥集合，排队由后续运行循环处理；不抄 turn 状态机。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts:1598-1606` `isStreaming` 直接返回 `_isAgentRunActive`，`isIdle = !_isAgentRunActive && !isCompacting`；`_startRun` L2032-2074 在进入任何 `await` 前先置 `_isAgentRunActive = true`（启动瞬间即 busy），准备失败/结束时清理；`_queuePrompt` L2366-2375 在运行中未指定 `streamingBehavior` 时直接抛 `"Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message."`。对齐点：运行从启动前即占用会话，重叠启动 fail-fast 拒绝，steer/followUp 是显式排队语义而非隐式并发；差异：pi 没有独立管理操作集合，compact 仅并入 `isIdle`；Moros TS 额外用 `sessionManagementActive` 防管理进行时启动运行，Rust 对齐 TS。
+- **Codex**：`codex-rs/core/src/codex_thread.rs:739-765` `start_turn_if_idle` 用 `TurnInputMode::StartIfIdle`，非 idle 时返回 `NotSubmitted` 不记录/不入队；L1273-1274 `review_recorded_call` 在 `session.active_turn` 锁非空时返回 `"thread has an active turn"`；`codex-rs/core/src/agent/host/spawn.rs:125-135` 同 thread id 已在运行时返回 `"thread {} is already running"`。对齐点：线程/会话有显式 active turn，需要空闲的入口在活跃 turn 时直接拒绝；差异：Codex 的正常输入可 `StartOrSteer` 注入/引导活跃 turn，且用 `active_turn` 锁表达；Moros 当前 `with_session_run` 是独占运行守卫，不迁 steer 输入通道（后续运行循环再评估）。
+- **Claude Code**：无本地开源源码；官方公开文档只描述运行中消息可排队/`Esc` 中断、交互界面按当前 turn 展示输出，未公开 Core 层 `sessionRuns`/`sessionManagementActive` 式状态机或 `"Session is busy"` API 契约。对齐点：产品层单会话同一时刻只有一个活跃回复 turn、管理类操作在 UI 受流式状态约束；差异：无法逐行对齐源码，保留 Moros TS 的显式 fail-fast `"Session is busy"` 契约，避免管理写操作与活跃运行交错落盘。
+- **DeepSeek Harness**：`packages/core/agent-loop/src/agent.ts:150-156` `status` 仅 `idle`/`maintenance` 返回 idle，其余 running；L201-203 `runMaintenance` 在 `phase.kind !== 'idle'` 时抛 ``agent "${id}" already has active work``；L204-220 进入 maintenance phase 并在 finally 回 idle、唤醒 pending inbox。`packages/core/agent/src/archive-admission.ts:26-37` 在 Agent `status === 'running'`（含等待审批/回答的 turn）时上报 `workspace/session-activity { kind: 'turn' }`，archive 的 stop 通过 `agent.cancel({ kind: 'user' })` 取消运行。对齐点：运行与维护/管理天然互斥（同一 phase 状态），活跃工作用显式状态判定；差异：DeepSeek 归档侧可主动取消活跃 turn 而不是拒绝归档；Moros TS 选择拒绝管理写操作以免误杀用户运行，Rust 保持 TS 的非破坏性语义，不改成自动 cancel；也不引入其持久 inbox 队列。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/agent-runtime.ts:682-683` `hasActiveOrQueuedTurnWork()` 是会话常驻池 busy 权威事实（含 queue/drain/reservation）；`runtime/methods/runtime-command-queue.ts:132-140` 在 `foregroundPromotionLease`、`activeForegroundExecution`、`runtimeCommandDrainActive`、队列有 pending、`activeTurn` 或 `activeTurnStartReservation` 任一存在时为 true；`runtime/methods/steering.ts:379-382` 已有 `activeTurnStartReservation` 时抛 turn-in-progress 错误；`runtime/methods/residency.ts:25-33` 驻留阻塞同时统计 turn work、后台任务、detached work。对齐点：活跃 turn、启动预约、后台工作共同构成“不可安全释放/不可并发启动”的 busy 事实，启动前先占坑（reservation）再执行；Rust 的 `SessionRunGuard` / `ManagementActiveGuard` 即最小预约占用，RAII 保证所有退出路径释放；差异：ZCode 将排队 turn 也计入 busy 并允许 steering 注入，本阶段仅迁独占运行与管理互斥，不带走队列/驻留池逻辑。
+- **opencode**：`packages/core/src/session/execution.ts:24-36` 进程内维护 active execution 集合，`isActive` 覆盖执行、interruption cleanup 与 terminal settlement，`resume` 只在 idle 启动或加入同一活跃执行；`session/session.ts:323-329` `SessionRevert.stage` 先 `execution.isActive(sessionID)`，活跃时返回 `BusyError`；`session/session.ts:307-310` `Session.wait` 用 `awaitIdle` 等待。对齐点：活跃运行是显式进程内状态，违反互斥的修改入口直接 Busy 拒绝；差异：opencode 正常 prompt 走 inbox 队列并在活跃时“加入执行”，Moros 当前 `with_session_run` 拒绝重叠启动，排队属于后续运行循环输入层；opencode 额外暴露 `awaitIdle`，本服务已有 `dispose` 等租约 uses 归零，不新增公开等待方法。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只增加一个错误变体、一个包含两个 `HashSet<String>` 的 `StdMutex` 状态结构、两个小 RAII 守卫、一个私有 `assert_idle` 和一个公开 `with_session_run` 包装；没有异步锁、没有后台清理任务、没有新依赖、没有持久化、没有 `AgentLoop` 占位 map。运行与管理互斥本来就是内存中的“是否占用”事实，集合语义最小。
+2. **是否有更好的实现方案？** 考虑过 `tokio::sync::RwLock`/`Semaphore` 每会话排队：但 TS 语义是 fail-fast `"Session is busy"` 而非等待，信号量需要等待/超时逻辑，反而更重；考虑过复用 `ManagementCoordinator` 管理锁来串行运行：但运行不应排在管理队列后等待，且运行期间管理要立即失败而不是排队一个可能写盘的闭包；考虑过用 `DashMap`/`parking_lot`：单个 `StdMutex` 锁区仅做两次哈希查找/插入/删除、无 await，无竞争热点，新增依赖不划算；考虑过把 `assert_session_idle` 公开：当前仅服务内管理与未来运行入口使用，`approvePlan` 等尚未迁移，先保持私有，后续方法在同 `impl` 内可直接调用；考虑过提前加空的 `session_loops` 集合：没有真实循环可登记，只会增加死代码，等 `AgentLoop` 迁移时再并入同一 busy 判定（`session_runs` 已覆盖 `with_session_run` 入口）。
+3. **能否用最小代码实现？** 可以。状态协调器约 70 行（含中文注释与守卫 Drop）；错误变体/Display/source 各 1 行；`SessionService` 字段与初始化 2 行；`with_session_run` 约 15 行；管理路径仅 4 处插入（`with_session_management` 1 行登记、`with_session_management_by_id` 早检查 1 行 + 登记 1 行、`with_session_management_locked` 1 行复查）。检查路径只借用 `&str` 查 `HashSet`，无额外字符串分配；仅在真正进入运行/管理时 `to_owned` 一次。
+4. **性能是否最好？** 是。锁只保护两个集合的短暂操作，绝不跨 `await` 持有；`assert_idle`/`begin_run` 均为 O(1) 平均哈希查找；RAII Drop 直接移除，不 spawn 异步释放任务；活跃集合大小只与同时活跃的不同会话数相关，运行/管理结束后条目删除（空 `HashSet` 保留少量容量，可忽略）。跨会话不共享竞争路径之外的任何等待：不同会话的 `begin_run` 仅争用极短 mutex，可并行运行；事件读写、租约心跳、磁盘 IO 热路径不受影响。`with_session_management_by_id` 为对齐 TS 的“忙时不做磁盘打开”保留一次早检查，忙时直接返回，非忙时多一次 O(1) 查找，成本可忽略。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 六家都把“单会话同一时刻只有一个活跃 turn/运行”作为核心不变量：Grok 用 `running_task`+`state_is_busy`（新输入排队）；pi 用 `_isAgentRunActive` 在启动前即置 busy、重叠 prompt 抛错；Codex 用 `active_turn` + `start_turn_if_idle` 拒绝非空闲启动；DeepSeek 用 phase（running 与 maintenance 互斥，非 idle 的 maintenance 直接抛 `already has active work`）；ZCode 用 `activeTurn`/`activeTurnStartReservation` 与 busy 聚合；opencode 用进程内 active execution + `BusyError` 拒绝活跃期修改。Rust 的 `session_runs` ↔ `management_active` 互斥、启动前原子占坑、RAII 释放与这些主流逻辑一致；差异在“活跃期间新输入如何处理”（Grok/DeepSeek/opencode 队列或 join，Codex/pi 可 steer/拒绝，Moros 当前运行入口独占拒绝）以及“归档时拒绝还是取消”（DeepSeek 自动 cancel，Moros TS 拒绝）：前者属于尚未迁移的运行循环/输入队列层，本阶段不越界实现；后者保留 Moros TS 的非破坏性拒绝，判断合理，不迁就 DeepSeek。Claude Code 无源码，按公开产品行为保持同一单活跃 turn 不变量与本地显式契约。
+6. **功能设计是否合理？** 合理。运行占用与同会话管理串行是两件事：管理队列继续负责同会话管理写操作 FIFO 串行，`SessionActivity` 只负责“运行 ↔ 运行 / 运行 ↔ 管理”互斥；`with_session_run` 放在租约包装外层，入口即占坑、租约/刷新/操作全流程受保护，返回/错误/取消/panic 均由 Drop 清理；管理侧在拿到队列锁后先检查/登记再打开会话、拿租约，闭包内再复查，覆盖 TS 的竞态窗口且忙时不做多余磁盘 IO；`SessionBusy` 错误纯逻辑无 source，文案精确对齐 TS `"Session is busy"`；不把 `dispose` 等待或任务管理器状态混入这个状态机，职责清晰，后续 `runSession`/`compactSession` 可直接包在 `with_session_run` 中。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 模块文档补充互斥状态机与 `with_session_run` 说明。
+  - `SessionServiceError` 新增 `SessionBusy`，Display `"Session is busy"`，`source` 返回 `None`。
+  - 新增私有 `ActivityState { session_runs: HashSet<String>, management_active: HashSet<String> }`、`SessionActivity { state: StdMutex<ActivityState> }`、`ManagementActiveGuard`、`SessionRunGuard`：
+    - `assert_idle(session_id)`：仅检查 `session_runs`（对齐 TS `#assertSessionIdle` 不检查 `managementActive`/`sessionLoops` 尚未迁移）。
+    - `enter_management(self: &Arc<Self>, session_id)`：锁内检查 `session_runs` 不空则 `SessionBusy`，否则插入 `management_active` 并返回 `ManagementActiveGuard`。
+    - `begin_run(self: &Arc<Self>, session_id)`：锁内检查 `management_active` 或 `session_runs` 任一包含则 `SessionBusy`，否则插入 `session_runs` 并返回 `SessionRunGuard`。
+    - 两个守卫 `Drop` 分别调用 `finish_management` / `finish_run` 从对应集合移除。
+  - `SessionService` 新增 `activity: Arc<SessionActivity>`，`with_options` 初始化。
+  - `with_session_management`：取 `gate.lock().await` 后 `let _active = self.activity.enter_management(&session_id)?;` 再调用 `with_session_management_locked`。
+  - `with_session_management_by_id`：取锁后先 `self.activity.assert_idle(session_id)?;`（忙时不做磁盘打开），复用/打开会话并校验完整 ID 后 `let _active = self.activity.enter_management(session_id)?;` 调用 locked。
+  - `with_session_management_locked`：`with_session_lease` 闭包内顺序改为 `assert_idle(session_id)?` → `ensure_no_running_tasks` → `sessions.refresh` → `operation`。
+  - 新增公开 `with_session_run<T, F>(&self, session: &mut Session, operation: F)`（`F: AsyncFnOnce(&mut Session) -> Result<T, SessionServiceError>`）：`let _run = self.activity.begin_run(&session.meta().id)?;` 后 `self.with_session_lease(session, false, operation).await`，返回/错误/取消自动释放。
+- `core/tests/session_service.rs`：
+  - 新增 `with_session_run_rejects_overlapping_runs_and_management`：spawn 持有 `with_session_run`（写入用户输入并等待放行）；校验同会话第二个 `with_session_run` 返回 `SessionBusy` 且闭包未执行、另一会话运行可并行返回值、改名/归档/删除/批量删除/空会话清理全部 `SessionBusy` 且标题/归档状态/目录未变；放行后运行结果与事件数正确，改名成功，再次运行成功。
+  - 新增 `with_session_run_guard_releases_on_cancellation`：spawn 运行后 abort，校验 JoinError `is_cancelled`、等待租约与锁文件释放后管理改名可用；闭包返回错误也释放占用、随后可再运行。
+  - `error_display_and_source_match_contract` 增加 `SessionBusy` 文案与 `source` 断言。
+- 模块内单元测试（`core/src/services/session.rs` 的 `tests`）：新增 `session_management_active_blocks_run_until_operation_finishes`，通过私有 `with_session_management` 阻塞闭包持有管理进行态，验证 `with_session_run` 返回 `SessionBusy` 且闭包未执行，放行后管理完成、运行恢复可用。
+
+### 校验结果
+
+- `cargo test -p moros-core --test session_service --quiet`：**52 passed / 0 failed**（既有 50 + 新增 2）；初跑 1 处测试断言笔误（改名后再运行后事件数为 `session.created` + `input` + `renamed` + `input` = 4，误写 3），修正断言后通过，非实现缺陷。
+- `cargo test -p moros-core --lib services::session --quiet`：**4 passed / 0 failed**（既有 3 + 新增管理进行态阻塞运行单元测试 1；全库单元测试 288 passed）。
+- `cargo fmt --all -- --check`：通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过（exit 0）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1178 passed / 0 failed / 92 组**（阶段 107 基线 1175 + 新增 3：集成 2 + 单元 1；一次通过）。
+- 行数：`core/src/services/session.rs` 1556 行、`core/tests/session_service.rs` 3374 行、`docs/rust-refactor-log.md` 7684 行。
+
+### 已知边界
+
+- `with_session_run` 目前为公开基础能力，尚无真实调用方（`runSession` / `compactSession` 等运行循环未迁移）；后续任何需要独占会话运行的入口都必须包在 `with_session_run` 内，审批等需要确认空闲的方法可在同 `SessionService` 内调用私有 `activity.assert_idle`。直接调用公开 `with_session_lease` 仍可绕过运行守卫写入（对齐 TS 私有 `#withSessionLease` 的内部定位，但目前 Rust 为了迁移与测试保持公开）。
+- `#sessionLoops`（`AgentLoop` 映射）未迁移且未建空集合占位；当前 `assert_idle` / `begin_run` 仅检查 `session_runs` 与 `management_active`。未来运行循环落地后，`with_session_run` 内登记 loop，循环自身的取消/中止归循环层；不要在 `with_session_run` 外单独启动 loop 而绕过 `session_runs`。
+- 互斥语义为 fail-fast：同一会话重复 `with_session_run`、管理进行中启动运行、运行期间管理写操作（改名/归档/取消归档/恢复/归档删除/删除/批量删除/空清理）均立即返回 `SessionBusy`，不排队等待、不注入 steer/followUp；输入排队/steer/中断属于后续运行循环与输入队列层。
+- `with_session_run` 只检查 `management_active` 与 `session_runs`，不检查后台 Shell/子代理任务（对齐 TS `#withSessionRun`）；因此运行内启动后台任务、任务与运行并存不受此守卫阻止；管理写操作仍同时检查运行状态与后台/子代理任务（运行优先返回 `SessionBusy`，空闲但有任务返回 `SessionHasRunningTasks`）。
+- `with_session_run` 先占坑再走 `with_session_lease`：已 `dispose` 且空闲时返回 `Disposed`，已 `dispose` 但正忙时先返回 `SessionBusy`（对齐 TS `#withSessionRun` 检查顺序）；租约心跳失败等错误由 `with_session_lease` 返回后 RAII 守卫自动清理。
+- `with_session_management_by_id` 的早检查在忙时不做磁盘打开；早检查通过后到打开会话之间若另一运行抢占，`enter_management` 会再次原子检查并返回 `SessionBusy`（比 TS 先登记 `managementActive` 再在租约闭包内复查更早失败，结果与无租约副作用一致）。管理进行态不进入 `assert_idle`（对齐 TS），同会话管理之间由既有 FIFO 队列串行，不同会话互不阻塞。
+- `dispose` 不主动取消进行中的 `with_session_run`：运行闭包仍持有租约 use，`dispose` 会在 `wait_uses_idle` 等待其结束（无超时，延续阶段 105 边界）；运行循环落地后应由循环层响应关闭取消，而不是在本状态机强制 abort Future。
+
+## 2026-12-21 · 第一百零九条：`services/session` Core 会话 Plan/Spec 叠加层状态（`setSessionPlan` / `startSpec` / `resumeSpec` / `leaveSpec` / `getActiveSpec`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的会话级 Plan/Spec 状态与操作：
+  - `#sessionPlans = new Map<string, number>()`：`setSessionPlan(session, enabled)`（开启时若会话进行中 Spec 抛 `"Leave the spec before entering plan mode"`，记录 `session.events.lastSeq`；关闭时删除）、`isSessionPlan(session)`、`planSinceSeq(session)`；
+  - `#sessionSpecs = new Map<string, { slug, stage }>()`：
+    - `startSpec(session, goal)`：目标为空抛 `"Spec goal is required"`、计划模式开启抛 `"Exit plan mode before starting a spec"`、已有进行中 Spec 抛 `"A spec is already in progress; leave it first"`；分配唯一 slug、创建规格目录、记录 `requirements` 阶段并返回 `{ slug }`；
+    - `resumeSpec(session, name)`：计划模式开启抛 `"Exit plan mode before resuming a spec"`、已有进行中 Spec 抛 `"A spec is already in progress; leave it first"`；校验 slug 存在性（不存在抛 `"Unknown spec: {slug}"`），从磁盘三份文档推断进度；若已到 `implementation` 直接返回该阶段与实现指令、不建立叠加层状态；否则记录阶段并返回 `{ slug, stage, prompt }`；
+    - `leaveSpec(session)` 删除进行中 Spec 并返回此前是否存在；`getActiveSpec(session)` 返回 `{ slug, stage }` 副本或 `None`。
+- 在 `SessionService` 中新增 `OverlayState { plans: HashMap<String, u64>, specs: HashMap<String, ActiveSpec> }`（单个 `StdMutex` 保护，短锁、无 await 持锁）；公开结果结构 `ActiveSpec`、`StartSpecResult`、`ResumeSpecResult`。
+- 新增 `SessionServiceError::PlanSpec(String)` 承载与 TS `Error.message` 一致的动态/固定文案（`Display` 直接输出消息，`source` 为 `None`）。
+- 生命周期清理（对 TS 的独立改进）：TS 只在显式退出/批准时删除 map 项，会话删除或 `discardEmptySession` 后遗留旧条目；Rust 在删除/归档删除/空会话清理成功路径调用 `forget_session_overlays` 清掉该会话的 Plan/Spec 状态，`dispose` 清空两张表，避免会话 ID 复用或内存残留。空会话清理返回 `false`（有活动）或删除失败时保留状态（与放行作用域/任务记录清理时机一致）。
+- 不在本阶段：`approvePlan` / `approveSpecStage` 批准写盘与事件追加（`plan.approved`、规格文档落盘与推进）、`runSession` 提示词拼接使用 `planSinceSeq` / `getActiveSpec`、Plan/Spec 状态持久化与跨进程恢复（TS 本身为进程内 Map；Grok/DeepSeek/ZCode 有持久模式状态，留待后续恢复语义是否对齐单独评估）、`selectModel`/`setDefaultModel` 等其余会话内存状态。
+
+### 六家调研（本地 `E:\Projects\reference` + 官方资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/plan_mode.rs:1-56` 定义 `PlanModeTracker`，由 `SessionActor` 持有一个（`Mutex` 内）作为会话级可变状态；`PlanModeState` 有 `Inactive` / `Pending` / `Active` / `ExitPending`，`Pending` 表示客户端已切计划模式但模型尚未收到指令，`ExitPending` 表示回合中切出待回合结束退出；`PlanModeSnapshot` 持久化到会话目录 `plan_mode.json`（含 `awaiting_plan_approval` 供恢复审批 UI），计划文件固定在会话目录 `plan.md`；`activate_from_tool`、`set_awaiting_plan_approval`、`should_auto_approve_edit` 等把工具进入/审批与计划文件写入权限绑定。对齐点：Plan/Spec 是会话级互斥叠加层状态，需要与模式切换、审批、提示词注入协作，且批准事实应可恢复；差异：Grok 是完整状态机+持久化+提示词/工具权限联动，本阶段只迁 TS 的 `Map<id, sinceSeq>` / `Map<id, {slug,stage}>` 内存状态与目录/进度操作，提示词拼接、工具权限与持久化在后续运行循环/审批阶段处理；Rust 额外清理已删除会话的残留状态。
+- **pi**：核心包没有内置 Plan/Spec 状态机，Plan mode 是官方示例扩展 `packages/coding-agent/examples/extensions/plan-mode/index.ts`：`planModeEnabled`、`executionMode`、`todoItems` 为扩展闭包状态；`persistState` 通过 `pi.appendEntry("plan-mode", { enabled, todos, executing, toolsBeforePlanMode })` 写入会话条目，`session_start` 读取最后一条 `plan-mode` 条目恢复；`togglePlanMode` 切换读写工具集，计划完成时用 UI 选择 Execute/Stay/Refine，选 Execute 才关闭 plan mode 并发送执行指令。对齐点：按会话保存模式与执行状态、退出计划模式与执行分离、恢复时从会话记录重建；差异：pi 是扩展层 UI 状态，没有 Core 级 `sinceSeq` 与 Spec 三阶段目录状态机；Moros 的 Plan/Spec 是产品内建能力，按 TS 契约迁入服务层但不引入扩展系统；持久化留待后续是否像 pi 一样从会话事件恢复统一评估。
+- **Codex**：`codex-rs/protocol/src/config_types.rs:684-713` 定义 `ModeKind::{Plan, Default}`（`snake_case`，`Default` 接受 `code`/`execute` 等别名）；`app-server-protocol/src/protocol/v2/thread.rs:264-319` 的 `ThreadSettingsUpdateParams` 允许对后续 turn 覆盖 `collaboration_mode: Option<CollaborationMode>`，`ThreadStartParams` 也带协作模式；`codex_thread.rs` 会话结构持有 `collaboration_mode`。对齐点：模式属于线程/会话配置，按会话生效并可切换，模式切换只影响后续回合而不篡改正在跑的 turn；差异：Codex 用 `ModeKind` 枚举与线程设置快照持久化/下发，没有 Moros 的 `sinceSeq` 门槛与 Spec 三阶段进度；Rust 保留 TS 的 `sinceSeq`/Spec 语义，清理生命周期按会话归属对齐 Codex 线程销毁语义。
+- **Claude Code**：无本地开源源码；官方文档描述 Plan Mode 是会话级权限/协作模式（Shift+Tab 或 `--permission-mode plan` 进入），进入后只读探索并通过 `ExitPlanMode` 提交计划供用户批准，批准后才退出计划模式执行；Spec 驱动没有内置核心状态机，通常通过命令/技能工作流完成。对齐点：计划模式是会话级状态，批准前不改实现、退出与批准绑定；差异：Claude Code 的审批在工具协议内完成，没有公开的 `sinceSeq`/Spec 目录恢复 API；Rust 保留 Moros TS 的 `sinceSeq` 提交门槛（只认进入计划模式后的提交）与 Spec 进度推断，批准流程下一阶段实现。
+- **DeepSeek Harness**：`docs/subsystems/plan.md:1-39` 与 `packages/plan/plan-mode/src/types.ts:13-42`：Plan mode 是 per-agent 持久协作状态，`plan/mode`（`{ active: boolean }`）是日志事件，`plan` projection 折叠为 `{ active, pending }`；`set(agent, active)` 在回合间立即提交，运行中则作为 pending 等下一个被接受的 `agent/pre-step` 追加（不阻塞当前请求，`apply` 失败保留 pending）；`exit_plan_mode` 要求完整 Markdown 计划（`#` 开头），经用户问题通道评审，批准后记录 pending exit，要求继续修改则返回失败并带用户反馈；`/plan` 可进入/退出。对齐点：Plan 状态按会话/agent 归属，模式切换与运行中的提交有明确待生效语义，Spec/Plan 提交事实来自事件日志；差异：DeepSeek 是持久化事件+投影+step 边界提交，本阶段 Rust 仍是 TS 式进程内 Map（`sinceSeq` 标记进入计划模式时的事件水位，批准时从事件流找提交），但清理策略按会话生命周期补齐；不把 pending/durable 机制塞进本阶段，避免改变 TS 行为与扩大范围。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/execution-state.ts:15-82`：执行状态 `{ mode, planEnabled }` 由 `resolveExecutionState` 派生并持久化为 `runtime-execution-state` session entry；`applyRuntimeExecutionState` 先读旧状态算新状态，`planEnabled` 从 false→true 时若会话目标 Goal 处于 active 抛 `"Plan and Goal cannot be active at the same time."`，持久化成功后才更新 `runtime.config` 并追加 `SessionModeChanged` 事件（带 `previousMode`/`previousPlanEnabled`/`source`/`toolCallId`）；`session-mode-port.ts:5-35` 提供 `isPlanEnabled`、`enterPlanMode`、`exitPlanMode`（未处于计划模式时 exit 抛错）。对齐点：模式是按会话互斥的叠加状态（Plan 与 Goal 互斥，类同本阶段 Plan 与 Spec 互斥），状态变更以持久化/事件成功为准；差异：ZCode 有磁盘持久化与模式变更事件，Moros TS 的 `#sessionPlans`/`#sessionSpecs` 是内存 Map 且 Plan 开启仅查 Spec 互换；Rust 对齐 TS 的互斥文案与内存语义，同时补会话删除清理；不引入 Goal 或执行状态持久化。
+- **opencode**：`packages/core/src/plugin/plan.ts:11-48` 把 Plan 定义为一个独立 agent（`Agent.ID.make("plan")`），带专属 `instructions.selected`/`unselected` 提示、只读权限与唯一可写 plan 目录；`packages/core/src/session/session.ts:109-120` 的 `Session.switchAgent` 比较当前 agent（取 `session.agent` 或最后一步记录的 agent），不同则发布 `AgentSelected` 事件；`session/sql.ts:62` 会话表持久化 `agent` 字段。对齐点：模式/角色选择是会话级互斥状态，切换后先比较当前值避免重复事件，且与权限指令绑定；差异：opencode 用 agent 选择代替 plan 布尔与 Spec 阶段，持久化在 DB，Moros TS 用两个 Map 与文件目录状态；Rust 保持 TS 的双 Map 和幂等语义（重复设置/离开），不改成 agent 体系。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只新增一个 `StdMutex<OverlayState>`（两张 HashMap）+ 4 个结果/状态结构 + 1 个错误变体 + 7 个薄方法（3 个 plan 方法、4 个 spec 方法）+ 1 个清理辅助；规格目录、slug、进度推断、提示词全部复用已迁移的 `specs` 模块，不在服务层重写路径/文件逻辑。
+2. **是否有更好实现方案？** 考虑过把状态并入 `SessionActivity`：但运行时互斥与 UI/工作流叠加层生命周期和并发语义不同（计划模式开启不阻塞运行，运行中也可切换计划模式由下一回合使用），混在一起会让 Activity 状态机承担无关职责，保持独立 `OverlayState` 更清晰；考虑过给每个会话建独立 actor/锁：当前操作要么同步改 Map，要么异步做文件探测后写 Map，TS 本身无并发保护，单把短锁足够，不引入新异步原语；考虑过 `start_spec`/`resume_spec` 持有会话租约或管理队列：TS 不获取租约也不写事件流，仅是内存状态+规格目录文件操作，强行拿租约会让只读/无租约会话无法启动 Spec 并改变行为；考虑过新增 `now` 注入选项给 `start_spec`：`specs::allocate_spec_slug` 已封装系统时间，现有测试可用带文本目标获得确定 slug，等统一时间源选项时再接入，避免为单点测试扩公开选项；考虑过把 Plan/Spec 状态持久化（Grok/DeepSeek/ZCode 做法）：不是本阶段范围，会改变 TS 契约，留待运行循环恢复语义评审。
+3. **能否用最小代码实现？** 可以。Plan 三个方法每个约 5-8 行；`start_spec`/`resume_spec` 做前置校验后直接调用 `specs` 的 `allocate_spec_slug` / `ensure_spec_directory` / `assert_spec_slug` / `spec_exists` / `infer_spec_progress` / 提示词函数；结果类型直接借用 `SpecStage`/`SpecProgress`，不复制枚举；错误统一 `PlanSpec(String)` 直接对齐 TS 文案，动态 `"Unknown spec: {slug}"` 无需为每个文案造变体。
+4. **性能是否最好？** 是。内存状态均为短锁 O(1) 哈希操作，不跨 `await` 持锁；`set_session_plan` / `is_session_plan` / `plan_since_seq` / `leave_spec` / `get_active_spec` 无磁盘 IO、无字符串分配（查询借用 `&str`，`ActiveSpec` 克隆仅在返回时按 API 需要）；`start_spec` 一次 slug 目录探测循环（已有 `specs` 实现）+ 一次创建目录，`resume_spec` 最多 3 次文件存在性探测，无读取文档内容；清理仅在删除/空清理成功和 `dispose` 时线性遍历小 Map，无后台任务、无定时器、无额外内存保留行（删除/清理即移除条目）。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 六家都把 Plan/模式当作会话级状态：Grok 为会话 actor 持有的 `PlanModeTracker`（含 Pending/Active/ExitPending 与审批状态），pi 扩展把开关写入会话自定义条目并恢复，Codex 用线程 `collaboration_mode`/`ModeKind::Plan` 且只影响后续 turn，DeepSeek 用 per-agent 日志投影 `plan/mode` 与 pending 提交，ZCode 把 `planEnabled` 放入会话执行状态并与其他模式互斥，opencode 用会话 `agent` 选择（含 `AgentSelected` 事件）；Claude Code 文档同样把 Plan Mode 作为会话级权限/协作模式。Rust 的会话级 `plans`/`specs` Map、Plan↔Spec 互斥、会话结束时清理与“模式属于会话”一致；差异在持久化/事件化（Grok/DeepSeek/ZCode/opencode 持久，TS 内存）与 Spec 工作流（其他家多数没有内建三阶段 Spec 目录状态，Moros 是产品特色）：本阶段忠实迁移 TS 语义并补删除清理（补齐 TS 残留漏洞，与 Codex 线程销毁/DeepSeek per-agent 生命周期一致），不贸然引入持久化新契约；批准写盘与事件追加下一阶段做，之后运行循环再把 `planSinceSeq`/`getActiveSpec` 接进提示词，属于合理分步。
+6. **功能设计是否合理？** 合理。`SessionService` 已是会话级状态与文件操作门面，Plan/Spec 叠加层放这里能直接使用 `Session` 的项目根、`last_seq` 与已迁移 `specs` 模块；两张 Map 由一把短锁保护避免撕裂的跨表检查（`set_session_plan` 检查 specs 与写入 plans 在同一锁内）；错误文案逐条对齐 TS 便于前端/旧测试迁移；生命周期清理放在删除成功路径而非提前清理，失败不丢状态，`dispose` 清空避免实例销毁后仍被持有引用看到过期项；`resume_spec` 三份文档齐备时不建立叠加层状态，保留“直接返回实现指令”的 TS 设计，避免再次误入 `approveSpecStage`。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `crate::specs::{SpecProgress, SpecStage, allocate_spec_slug, assert_spec_slug, ensure_spec_directory, infer_spec_progress, spec_exists, spec_implementation_prompt, spec_stage_prompt}`。
+  - `SessionServiceError` 新增 `PlanSpec(String)`，Display 输出消息，`source` 返回 `None`。
+  - 新增公开结构：
+    - `ActiveSpec { pub slug: String, pub stage: SpecStage }`（`Debug, Clone, PartialEq, Eq`）
+    - `StartSpecResult { pub slug: String }`
+    - `ResumeSpecResult { pub slug: String, pub stage: SpecProgress, pub prompt: String }`
+  - 新增私有 `OverlayState { plans: HashMap<String, u64>, specs: HashMap<String, ActiveSpec> }`；`SessionService` 新增 `overlays: StdMutex<OverlayState>`，`with_options` 初始化默认。
+  - `set_session_plan(&self, session: &Session, enabled: bool) -> Result<(), SessionServiceError>`：锁内若 `enabled` 且存在 spec 返回 `PlanSpec("Leave the spec before entering plan mode")`；否则插入 `session.events().last_seq()` 或移除。
+  - `is_session_plan(&self, session: &Session) -> bool`、`plan_since_seq(&self, session: &Session) -> Option<u64>`。
+  - `start_spec(&self, session: &Session, goal: &str) -> Result<StartSpecResult, SessionServiceError>`：空目标（trim 后为空）→ `"Spec goal is required"`；锁内检查 plan → `"Exit plan mode before starting a spec"`、spec → `"A spec is already in progress; leave it first"`；释放锁后 `allocate_spec_slug`、`ensure_spec_directory`；再上锁写入 `ActiveSpec { slug, stage: Requirements }` 并返回 `StartSpecResult`。
+  - `resume_spec(&self, session: &Session, name: &str) -> Result<ResumeSpecResult, SessionServiceError>`：锁内同样检查 plan（`"Exit plan mode before resuming a spec"`）与已有 spec；`assert_spec_slug`；`spec_exists` 为 false 返回 `"Unknown spec: {slug}"`；`infer_spec_progress`；若 `Implementation` 直接返回 `spec_implementation_prompt` 且不写 Map；否则映射为 `SpecStage`、写入 Map 并返回 `spec_stage_prompt`。
+  - `leave_spec(&self, session: &Session) -> bool`、`get_active_spec(&self, session: &Session) -> Option<ActiveSpec>`。
+  - 私有 `forget_session_overlays(&self, session_id: &str)`：同时移除 `plans` 与 `specs` 表项；在 `delete_archived_session`、`delete_managed_session`、`discard_empty_session(true)` 的 `sessions.delete` 成功之后调用（`forget_approved_scopes` 之后、`forget_session_tasks` 之前）；`dispose` 末尾清空两张表。
+- `core/tests/session_service.rs`：新增 4 个测试（Plan 状态与 Spec 冲突/`last_seq`、`start_spec` 唯一 slug/冲突/清理、`resume_spec` 进度推断与实现阶段/错误、删除/空清理/`dispose` 清理叠加层且失败保留）；`error_display_and_source_match_contract` 补 `PlanSpec` 断言。
+- 模块内单元测试：`session.rs` 现有 `error_display_and_source_match_contract` 补 `PlanSpec` 文案/source 断言（不新增独立测试函数）。
+
+### 校验结果
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（无警告）。
+- `cargo test -p moros-core --test session_service --quiet`：**56 passed / 0 failed**（原 52 + 新增 4）。
+- `cargo test -p moros-core --lib services::session --quiet`：**4 passed / 0 failed**（`error_display_and_source_match_contract` 已补 `PlanSpec` 文案与 `source=None` 断言）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1182 passed / 0 failed / 92 组**（较阶段 108 的 1178 增加 4 个集成测试）。
+- 新增测试名：`plan_state_tracks_last_seq_and_blocks_spec_conflict`、`start_spec_allocates_directories_and_enforces_conflicts`、`resume_spec_infers_progress_and_skips_overlay_for_implementation`、`deleting_and_disposing_clear_plan_and_spec_overlays`。
+- 实现行数：`core/src/services/session.rs` 1768 行（原 1556，+212）、`core/tests/session_service.rs` 3627 行（原 3374，+253）、`docs/rust-refactor-log.md` 7758 行（原 7684，+74）。阶段 109 的日志在实现前先写入“进行中”条目，实现后补齐校验并改为“已完成”；未提交（阶段 88-109 均未提交，用户未要求 commit）。
+
+### 已知边界
+
+- `approvePlan` / `approveSpecStage` 尚未迁移：本阶段只提供叠加层状态与 `start_spec` / `resume_spec` / `leave_spec` / `get_active_spec`，批准写盘、事件追加、推进下一阶段留待下一阶段单独迁移（保持一阶段一功能）。
+- `runSession` 尚未迁移：`plan_since_seq` 与 `get_active_spec` 暂无可消费方；后续运行循环负责把计划模式提示与 Spec 阶段提示注入提示词。
+- Plan/Spec 状态仅保存在内存（对齐 TS `#sessionPlans` / `#sessionSpecs` Map），不持久化到事件日志或 sidecar 文件；进程重启后丢失，且 `start_spec` 用 `SystemTime::now` 兜底时间戳 slug（未新增 `now` 注入选项，TS `CoreOptions.now` 在本阶段未使用）；后续是否像 Grok/DeepSeek/ZCode 那样持久化与恢复需单独评估，不能由本阶段的服务状态推断。
+- `start_spec` / `resume_spec` 不获取会话租约、不排队管理队列、不检查 `disposed` 或运行/管理互斥状态：与 TS 这两个方法的原实现一致（仅内存状态变更与规格目录文件操作，不写会话事件流）；`start_spec` 在检查与重新加锁写入之间存在极短窗口（无 await 持锁，但磁盘创建目录跨 await），并发对同一会话 `start_spec` 可能两个调用都通过前置检查并各自登记，后者覆盖前者（TS 单线程事件循环下无此并发语义，按最小实现保留，无锁文件写入）。
+- `goal.trim().is_empty()` 采用 Rust `str::trim` 判断空目标；`assert_spec_slug` 内部使用 `trim_js`（含 BOM 归一化），仅在只含 BOM 的极端输入上与 TS `goal.trim()` 存在差异，实际正常文本不受影响。
+- `set_session_plan(true)` 重复调用会把 `sinceSeq` 刷新为当前 `events().last_seq()`，与 TS 直接 `Map.set` 一致；不要求会话处于空闲状态，也不检查 `disposed`（仅读写内存 Map）。
+- 删除/归档删除/空清理仅在其实际成功路径清理叠加层；`discard_empty_session` 返回 `false` 或删除失败时保留原状态（测试已覆盖保留与清理；归档本身不清状态，仅在 `delete_archived_session` 后清）。`delete_sessions` 批量删除逐项走 `delete_managed_session`，成功项同样清理。
+- 未新增公开 `clear_overlays`；`dispose` 内部清空整张表，旧会话句柄仍可查询但对应叠加层均为空（与放行作用域清理语义一致）。
+
+## 2026-12-21 · 第一百一十条：`services/session` 批准计划（`approvePlan`：落盘计划文档、追加 `plan.approved`、退出计划模式）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts:1434-1461` 的 `approvePlan(session)`：
+  - 没有进行中的计划模式 → `"No plan is in progress"`；
+  - 会话忙（运行中/管理调度冲突）→ `SessionBusy`（`"Session is busy"`）；
+  - 取进入计划模式时记录的 `sinceSeq`，从事件流反查其后（`seq > sinceSeq`）最后一次 `plan` 工具提交（`tool.call`，`args.plan` 非空字符串）；无提交 → `"Nothing has been submitted for approval yet"`；
+  - 用 `planFileStem(text, seq)` 生成文件名，`writePlanDocument(projectRoot, stem, text)` 原子写入 `<projectRoot>/.moros/plans/<stem>.md`（末尾补换行）；
+  - 追加 `plan.approved` 事件，`corr` 为提交的 `toolCallId`，payload 为 `{ toolCallId, path }`，`path` 为项目相对路径 `.moros/plans/<stem>.md`；
+  - 写盘与事件追加均成功后退出计划模式（删除 `plans` 表项），返回 `ApprovePlanResult { path, prompt }`，其中 `prompt = planImplementationPrompt(path, text)`，由宿主作为下一条用户消息发出；
+  - 写盘或事件追加失败时保留计划模式状态，可直接重试（复用同 seq 文件名，原子覆盖）。
+- 在 `SessionService` 新增公开 `ApprovePlanResult { path, prompt }` 与 `approve_plan(&self, session: &mut Session) -> Result<ApprovePlanResult, SessionServiceError>`；复用已迁移 `plans` 模块（`latest_plan_submission`、`plan_file_stem`、`write_plan_document`、`plan_relative_path`、`plan_implementation_prompt`）与既有 `Event::PlanApproved` / `PlanApprovedPayload` 事件模型（已存在 schema/导出投影，无需新增事件类型）。
+- 并发与生命周期（Rust 的独立改进）：沿用同会话管理队列 + `SessionActivity::enter_management` 与 `with_session_lease`，使批准与 `with_session_run` / 管理写操作 / 删除 / `dispose` 串行互斥；进入队列前先按 TS 错误优先级检查有无计划（无计划优先返回 `"No plan is in progress"`），进入队列后再次读取 `sinceSeq`，并发第二次批准不会重复写盘或重复追加事件。未使用 `with_session_management` 包装，刻意不引入 TS `approvePlan` 没有的后台/子代理任务检查（`SessionHasRunningTasks`），只保留会话运行互斥。
+- 不在本阶段：`approveSpecStage`（规格阶段批准落盘与推进，留待下一阶段单独迁移）、`runSession` 提示词注入、计划审批的取消/反馈/修订 UI（TS `approvePlan` 只做批准，修订由重新提交计划完成）。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-tools/src/implementations/grok_build/exit_plan_mode/mod.rs:1-180`：`exit_plan_mode` 是只读工具，输入为空对象，不接收计划正文，而是从会话目录的计划文件读取磁盘内容（保证用户看到的就是落盘内容），发送 `PlanModeExited` 通知给客户端展示审批 UI；实际审批流程（yes/no + feedback、清上下文、模式切换）在客户端完成。`types.rs:17-25` 的 `ExitPlanModeExtResponse` 支持 `approved` / `cancelled` / `abandoned` 与可选 `feedback`；`xai-grok-shell/src/session/plan_mode.rs:224-232` 的 `deactivate_approved` 仅在 Active 时转 Inactive 并清除 `awaiting_plan_approval`；客户端批准后壳层停用计划模式。对齐点：审批前计划已完整落盘、只有明确批准才退出计划模式、退出状态必须持久/可恢复；差异：Grok 审批发生在运行中的工具调用交互内且由客户端状态机驱动，没有 Moros 的 `plan.approved` 事件与 `sinceSeq` 水位，也没有单独的 Core `approvePlan` 写盘方法（计划文件在计划阶段由模型写）。Rust 对齐 Moros TS 的事件流提交事实源与宿主事后批准 API，同时吸收“先落盘成功再切换状态”。
+- **pi**：`packages/coding-agent/examples/extensions/plan-mode/index.ts:115-143, 293-339`：计划阶段 agent_end 后由 UI 选择 Execute / Stay / Refine；选 Execute 时设置 `planModeEnabled = false`、`executionMode = true`、恢复计划前工具集、`persistState()` 写入 `plan-mode` 会话条目，然后 `pi.sendMessage` 发送带剩余步骤与起始步骤的执行消息（followUp）。对齐点：批准 = 退出计划模式 + 持久化状态 + 返回/发送执行指令，且指令由宿主消息进入上下文；差异：pi 的计划是 todo 列表、没有独立计划 Markdown 文件、没有事件流 `plan.approved` 记录；Rust 返回实现指令但不自动发送，保持 Moros Core 与宿主职责分离。
+- **Codex**：`codex-rs/app-server-protocol/src/protocol/v2/thread.rs:1993-2019` 定义 `thread/prepareApprovedPlan` 参数（`thread_id`、`markdown`、可选绝对路径 `attachment_path`）与响应 `{ prompt }`；`core/src/session/approved_plan.rs:25-57` 校验 `markdown.trim()` 非空（否则 `"The approved plan is empty."`）、拒绝已有活跃 turn（`"The thread already has an active turn."`）；若附件路径可读则在 5 秒超时内确认并返回 `"Read the approved plan at {path} and implement it."`，否则把完整计划作为受控大小（按上下文预算裁剪、上限 10000 tokens / 32 items）的 fallback items 注入上下文并返回 `"Implement the plan."`（`codex_thread.rs:1370-1380` 记录注入项）。对齐点：批准前拒绝活跃 turn、计划内容非空、生成指向已保存计划文件的实现 prompt；差异：Codex 通过 app-server 注入受控上下文项而非写 `.moros/plans` 与追加事件，prompt 更短（读文件）而不夹带全文；Rust 保留 TS 的落盘 + 全文 prompt 契约。
+- **DeepSeek Harness**：`packages/plan/plan-mode/src/index.ts:315-386` 的 `exit_plan_mode` 要求已提交计划模式且计划以 `# ` 标题开头；通过 user-questions 通道发起 `plan-review` 问题（Approve / Keep planning），用户选 Keep planning 或填反馈时抛 `PlanModeError` `PLAN_REVISION_REQUESTED` 带反馈、计划模式保持；dismiss（`ASK_CANCELLED`）返回 `{ approved: false }` 并 `concludeTurn()` 保持计划模式；批准后设置 pending exit `{ active: false, narrate: false }`，在下一个被接受的 in-turn pre-step 追加 `plan/mode` 退出事件（`docs/subsystems/plan.md:31-35`），本批工具后续仍受计划引导约束。对齐点：只有明确批准才退出、修订反馈不退出、状态变化在持久化/提交点生效；差异：DeepSeek 是日志事件 + 延迟到 pre-step 的提交语义与评审循环，Moros TS 是宿主在空闲时调用 `approvePlan` 立即写盘并追加 `plan.approved` 后清内存状态；本阶段按 TS 语义迁移，不引入 pending exit 与评审 UI。
+- **ZCode**：`apps/zcode-cli/packages/core/src/tool/handlers/plan-mode.ts:60-103, 214-245` 的 `exitPlanModeHandler` 先确认处于计划模式（否则抛 InvalidStateTransition："You are not in plan mode... If your plan was already approved, continue with implementation."），随后 `persistApprovedPlanFileBeforeExitPlanMode` 写入已批准计划文件（取消或写入失败抛 `ToolCancelled`，不退出计划模式），最后调用 `sessionModePort.exitPlanMode` 持久化执行状态并追加 `SessionModeChanged`；工具元数据 `requiresUserInteraction: true`，需要用户批准。对齐点：先持久化计划文档，成功后再执行模式转换；写盘失败/取消保留计划模式可重试；差异：ZCode 的模式状态存 session entry 且变更产出模式事件，Moros TS 直接清内存 Map 并追加 `plan.approved` 事件；Rust 对齐 ZCode 的“文档先落盘、状态后切换”顺序与失败保留语义。
+- **opencode**：`packages/core/src/plugin/plan.ts:11-48` 把 plan 作为独立只读 agent，通过 `Session.switchAgent`（发布 `AgentSelected` 事件）在 plan agent 与其他 agent 间切换（`session/session.ts:109-120`）；没有“批准计划文档”专用 API、没有计划落盘或 `plan.approved` 事件，离开计划模式就是用户/宿主切换到其他 agent。差异：opencode 不存在本阶段对应方法，无法直接对齐审批落盘；其“模式切换由显式事件记录”的思路与本阶段追加 `plan.approved` 事件一致，保留 Moros 产品内建的计划文档与审批事件设计。
+- **Claude Code**：无本地开源源码；官方文档描述 Plan Mode 为只读规划模式，模型通过 `ExitPlanMode` 请求用户批准计划，用户批准后退出 Plan Mode 进入实现，拒绝/继续规划则留在计划模式。对齐点：显式批准是退出计划模式并开始实现的门槛，批准结果进入下一轮执行上下文；差异：Claude Code 没有公开的 `approvePlan` Core API、计划文件路径规则或 `plan.approved` 事件格式；Rust 保留 Moros TS 的路径/事件/指令契约。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只新增一个公开结果结构 `ApprovePlanResult` 与一个方法 `approve_plan`（约 60 行），没有新事件类型、没有新文件格式、没有新配置项；提交查找、文件名、落盘、事件模型、实现指令全部复用已迁移模块。并发保护复用现有管理队列、Activity 守卫与租约机制，没有自造锁。
+2. **是否有更好实现方案？** 对比过四种：
+   - 直接照 TS 只做 `activity.assert_idle` + `session.events.append`：在 Rust 异步并发下会与删除/改名/管理操作竞争会话目录和事件流缓存，两次并发 `approve_plan` 可能都通过前置检查并重复追加 `plan.approved`；因此改为管理队列 + `enter_management` + `with_session_lease`，等锁后重读 `sinceSeq`。
+   - 直接套 `with_session_management`：它额外调用 `ensure_no_running_tasks`，会让后台/子代理任务存在时批准计划返回 `SessionHasRunningTasks`，这是 TS `approvePlan` 没有的额外限制（TS 只 `#assertSessionIdle` 检查活跃运行/循环）；后台任务不拥有会话事件写锁，批准计划不应被其阻塞，因此不复用该包装，只借用队列、Activity 与租约三层原语，保持错误面一致。
+   - 在租约闭包内无条件 `sessions.refresh`：`with_session_lease` 在临时获取租约路径已执行一次 `sessions.refresh`（`reload` 事件流），再刷新一次会重复读盘；批准只需读取事件流，`events.load()` 已能拿到临时租约刷新后的数据，长期租约路径共享同一事件流，因此不再重复刷新；仍通过 `with_session_lease` 保证临时路径刷新与长期路径互斥。
+   - 不查 `plan.approved` 直接写文件：TS 明确要求事件流是正文事实源、`plan.approved` 供重启/UI 记录批准，本阶段保留该契约；`PlanApprovedPayload` 已经存在。
+3. **能否用最小代码实现？** 可以。`latest_plan_submission` 已封装 `sinceSeq` 过滤与 `tool.call`/`args.plan` 校验，`plan_file_stem`/`plan_relative_path` 已封装命名，`write_plan_document` 已封装原子写与末尾换行，`plan_implementation_prompt` 已封装提示词，`Event::PlanApproved`/`PlanApprovedPayload` 已存在；`approve_plan` 仅做“前置状态检查 → 管理门闩 → 租约内查提交 → 写盘 → 追加事件 → 退出状态 → 返回结果”。错误优先顺序无需新变体，沿用 `PlanSpec(String)` 与 `SessionBusy`。
+4. **性能是否最好？** 是。内存查表 O(1)；事件流倒序扫描遇到最新有效 `plan` 提交立即返回（典型为末尾几条），不复制整条流；只做一次原子写与一次事件追加（若临时无租约则一次租约获取 + 一次事件流刷新）；不新增后台任务、定时器或缓存，批准后立即移除 map 表项；管理队列表项弱引用空闲淘汰，无长期内存增长。相比无条件 `sessions.refresh` 的写法少一次整文件重载。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 六家一致的部分：计划模式是会话/线程级显式批准门槛，批准后退出计划模式并进入实现；Grok（`exit_plan_mode` 读磁盘计划文件，客户端审批后 `deactivate_approved`）、DeepSeek（评为 approve 才 pending exit，keep planning 保留）、ZCode（先持久化批准计划文件再持久化执行状态，失败/取消不退出）、Codex（拒绝 active turn、要求计划非空、返回指向已批准计划的实现指令）、Claude Code（ExitPlanMode 批准后进入实现）、pi（UI 选 Execute 才关计划模式并发送执行消息）都支持“仅批准才切换 + 退出后给实现指令”。Rust 对齐这些共同逻辑，并保留 Moros TS 的落盘位置、`plan.approved` 事件与 `sinceSeq` 水位；独立改进为并发批准串行化（等锁重查 `sinceSeq`）、与运行/管理/删除互斥。差异保留：Grok/DeepSeek/ZCode 的持久化/延迟切换、Codex 的上下文注入式 prompt、pi 的 todo 列表形态，不硬搬进来以免改变 TS 契约。
+6. **功能设计是否合理？** 合理。`approve_plan` 接收 `&mut Session`，因为需要在租约内使用服务管理的事件流句柄，与 `rename_session`/`fork_session` 风格一致；结果结构 `{ path, prompt }` 与 TS 一致，prompt 返回给宿主作为下一条用户消息，Core 不自动发起 new turn（对齐 TS 注释与宿主调用方）；只在写盘和事件追加都成功后移除 `plans` 表项，失败时保留 `sinceSeq` 可重试（重写同 seq 文件名，原子覆盖）；无计划时先于忙检查返回 `"No plan is in progress"`，与 TS 错误顺序一致；事件 `corr` 与 payload 的 `toolCallId` 对齐 TS，便于关联到计划提交工具调用。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 引入 `crate::events::PlanApprovedPayload`、`crate::plans::{latest_plan_submission, plan_file_stem, plan_implementation_prompt, plan_relative_path, write_plan_document}`、`crate::session::NewEvent`。
+  - 新增公开结构 `ApprovePlanResult { pub path: String, pub prompt: String }`（`Debug, Clone, PartialEq, Eq`）。
+  - 新增 `pub async fn approve_plan(&self, session: &mut Session) -> Result<ApprovePlanResult, SessionServiceError>`：
+    1. 读取 `plans` 表确认会话处于计划模式；不存在立即返回 `PlanSpec("No plan is in progress")`（保持 TS 无计划优先于忙的错误顺序）。
+    2. 取同会话管理锁 `self.management.lock(&session_id)`，再 `let _active = self.activity.enter_management(&session_id)?;`（活跃运行中返回 `SessionBusy`；`management_active` 阻止并发 `with_session_run`）。
+    3. 在门闩内再次读取 `plans` 的 `sinceSeq`，已被并发批准/取消则返回 `"No plan is in progress"`。
+    4. `self.with_session_lease(session, false, async |current| { ... }).await`：
+       - `let events = current.events().load().await?;`
+       - `let submission = latest_plan_submission(events.as_slice(), since_seq).ok_or_else(|| PlanSpec("Nothing has been submitted for approval yet"))?;`
+       - `let stem = plan_file_stem(&submission.text, submission.seq);`
+       - `write_plan_document(Path::new(&current.meta().project_root), &stem, &submission.text).await.map_err(SessionServiceError::PlanSpec)?;`
+       - `let path = plan_relative_path(&stem);`
+       - `current.append(NewEvent::new(Event::PlanApproved { payload: PlanApprovedPayload { tool_call_id: submission.tool_call_id.clone(), path: path.clone() } }).with_corr(submission.tool_call_id.clone())).await?;`
+       - 返回 `ApprovePlanResult { path: path.clone(), prompt: plan_implementation_prompt(&path, &submission.text) }`。
+    5. 租约闭包成功返回后才从 `plans` 移除该会话（写盘/追加失败时保留计划模式与 `sinceSeq`）；返回结果。
+- `core/tests/session_service.rs`：新增 4 个集成测试（批准写入最新计划并追加事件/退出计划模式/忽略旧计划、缺少计划模式或激活后无提交的错误与无副作用、运行中拒绝批准 + 并发批准只成功一次、写盘失败保留状态并可重试）；新增测试辅助 `plan_submission` 构造 `tool.call`（`tool: "plan"`、`args.plan`、`toolCallId`、`corr`）。
+- 模块内错误契约测试沿用 `PlanSpec(String)`，无需新增变体断言。
+
+### 校验结果
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（无警告）。
+- `cargo test -p moros-core --test session_service --quiet`：**60 passed / 0 failed**（原 56 + 新增 4）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1186 passed / 0 failed / 92 组**（较阶段 109 的 1182 增加 4 个集成测试）；core lib 288 passed（`services::session` 单元测试仍 4 passed，无新增变体）。
+- 新增测试名：`approve_plan_writes_submission_and_appends_approval_event`、`approve_plan_rejects_missing_or_unsubmitted_plan_without_side_effects`、`approve_plan_rejects_busy_session_and_serializes_concurrent_approvals`、`approve_plan_keeps_plan_mode_when_write_fails_and_allows_retry`。
+- 实现行数：`core/src/services/session.rs` 1842 行（原 1768，+74）、`core/tests/session_service.rs` 3845 行（原 3627，+218）、`docs/rust-refactor-log.md` 7840 行（原 7758，+82）。阶段 110 的日志在实现前先写入“进行中”，实现校验后改为“已完成”；未提交（阶段 88-110 均未提交，用户未要求 commit）。离线恢复后已确认前次收尾写入未生效并重新补齐，代码与测试产物未受影响。
+
+### 已知边界
+
+- `approveSpecStage` 尚未迁移（下一阶段单独做）：规格阶段批准落盘、阶段推进与关闭叠加层留待后续。
+- `runSession` 尚未迁移：`approve_plan` 返回 `{ path, prompt }`，由宿主把 `prompt` 作为下一条用户消息发出，Core 不自动发起新回合（与 TS `approvePlan` 注释及宿主调用方一致）。
+- 计划模式仍是进程内内存状态：`plan.approved` 事件和 `.moros/plans/<stem>.md` 落盘成功后可重放/查看，但进程重启不会从事件流恢复 `plans` 表的 `sinceSeq`（TS 同样不恢复，需重新进入计划模式）；重启后的恢复语义留待运行循环/持久化阶段评估。
+- 并发与互斥语义：`approve_plan` 先查计划模式（无计划优先于忙返回 `"No plan is in progress"`），再进入同会话管理队列与 `enter_management`（活跃运行返回 `SessionBusy`；并发管理/批准串行等待，无超时，沿用现有队列边界）。拿到门闩后重读 `sinceSeq`，并发第二次批准返回 `"No plan is in progress"`，不会重复写盘或重复追加事件。等待期间若另一入口删除会话/清空叠加层，重查同样返回 `"No plan is in progress"`，不会触碰已删除目录。
+- 不检查后台 Shell/子代理运行任务（未调用 `ensure_no_running_tasks`），与 TS `approvePlan` 仅 `#assertSessionIdle` 一致；计划批准不被无会话写锁的后台任务阻塞。不接收 `force` 参数，不主动抢占他人租约；关闭中的服务通过 `with_session_lease` 返回 `Disposed`。
+- 写盘与事件追加顺序：先 `write_plan_document`（原子替换、末尾补换行；同 seq 重试覆盖同文件）再追加 `plan.approved`，二者都成功才删除 `plans` 表项；写盘失败测试覆盖“保留计划模式与 `sinceSeq` 可重试”。若写盘成功但事件追加失败（未单独注入故障测试），磁盘会留下计划文件而计划模式保留，重试会重写同文件并再次追加，与 TS 顺序一致（未做跨文件/事件流事务回滚）。
+- 未实现取消/反馈/修订 UI（TS `approvePlan` 无此参数）：修订计划由重新提交 `plan` 工具调用，批准始终取 `sinceSeq` 之后最后一次有效提交；`plan.approved` 的 `corr` 与 payload `toolCallId` 均取提交的 `toolCallId`，无提交工具 id 时不可能通过 `latest_plan_submission` 校验。
+- 与阶段 109 相同：`approve_plan` 读取事件流依赖 `with_session_lease` 在临时获取租约时的刷新与长期租约句柄自带的事件流缓存（与 TS `session.events.read()` 读取当前句柄事件流一致）；未在闭包内重复调用 `sessions.refresh`，避免临时租约路径二次 `reload`。
+
+## 2026-12-21 · 第一百一十一条：`services/session` 批准规格阶段（`approveSpecStage`：落盘阶段文档、推进阶段、返回下一阶段/实现指令）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts:1523-1539` 的 `approveSpecStage(session)`：
+  - 无进行中 Spec → `"No spec is in progress"`；
+  - 会话忙（活跃运行/管理调度冲突）→ `SessionBusy`（`"Session is busy"`）；
+  - 取当前叠加层状态 `{ slug, stage }`，从事件流反查该阶段最后一次 `spec` 工具提交（`tool.call`，`tool: "spec"`，`args.stage` 匹配当前阶段，`args.content` 非空字符串；不按 `sinceSeq` 过滤，事实源是事件流，重启后点击旧提交卡也走同一条路径）；无提交 → `` `Nothing has been submitted for the ${stage} stage yet` ``（如 `requirements` / `design` / `tasks`）；
+  - `writeSpecDocument(projectRoot, slug, stage, content)` 原子写入 `<projectRoot>/.moros/specs/<slug>/<stage>.md`（末尾补换行）；
+  - 写盘成功后取 `nextSpecStage(stage)`：
+    - 还有下一阶段（`requirements → design`、`design → tasks`）：把叠加层状态更新为 `{ slug, stage: next }`，返回 `{ slug, nextStage: next, prompt: specStagePrompt(slug, next) }`；
+    - `tasks` 之后进入实现：删除叠加层状态，返回 `{ slug, nextStage: "implementation", prompt: specImplementationPrompt(slug) }`；
+  - `approveSpecStage` 不追加新事件（TS 无 `spec.approved` 事件；审批结果体现为已写入磁盘的阶段文档，恢复时由 `inferSpecProgress` 读三份文档推断）；写盘失败时阶段不动，可直接重试。
+- 在 `SessionService` 新增公开 `ApproveSpecStageResult { slug, next_stage, prompt }` 与 `approve_spec_stage(&self, session: &mut Session) -> Result<ApproveSpecStageResult, SessionServiceError>`；复用已迁移 `specs` 模块（`latest_spec_submission`、`write_spec_document`、`next_spec_stage`、`spec_stage_prompt`、`spec_implementation_prompt`），不新增事件、配置或文件格式。
+- 并发与状态更新（Rust 独立改进）：与 `approve_plan` 同一套同会话管理队列 + `SessionActivity::enter_management` + `with_session_lease`，与运行/管理写操作/删除/`dispose` 互斥，不引入后台任务检查。进入队列前先查有无进行中 Spec（保持 TS “无 Spec 优先于忙”的错误顺序），进入队列后重读当前 `{ slug, stage }`；并发第二次批准看到的是已推进后的阶段，若该阶段无提交则返回 `"Nothing has been submitted for the design stage yet"`，不会像 TS 那样两个并发调用都基于旧阶段重复写盘并覆盖状态。写盘与租约闭包都成功后才按捕获的 `{ slug, stage }` 条件更新叠加层（仅当表项仍与批准开始时一致才推进/关闭，若期间被 `leave_spec` 移除或被新 Spec 替换，则不复活/不覆盖新状态）；避免给同步的 `leave_spec` 额外加异步门闩。
+- 不在本阶段：`runSession` 提示词注入、规格文档批准事件的持久化（没有新增事件类型；重启后靠磁盘文档推断）、阶段审批取消/反馈 UI（TS 无此参数）、阶段回退/重新编辑已批准文档（TS 只前进，重新提交同阶段文档后可覆盖写盘）。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+六家主流 harness 均没有 Moros 这种内建的 `requirements → design → tasks` 三阶段文档状态机；它们的对应能力是“单计划审批 + 任务步骤清单/待办”，但审批与阶段推进原则一致：
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/plan_mode.rs` 管理单计划模式状态与 `plan.md`，审批后 `deactivate_approved` 退出计划模式；执行期任务用 `todo_write`（`crates/common/xai-tool-types/src/task.rs:1908,1972` 将内部 `plan` 映射为 `todo_write`，周期提醒模型更新 todo），没有 requirements/design/tasks 分阶段文档审批。对齐点：文档先落盘再切换状态、显式审批推进到执行；差异：Grok 是单计划文件 + todo 清单，Moros Spec 的阶段推进与独立文档是产品内建能力，本阶段保持 TS 三阶段契约；执行阶段的 todo 跟踪与 Moros 实现指令里“用 todo 工具跟踪 tasks.md”的思路一致。
+- **pi**：`packages/coding-agent/examples/extensions/plan-mode/index.ts:53-143, 293-339`：扩展从计划文本抽取 `todoItems`（含 `completed`），`persistState` 将 `todos`、`executing`、`enabled` 写入 `plan-mode` 会话条目；用户选 Execute 后关闭 plan mode、恢复工具并发送剩余步骤与首步执行消息。对齐点：计划/任务文档完成后进入执行，执行阶段用 todo 列表逐项推进并持久化状态；差异：pi 没有三阶段规格文档，也没有阶段级写入/批准 API，todo 是运行时任务清单；Moros 的 `tasks.md` 是批准后的执行依据，下一阶段指令要求按 `tasks.md` 顺序实现并更新 todo 状态。
+- **Codex**：`codex-rs/protocol/src/plan_tool.rs:7-35` 定义 `update_plan` 工具参数：`PlanItemArg { step, status: Pending | InProgress | Completed }`（注释明确 `update_plan` 是 todo/checklist 工具而非 plan mode）；`core/src/session/approved_plan.rs` 与 `thread/prepareApprovedPlan` 负责批准计划的 prompt（读批准计划文件或注入 fallback items）。对齐点：批准阶段文档后把“按步骤实现 + 更新任务状态”交给执行阶段，`tasks.md` 对应 Codex 的 checklist 语义，要求一次一个 `in_progress`；差异：Codex 没有 requirements/design/tasks 三个文档审批阶段，计划批准通过 app-server 而非磁盘文档推进；本阶段保留 TS 三阶段契约。
+- **DeepSeek Harness**：`docs/subsystems/plan.md` 与 `packages/plan/plan-mode/README.md`：计划模式探索、设计并通过 `exit_plan_mode` 提交完整计划供用户评审，批准评审记录 silent pending exit 并在下一个被接受的 pre-step 写 `plan/mode` 退出事件；`packages/plan/plan-mode/src/index.ts:315-386` 拒绝/反馈保持计划模式；明确“plan mode guides rather than restricts，每个工具仍可用”，没有内建三阶段 spec 文档审批。对齐点：每个阶段的批准是明确用户动作，拒绝不推进、批准后才进入下一阶段，文档内容进入下一步指令；差异：DeepSeek 以日志投影保存模式状态、计划为单文档；Moros Spec 以磁盘文档存在性推断进度（`inferSpecProgress`），批准阶段不追加事件，重启后可从磁盘恢复到下一阶段提交。
+- **ZCode**：`apps/zcode-cli/packages/core/src/tool/handlers/plan-mode.ts:60-103, 214-245`：`exitPlanModeHandler` 先校验处于计划模式，`persistApprovedPlanFileBeforeExitPlanMode` 成功写入已批准计划文件后才调用 `exitPlanMode` 持久化执行状态并追加 `SessionModeChanged`；取消/写入失败抛 `ToolCancelled` 且不退出计划模式；工具 `requiresUserInteraction: true`。对齐点：先落盘成功再推进/切换状态，失败保留原阶段可重试（`approve_spec_stage` 完全遵循此顺序）；差异：ZCode 的状态转换持久化为执行状态与会话事件，Moros TS 推进内存叠加层阶段且无 spec 事件；Rust 对齐 TS 不新增事件，仅把成功后的阶段更新作为推进点。
+- **opencode**：`packages/core/src/plugin/plan.ts:11-48`：Plan 是独立只读 agent，未明确要求时不创建/更新计划文件，要求写时只允许写到指定 `--plan` 目录；`session/session.ts:109-120` 切换 agent 发 `AgentSelected` 事件；没有阶段文档与 `approveSpecStage` 等价 API。对齐点：计划类文档只在专属目录落盘、修改会话模式/角色通过显式状态变更完成；差异：opencode 用 agent 切换代替多阶段审批，本阶段无直接对应方法，保留 Moros 产品内建三阶段 Spec 状态机。
+- **Claude Code**：无本地开源源码；官方公开资料描述 Plan Mode 为只读规划模式，`ExitPlanMode` 请求用户批准后退出进入实现；Spec 驱动工作流通常通过自定义命令/子代理产出需求、设计、任务文档并逐阶段让用户审阅，没有内建的三阶段 Core 状态机或 `approveSpecStage` 公共 API。对齐点：分阶段评审、批准后再进入下一阶段，批准文档进入后续执行上下文；差异：Claude Code 不规定三份文档路径与阶段推进 API，Rust 保留 Moros TS 的 `.moros/specs/<slug>/<stage>.md` 与阶段结果契约。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只新增一个公开结果结构 `ApproveSpecStageResult` 与一个方法 `approve_spec_stage`（约 65 行），无新事件类型、无新文件格式、无新配置；阶段匹配、落盘、阶段推进、提示词全部复用 `specs` 模块。串行化与租约复用既有管理队列、Activity 守卫、租约机制，和上一阶段 `approve_plan` 完全同构。
+2. **是否有更好实现方案？** 考虑过几种：
+   - 不串行化、直接照 TS `assert_idle` + `events.read` + `write` + 改 Map：Rust 异步下会与删除/改名/管理操作竞争会话目录，并发两次批准会都捕获旧阶段并重复写同阶段文档，或后写状态覆盖先写状态；因此复用管理与租约门闩。
+   - 在门闩内直接用最初捕获的旧阶段而不是重读：可以避免并发第二次批准看到新阶段；但等价于把两个请求都当作旧阶段批准，需要额外幂等错误语义，且若两次批准调用之间用户确实提交了下一阶段内容，第二次调用理应看到新阶段（串行 API 语义）。重读当前状态后，第二次若下一阶段无提交自然返回 `"Nothing has been submitted for the design stage yet"`，不写盘不推进；比静默重复批准更合理。
+   - 套 `with_session_management`：同样会多出 `SessionHasRunningTasks` 后台任务检查，TS `approveSpecStage` 只 `#assertSessionIdle`；保持与 `approve_plan` 一致，仅用队列 + `enter_management` + `with_session_lease`。
+   - 写盘成功后无条件 `specs.insert/remove`：若异步写盘期间 `leave_spec` 删除或随后 `start_spec` 开启了新 Spec，旧批准返回时会覆盖新状态；改为仅当当前表项仍等于批准开始时捕获的 `{ slug, stage }` 才更新/删除，只需一次比较，不引入异步锁。
+   - 新增 `spec.approved` 事件：TS 没有该事件，批准事实由磁盘文档存在性体现，`resumeSpec` 通过 `inferSpecProgress` 读文件恢复；新增事件会改变协议且需要配套投影/恢复逻辑，超出本阶段。
+3. **能否用最小代码实现？** 可以。`latest_spec_submission(events, stage)` 已封装事件流倒序匹配 `stage`/`content`；`write_spec_document` 已封装目录文件名、末尾换行、原子替换；`next_spec_stage` 已封装顺序推进；`spec_stage_prompt`/`spec_implementation_prompt` 已封装下一阶段与实现提示词；`SpecProgress::from(SpecStage)` 直接给出结果阶段。`approve_spec_stage` 仅做：无 Spec 预检 → 管理队列 + Activity → 锁内重读状态 → 租约内查提交 → 写盘 → 计算下一阶段结果 → 成功后条件更新叠加层。
+4. **性能是否最好？** 是。内存查表 O(1)，事件流倒序扫描最新匹配阶段即停（典型末尾几条），不复制流；只一次原子写，不追加事件（比 `approve_plan` 少一次事件写入）；写入前不读取文档内容，只靠事件流；不新增后台任务、定时器、缓存；阶段更新仅一次短锁比较与插入/删除，无额外 IO。临时租约路径沿用 `with_session_lease` 的一次刷新，不重复 `reload`。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 六家没有三阶段 Spec 文档状态机，但共同模式明确：阶段/计划批准是显式用户动作，批准前不改执行状态（DeepSeek 拒绝/反馈保持计划模式；ZCode 先写批准计划文件失败不退出；Grok/Claude Code 批准后退出计划模式）；写入/持久化成功是推进前提；批准后的文档或指令进入下一阶段（pi 用剩余 todo 发送执行消息，Codex 返回指向批准计划的实现 prompt）；执行期用 todo/checklist 状态跟踪（Grok `todo_write`、pi `todoItems`、Codex `update_plan`）。Rust 实现对齐这些共同原则：显式调用才审批、先写 `<stage>.md` 成功再推进、失败保留阶段、最后 `tasks` 推进到实现返回实现指令并关闭叠加层、执行期指令要求按 `tasks.md` 顺序并维护 todo；同时保留 Moros 产品内建三阶段契约与事件流提交事实源（与 TS 一致）。Rust 还补了串行化与条件状态更新，解决 TS 并发批准丢更新/覆盖新状态的问题；不硬搬其他家的单计划/agent 模式。
+6. **功能设计是否合理？** 合理。`approve_spec_stage` 使用 `&mut Session` 与 `approve_plan` 一致，便于租约内刷新事件流与事件流写保护；返回 `{ slug, next_stage: SpecProgress, prompt }` 与 TS 对齐，末阶段返回 `SpecProgress::Implementation` 并关闭叠加层，宿主只需把 prompt 发给模型；无 Spec 检查在忙检查之前，与 TS 错误顺序一致；写盘成功后才更新叠加层，失败可重试；阶段推进只前进不回退，已批准文档保留在磁盘（`leave_spec` 也保留磁盘文件），与 TS 注释一致；条件更新避免异步期间 `leave_spec`/新 Spec 被覆盖，不增加复杂状态令牌。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 在 `crate::specs` 导入列表加入 `latest_spec_submission`、`next_spec_stage`、`write_spec_document`。
+  - 新增公开结构 `ApproveSpecStageResult { pub slug: String, pub next_stage: SpecProgress, pub prompt: String }`（`Debug, Clone, PartialEq, Eq`）。
+  - 新增 `pub async fn approve_spec_stage(&self, session: &mut Session) -> Result<ApproveSpecStageResult, SessionServiceError>`：
+    1. 读 `specs` 表确认会话有进行中 Spec，否则立即返回 `PlanSpec("No spec is in progress")`。
+    2. 取同会话管理锁 `self.management.lock(&session_id)`，`let _active = self.activity.enter_management(&session_id)?;`（活跃运行 → `SessionBusy`）。
+    3. 门闩内重读当前 `ActiveSpec`（被离开/清理 → `PlanSpec("No spec is in progress")`）。
+    4. `self.with_session_lease(session, false, async |current| { ... }).await?`：
+       - `let events = current.events().load().await?;`
+       - `latest_spec_submission(events.as_slice(), active.stage).ok_or_else(|| PlanSpec(format!("Nothing has been submitted for the {} stage yet", active.stage.as_str())))?;`
+       - `write_spec_document(Path::new(&current.meta().project_root), &active.slug, active.stage, &content).await.map_err(SessionServiceError::PlanSpec)?;`
+       - 根据 `next_spec_stage(active.stage)` 构造结果：`Some(stage)` → `next_stage: SpecProgress::from(stage)`、`prompt: spec_stage_prompt(&active.slug, stage)`；`None` → `next_stage: SpecProgress::Implementation`、`prompt: spec_implementation_prompt(&active.slug)`；闭包返回 `(result, next)`。
+    5. 租约闭包成功后短锁读取 `specs`：仅当该会话当前 `ActiveSpec == active` 时更新：`Some(stage)` 写回 `ActiveSpec { slug: active.slug, stage }`，`None` 移除；返回 `result`。
+- `core/tests/session_service.rs`：
+  - 新增辅助 `spec_submission(stage, content, tool_call_id)` 构造 `tool.call`（`tool: "spec"`、`args: { stage, content }`、`toolCallId`、`corr`）。
+  - 新增 3 个集成测试：`approve_spec_stage_writes_documents_and_advances_to_implementation`（无 Spec 错误、无提交错误、阶段过滤/旧阶段提交忽略、requirements→design→tasks→implementation 文档末尾换行与 prompt、无批准事件、末阶段关闭叠加层）、`approve_spec_stage_rejects_busy_and_serializes_concurrent_approvals`（运行中 `SessionBusy` 且不写盘、释放后成功；并发两个批准串行执行，一个推进到 design，另一个因 design 未提交返回错误且不重复写盘）、`approve_spec_stage_keeps_stage_when_write_fails_and_allows_retry`（用目录占位阻塞 `requirements.md` 写入，失败保留阶段与叠加层，移除阻塞后重试成功进入 design）。
+- 沿用 `PlanSpec(String)` 与 `SessionBusy` 错误，无新增错误变体；模块内错误契约测试无需改动。
+
+### 校验结果
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（无警告）。
+- `cargo test -p moros-core --test session_service --quiet`：**63 passed / 0 failed**（原 60 + 新增 3）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1189 passed / 0 failed / 92 组**（较阶段 110 的 1186 增加 3 个集成测试）；core lib 288 passed（`services::session` 单元测试仍 4 passed，无新增错误变体）。
+- 新增测试名：`approve_spec_stage_writes_documents_and_advances_to_implementation`、`approve_spec_stage_rejects_busy_and_serializes_concurrent_approvals`、`approve_spec_stage_keeps_stage_when_write_fails_and_allows_retry`。
+- 实现行数：`core/src/services/session.rs` 1929 行（原 1842，+87）、`core/tests/session_service.rs` 4096 行（原 3845，+251）、`docs/rust-refactor-log.md` 7921 行（原 7840，+81）。阶段 111 的日志在实现前先写入“进行中”，实现校验后改为“已完成”；未提交（阶段 88-111 均未提交，用户未要求 commit）。
+
+### 已知边界
+
+- `runSession` 尚未迁移：`approve_spec_stage` 返回 `{ slug, next_stage, prompt }`，由宿主把 `prompt` 作为下一条消息发给模型，Core 不自动发起回合；`plan_since_seq` / `get_active_spec` 仍无运行循环消费方。
+- 规格审批不追加事件（TS 无 `spec.approved` 事件）：批准事实只体现为 `.moros/specs/<slug>/<stage>.md` 落盘 + 内存叠加层推进/关闭。重启后内存叠加层丢失，需通过 `resume_spec` 读取磁盘文档并用 `infer_spec_progress` 恢复到下一缺失阶段；`approve_spec_stage` 本身不会从事件流恢复已关闭的叠加层。
+- `latest_spec_submission` 按整个会话事件流从后往前匹配 `stage` 与 `content`，不按 `sinceSeq` 过滤（TS 设计：事件流是事实源，重启后点击旧提交卡也走同一路径）：因此同一会话里旧 Spec 或之前轮次留下的同阶段有效提交，在该阶段无新提交时仍可能被批准写盘；本阶段忠实保留 TS 语义，不引入按 Spec 激活时事件水位过滤（若后续需要隔离旧 Spec 提交，应作为单独契约改动评估）。
+- 并发语义：`approve_spec_stage` 先查有无 Spec（无 Spec 优先于忙返回 `"No spec is in progress"`），再进入同会话管理队列与 `enter_management`（活跃运行返回 `SessionBusy`；并发管理/批准串行等待，无超时）；锁内重读当前 `{ slug, stage }`。并发两次批准会被串行化：第一次写 `requirements.md` 并推进到 `design`，第二次看到 `design` 阶段，若事件流没有 `design` 提交则返回 `"Nothing has been submitted for the design stage yet"` 且不写盘；如果事件流里早已存在 `design` 提交（旧 Spec 或预提交），第二次调用可能继续批准 design，这是串行 API 语义与历史提交可被批准的组合结果，未做去重令牌。
+- 状态更新时机与并发离开：写盘与租约闭包成功后，仅当 `specs` 表项仍等于批准开始时捕获的 `ActiveSpec` 才推进/移除；若 await 期间被 `leave_spec` 移除或被 `leave_spec` 后新的 `start_spec` 替换，则不复活/不覆盖新 Spec（已写的阶段文档和返回结果保留）；与 TS 无条件 `set/delete` 相比这是独立改进，`start_spec`/`leave_spec` 未进入管理队列的现有边界未改变（同步方法只短锁 Map）。
+- 不检查后台 Shell/子代理任务（不调用 `ensure_no_running_tasks`），与 TS `approveSpecStage` 仅 `#assertSessionIdle` 一致；未通过 `with_session_management` 包装，也不接收 `force`。关闭中的服务在 `with_session_lease` 返回 `Disposed`。
+- 写盘失败（测试用同名目录占位导致原子替换失败）保留当前阶段与叠加层、可直接重试；`events.load` 失败也不会写盘或推进。写盘成功即返回结果并推进，没有事件流追加步骤，因此不存在“文档成功但事件失败”的半完成状态；跨阶段文档不存在事务需求。
+- 阶段只前进不回退：`tasks` 批准后移除叠加层并返回实现指令，已批准文档保留；重复调用返回 `"No spec is in progress"`；重新编辑已批准阶段需重新提交并覆盖写盘，未提供回退/重置 API（TS 同）。临时租约路径沿用 `with_session_lease` 一次刷新，读取事件流缓存语义与 `approve_plan` 相同。

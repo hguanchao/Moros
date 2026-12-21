@@ -8,6 +8,7 @@ pub(crate) mod project_dir;
 pub mod session_export;
 pub mod session_id;
 pub mod session_lease;
+pub mod session_manager;
 pub mod session_meta;
 pub mod session_title;
 pub mod snapshot_store;
@@ -24,7 +25,9 @@ pub use image_url::{
     ImageUrlError, ImageUrlLookup, ImageUrlOptions, is_blocked_address, prepare_image_url,
     prepare_image_url_with_options,
 };
-pub use project_dir::{normalize_project_root, project_dir_name};
+pub use project_dir::{
+    WorkspaceRootsError, normalize_project_root, normalize_workspace_roots, project_dir_name,
+};
 pub use session_export::{
     SessionExportFormat, SessionExportMeta, SessionExportResult, render_session_export,
     render_session_export_at,
@@ -37,6 +40,10 @@ pub use session_lease::{
     DEFAULT_HEARTBEAT_MS, DEFAULT_STALE_MS, HeartbeatErrorCallback, LEASE_FILENAME,
     ProcessAliveChecker, SessionBusyError, SessionLease, SessionLeaseClock, SessionLeaseError,
     SessionLeaseOptions, SessionLeaseOwner,
+};
+pub use session_manager::{
+    CreateSessionOptions, ForkResult, Session, SessionManager, SessionManagerClock,
+    SessionManagerError, SessionManagerOptions,
 };
 pub use session_meta::{
     HEAD_WINDOW_BYTES, STATE_FILENAME, STREAM_FILENAME, SessionMeta, SessionMetaError,
