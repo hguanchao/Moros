@@ -18,8 +18,9 @@ use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex as StdMutex, MutexGuard, Weak};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 use regex::Regex;
@@ -60,7 +61,7 @@ use crate::diff::{
 };
 use crate::events::{
     AbortReason, Event, EventRecord, FileChangeOp, ImageMediaType, Mode, PlanApprovedPayload,
-    UserInputImage,
+    SubagentFinishedPayload, SubagentStartedPayload, SubagentStatus, UserInputImage,
 };
 use crate::harness::{
     ApprovalMode, CheckpointRestore, CommandReviewer, CommandReviewerOptions, HookEventName,
@@ -124,8 +125,9 @@ use crate::support::atomic_file::atomic_write_file;
 use crate::support::version::VERSION;
 use crate::tools::builtins::{
     AskUserTool, BackgroundTaskManager, BackgroundTaskOptions, LspManager as ToolLspManager,
-    PlanTool, RequestUserInput, SkillTool, SpecTool, SubagentTaskManager,
-    create_background_task_tools, create_memory_tools, create_subagent_task_tools,
+    PlanTool, RequestUserInput, SkillTool, SpecTool, SubagentRunResult, SubagentTaskFinished,
+    SubagentTaskManager, SubagentTaskManagerOptions, SubagentTaskStarted, SubagentTaskStatus,
+    TaskRunner, create_background_task_tools, create_memory_tools, create_subagent_task_tools,
 };
 use crate::tools::{
     BuiltinToolOptions, EnvironmentOptions, EnvironmentTool, Tool, ToolContext, ToolError,
@@ -385,7 +387,8 @@ pub struct SessionServiceOptions {
     /// 可选的会话后台 Shell 任务管理器；注入后管理写操作遇运行中任务拒绝，
     /// 删除/空清理成功时调用 `forget_session`，`dispose` 时关闭管理器。
     pub background_tasks: Option<Arc<BackgroundTaskManager>>,
-    /// 可选的会话后台子代理任务管理器；行为同 `background_tasks`。
+    /// 可选的会话后台子代理任务管理器；缺省由 Core 自动创建并接入子代理运行回调，
+    /// 行为同 `background_tasks`。
     pub subagent_tasks: Option<Arc<SubagentTaskManager>>,
     /// 配置所在的用户主目录（`~/.moros/config.toml` 与 `providers.json` 的父目录）；
     /// 缺省按 `MOROS_HOME` 非空值 → 会话数据目录父目录解析。
@@ -848,6 +851,33 @@ impl LeaseCoordinator {
 
     fn has(&self, session_id: &str) -> bool {
         lock_unpoisoned(&self.state).leases.contains_key(session_id)
+    }
+
+    fn is_failed(&self, session_id: &str) -> bool {
+        lock_unpoisoned(&self.state).failed.contains(session_id)
+    }
+
+    /// 为后台任务保留一份租约引用计数；要求已有活动租约且未失效。
+    fn retain_lease_use(&self, session_id: &str) -> Result<(), SessionServiceError> {
+        let mut state = lock_unpoisoned(&self.state);
+        if state.disposed {
+            return Err(SessionServiceError::Disposed);
+        }
+        if state.failed.contains(session_id) {
+            return Err(SessionServiceError::LeaseHeartbeatFailed);
+        }
+        if !state.leases.contains_key(session_id) || !state.sessions.contains_key(session_id) {
+            return Err(SessionServiceError::LeaseRequired);
+        }
+        *state.uses.entry(session_id.to_owned()).or_insert(0) += 1;
+        Ok(())
+    }
+
+    /// 释放后台任务保留的租约引用；若已标记延迟释放且这是最后一个使用者，立即真正释放。
+    async fn release_lease_use(&self, session_id: &str) {
+        if self.drop_use(session_id) {
+            self.release(session_id).await;
+        }
     }
 
     fn verify_writable(&self, session_id: &str) -> Result<(), SessionServiceError> {
@@ -1468,6 +1498,16 @@ fn is_absolute_export_target(target: &str) -> bool {
         || (cfg!(windows) && (target.starts_with('/') || target.starts_with('\\')))
 }
 
+/// 会话工作区根：优先会话 `workspace_root`，否则解析项目根（对齐 TS `workspaceRootOf`）。
+fn session_workspace_root(session: &Session) -> PathBuf {
+    let meta = session.meta();
+    resolve_project_path(Path::new(
+        meta.workspace_root
+            .as_deref()
+            .unwrap_or(meta.project_root.as_str()),
+    ))
+}
+
 /// 会话可用的工作区根：优先多根配置，旧会话回退到主工作区根（缺省为项目根）。
 fn session_workspace_roots(session: &Session) -> Vec<PathBuf> {
     let meta = session.meta();
@@ -1521,6 +1561,23 @@ pub struct SubagentProgress {
 
 /// 子代理进度回调。
 pub type RunSubagentProgressCallback = Arc<dyn Fn(SubagentProgress) + Send + Sync>;
+
+/// 单次子代理运行的内部参数（对应 TS `#runSubagent` 的 context / runOptions / options）。
+#[derive(Clone, Default)]
+struct SubagentInvocation {
+    /// 父会话工具调用 ID；同步 `task` 用于父子事件关联，后台任务缺省使用任务 ID。
+    tool_call_id: Option<String>,
+    /// 取消信号；父会话取消/后台任务停止时传递给子循环。
+    signal: Option<CancellationToken>,
+    /// 子代理是否隐藏真实工作区路径（`/review` 等一次性内部任务使用）。
+    internal_workspace: bool,
+    /// 父运行请求的进度回调；每 500ms 收到一次步数/token/耗时快照。
+    on_subagent: Option<RunSubagentProgressCallback>,
+    /// 后台子代理任务 ID；存在时由管理器负责父子事件并给 finished 事件附带状态。
+    task_id: Option<String>,
+    /// 后台管理器自行处理 `subagent.started` / `subagent.finished`，运行函数不重复落盘。
+    defer_events: bool,
+}
 
 /// 只读审查子会话（`/review`）的用户指令前缀；逐字对齐 TS `REVIEW_INSTRUCTION`。
 pub const REVIEW_INSTRUCTION: &str = "You are running a read-only review. Inspect the workspace with the read tools; make no edits and run no mutating commands. Report only defects you can tie to specific code: severity, file and line, the concrete failure, and the smallest fix. Do not report style preferences or speculative concerns. If the evidence is incomplete, say what is missing. Be concise.";
@@ -1965,39 +2022,173 @@ struct RunPipelineInput<'a> {
     options: &'a RunSessionOptions,
 }
 
+type SessionApprovedScopes = Arc<StdMutex<HashSet<String>>>;
+type SessionApprovedScopeMap = Arc<StdMutex<HashMap<String, SessionApprovedScopes>>>;
+
 /// Core 会话服务门面：持有 `SessionManager` 并提供会话访问/浏览、事件读取与租约协调。
+///
+/// 共享状态字段均为 `Arc` 包裹，克隆得到的是共享同一批状态与锁的轻量服务句柄；
+/// 供 `task` 工具与后台子代理回调跨 await 持有。
+#[derive(Clone)]
 pub struct SessionService {
     sessions: SessionManager,
     snapshots: FileSnapshotStore,
     hooks: Arc<HookManager>,
     request_approval: Option<RequestApproval>,
     request_user_input: Option<RequestUserInput>,
-    session_loops: StdMutex<HashMap<String, Arc<AgentLoop>>>,
-    session_pipelines: StdMutex<HashMap<String, Arc<ToolPipeline>>>,
-    lsp_managers: LspManagerRegistry,
+    session_loops: Arc<StdMutex<HashMap<String, Arc<AgentLoop>>>>,
+    session_pipelines: Arc<StdMutex<HashMap<String, Arc<ToolPipeline>>>>,
+    lsp_managers: Arc<LspManagerRegistry>,
     leases: Arc<LeaseCoordinator>,
     management: Arc<ManagementCoordinator>,
     activity: Arc<SessionActivity>,
-    overlays: StdMutex<OverlayState>,
-    approved_scopes: StdMutex<HashMap<String, Arc<StdMutex<HashSet<String>>>>>,
+    overlays: Arc<StdMutex<OverlayState>>,
+    approved_scopes: SessionApprovedScopeMap,
     background_tasks: Option<Arc<BackgroundTaskManager>>,
     subagent_tasks: Option<Arc<SubagentTaskManager>>,
     home_dir: PathBuf,
     /// 诊断与供应商解析使用的注入环境；`None` 时读进程环境。
     env: Option<HashMap<String, String>>,
-    loaded_configs: StdMutex<HashMap<PathBuf, Arc<LoadedConfig>>>,
+    loaded_configs: Arc<StdMutex<HashMap<PathBuf, Arc<LoadedConfig>>>>,
     /// 仅本次进程有效的正向工作区信任集合（归一化根路径）。
     session_trust: Arc<StdMutex<HashSet<PathBuf>>>,
     /// 全局配置写队列：串行化 `~/.moros/config.toml` 的读-改-写，避免并发丢更新。
-    settings_writes: AsyncMutex<()>,
+    settings_writes: Arc<AsyncMutex<()>>,
     /// 用户级指令文件队列：串行化 `~/.moros/AGENTS.md` 的乐观锁保存，并让读取等待在途写入。
-    user_instructions_write: AsyncMutex<()>,
+    user_instructions_write: Arc<AsyncMutex<()>>,
     /// 诊断告警回调；MCP 配置损坏等非致命问题经它上报。
     on_warning: Option<ServiceWarningCallback>,
     /// 按「主根 + 全部工作区根」缓存的项目 MCP 管理器。
-    mcp_managers: StdMutex<HashMap<String, Arc<McpManager>>>,
+    mcp_managers: Arc<StdMutex<HashMap<String, Arc<McpManager>>>>,
     /// 串行化 MCP 管理器的首次创建，避免并发 prepare 重复拉起子进程。
-    mcp_prepare: AsyncMutex<()>,
+    mcp_prepare: Arc<AsyncMutex<()>>,
+}
+
+/// 构造默认后台子代理管理器：运行、开始与结束回调共用同一服务句柄
+/// （`subagent_tasks = None` 的克隆，避免 Arc 环），在保留父会话租约的前提下写父子事件。
+fn build_default_subagent_manager(
+    service: SessionService,
+    on_warning: Option<ServiceWarningCallback>,
+) -> SubagentTaskManager {
+    let run_service = service.clone();
+    let mut options = SubagentTaskManagerOptions::new(move |input| {
+        let service = run_service.clone();
+        Box::pin(async move {
+            let parent = service
+                .leases
+                .session(&input.session_id)
+                .filter(|_| !service.leases.is_failed(&input.session_id))
+                .ok_or_else(|| "Session lease is unavailable".to_owned())?;
+            let project_root = session_workspace_root(&parent);
+            let log = input.log.clone();
+            service
+                .run_subagent(
+                    &parent,
+                    &project_root,
+                    &input.task,
+                    SubagentInvocation {
+                        tool_call_id: None,
+                        signal: Some(input.signal.clone()),
+                        internal_workspace: false,
+                        on_subagent: Some(Arc::new(move |progress: SubagentProgress| {
+                            (log)(format!(
+                                "steps={} tokens={} elapsed={}ms",
+                                progress.steps, progress.total_tokens, progress.elapsed_ms
+                            ));
+                        })),
+                        task_id: Some(input.id.clone()),
+                        defer_events: true,
+                    },
+                )
+                .await
+        })
+    });
+
+    let started_service = service.clone();
+    options = options.with_on_started(move |started: SubagentTaskStarted| {
+        let service = started_service.clone();
+        Box::pin(async move {
+            let parent = service
+                .leases
+                .session(&started.session_id)
+                .filter(|_| !service.leases.is_failed(&started.session_id))
+                .ok_or_else(|| "Session lease is unavailable".to_owned())?;
+            service
+                .leases
+                .retain_lease_use(&started.session_id)
+                .map_err(|_| "Session lease is unavailable".to_owned())?;
+            let outcome = parent
+                .append(NewEvent::new(Event::SubagentStarted {
+                    payload: SubagentStartedPayload {
+                        tool_call_id: started.id.clone(),
+                        task: truncate_utf16(&started.task, 2000),
+                        task_id: Some(started.id.clone()),
+                    },
+                }))
+                .await
+                .map(|_| ())
+                .map_err(|error| error.to_string());
+            if outcome.is_err() {
+                service.leases.release_lease_use(&started.session_id).await;
+            }
+            outcome
+        })
+    });
+
+    let finished_service = service;
+    options = options.with_on_finished(move |finished: SubagentTaskFinished| {
+        let service = finished_service.clone();
+        Box::pin(async move {
+            let outcome = async {
+                let parent = service
+                    .leases
+                    .session(&finished.session_id)
+                    .filter(|_| !service.leases.is_failed(&finished.session_id))
+                    .ok_or_else(|| "Session lease heartbeat failed".to_owned())?;
+                let status = match finished.status {
+                    SubagentTaskStatus::Exited => SubagentStatus::Exited,
+                    SubagentTaskStatus::Stopped => SubagentStatus::Stopped,
+                    SubagentTaskStatus::Error | SubagentTaskStatus::Running => {
+                        SubagentStatus::Error
+                    }
+                };
+                let ok = status == SubagentStatus::Exited && finished.result.ok;
+                parent
+                    .append(NewEvent::new(Event::SubagentFinished {
+                        payload: SubagentFinishedPayload {
+                            tool_call_id: finished.id.clone(),
+                            steps: finished.result.steps,
+                            total_tokens: finished.result.total_tokens,
+                            duration_ms: finished.result.duration_ms,
+                            ok,
+                            paused: finished.result.paused,
+                            preview: truncate_utf16(&finished.result.content, 500),
+                            task_id: Some(finished.id.clone()),
+                            status: Some(status),
+                        },
+                    }))
+                    .await
+                    .map_err(|error| error.to_string())?;
+                if !lock_unpoisoned(&service.session_loops).contains_key(&finished.session_id) {
+                    parent
+                        .events()
+                        .flush_durable()
+                        .await
+                        .map_err(|error| error.to_string())?;
+                }
+                Ok(())
+            }
+            .await;
+            service.leases.release_lease_use(&finished.session_id).await;
+            outcome
+        })
+    });
+
+    if let Some(on_warning) = on_warning {
+        let warning = Arc::clone(&on_warning);
+        options = options.with_on_warning(move |message| warning(&message));
+    }
+    SubagentTaskManager::new(options)
 }
 
 impl SessionService {
@@ -2070,31 +2261,69 @@ impl SessionService {
             lsp_managers =
                 lsp_managers.with_on_warning(move |message: String| on_warning(&message));
         }
-        Self {
+        let mut service = Self {
             sessions,
             snapshots,
             hooks,
             request_approval,
             request_user_input,
-            session_loops: StdMutex::new(HashMap::new()),
-            session_pipelines: StdMutex::new(HashMap::new()),
-            lsp_managers,
+            session_loops: Arc::new(StdMutex::new(HashMap::new())),
+            session_pipelines: Arc::new(StdMutex::new(HashMap::new())),
+            lsp_managers: Arc::new(lsp_managers),
             leases: Arc::new(LeaseCoordinator::new(options)),
             management: Arc::new(ManagementCoordinator::new()),
             activity: Arc::new(SessionActivity::new()),
-            overlays: StdMutex::new(OverlayState::default()),
-            approved_scopes: StdMutex::new(HashMap::new()),
+            overlays: Arc::new(StdMutex::new(OverlayState::default())),
+            approved_scopes: Arc::new(StdMutex::new(HashMap::new())),
             background_tasks,
             subagent_tasks,
             home_dir,
             env,
-            loaded_configs: StdMutex::new(HashMap::new()),
+            loaded_configs: Arc::new(StdMutex::new(HashMap::new())),
             session_trust,
-            settings_writes: AsyncMutex::new(()),
-            user_instructions_write: AsyncMutex::new(()),
+            settings_writes: Arc::new(AsyncMutex::new(())),
+            user_instructions_write: Arc::new(AsyncMutex::new(())),
             on_warning,
-            mcp_managers: StdMutex::new(HashMap::new()),
-            mcp_prepare: AsyncMutex::new(()),
+            mcp_managers: Arc::new(StdMutex::new(HashMap::new())),
+            mcp_prepare: Arc::new(AsyncMutex::new(())),
+        };
+        if service.subagent_tasks.is_none() {
+            service.subagent_tasks = Some(Arc::new(build_default_subagent_manager(
+                service.callback_handle(),
+                service.on_warning.clone(),
+            )));
+        }
+        service
+    }
+
+    /// 构造后台子代理回调使用的服务句柄：共享全部运行状态，但清空 `subagent_tasks`
+    /// 字段，避免管理器回调与服务字段之间形成 `Arc` 循环引用。
+    fn callback_handle(&self) -> Self {
+        Self {
+            sessions: self.sessions.clone(),
+            snapshots: self.snapshots.clone(),
+            hooks: Arc::clone(&self.hooks),
+            request_approval: self.request_approval.clone(),
+            request_user_input: self.request_user_input.clone(),
+            session_loops: Arc::clone(&self.session_loops),
+            session_pipelines: Arc::clone(&self.session_pipelines),
+            lsp_managers: Arc::clone(&self.lsp_managers),
+            leases: Arc::clone(&self.leases),
+            management: Arc::clone(&self.management),
+            activity: Arc::clone(&self.activity),
+            overlays: Arc::clone(&self.overlays),
+            approved_scopes: Arc::clone(&self.approved_scopes),
+            background_tasks: self.background_tasks.clone(),
+            subagent_tasks: None,
+            home_dir: self.home_dir.clone(),
+            env: self.env.clone(),
+            loaded_configs: Arc::clone(&self.loaded_configs),
+            session_trust: Arc::clone(&self.session_trust),
+            settings_writes: Arc::clone(&self.settings_writes),
+            user_instructions_write: Arc::clone(&self.user_instructions_write),
+            on_warning: self.on_warning.clone(),
+            mcp_managers: Arc::clone(&self.mcp_managers),
+            mcp_prepare: Arc::clone(&self.mcp_prepare),
         }
     }
 
@@ -2376,6 +2605,245 @@ impl SessionService {
         Ok(())
     }
 
+    /// 运行一次子代理临时会话并汇总结果（对应 TS `#runSubagent`）。
+    ///
+    /// 创建 `Creator` 模式且标题为 `Subagent task` 的一次性子会话；子会话不装配
+    /// `task`、后台子代理、记忆、MCP 与 `ask_user` 工具。非 `defer_events` 时向父会话写
+    /// `subagent.started` / `subagent.finished`；无论成功失败取消都关闭事件流并删除临时会话。
+    fn run_subagent<'a>(
+        &'a self,
+        parent: &'a Session,
+        project_root: &'a Path,
+        task: &'a str,
+        invocation: SubagentInvocation,
+    ) -> Pin<Box<dyn Future<Output = Result<SubagentRunResult, String>> + Send + 'a>> {
+        Box::pin(async move {
+            let inherited_roots = {
+                let meta = parent.meta();
+                if meta.workspace_root.is_none() {
+                    meta.roots
+                        .as_ref()
+                        .map(|roots| roots.iter().map(PathBuf::from).collect::<Vec<_>>())
+                } else {
+                    None
+                }
+            };
+            let mut child = self
+                .create_session(
+                    project_root,
+                    CreateSessionOptions {
+                        mode: Some(Mode::Creator),
+                        title: Some("Subagent task".to_owned()),
+                        roots: inherited_roots,
+                        ..Default::default()
+                    },
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            let child_id = child.meta().id.clone();
+            let tool_call_id = invocation
+                .task_id
+                .clone()
+                .or_else(|| invocation.tool_call_id.clone())
+                .unwrap_or_else(|| "task".to_owned());
+            let started_at = Instant::now();
+            if !invocation.defer_events {
+                self.append_subagent_event(
+                    parent,
+                    Event::SubagentStarted {
+                        payload: SubagentStartedPayload {
+                            tool_call_id: tool_call_id.clone(),
+                            task: truncate_utf16(task, 2000),
+                            task_id: invocation.task_id.clone(),
+                        },
+                    },
+                )
+                .await;
+            }
+
+            let steps = Arc::new(AtomicU64::new(0));
+            let total_tokens = Arc::new(AtomicU64::new(0));
+            let subscription = {
+                let steps = Arc::clone(&steps);
+                let total_tokens = Arc::clone(&total_tokens);
+                child.events().subscribe(move |record| {
+                    if let Event::LlmResponse { payload } = &record.event {
+                        steps.fetch_add(1, Ordering::Relaxed);
+                        let tokens = payload
+                            .usage
+                            .input_tokens
+                            .saturating_add(payload.usage.output_tokens);
+                        total_tokens.fetch_add(tokens, Ordering::Relaxed);
+                    }
+                })
+            };
+            let stop_progress = CancellationToken::new();
+            let progress_handle = invocation.on_subagent.clone().map(|on_subagent| {
+                let stop = stop_progress.clone();
+                let steps = Arc::clone(&steps);
+                let total_tokens = Arc::clone(&total_tokens);
+                let tool_call_id = tool_call_id.clone();
+                tokio::spawn(async move {
+                    let mut interval = tokio::time::interval_at(
+                        tokio::time::Instant::now() + Duration::from_millis(500),
+                        Duration::from_millis(500),
+                    );
+                    loop {
+                        tokio::select! {
+                            _ = stop.cancelled() => break,
+                            _ = interval.tick() => on_subagent(SubagentProgress {
+                                tool_call_id: tool_call_id.clone(),
+                                steps: steps.load(Ordering::Relaxed),
+                                total_tokens: total_tokens.load(Ordering::Relaxed),
+                                elapsed_ms: u64::try_from(started_at.elapsed().as_millis())
+                                    .unwrap_or(u64::MAX),
+                            }),
+                        }
+                    }
+                })
+            });
+
+            let child_outcome = self
+                .run_session(
+                    &mut child,
+                    task,
+                    RunSessionOptions {
+                        signal: invocation.signal.clone(),
+                        subagent: true,
+                        internal_workspace: invocation.internal_workspace,
+                        ..Default::default()
+                    },
+                )
+                .await;
+            stop_progress.cancel();
+            if let Some(handle) = progress_handle {
+                let _ = handle.await;
+            }
+            drop(subscription);
+
+            let duration_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let steps = steps.load(Ordering::Relaxed);
+            let total_tokens = total_tokens.load(Ordering::Relaxed);
+            let result = match child_outcome {
+                Ok(result) => {
+                    let final_text = last_assistant_text(&result.messages);
+                    let aborted = invocation
+                        .signal
+                        .as_ref()
+                        .is_some_and(CancellationToken::is_cancelled);
+                    let failure = result.error.clone();
+                    let failed = failure.is_some();
+                    let (body, is_error) = if let Some(error) = &failure {
+                        (format!("Subagent failed: {error}"), true)
+                    } else if aborted && final_text.is_empty() {
+                        (
+                            "Subagent was cancelled before producing a result.".to_owned(),
+                            true,
+                        )
+                    } else if !final_text.is_empty() {
+                        (final_text.clone(), false)
+                    } else {
+                        (
+                            "The subagent finished without a final answer.".to_owned(),
+                            false,
+                        )
+                    };
+                    let elapsed_seconds = duration_ms as f64 / 1000.0;
+                    let content = format!(
+                        "[subagent] steps: {steps} · tokens: {total_tokens} · {elapsed_seconds}s\n\n{body}"
+                    );
+                    let ok = !aborted && !failed;
+                    if !invocation.defer_events {
+                        let status = invocation.task_id.as_ref().map(|_| {
+                            if aborted {
+                                SubagentStatus::Stopped
+                            } else if failed {
+                                SubagentStatus::Error
+                            } else {
+                                SubagentStatus::Exited
+                            }
+                        });
+                        self.append_subagent_event(
+                            parent,
+                            Event::SubagentFinished {
+                                payload: SubagentFinishedPayload {
+                                    tool_call_id: tool_call_id.clone(),
+                                    steps,
+                                    total_tokens,
+                                    duration_ms,
+                                    ok,
+                                    paused: result.paused,
+                                    preview: truncate_utf16(&final_text, 500),
+                                    task_id: invocation.task_id.clone(),
+                                    status,
+                                },
+                            },
+                        )
+                        .await;
+                    }
+                    SubagentRunResult {
+                        content,
+                        is_error,
+                        changed_paths: Vec::new(),
+                        paused: result.paused,
+                        images: Vec::new(),
+                        steps,
+                        total_tokens,
+                        duration_ms,
+                        ok,
+                    }
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    if !invocation.defer_events {
+                        let status = invocation.task_id.as_ref().map(|_| SubagentStatus::Error);
+                        self.append_subagent_event(
+                            parent,
+                            Event::SubagentFinished {
+                                payload: SubagentFinishedPayload {
+                                    tool_call_id: tool_call_id.clone(),
+                                    steps: 0,
+                                    total_tokens: 0,
+                                    duration_ms,
+                                    ok: false,
+                                    paused: false,
+                                    preview: truncate_utf16(&message, 500),
+                                    task_id: invocation.task_id.clone(),
+                                    status,
+                                },
+                            },
+                        )
+                        .await;
+                    }
+                    SubagentRunResult {
+                        content: format!("Subagent failed: {message}"),
+                        is_error: true,
+                        changed_paths: Vec::new(),
+                        paused: false,
+                        images: Vec::new(),
+                        steps: 0,
+                        total_tokens: 0,
+                        duration_ms,
+                        ok: false,
+                    }
+                }
+            };
+
+            self.forget_approved_scopes(&child_id);
+            child.events().close().await;
+            let _ = self.sessions.delete(&child_id).await;
+            Ok(result)
+        })
+    }
+
+    async fn append_subagent_event(&self, parent: &Session, event: Event) {
+        if let Err(error) = parent.append(NewEvent::new(event)).await
+            && let Some(on_warning) = &self.on_warning
+        {
+            on_warning(&format!("Subagent event write failed: {error}"));
+        }
+    }
+
     /// 只读审查：在一次性标准模式会话里运行审查指令，完成后删除该会话。
     ///
     /// 空 `prompt` 使用默认审查范围；成功返回最后一条助手报告、回合数与结束原因。
@@ -2628,12 +3096,51 @@ impl SessionService {
             }
         }
         let lsp_manager = self.lsp_managers.get_manager(&workspace_root, &config.lsp);
+        let task_runner: Option<TaskRunner> = (!options.subagent).then(|| {
+            let service = self.clone();
+            let parent = session.clone();
+            let project_root = project_root.clone();
+            let internal_workspace = options.internal_workspace;
+            let on_subagent = options.on_subagent.clone();
+            let runner: TaskRunner = Arc::new(
+                move |task: String,
+                      context: ToolContext|
+                      -> ToolFuture<'static, Result<ToolResult, ToolError>> {
+                    let service = service.clone();
+                    let parent = parent.clone();
+                    let project_root = project_root.clone();
+                    let on_subagent = on_subagent.clone();
+                    Box::pin(async move {
+                        match service
+                            .run_subagent(
+                                &parent,
+                                &project_root,
+                                &task,
+                                SubagentInvocation {
+                                    tool_call_id: context.tool_call_id,
+                                    signal: context.signal,
+                                    internal_workspace,
+                                    on_subagent,
+                                    task_id: None,
+                                    defer_events: false,
+                                },
+                            )
+                            .await
+                        {
+                            Ok(result) => Ok(result.into_tool_result()),
+                            Err(error) => Err(ToolError::new(error)),
+                        }
+                    })
+                },
+            );
+            runner
+        });
         let mut local_tools = create_builtin_tools(BuiltinToolOptions {
             shell_path: config.shell_path.clone(),
             platform: None,
             env: self.env.clone(),
             timeout_ms: None,
-            task_runner: None,
+            task_runner,
             proxy_mode: Some(config.proxy_mode),
             http_proxy: config.http_proxy.clone(),
             lsp_manager: lsp_manager.map(|manager| manager as Arc<dyn ToolLspManager>),

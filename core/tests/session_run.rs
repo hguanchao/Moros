@@ -2,17 +2,19 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use moros_core::agent_loop::AgentLoopInput;
 use moros_core::events::{
-    AbortReason, BreakpointReason, Event, ImageMediaType, Mode, UserInputPayload,
+    AbortReason, BreakpointReason, Event, ImageMediaType, Mode, SubagentStatus, UserInputPayload,
 };
 use moros_core::llm::{CanonicalMessage, UserContent};
 use moros_core::services::session::{
     REVIEW_INSTRUCTION, ReviewSessionOptions, ReviewStopReason, RunSessionOptions,
     ServiceWarningCallback, SessionService, SessionServiceError, SessionServiceOptions,
+    SubagentProgress,
 };
 use moros_core::session::{CreateSessionOptions, NewEvent, SessionImageInput, SessionManager};
 use moros_core::tools::ToolError;
@@ -86,6 +88,22 @@ fn summary_sse(text: &str) -> String {
                 "delta": { "content": text },
                 "finish_reason": "stop"
             }]
+        })
+    )
+}
+
+fn summary_sse_with_usage(text: &str, input_tokens: u64, output_tokens: u64) -> String {
+    format!(
+        "data: {}\n\ndata: [DONE]\n\n",
+        serde_json::json!({
+            "choices": [{
+                "delta": { "content": text },
+                "finish_reason": "stop"
+            }],
+            "usage": {
+                "prompt_tokens": input_tokens,
+                "completion_tokens": output_tokens
+            }
         })
     )
 }
@@ -252,6 +270,73 @@ fn serve_http_sequence(
 fn request_body(request: &str) -> serde_json::Value {
     let (_, body) = request.split_once("\r\n\r\n").unwrap();
     serde_json::from_str(body).unwrap()
+}
+
+/// 父会话两次请求按顺序响应 `subagent_start` 工具调用与最终答复；子代理请求按子会话
+/// 请求体识别并阻塞到 gate 释放，用于验证后台子代理运行期间保留父会话租约。
+fn serve_http_with_gated_background_child() -> (
+    String,
+    tokio::sync::oneshot::Receiver<()>,
+    std::sync::mpsc::Sender<()>,
+    std::thread::JoinHandle<Vec<String>>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let ready = Arc::new(Mutex::new(Some(ready_tx)));
+    let release = Arc::new(Mutex::new(Some(release_rx)));
+    let collected = Arc::new(Mutex::new(Vec::new()));
+    let parent_requests = Arc::new(AtomicUsize::new(0));
+    let handle = std::thread::spawn(move || {
+        let mut workers = Vec::new();
+        for _ in 0..3 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let collected = Arc::clone(&collected);
+            let parent_requests = Arc::clone(&parent_requests);
+            let ready = Arc::clone(&ready);
+            let release = Arc::clone(&release);
+            workers.push(std::thread::spawn(move || {
+                let (headers, request) = read_http_request(&mut stream);
+                assert!(headers.starts_with("POST /v1/chat/completions "));
+                let body = request_body(&request);
+                let is_parent = tool_names(&body)
+                    .iter()
+                    .any(|name| name == "subagent_start");
+                let response = if is_parent {
+                    match parent_requests.fetch_add(1, Ordering::SeqCst) {
+                        0 => tool_call_sse(
+                            "tc-background",
+                            "subagent_start",
+                            serde_json::json!({ "task": "background child work" }),
+                        ),
+                        _ => summary_sse("parent done"),
+                    }
+                } else {
+                    if let Some(tx) = ready.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                    if let Some(rx) = release.lock().unwrap().take() {
+                        let _ = rx.recv_timeout(Duration::from_secs(5));
+                    }
+                    summary_sse_with_usage("background child answer", 3, 4)
+                };
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    response.len(),
+                    response
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+                collected.lock().unwrap().push(request);
+            }));
+        }
+        for worker in workers {
+            worker.join().unwrap();
+        }
+        collected.lock().unwrap().clone()
+    });
+    (format!("http://{address}/v1"), ready_rx, release_tx, handle)
 }
 
 fn tool_names(body: &serde_json::Value) -> Vec<String> {
@@ -1462,5 +1547,259 @@ async fn review_session_reports_aborted_and_cleans_up_on_cancel() {
             .await
             .is_empty()
     );
+    service.dispose().await;
+}
+
+#[tokio::test]
+async fn task_tool_runs_one_shot_subagent_and_cleans_up() {
+    let temp = tempdir().unwrap();
+    let home = temp.path().join("home");
+    let data = temp.path().join("data");
+    let project = temp.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let (base_url, handle) = serve_http_sequence(
+        vec![
+            (
+                Duration::ZERO,
+                tool_call_sse(
+                    "tc-task",
+                    "task",
+                    serde_json::json!({ "task": "do child work" }),
+                ),
+            ),
+            (
+                Duration::from_millis(650),
+                summary_sse_with_usage("child answer", 7, 5),
+            ),
+            (Duration::ZERO, summary_sse("parent answer")),
+        ],
+        None,
+    );
+    write_run_fixture(&home, &base_url, "main-model");
+    let service = make_service(&data, &home, SessionServiceOptions::default());
+    let mut session = service
+        .create_session(&project, create_options("run-task"))
+        .await
+        .unwrap();
+    let session_id = session.meta().id.clone();
+    let progress = Arc::new(Mutex::new(Vec::<SubagentProgress>::new()));
+    let progress_sink = Arc::clone(&progress);
+    let result = service
+        .run_session(
+            &mut session,
+            "delegate this",
+            RunSessionOptions {
+                on_subagent: Some(Arc::new(move |update| {
+                    progress_sink.lock().unwrap().push(update);
+                })),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(last_assistant_text(&result.messages), Some("parent answer"));
+
+    {
+        let recorded = progress.lock().unwrap();
+        assert!(
+            !recorded.is_empty(),
+            "timer should emit progress during child run"
+        );
+        let update = recorded.last().unwrap();
+        assert_eq!(update.tool_call_id, "tc-task");
+        assert_eq!(update.steps, 0);
+        assert_eq!(update.total_tokens, 0);
+        assert!(
+            update.elapsed_ms >= 450,
+            "elapsed_ms = {}",
+            update.elapsed_ms
+        );
+    }
+
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    let parent_first = request_body(&requests[0]);
+    let child_request = request_body(&requests[1]);
+    let parent_second = request_body(&requests[2]);
+    let parent_tools = tool_names(&parent_first);
+    for expected in [
+        "task",
+        "subagent_start",
+        "subagent_list",
+        "subagent_logs",
+        "subagent_stop",
+    ] {
+        assert!(
+            parent_tools.contains(&expected.to_owned()),
+            "missing parent tool {expected}"
+        );
+    }
+    let child_tools = tool_names(&child_request);
+    for absent in ["task", "subagent_start", "ask_user"] {
+        assert!(
+            !child_tools.contains(&absent.to_owned()),
+            "child must not expose {absent}"
+        );
+    }
+    let parent_second_text = parent_second.to_string();
+    assert!(parent_second_text.contains("[subagent] steps: 1 · tokens: 12"));
+    assert!(parent_second_text.contains("child answer"));
+
+    let events = session.events().load().await.unwrap();
+    let started_index = events
+        .iter()
+        .position(|record| matches!(record.event, Event::SubagentStarted { .. }))
+        .expect("subagent.started event");
+    let finished_index = events
+        .iter()
+        .position(|record| matches!(record.event, Event::SubagentFinished { .. }))
+        .expect("subagent.finished event");
+    assert!(started_index < finished_index);
+    let Event::SubagentStarted { payload: started } = &events[started_index].event else {
+        unreachable!();
+    };
+    assert_eq!(started.tool_call_id, "tc-task");
+    assert_eq!(started.task, "do child work");
+    assert_eq!(started.task_id, None);
+    let Event::SubagentFinished { payload: finished } = &events[finished_index].event else {
+        unreachable!();
+    };
+    assert_eq!(finished.tool_call_id, "tc-task");
+    assert_eq!(finished.steps, 1);
+    assert_eq!(finished.total_tokens, 12);
+    assert!(finished.ok);
+    assert!(!finished.paused);
+    assert_eq!(finished.preview, "child answer");
+    assert_eq!(finished.task_id, None);
+    assert_eq!(finished.status, None);
+
+    let listed = service.list_sessions(Some(project.as_path())).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, session_id);
+    service.dispose().await;
+}
+
+#[tokio::test]
+async fn background_subagent_start_retains_lease_and_writes_events() {
+    let temp = tempdir().unwrap();
+    let home = temp.path().join("home");
+    let data = temp.path().join("data");
+    let project = temp.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let (base_url, ready_rx, release_tx, handle) = serve_http_with_gated_background_child();
+    write_run_fixture(&home, &base_url, "main-model");
+    let service = make_service(&data, &home, SessionServiceOptions::default());
+    let mut session = service
+        .create_session(&project, create_options("run-background"))
+        .await
+        .unwrap();
+    let session_id = session.meta().id.clone();
+    service
+        .acquire_session_lease(&session, false)
+        .await
+        .unwrap();
+    let result = service
+        .run_session(
+            &mut session,
+            "start background child",
+            RunSessionOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(last_assistant_text(&result.messages), Some("parent done"));
+    tokio::time::timeout(Duration::from_secs(5), ready_rx)
+        .await
+        .expect("child request should arrive")
+        .unwrap();
+
+    let events = session.events().load().await.unwrap();
+    let started_events: Vec<_> = events
+        .iter()
+        .filter_map(|record| match &record.event {
+            Event::SubagentStarted { payload } => Some(payload),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started_events.len(), 1);
+    let started = started_events[0];
+    let task_id = started.task_id.clone().expect("background task id");
+    assert_eq!(started.tool_call_id, task_id);
+    assert_eq!(started.task, "background child work");
+    assert!(
+        !events
+            .iter()
+            .any(|record| matches!(record.event, Event::SubagentFinished { .. })),
+        "child is still running"
+    );
+
+    service.release_session_lease(&session_id).await;
+    assert!(
+        service.has_session_lease(&session_id),
+        "background subagent should keep parent lease alive"
+    );
+    release_tx.send(()).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let finished = loop {
+        let events = session.events().load().await.unwrap();
+        if let Some(payload) = events.iter().find_map(|record| match &record.event {
+            Event::SubagentFinished { payload } => Some(payload.clone()),
+            _ => None,
+        }) {
+            break payload;
+        }
+        assert!(Instant::now() < deadline, "subagent.finished event timeout");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    while service.has_session_lease(&session_id) {
+        assert!(Instant::now() < deadline, "deferred lease release timeout");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    assert_eq!(finished.tool_call_id, task_id);
+    assert_eq!(finished.task_id.as_deref(), Some(task_id.as_str()));
+    assert_eq!(finished.status, Some(SubagentStatus::Exited));
+    assert_eq!(finished.steps, 1);
+    assert_eq!(finished.total_tokens, 7);
+    assert!(finished.ok);
+    assert!(!finished.paused);
+    assert!(
+        finished
+            .preview
+            .starts_with("[subagent] steps: 1 · tokens: 7 · ")
+    );
+    assert!(finished.preview.ends_with("\n\nbackground child answer"));
+
+    let events = session.events().load().await.unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|record| matches!(record.event, Event::SubagentStarted { .. }))
+            .count(),
+        1
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|record| matches!(record.event, Event::SubagentFinished { .. }))
+            .count(),
+        1
+    );
+
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    let child_request = requests
+        .iter()
+        .map(|request| request_body(request))
+        .find(|body| !tool_names(body).contains(&"subagent_start".to_owned()))
+        .expect("child request");
+    let child_tools = tool_names(&child_request);
+    assert!(!child_tools.contains(&"task".to_owned()));
+    assert!(!child_tools.contains(&"subagent_start".to_owned()));
+    assert!(!child_tools.contains(&"ask_user".to_owned()));
+
+    let listed = service.list_sessions(Some(project.as_path())).await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, session_id);
     service.dispose().await;
 }

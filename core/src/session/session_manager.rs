@@ -231,6 +231,7 @@ impl Session {
 }
 
 /// 管理本地会话存储：按项目哈希目录组织、一个会话一个目录、元数据由事件流派生。
+#[derive(Clone)]
 pub struct SessionManager {
     root: PathBuf,
     now: SessionManagerClock,

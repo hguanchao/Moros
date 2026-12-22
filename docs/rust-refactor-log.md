@@ -164,6 +164,7 @@
 | 阶段 3 · `services/session`（Core 会话恢复 `resumeSession`：按会话查找活动 `AgentLoop` 并唤醒暂停闸门，区分无活动循环与策略关闭断点错误） | 已完成 | 见下方 2026-12-22 第一百四十四条 |
 | 阶段 3 · `services/session`（Core 会话中止 `abortSession`：按会话查找活动 `AgentLoop` 并中止当前模型/工具/暂停执行，透传 user/session/external 原因，无活动循环报错） | 已完成 | 见下方 2026-12-22 第一百四十五条 |
 | 阶段 3 · `services/session`（Core 只读审查 `reviewSession`：一次性 Standard 模式会话运行审查指令，汇总报告/回合数/结束原因，失败或取消后关闭并删除临时会话） | 已完成 | 见下方 2026-12-22 第一百四十六条 |
+| 阶段 3 · `services/session`（Core 子代理运行 `runSubagent`：一次性子会话执行 `task` 工具、父会话 `subagent.*` 事件、进度订阅与清理，并默认接线后台子代理管理器及租约保留） | 已完成 | 见下方 2026-12-22 第一百四十七条 |
 
 ---
 
@@ -10400,3 +10401,51 @@
   - `review_session_reports_aborted_and_cleans_up_on_cancel`：请求挂起时取消调用方令牌，审查及时结束并返回 `stop_reason = Aborted`、空报告；临时会话被删除。
 - 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` **15 passed**；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1338 passed / 0 failed / 0 ignored / 96 组**（较阶段 145 基线 1335 增加 3）。
 - Core 公开方法进度：**102/102**（计划内公开方法全部迁移完成）；阶段 112–146 仍未提交。阶段 141 已知边界（`task` 子代理依赖 `#runSubagent`、派生标题与记忆抽取异步后台调度）仍在，后续阶段处理。
+
+## 2026-12-22 · 第一百四十七条：`services/session` 子代理运行 `runSubagent`
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-tools/src/implementations/grok_build/task/coordinator/spawn.rs` 在创建子任务前校验非空提示、规范化并去重任务 ID、写入 `user_prompt` 消息并记录父子血脉；`completion.rs` 为每个子任务保留有界完成摘要并回传给派发者；`xai-grok-pager/docs/user-guide/16-subagents.md` 明确只有顶层会话可派生子代理、最大深度 1，子代理使用隔离上下文并返回最终摘要，后台完成通知在空闲边界进入父会话。
+- **pi**：`packages/coding-agent/examples/extensions/subagent/index.ts` 没有内建子代理运行时，扩展直接以 `pi --mode json -p --no-session` 启动独立子进程并流式读取 `message_end` 汇总消息、用量和最终文本；取消时向子进程发送 SIGTERM，超时后 SIGKILL；`finally` 中删除临时提示文件与目录。其形态是一次性隔离上下文，结果与用量由父侧聚合。
+- **Codex**：`codex-rs/core/src/tools/handlers/multi_agents_v2/spawn.rs` 的 `spawn_agent` 先做深度与配置校验，使用 `SubAgentSource::ThreadSpawn` 创建独立线程与 rollout，启动后发出 `SubAgentActivityItem::Started` 并立即返回子线程标识/昵称；等待结果与关闭子线程由 `wait`/`close` 工具分开管理，关闭与完成走显式生命周期事件。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/methods/subagent.ts` 的 `runExploreAgent` 创建独立子 runtime，按 profile 解析模型/工具/系统提示词，运行期间通过 `mirrorSubagentToolEvent` 把子工具事件镜像给父会话，并在父会话存在且未中止/未过期时写入 `subagent.started` / `subagent.finished`；子 runtime 的关闭在 `finally` 中启动且不阻塞先返回执行结果，报告另行持久化。
+- **DeepSeek Harness**：`packages/subagent/subagent/src/manager.ts` 统一负责子代理启动、消息准入、冷恢复与执行生命周期，单子锁保证输入与关闭顺序、激活表持有容量和资源释放；`lifecycle.ts` 通过受控事件总线发布 `subagent/start` 与 `subagent/end`（单个监听器异常隔离）；`tool-subagent` 只返回子代理 ID，结果交付与清理由 manager 完成，dispose 时统一撤销激活与待处理任务。
+- **opencode**：`packages/core/src/tool/plugin/subagent.ts` 创建带 `parentID` 的子会话并异步提交子提示，工具立即返回子会话 ID；`packages/core/src/session/subagent-job.ts` 用后台 Job 管理执行、取消/中断与树级停止，完成后按结果向父会话投递通知，重启时通过 `rehydrate` 恢复持有中的子任务。
+- **Claude Code**：官方会话文档描述持久化会话、恢复与连接运行中的后台会话；子代理结果与后台会话生命周期属于会话管理的一部分，但没有可直接对照的 Core `runSubagent` 方法签名。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 属于中等复杂度，但不需要新子系统。TS `#runSubagent` 本身只做“建临时子会话 -> 继承工作区根 -> 调既有 `runSession` -> 汇总最终文本/回合/token/耗时 -> 写父子事件 -> 清理”编排；难点在任务通道与后台管理器都需要持有可跨 await 的服务句柄，以及管理器的租约引用计数和事件去重。直接复用现有 `create_session`、`run_session`、`SubagentTaskManager`、事件存储和租约协调器即可。
+2. **有没有更好方案？** 有两点比机械照搬更稳妥：一是把 `SessionService` 的共享状态字段统一改为 `Arc` 包裹并派生 `Clone`，让 `task` 闭包和默认子代理管理器拿到轻量服务句柄；管理器回调持有一个把 `subagent_tasks` 置空的克隆句柄，共享其余全部状态且打断管理器与服务之间的 `Arc` 环；二是给租约协调器补显式 `retain_lease_use` / `release_lease_use`，保留后台任务期间租约、延迟释放和幂等回收，避免把“单次工具调用 guard”跨回调存储。进度统计用事件订阅增量累计原子计数，不扫描事件文件。
+3. **能否最小代码？** 可以控制在单文件为主：`core/src/services/session.rs` 增加内部 `SubagentInvocation`、`run_subagent`、默认管理器构造与回调接线、`task_runner` 注入和服务句柄封装；`core/src/session/session_manager.rs` 仅派生 `Clone` 以共享管理器句柄；不改 `Cargo.toml`、工具协议、事件 schema、循环核心和配置格式。测试集中加到 `core/tests/session_run.rs`。
+4. **性能是否最好？** 合理：一次子代理只创建一条临时会话并复用一条 `AgentLoop`；进度回调仅在调用方提供 `on_subagent` 时启动 500ms 定时任务，token/步数通过事件订阅回调原子累加，读取为 O(1)，无轮询/事件回放；后台管理器日志环与 lease 计数都是短锁；同步 `task` 仍由父循环串行等待，后台子代理并发由既有 manager 限制在 8 个；结束即关闭事件句柄并删除临时目录，避免空间和文件句柄累积。
+5. **主流 harness 逻辑是否一致？** 一致：六家共同点是子代理使用隔离上下文、只把最终结果/摘要交回父会话，并把取消信号向下传递；Grok 限制最大深度 1、pi 以独立进程隔离子上下文、Codex 用独立线程与显式生命周期/关闭、DeepSeek 与 opencode 用统一 manager 管生命周期和资源释放、ZCode 在 finally 清理子 runtime 并向父会话发 started/finished 事件。Moros 采用一次性 Creator 子会话、子会话不装配 `task`/`ask_user`/MCP/记忆/后台工具以防递归和越权提问，默认后台管理器复用同一 `run_subagent` 但 `defer_events` 由管理器按租约写 started/finished 并在停止/失败时映射 stopped/error 状态；这符合主流“隔离上下文 + 父会话可见生命周期 + 取消/清理”逻辑。主流中可续聊、跨重启恢复、子代理消息注入等能力超出 Moros TS 契约，本阶段不引入。
+6. **功能设计是否合理？** 合理：`task` 工具与后台 `subagent_start` 共用同一条运行实现，避免两套统计/清理逻辑分叉；同步任务在父会话按工具调用 ID 写 `subagent.started`/`subagent.finished`，后台任务由管理器在保留租约的前提下负责事件、日志与结算；子会话继承父会话多根工作区（父会话无 `workspaceRoot` 时继承 `roots`），后台管理器的子会话项目根取父会话工作区根，与 TS 一致；捕获 `run_session` 错误仍返回带 `Subagent failed:` 的错误结果并写 finished 事件，创建子会话失败则向调用方报错；进度/事件/清理均在 finally 边界收敛；内部默认管理器用弱引用避免 Arc 环，保持 `subagent_tasks` 选项可注入测试管理器。
+
+#### 实现设计
+
+- 将 `SessionService` 的共享状态字段改为 `Arc` 包裹并派生 `Clone`（`SessionManager` 派生 `Clone`、`LspManagerRegistry` 用 `Arc` 共享），使其成为轻量共享句柄；现有公开构造器与方法签名不变，管理器回调持有 `subagent_tasks = None` 的克隆句柄避免循环引用。
+- 新增私有 `SubagentInvocation { tool_call_id, signal, internal_workspace, on_subagent, task_id, defer_events }` 与私有 `SessionService::run_subagent(&self, parent, project_root, task, invocation) -> Result<SubagentRunResult, String>`：
+  1. 以 `Mode::Creator`、标题 `Subagent task`、按父会话 `workspace_root` 是否为空决定是否继承 `roots` 创建临时会话；
+  2. 启动可选 500ms 进度定时任务，订阅子会话事件中的 `llm.response` 累计 steps 与 `input_tokens + output_tokens`；
+  3. 非 `defer_events` 时向父会话追加 `subagent.started { toolCallId, task(2000 UTF-16), taskId? }`，写入失败通过服务 `on_warning` 告警但不中断；
+  4. 调用 `run_session`（`subagent = true`、透传 `internal_workspace` 与 signal），汇总最后助手文本；按 TS 优先级生成 `Subagent failed:` / `Subagent was cancelled before producing a result.` / 最终文本 / `The subagent finished without a final answer.`，计算 `[subagent] steps: {steps} · tokens: {total_tokens} · {seconds}s` 前缀结果；
+  5. 非 `defer_events` 时追加 `subagent.finished`（steps/tokens/durationMs/ok/paused/preview(500 UTF-16)/taskId?/status?），`run_session` 返回错误时同样生成失败结果并写状态为 `error` 的 finished 事件；
+  6. 无论成功失败取消：停止进度任务、退订、清理审批作用域、关闭事件句柄并尽力删除临时会话。
+- 在 `run_session_unlocked` 中，非 `subagent` 模式装配 `TaskRunner`：`task` 工具调用使用父会话和解析后的项目根调用 `run_subagent`，失败映射 `ToolError`；父会话的 `on_subagent` 透传给子会话进度。
+- `SessionServiceOptions::subagent_tasks` 未提供时默认创建 `SubagentTaskManager`：`run` 校验租约会话健康后取父会话工作区根调用 `run_subagent` 并每秒日志进度；`on_started` 校验并保留租约后写 `subagent.started`（写入失败释放租约并报错）；`on_finished` 校验租约后写 `subagent.finished`（错误/停止状态映射），无活动循环时 `flush_durable`，最终始终释放租约引用；管理器回调持有 `subagent_tasks = None` 的克隆句柄而非服务自身字段，避免循环引用。
+- 租约协调器新增 `retain_lease_use` / `release_lease_use`（幂等）与失败状态查询，保持既有 `release_session_lease` 延迟释放语义。
+- 阶段边界：只完成 `runSubagent`、`task` 工具装配与默认后台子代理管理器/事件/租约接线；`background_tasks` 默认内部创建、派生标题与记忆抽取后台调度不在本阶段。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：修改 `core/src/services/session.rs`（当前 6373 行）：`SessionService` 共享状态字段统一 Arc 包裹并派生 `Clone`，新增 `callback_handle` 克隆句柄；`LeaseCoordinator` 新增 `is_failed` / `retain_lease_use` / `release_lease_use`；新增内部 `SubagentInvocation`、私有 `SessionService::run_subagent` / `append_subagent_event`、默认 `build_default_subagent_manager`（run / on_started / on_finished / on_warning 回调），并在主会话 `run_session_unlocked` 装配 `TaskRunner`。修改 `core/src/session/session_manager.rs`（当前 893 行）：`SessionManager` 派生 `Clone`。修改 `core/tests/session_run.rs`（当前 1805 行）：新增 `summary_sse_with_usage`、`serve_http_with_gated_background_child` 与 2 个集成测试；更新本日志进度表与本节。
+- 公开能力：`SessionService` 成为共享同一批状态/锁的轻量 `Clone` 句柄（既有构造器与方法签名不变）；主会话默认装配 `task` 工具并暴露 `subagent_start/list/logs/stop`，子代理会话仍不装配这些工具、`ask_user`、记忆、后台任务与 MCP；`SessionServiceOptions::subagent_tasks` 缺省时自动创建接入 `run_subagent` 的默认后台子代理管理器（注入自定义管理器仍生效）；`task` 返回 `[subagent] steps: {steps} · tokens: {total_tokens} · {seconds}s\n\n...` 结果并把统计写入父会话 `subagent.finished`。
+- 实现行为：子代理以 `Mode::Creator`、标题 `Subagent task` 创建一次性会话；父会话无 `workspace_root` 时继承 `roots`，后台管理器的子会话项目根取父会话工作区根；子运行透传 signal 与 `internal_workspace`，进度仅在提供 `on_subagent` 时启动 500ms 定时任务，由子事件 `llm.response` 订阅原子累计步数与 `input_tokens + output_tokens`；正常/失败/取消按 TS 优先级生成最终文本、取消或失败文案并写 `subagent.finished`（状态 `exited/stopped/error`，preview 按 UTF-16 截 500）；`run_session` 内部错误转换为 `Subagent failed:` 结果，创建会话失败向上返回错误；无论成功失败取消都停止进度任务、退订、清除审批作用域、关闭事件句柄并删除临时会话。后台管理器 `on_started` 校验租约后保留引用并写 `subagent.started`，写入失败回滚引用；`on_finished` 校验租约后写 `subagent.finished`，父会话无活动循环时 `flush_durable`，最终幂等释放引用，从而让显式 `release_session_lease` 在后台子代理运行期间延迟到结束再真正释放；管理回调持有 `subagent_tasks = None` 的克隆句柄，避免 Arc 循环引用。
+- 与设计文本偏差：设计已同步为共享字段 Arc 化 + 克隆句柄方案；补充实现细节——`run_subagent` 返回 `Pin<Box<dyn Future<Output = Result<SubagentRunResult, String>> + Send + '_>>`，显式装箱以打破 `task` 闭包调用 `run_subagent`、`run_subagent` 再调用 `run_session` / `run_session_unlocked` 的异步未来 `Send` 类型推导环，行为不变。
+- 新增测试：
+  - `task_tool_runs_one_shot_subagent_and_cleans_up`：主会话首轮返回 `task` 工具调用，子请求延迟 650ms 并带 usage 7+5；验证父会话工具列表包含 `task` 与 `subagent_*`，子会话工具列表不含 `task`、`subagent_start`、`ask_user`；`on_subagent` 进度定时回调收到 `tc-task` 快照（elapsed >= 450ms）；子代理结果包含 `[subagent] steps: 1 · tokens: 12` 与最终文本；父会话按序写入 `subagent.started` 与 `subagent.finished`（`task_id/status` 为 `None`、preview 为最终文本）；结束后仅剩父会话。
+  - `background_subagent_start_retains_lease_and_writes_events`：主会话通过 `subagent_start` 启动后台子代理，子请求被闸门阻塞；验证父会话只写入一条带 `taskId` 的 `subagent.started` 且尚无 finished；父会话显式 `release_session_lease` 后租约仍保留；释放子请求后收到唯一一条 `subagent.finished`（`status = Exited`、`task_id/tool_call_id` 等于任务 ID、`ok = true`、`steps = 1`、`total_tokens = 7`、preview 含 `[subagent] steps: 1 · tokens: 7` 前缀与子回答）；租约随后真正释放、临时子会话被删除、子请求工具列表不含 `task`/`subagent_start`/`ask_user`。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` **17 passed**（连续 10 次重复运行均通过）；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1340 passed / 0 failed / 0 ignored / 96 组**（较阶段 146 基线 1338 增加 2）。
+- Core 公开方法进度：**102/102**（计划内公开方法全部迁移完成，本阶段补齐 `task` 子代理与后台子代理管理器默认接线）；阶段 112–147 仍未提交。阶段 141 已知边界中派生标题与记忆抽取异步后台调度仍在，后续阶段处理。
