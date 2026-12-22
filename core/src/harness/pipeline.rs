@@ -132,7 +132,8 @@ pub use crate::session::snapshot_store::{
 };
 
 /// 回滚计划（与并发冲突检查通过后返回）。
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RollbackPlan {
     pub files: Vec<String>,
     pub restored: usize,
@@ -140,7 +141,8 @@ pub struct RollbackPlan {
 }
 
 /// 恢复检查点的结果（对齐 TS `restoreCheckpoint` 只返回这两个计数）。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CheckpointRestore {
     pub restored: usize,
     pub removed: usize,
@@ -1385,7 +1387,14 @@ impl ToolPipeline {
             .snapshots
             .read_records(&self.options.session_id)
             .await?;
-        let Some(record) = records.iter().find(|record| record.id == id) else {
+        // 真实快照记录的 Before/After 共享同一 id；优先取非 Before 记录，
+        // 否则会拿 Before 的 `after: None` 当期望当前状态，导致恢复必冲突。
+        let Some(record) = records
+            .iter()
+            .rev()
+            .find(|record| record.id == id && record.phase != SnapshotPhase::Before)
+            .or_else(|| records.iter().rev().find(|record| record.id == id))
+        else {
             return Err(format!("Checkpoint {id} does not exist"));
         };
         let entries = record

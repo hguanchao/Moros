@@ -299,7 +299,7 @@ fn read_u24_le(bytes: &[u8], offset: usize) -> u32 {
 }
 
 /// 标准 Base64 编码（无换行、带 `=` padding），与 Node `Buffer.toString("base64")` 一致。
-fn encode_base64(bytes: &[u8]) -> String {
+pub(crate) fn encode_base64(bytes: &[u8]) -> String {
     let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
     let (chunks, remainder) = bytes.as_chunks::<3>();
     for chunk in chunks {

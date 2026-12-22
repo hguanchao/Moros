@@ -141,7 +141,7 @@ where
 }
 
 /// 整串恰好是 `${NAME}`（NAME 必须匹配 `[A-Za-z_][A-Za-z0-9_]*`）时返回变量名。
-fn parse_env_placeholder(value: &str) -> Option<&str> {
+pub(crate) fn parse_env_placeholder(value: &str) -> Option<&str> {
     let inner = value.strip_prefix("${")?.strip_suffix('}')?;
     let mut chars = inner.chars();
     let first = chars.next()?;

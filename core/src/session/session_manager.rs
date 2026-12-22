@@ -263,6 +263,11 @@ impl SessionManager {
         self.root.join("sessions")
     }
 
+    /// 会话数据目录根（通常是 `~/.moros`）。
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// 创建项目目录下的新会话目录并追加 `session.created` 事件。
     pub async fn create(
         &self,

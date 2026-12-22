@@ -86,6 +86,35 @@ pub struct DiscoverModelsRequest {
     pub timeout_ms: Option<u64>,
 }
 
+/// UI 发起的模型连通性测试请求；密钥可直传，也可复用已保存供应商的密钥。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestModelRequest {
+    pub api: ProviderApi,
+    pub base_url: String,
+    pub model_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http_proxy: Option<String>,
+}
+
+/// 模型连通性测试结果：成功时带截断后的响应预览，失败时带错误原因。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestModelResult {
+    pub ok: bool,
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
 /// 可注入的环境变量与取消令牌；`None` 时分别读取进程环境与不取消。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DiscoverProviderModelsOptions<'a> {

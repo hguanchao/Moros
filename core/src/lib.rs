@@ -4,6 +4,9 @@
 
 #![forbid(unsafe_code)]
 
+/// 磁盘目录为 `loop/`；`loop` 是 Rust 关键字，模块名取 `agent_loop`。
+#[path = "loop/mod.rs"]
+pub mod agent_loop;
 pub mod compaction;
 pub mod config;
 pub mod diff;

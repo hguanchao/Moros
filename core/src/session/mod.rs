@@ -19,8 +19,8 @@ pub use event_store::{
     EventStore, EventStoreError, EventStoreOptions, EventSubscription, EventWarningCallback,
     HANDLE_IDLE_MS, NewEvent,
 };
-pub(crate) use image_file::validate_image_buffer;
 pub use image_file::{ImageFileError, SessionImageInput, prepare_image_buffer, prepare_image_file};
+pub(crate) use image_file::{encode_base64, validate_image_buffer};
 pub use image_url::{
     ImageUrlError, ImageUrlLookup, ImageUrlOptions, is_blocked_address, prepare_image_url,
     prepare_image_url_with_options,

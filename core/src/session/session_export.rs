@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::time::SystemTime;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 use super::event_store::format_iso8601;
@@ -21,7 +21,8 @@ const MAX_TEXT_CHARS: usize = 8_000;
 const TRUNCATION_SUFFIX: &str = "\n… (truncated for export)";
 
 /// 会话导出支持的三种格式；由目标文件扩展名决定。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SessionExportFormat {
     Json,
     Markdown,
@@ -29,7 +30,8 @@ pub enum SessionExportFormat {
 }
 
 /// 一次导出的结果；路径为经沙箱校验后的绝对路径。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionExportResult {
     pub path: String,
     pub format: SessionExportFormat,
@@ -285,7 +287,7 @@ fn render_html_card(event: &EventRecord) -> String {
     card
 }
 
-fn event_type(event: &Event) -> &'static str {
+pub(crate) fn event_type(event: &Event) -> &'static str {
     match event {
         Event::SessionCreated { .. } => "session.created",
         Event::ModeSwitched { .. } => "mode.switched",

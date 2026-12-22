@@ -1,12 +1,10 @@
 //! MCP 配置与运行类型（对应原 `mcp/types.ts`）。
-//!
-//! 当前只落配置解析需要的 `McpServerType` / `McpServerConfig`；状态、工具信息与
-//! 控制接口随阶段 2 的 MCP 传输与管理器一起迁移。
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// MCP 传输类型；`sse` 只保留在配置层，连接阶段再明确报不支持。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,4 +46,58 @@ pub struct McpServerConfig {
     pub timeout_seconds: Option<u64>,
     #[serde(default)]
     pub disabled: bool,
+}
+
+/// MCP 连接状态；`unreachable` 是界面识别失败文案的固定值。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum McpConnectionStatus {
+    Connecting,
+    Connected,
+    Unreachable,
+    Disabled,
+}
+
+impl McpConnectionStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Connecting => "connecting",
+            Self::Connected => "connected",
+            Self::Unreachable => "unreachable",
+            Self::Disabled => "disabled",
+        }
+    }
+}
+
+/// 一个 server 的实时状态，供 `/mcps` 页与启动握手展示。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpStatus {
+    pub name: String,
+    pub status: McpConnectionStatus,
+    /// 工具数量、失败原因或 stderr 尾部；没有可说的就是空串。
+    pub detail: String,
+}
+
+/// 远端工具的描述；`input_schema` 原样交给模型。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpToolInfo {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Map<String, Value>,
+}
+
+/// 一次工具调用的模型可见结果。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpCallResult {
+    pub content: String,
+    pub is_error: bool,
+}
+
+/// 客户端向 server 声明的 workspace root（`roots/list` 响应内容）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpRoot {
+    pub uri: String,
+    pub name: String,
 }

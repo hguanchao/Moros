@@ -129,6 +129,41 @@
 | 阶段 3 · `services/session`（Core 会话 Plan/Spec 叠加层状态：`setSessionPlan` / `isSessionPlan` / `planSinceSeq`、`startSpec` / `resumeSpec` / `leaveSpec` / `getActiveSpec`、目录分配与进度推断、删除/空清理/`dispose` 清理） | 已完成 | 见下方 2026-12-21 第一百零九条 |
 | 阶段 3 · `services/session`（Core 批准计划：`approvePlan` 读取进入计划模式后的最新提交、写入 `.moros/plans/<stem>.md`、追加带 `corr` 的 `plan.approved` 事件、成功退出计划模式并返回路径与实现指令；管理队列/租约保护、并发重复批准拒绝、写失败保留状态可重试） | 已完成 | 见下方 2026-12-21 第一百一十条 |
 | 阶段 3 · `services/session`（Core 批准规格阶段：`approveSpecStage` 读取当前阶段最后一次 `spec` 工具提交、写入 `<slug>/<stage>.md`、推进 `requirements → design → tasks → implementation`、末阶段关闭叠加层并返回实现指令；管理队列/租约保护、写失败保留阶段可重试、并发批准串行推进） | 已完成 | 见下方 2026-12-21 第一百一十一条 |
+| 阶段 3 · `services/session`（Core 会话推理强度与审批档位覆盖：`selectEffort` / `getSelectedEffort`、`setSessionApproval` / `getSelectedApproval`，强类型 `ReasoningEffort` / `ApprovalMode` 内存覆盖、删除/归档删除/空清理/`dispose` 清理、避免同 ID 重建串状态） | 已完成 | 见下方 2026-12-21 第一百一十二条 |
+| 阶段 3 · `services/session`（Core 会话模型选择与模型目录：`listModels` / `selectModel` / `getSelectedModel`，配置装载缓存与信任门控、注册表校验、`Unknown provider` / `Unknown model` 错误、失效覆盖连带清除 effort、删除/归档删除/空清理/`dispose` 清模型覆盖） | 已完成 | 见下方 2026-12-21 第一百一十三条 |
+| 阶段 3 · `services/session`（Core `openSession` 运行时恢复 `#restoreSessionRuntime`：反向扫描最近 `llm.request` 恢复会话模型与推理强度、旧格式无 provider 终止折叠、注册表失效跳过、已存在部分覆盖仅补缺失项、已有模型与强度时快速返回） | 已完成 | 见下方 2026-12-21 第一百一十四条 |
+| 阶段 3 · `services/session`（Core 全局默认模型与推理强度写回：`setDefaultModel` 注册表校验后原子写 `provider`/`model`、`setDefaultEffort` 写规范 `reasoning_effort` 键、`settings_writes` 异步锁串行读-改-写、成功后清配置缓存、校验/写回失败保留缓存且不影响会话覆盖） | 已完成 | 见下方 2026-12-21 第一百一十五条 |
+| 阶段 3 · `services/session`（Core 脱敏配置摘要 `getConfigSummary`：复用信任门控与配置缓存返回 `ConfigSummary` DTO，仅暴露安全展示字段、供应商名、MCP server 名称/类型/启用状态与 `skipped` 诊断，不泄漏端点/密钥/MCP 命令参数；未信任项目仅返回全局层） | 已完成 | 见下方 2026-12-21 第一百一十六条 |
+| 阶段 3 · `services/session`（Core 设置页读写：`getSettings` / `updateSettings`，复用 `config::settings` 脱敏快照与写入校验、`SettingsError` 透传、共用 `settings_writes` 串行队列、成功后清配置缓存、失败保留缓存） | 已完成 | 见下方 2026-12-21 第一百一十七条 |
+| 阶段 3 · `services/session`（Core 供应商设置管理门面：`revealProviderSecret` / `upsertProvider` / `deleteProvider` / `renameProvider`，复用 `config::settings` 合并与校验、共享 `settings_writes` 写锁、成功后清配置缓存、失败保留缓存） | 已完成 | 见下方 2026-12-21 第一百一十八条 |
+| 阶段 3 · `services/session`（Core 模型发现与目录元数据：`discoverModels` 复用保存密钥/请求解析、`lookupModelMetadata` 读取 `home/model-catalog.json` 缓存与内置目录、后台刷新不阻塞） | 已完成 | 见下方 2026-12-21 第一百一十九条 |
+| 阶段 3 · `services/session`（Core 模型连通性测试 `testModel`：最小单轮对话请求、密钥/headers 解析、客户端标识与代理继承、200 字符响应预览、失败结果化脱敏、零重试） | 已完成 | 见下方 2026-12-21 第一百二十条 |
+| 阶段 3 · `services/session`（Core 脱敏配置装载 `loadConfig`：复用信任门控与配置缓存、共享原始缓存不污染、输出 `LoadedConfig`、仅 `providers` 按密钥规则 `***` 脱敏并重新校验、`config`/`skipped` 保持原样） | 已完成 | 见下方 2026-12-21 第一百二十一条 |
+| 阶段 3 · `services/session`（Core 用户个性化指令 `getUserInstructions` / `saveUserInstructions`：读写 `<home>/.moros/AGENTS.md`、SHA-256 revision 乐观并发、失败保留旧文件、单实例写队列串行、读取等待在途写入） | 已完成 | 见下方 2026-12-21 第一百二十二条 |
+| 阶段 3 · `services/session`（Core 检查点与回滚 `latestCheckpoint` / `listCheckpoints` / `restoreCheckpoint` / `rollbackStep` / `rollbackTask`：复用快照仓库与管线、按会话工作区根解析路径、租约保护、dryRun 预检、冲突与对象损坏透传、修复同 id 的 Before/After 记录恢复选错记录） | 已完成 | 见下方 2026-12-21 第一百二十三条 |
+| 阶段 3 · `services/session`（Core 文件变更查看与汇总 `readFileChange` / `diffChange` / `changeStats`：按 seq 定位 `file.changed` 事件并读取快照内容、复用 `line_diff` 生成行级 Diff（二进制/超大内容降级）、单次事件流读取按路径去重汇总净增删行、缺失/损坏快照跳过） | 已完成 | 见下方 2026-12-21 第一百二十四条 |
+| 阶段 3 · `services/session`（Core 生命周期钩子 `runHooks`：复用 `HookManager` 并发执行外部命令、装配用户级/项目级配置与信任门控、`env` 注入、缺省 `cwd`/ISO 时间戳、告警透传、取消信号透传） | 已完成 | 见下方 2026-12-21 第一百二十五条 |
+| 阶段 3 · `services/session`（Core 图片附件准备与历史读取 `prepareImage` / `prepareImageUrl` / `prepareImageBytes` / `readAttachment`：复用图片校验、URL 守卫抓取与附件存储，返回标准 Base64 图片输入与历史附件内容） | 已完成 | 见下方 2026-12-21 第一百二十六条 |
+| 阶段 3 · `services/session`（Core 工作区信任 `getWorkspaceTrust` / `acceptWorkspaceTrust` / `denyWorkspaceTrust`：聚合多根受保护资源清单、会话级临时信任、持久化 `[trusts]` 与配置缓存失效） | 已完成 | 见下方 2026-12-21 第一百二十七条 |
+| 阶段 3 · `services/session`（Core 技能门面 `listSkills` / `skillsDirectories` / `createSkill` / `updateSkill` / `deleteSkill` / `getSkillDocument` / `importSkill`：信任门控列出用户/项目技能、目录展示与用户技能 CRUD/导入） | 已完成 | 见下方 2026-12-21 第一百二十八条 |
+| 阶段 3 · `services/session`（Core 会话导出 `exportSession`：按目标扩展名选择 JSON / Markdown / 自包含 HTML，经会话工作区根沙箱校验后原子落盘并返回导出结果） | 已完成 | 见下方 2026-12-21 第一百二十九条 |
+| 阶段 3 · `services/session`（Core 会话回放 `replay`：按完整会话 ID 只读打开并校验事件流，返回按 `seq` 排序的原始 `EventRecord` 列表） | 已完成 | 见下方 2026-12-21 第一百三十条 |
+| 阶段 3 · `services/session`（Core 会话用量指标 `getSessionMetrics`：从事件流聚合累计输入/输出/缓存读写 token、最近一次上下文占用与限幅缓存命中率） | 已完成 | 见下方 2026-12-21 第一百三十一条 |
+| 阶段 3 · `services/session`（Core 项目审计 `readAudit`：按项目聚合各会话事件流，Creator 全量 / Standard 仅拒绝与错误事件，派生精简摘要并支持正则过滤） | 已完成 | 见下方 2026-12-21 第一百三十二条 |
+| 阶段 3 · `services/session`（Core 环境诊断 `doctor`：合并配置摘要诊断、供应商凭据可用性、MCP 配置状态与本机工具探测，配置失败不抛出而是汇总到 `errors`） | 已完成 | 见下方 2026-12-21 第一百三十三条 |
+| 阶段 3 · `services/session`（Core 激活供应商解析 `resolveProvider`：按全局/项目配置与注入环境解析当前 provider/model、密钥与 headers，保留结构化解析错误） | 已完成 | 见下方 2026-12-21 第一百三十四条 |
+| 阶段 3 · `services/session`（Core MCP 运行时基础与启动状态 `prepareMcp` / `awaitMcpStartup` / `mcpStatus`：JSON-RPC 客户端、stdio 与 Streamable HTTP 传输、管理器后台启动/重连退避/状态与工具清单，配置仅取用户级 MCP 表） | 已完成 | 见下方 2026-12-21 第一百三十五条 |
+| 阶段 3 · `services/session`（Core MCP 手动重连与健康检查 `reconnectMcp` / `healthCheckMcp`：单连接重连、全部连接 ping/列工具探测、状态与失败收敛） | 已完成 | 见下方 2026-12-22 第一百三十六条 |
+| 阶段 3 · `services/session`（Core MCP 配置写回与重载 `upsertMcpServer` / `removeMcpServer` / `reloadMcp`：校验草稿、串行写 config.toml、原子替换、失效缓存、增量替换/移除连接与全量重载） | 已完成 | 见下方 2026-12-22 第一百三十七条 |
+| 阶段 3 · `agent_loop`（loop 上下文重放与图片预算：`replay_messages` / `apply_image_budget` / `plan_image_retention` / `create_user_message` / `parse_tool_calls`：事件流重建规范消息、seq 映射、工具调用配对与结果排序、压缩摘要折叠、最近优先图片预算） | 已完成 | 见下方 2026-12-22 第一百三十八条 |
+| 阶段 3 · `agent_loop`（`AgentLoop` 运行循环状态机：单飞运行、恢复重放、图片存储/加载、工具并发分批与独占屏障、结果按模型顺序结算、压缩回写、运行中输入注入、暂停/恢复/中止、模型失败记录、步数上限、后台任务/子代理通知、todo 停滞提醒） | 已完成 | 见下方 2026-12-22 第一百三十九条 |
+| 阶段 3 · `services/session`（Core 运行时解析与手动压缩 `compactSession`：复用会话覆盖层与供应商解析，构造模型请求与摘要压缩器，重放会话历史并强制压缩、透传取消信号与附件图片） | 已完成 | 见下方 2026-12-22 第一百四十条 |
+| 阶段 3 · `services/session`（Core 会话运行主流程 `runSession`：解析运行时、存储图片输入、组装工具/管线/系统提示词、执行 UserPromptSubmit/Stop 钩子、注册运行循环并清理） | 已完成 | 见下方 2026-12-22 第一百四十一条 |
+| 阶段 3 · `services/session`（Core 运行中输入入队 `enqueueSessionInput`：按会话查找活动 `AgentLoop` 并委托其入队，返回是否被接受） | 已完成 | 见下方 2026-12-22 第一百四十二条 |
+| 阶段 3 · `services/session`（Core 会话暂停 `pauseSession`：按会话查找活动 `AgentLoop` 并请求在下一检查点暂停，区分无活动循环与策略关闭断点错误） | 已完成 | 见下方 2026-12-22 第一百四十三条 |
+| 阶段 3 · `services/session`（Core 会话恢复 `resumeSession`：按会话查找活动 `AgentLoop` 并唤醒暂停闸门，区分无活动循环与策略关闭断点错误） | 已完成 | 见下方 2026-12-22 第一百四十四条 |
+| 阶段 3 · `services/session`（Core 会话中止 `abortSession`：按会话查找活动 `AgentLoop` 并中止当前模型/工具/暂停执行，透传 user/session/external 原因，无活动循环报错） | 已完成 | 见下方 2026-12-22 第一百四十五条 |
+| 阶段 3 · `services/session`（Core 只读审查 `reviewSession`：一次性 Standard 模式会话运行审查指令，汇总报告/回合数/结束原因，失败或取消后关闭并删除临时会话） | 已完成 | 见下方 2026-12-22 第一百四十六条 |
 
 ---
 
@@ -7919,3 +7954,2449 @@
 - 不检查后台 Shell/子代理任务（不调用 `ensure_no_running_tasks`），与 TS `approveSpecStage` 仅 `#assertSessionIdle` 一致；未通过 `with_session_management` 包装，也不接收 `force`。关闭中的服务在 `with_session_lease` 返回 `Disposed`。
 - 写盘失败（测试用同名目录占位导致原子替换失败）保留当前阶段与叠加层、可直接重试；`events.load` 失败也不会写盘或推进。写盘成功即返回结果并推进，没有事件流追加步骤，因此不存在“文档成功但事件失败”的半完成状态；跨阶段文档不存在事务需求。
 - 阶段只前进不回退：`tasks` 批准后移除叠加层并返回实现指令，已批准文档保留；重复调用返回 `"No spec is in progress"`；重新编辑已批准阶段需重新提交并覆盖写盘，未提供回退/重置 API（TS 同）。临时租约路径沿用 `with_session_lease` 一次刷新，读取事件流缓存语义与 `approve_plan` 相同。
+
+## 2026-12-21 · 第一百一十二条：`services/session` 会话推理强度与审批档位覆盖（`selectEffort` / `getSelectedEffort` / `setSessionApproval` / `getSelectedApproval`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts:1363-1397`：
+  - `selectEffort(session, effort)`：校验 `effort` 在 `REASONING_EFFORTS`（`off/minimal/low/medium/high/xhigh/max`）集合内，否则抛 `Unknown reasoning effort: ${effort}`；写入会话级 `#sessionEfforts` 内存 Map，仅进程内生效、不写配置；
+  - `getSelectedEffort(session)`：返回会话已切换的推理强度，未切换返回 `undefined`（由配置默认值或恢复流程决定）；
+  - `setSessionApproval(session, mode)`：校验 `mode` 在 `APPROVAL_MODES`（`ask/auto/yolo`）集合内，否则抛 `Unknown approval mode: ${mode}`；写入会话级 `#sessionApprovals` 内存 Map；TS 还会对当前运行中管线调用 `#sessionPipelines.get(sessionId)?.setPolicy(session.meta.mode, mode)`（已挂起/执行中的调用不受影响，后续工具调用用新档位）；
+  - `getSelectedApproval(session)`：返回会话已切换的审批档位，未切换返回 `undefined`。
+- 在 `SessionService` 中新增两个会话级内存覆盖表（`efforts: HashMap<String, ReasoningEffort>`、`approvals: HashMap<String, ApprovalMode>`），并入现有 `OverlayState` 的同一把短锁：
+  - `pub fn select_effort(&self, session: &Session, effort: ReasoningEffort)`；
+  - `pub fn get_selected_effort(&self, session: &Session) -> Option<ReasoningEffort>`；
+  - `pub fn set_session_approval(&self, session: &Session, mode: ApprovalMode)`；
+  - `pub fn get_selected_approval(&self, session: &Session) -> Option<ApprovalMode>`。
+- 生命周期清理（对 TS 的独立改进）：TS 的 `#sessionEfforts` / `#sessionApprovals` 只在模型覆盖失效时删除 effort，没有在删除会话、空会话清理或 `dispose` 清理；这会留下旧会话条目，且删除后以同 ID 重建会话会继承旧档位。Rust 扩展既有 `forget_session_overlays`（删除/归档删除/空清理成功路径）和 `dispose`，一并移除会话的 effort/approval 覆盖；归档本身保留覆盖（会话仍存在），归档删除后清除；清理失败/空清理返回 `false` 时保留（与放行作用域、计划/规格叠加层清理时机一致）。
+- 不在本阶段：`selectModel` / `getSelectedModel` / `listModels`（需要配置装载、`home_dir` 注入与模型注册表校验）、`setDefaultEffort` / `setDefaultModel`（配置写回与设置写队列）、`#restoreSessionRuntime` 从最近 `llm.request` 事件恢复会话模型与推理强度（随模型/配置阶段一起接入 `open_session`）、`#sessionPipelines` 运行中管线 `setPolicy` 推送（管线注册表随 `createPipeline`/运行循环迁移；后续创建管线与切换时读取 `approvals` 表即可）。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/agent/mvp_agent/acp_agent.rs:40-98`：ACP `set_session_model` 支持 `_meta.reasoning_effort`，通过 `parse_reasoning_effort_meta` 解析并把 `SwitchEffort::Set(Some(effort))` 或 `Preserve` 传入 `model_switch::apply`，说明模型与推理强度是会话级切换项且切换时显式保留/设置；session mode 通过 `SetSessionModeRequest` 切换；审批 `yolo` 走配置/UI 设置（`agent/app.rs:1327` `ConfigUpdate::Ui { theme, yolo, ... }`）。对齐点：会话级覆盖独立于全局配置、值在入口解析校验、后续回合使用最新值；差异：Grok 把模型/推理强度/审批放在会话运行状态与配置系统里（并持久化会话摘要），Moros TS 是三个独立进程内 Map；本阶段按 TS 只迁 effort/approval 映射，模型与配置合并留待后续阶段。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts:227, 709-725, 1586-1587`：会话持有 `thinkingLevel`，变化产生 `thinking_level_changed` 事件并写入 `thinking_level_change` 会话条目，分支切换/恢复时读取最后一条并夹取到当前模型可用档位。对齐点：推理强度是会话级覆盖、未设置时回退模型/配置默认、可随模型切换调整；差异：pi 持久化到会话日志并按模型能力夹取，Moros TS 不持久化也不做模型能力夹取（由配置文件/model catalog 校验），本阶段按 TS 纯内存覆盖迁移，持久化与模型校验留待模型配置阶段。
+- **Codex**：`codex-rs/app-server-protocol/src/protocol/v2/thread.rs:264-320` `ThreadSettingsUpdateParams` 有 `approval_policy: Option<AskForApproval>` 与 `effort: Option<ReasoningEffort>`（注释 “Override the reasoning effort for subsequent turns”），`ThreadStartParams` 也带默认 `approval_policy`/`reasoning_effort`；`thread.rs:234-245, 524-537` 的 thread 快照暴露当前 `approval_policy`/`reasoning_effort`。对齐点：推理强度与审批档位是线程/会话级设置，只影响后续 turn、不回溯修改已执行调用，未覆盖时回退配置默认（`Option`）；差异：Codex 存在 thread settings 并持久化/下发快照，Moros TS 是进程内 Map 且 `setSessionApproval` 会推给当前管线；Rust 用强类型枚举表达合法取值，后续 turn 读取覆盖，当前无管线注册表故只存表。
+- **DeepSeek Harness**：`packages/acp/acp/src/model-control.ts:9, 160-190` 暴露 `reasoning_effort` 配置项，把当前解析值作为选项，`packages/acp/acp/tests/model-control.spec.ts:110` 断言设置未知 effort 抛 `unknown reasoning effort`；`packages/interaction/user-approval/src/index.ts:69-122, 207-215, 269-272` 定义 `ApprovalPolicy = 'ask' | 'never'` 与 `approval/policy` 日志事件，`setApprovalPolicy(session, policy)` 先校验并 append，`ApprovalService` 读取会话 override 优先于服务默认。对齐点：推理强度与审批档位按会话覆盖、入口校验取值、后写覆盖先写且未覆盖回退默认；差异：DeepSeek 用持久事件投影（plan/mode、approval/policy、model-control）保存会话状态并跨 resume 保留，Moros TS 是内存 Map；本阶段忠实迁移 TS 内存语义并补生命周期清理，不新增事件流契约。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/execution-state.ts:42-82` 把模式 `{ mode, planEnabled }` 持久化为 session entry，`runtime/types.ts:235, 632` 的 runtime config 保存 `modelSelection`，`permission/service.ts:75, 507` 的权限请求带 `approvalMode: "user-once"`；模型选择在 runtime 初始化时克隆（`agent-runtime.ts:375`）。对齐点：模型/推理强度/审批是会话运行时配置的独立维度，按会话保存且不写回全局配置；差异：ZCode 的执行状态/模型选择持久化且审批由权限服务按请求决策，本阶段仅迁 effort/approval 的内存覆盖，后续 `resolveRuntime`/管线阶段再合并实际使用。
+- **opencode**：`packages/core/src/session/context-usage.ts:816, 849-857` 的会话表持久化 `model`，`session/message-updater.ts:121` 的 `model-switched` 事件携带新 `model` 引用更新消息/会话；`session/session.ts:109-120` 切换 agent 发布 `AgentSelected`；`aisdk.ts:349-366` 把 `reasoningEffort`/`effort` 映射到模型请求选项。对齐点：模型/推理强度/agent 选择都属于会话级覆盖并影响后续请求，支持在会话生命周期内切换；差异：opencode 持久化会话 `model`/`agent` 并在每次请求解析，没有 Moros TS 这样直接操作三个内存 Map 的 `selectEffort`/`setSessionApproval` 公共 API；本阶段保持 TS 内存覆盖契约，后续运行循环读取覆盖。
+- **Claude Code**：无本地开源源码；官方公开资料：`/model` 切换当前会话模型，`/effort` 调整当前会话推理强度（部分模型支持），权限模式通过 Shift+Tab 在 default/acceptEdits/plan/bypassPermissions 等之间切换并影响后续工具审批；这些是会话/UI 层覆盖，不要求写回核心配置。对齐点：推理强度与审批档位是会话级可选覆盖，未覆盖时使用默认，切换影响后续操作；差异：Claude Code 没有公开的 `selectEffort`/`setSessionApproval` Core API 或错误文案，Rust 保留 Moros TS 的四方法语义与强类型约束。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只在现有 `OverlayState` 增加两个 `HashMap` 字段和 4 个同步 getter/setter（约 25 行），复用同一把短锁与同一套清理函数；无新文件、新事件、新配置、新错误变体、无异步操作。
+2. **是否有更好实现方案？** 考虑过几种：
+   - 独立 `SessionPreferences` 结构/锁：两个 Map 生命周期和清理点与 plan/spec 完全一致，共用 `OverlayState` 锁可少一把锁、清理点只维护一处；代价是结构名仍叫 `OverlayState`，仅更新注释说明其包含会话内存工作流与覆盖状态，避免无意义重命名 churn。
+   - 用 `&str` 接收 effort/approval 并返回 `Unknown reasoning effort: ...` 动态错误：TS 的联合类型在编译期已限定合法值，运行时 Set 校验只是防御 JS 弱类型；Rust 用具体枚举 `ReasoningEffort` / `ApprovalMode` 让非法值不可表示（线协议反序列化在边界拒绝），无需为不可达分支造错误变体；强类型更简洁。
+   - 不清理删除会话的覆盖（逐字照抄 TS）：会导致删除后用同 ID 重建会话继承旧 effort/approval；沿用阶段 109 对 plan/spec 残留状态的独立修正，在同一清理函数里一并删除，行为更合理且不增加调用点。
+   - 持久化或用事件恢复：TS 明确是“仅作用于当前进程、不写入配置文件”的内存覆盖，pi/Codex/DeepSeek/ZCode/opencode 的持久化属于各自架构选择，本阶段不新增 `session.*` 事件；`restoreSessionRuntime` 只在模型/配置阶段接入，避免现在半套恢复。
+   - `setSessionApproval` 同步当前管线：TS 有 `#sessionPipelines`，Rust 尚未迁移管线注册表（`createPipeline`/运行循环后续阶段）；当前没有可推送对象，后续管线创建/切换时读取 `approvals` 即可，无需现在造空注册表。
+3. **能否用最小代码实现？** 可以。两个 `HashMap<String, enum>` 字段 + 四个方法各自 3-7 行；`get_selected_effort`/`get_selected_approval` 用 `.copied()` 返回 Copy 枚举；`forget_session_overlays`/`dispose` 各补两行 `.remove()`/`.clear()`。复用 `lock_unpoisoned` 与 `session.meta().id`，无新增 helper。
+4. **性能是否最好？** 是。getter/setter 都是单次短锁 + HashMap O(1) 查找/写入/删除；setter 只克隆 session ID 作为 key，不复制大对象；枚举是 Copy 无分配；无 IO、无配置加载、无异步调度、无额外缓存或后台任务。清理在删除/空清理/dispose 时线性移除 2 个表项（小 Map，均摊 O(1)）。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 六家都把模型/推理强度/审批作为会话或线程级运行时覆盖：Grok ACP `set_session_model` 带 `reasoning_effort` meta（set/preserve）与 session mode；pi 会话 `thinkingLevel` 覆盖；Codex thread settings 的 `effort`/`approval_policy` 明确只影响后续 turn 且未设置回退默认；DeepSeek 会话级 `reasoning_effort` 配置项与 `approval/policy` 覆盖；ZCode runtime config 的独立模型选择与执行状态；opencode 会话 `model` 与 `reasoningEffort` 生效于后续请求；Claude Code `/model`、`/effort`、权限模式均为会话级覆盖。Rust 对齐这些共同逻辑：按会话键隔离、后写覆盖、未覆盖返回 `None` 回退配置默认、取值受枚举约束、仅影响后续回合；同时保留 Moros TS 纯内存不落盘契约，不引入其他家的持久化事件。独立改进为删除/归档删除/空清理/dispose 清理覆盖，避免状态泄漏。
+6. **功能设计是否合理？** 合理。四个方法都是同步内存操作，不获取租约、不检查 `SessionBusy`/`disposed`，与 TS 一致且不阻塞运行中切换（TS 允许运行中切换 effort/approval，并仅把 approval 推给当前管线；后续管线运行循环读取最新表即可）；归档保留覆盖、删除/清空清除，语义与放行作用域/叠加层清理一致；独立于 `plans`/`specs` 表、互不冲突；`select_effort`/`set_session_approval` 无返回值符合 TS `void`（非法值由类型系统阻止）；未来 `getSelectedModel` 模型覆盖失效时需要连带清除 effort，目前尚未迁移模型表，届时在同一把锁内完成 `efforts.remove` 即可。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 引入 `crate::config::ReasoningEffort`、`crate::harness::ApprovalMode`。
+  - 扩展 `OverlayState`：新增 `efforts: HashMap<String, ReasoningEffort>`、`approvals: HashMap<String, ApprovalMode>`，更新注释说明其承载会话内存工作流与覆盖状态。
+  - 新增公开方法（放在 Plan/Spec 方法之后、`refresh_session_under_lease` 之前）：
+    - `pub fn select_effort(&self, session: &Session, effort: ReasoningEffort)`：短锁 `overlays.efforts.insert(session.meta().id.clone(), effort)`；
+    - `pub fn get_selected_effort(&self, session: &Session) -> Option<ReasoningEffort>`：短锁 get + copied；
+    - `pub fn set_session_approval(&self, session: &Session, mode: ApprovalMode)`：短锁 `overlays.approvals.insert(...)`；
+    - `pub fn get_selected_approval(&self, session: &Session) -> Option<ApprovalMode>`：短锁 get + copied。
+  - 清理：`forget_session_overlays` 额外 `efforts.remove(session_id)`、`approvals.remove(session_id)`；`dispose` 额外 `efforts.clear()`、`approvals.clear()`（覆盖删除、归档删除、批量删除成功项、空会话清理成功路径）。
+- `core/tests/session_service.rs`：新增 2 个集成测试：
+  - `session_effort_and_approval_overrides_are_independent`：新会话默认 `None`；分别设置/覆盖 effort 与 approval；跨会话互不影响；effort/approval 两表互不影响。
+  - `deleting_archiving_and_disposing_clear_session_overrides`：删除会话清除覆盖；归档保留覆盖、归档删除后清除；空会话清理清除；非空会话清理返回 `false` 时保留；`dispose` 清空；删除后以相同 ID 重建会话不继承旧覆盖。
+- 无新增错误变体；`SessionServiceError` 单测无需修改。
+
+### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**65 passed / 0 failed**（新增 `session_effort_and_approval_overrides_are_independent`、`deleting_archiving_and_disposing_clear_session_overrides`；基线 63 → 65）。
+- `cargo test -p moros-core --lib services::session --quiet`：4 passed。
+- `cargo test --workspace --quiet --no-fail-fast`：**1191 passed / 0 failed / 92 组**（基线 1189 → 1191）。
+- 变更：`core/src/services/session.rs` 1929 → 1968 行（+39/-1），`core/tests/session_service.rs` 4096 → 4259 行（+163），`docs/rust-refactor-log.md` 7921 → 7998 行（+77），共 3 个文件 +280/-1。
+
+### 已知边界
+
+- 覆盖仅进程内内存生效，不写配置文件、不写会话事件，重启/`dispose` 后丢失（与 TS `#sessionEfforts` / `#sessionApprovals` 一致）。
+- `select_effort` / `set_session_approval` 采用强类型枚举，非法值在反序列化/调用边界不可表示；未提供 TS 字符串运行时的 `Unknown reasoning effort: ...` / `Unknown approval mode: ...` 动态错误文案。
+- `set_session_approval` 目前只更新覆盖表，**不推送**正在运行的管线策略（`#sessionPipelines` / `createPipeline` / 运行循环未迁移）；后续迁移管线创建与运行时在构造/切换管线时读取 `get_selected_approval` 即可达到 TS `setPolicy(session.meta.mode, mode)` 的“仅影响后续工具调用”语义。
+- `open_session` 尚未从最近 `llm.request` 事件恢复会话模型与推理强度（`#restoreSessionRuntime` 依赖 `#getConfig` 与 `isRegisteredModel`，随模型/配置阶段迁移）；模型覆盖失效时连带清除 effort 的逻辑待迁 `getSelectedModel` 时补上。
+- 不校验推理强度是否被当前模型支持，也不按模型能力夹取档位（TS 同样仅在 `selectEffort` 校验枚举，模型能力校验属于配置/模型目录阶段）；`ReasoningEffort` / `ApprovalMode` 为 Copy 枚举，getter 返回 `Option`，`None` 表示交给配置默认值。
+- 删除/归档删除/空清理/`dispose` 清理覆盖属于对 TS 残留状态泄漏的独立改进；归档本身保留覆盖（与计划/规格叠加层一致）。
+- 尚未提交，工作树有 3 个修改文件，等待用户指示提交。
+
+## 2026-12-21 · 第一百一十三条：`services/session` 会话模型选择与模型目录（`listModels` / `selectModel` / `getSelectedModel`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts`：
+  - `listModels(projectRoot?)`（L1320-1340）：装载该项目的配置（无项目根时只有全局层），把 `providers` 与其中每个模型映射为脱敏的 UI 模型目录（`providers[].{name, models[]}`，模型只含 `id/name/maxTokens/contextWindow/reasoning/reasoningEfforts/input/capabilities`，不含端点、密钥或成本）；`selected` 仅在配置的 `provider` 与 `model` 都为真值时返回。项目配置读取遵守工作区信任门控（`#getConfig` L3187-3194）。
+  - `selectModel(session, provider, model)`（L1545-1548）：按会话 `projectRoot` 装载配置，校验供应商与模型都存在于注册表（`assertRegisteredModel` L362-367：缺失供应商抛 `Unknown provider: ${provider}`，缺失模型抛 `Unknown model: ${provider}/${model}`），成功后写入会话级 `#sessionModels` 内存覆盖；不写配置文件，不影响 effort 表。
+  - `getSelectedModel(session)`（L1346-1361）：按会话 `projectRoot` 装载配置；若有会话覆盖且仍注册在 `[providers]` 中则返回覆盖；若覆盖失效（供应商删除/重命名或模型被删），同时删除会话模型覆盖与**推理强度覆盖**（L1353-1354），再回退配置默认选择；配置的 `provider` / `model` 都非空且注册时返回该默认，否则返回 `None`。
+  - 配置装载缓存（`#loadedConfigs` L395、`#loadRawConfig` L593-619）：同一 `SessionService` 实例按项目根缓存 `LoadedConfig`（含全局层键）；TS 在配置写操作后清空缓存，本阶段尚无配置写入方法，后续设置/写回阶段迁移写入时统一清缓存。工作区信任门控（`#isTrustGated` L3204-3208）：项目存在 `AGENTS.md` / `.moros/project.toml` / `.moros/skills` 且 `[trusts]` 未明确信任时，读取全局配置而不合并项目配置（本阶段尚无 `#sessionTrust` 一次性信任表，传入 `None`，后续信任阶段接入并清缓存）。
+- Rust 接口（`SessionService`）：
+  - `pub async fn list_models(&self, project_root: Option<&Path>) -> Result<ModelCatalog, SessionServiceError>`；
+  - `pub async fn select_model(&self, session: &Session, provider: &str, model: &str) -> Result<(), SessionServiceError>`；
+  - `pub async fn get_selected_model(&self, session: &Session) -> Result<Option<SelectedModel>, SessionServiceError>`；
+  - 新增 DTO（serde camelCase，可选字段缺省时省略，对齐 TS JSON 形状）：`ModelCatalog { providers, selected }`、`ModelCatalogProvider { name, models }`、`ModelCatalogModel { id, name, max_tokens, context_window, reasoning, reasoning_efforts, input, capabilities }`、`SelectedModel { provider, model }`。
+  - `SessionServiceError` 新增 `Config(ConfigLoaderError)` 透传配置读取错误、`ModelSelection(String)` 承载 `Unknown provider` / `Unknown model` 文案。
+  - `SessionServiceOptions` 新增 `home_dir: Option<PathBuf>`：缺省时按 `MOROS_HOME` 环境变量（非空）→ 数据目录的父目录（`~/.moros` → `~`）解析；`SessionManager` 增加 `root()` 读取数据目录。测试使用临时 home，避免读取真实用户配置。
+  - `OverlayState` 新增 `models: HashMap<String, SelectedModel>`；`forget_session_overlays`（删除/归档删除/空清理成功）与 `dispose` 一并清除模型覆盖（延续阶段 112 对 TS 残留状态的清理改进；TS `#sessionModels` 同样未在删除/dispose 清理）。
+- 不在本阶段：`openSession` 的 `#restoreSessionRuntime`（从最近 `llm.request` 恢复模型与推理强度，下一阶段单独迁移）、`#resolveRuntime`（运行循环合并覆盖）、`setDefaultModel` / `setDefaultEffort` / `getConfigSummary` / 设置读写（写回配置与缓存失效）、`#sessionTrust` 一次性信任与 `acceptWorkspaceTrust` / `denyWorkspaceTrust`、`resolveProvider`。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/agent/mvp_agent/acp_agent.rs:40-98` 的 `set_model_gated` 先 `resolve_model_id`（找不到时等首个模型目录刷新再解析），校验 `user_selectable` 后经 `handlers/model_switch.rs::apply` 切换会话模型，并可在同一次切换中设置/保留推理强度；模型目录与注册表在模型管理器统一维护。对齐点：会话模型切换必须先经注册表/可选项校验，非法引用拒绝且不改变现有选择；模型与推理强度可独立切换；差异：Grok 通过 ACP 协议与 `models_manager` 在线目录解析选择，Moros TS 从本地 `providers.json` 注册表校验，本阶段按 TS 注册表模型迁移并保留“校验通过才写入覆盖”。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts:2764-2791` 的 `setModel(model, options)` 先 `_modelRuntime.checkAuth(model.provider)` 校验凭据/可用性，否则抛 `No API key for ${provider}/${model}`；成功后设置 `agent.state.model`、写 `model_change` 会话条目，并在切换后按新模型重新计算 `thinkingLevel`；`options.persist` 才写全局默认。对齐点：切换必须校验目标模型可用，默认不改全局配置，模型切换是会话级状态；差异：pi 的校验核心是 API key/认证且持久化到会话日志，Moros TS 是检查 `providers.json` 注册表、仅内存保存；本阶段按 TS 语义不校验凭据、不写日志，后续运行循环再按密钥解析结果报错。
+- **Codex**：`codex-rs/app-server-protocol/src/protocol/v2/thread.rs:264-320` 的 `ThreadSettingsUpdateParams` 有 `model: Option<String>`（注释 “Override the model for subsequent turns”），线程启动/恢复与快照也携带默认/当前模型；模型目录由 `app-server-protocol/src/protocol/v2/model.rs:77, 222` 的 `ModelListParams` / `ModelListResponse` 提供，并在 `protocol/common.rs:1276-1279` 注册为 `model/list` 方法。对齐点：模型选择是线程/会话级覆盖、只影响后续 turn、未覆盖回退配置默认；差异：Codex 的模型目录包含服务端可用性/能力信息并由服务端校验，Moros TS `listModels` 只是配置注册表的脱敏投影，`selectModel` 只校验注册表；Rust 保持 TS 的本地注册表契约。
+- **DeepSeek Harness**：`packages/acp/acp/src/model-control.ts:8-9, 60-93, 101-150` 用 `AcpModelControl` 把会话的 `provider/model/reasoning_effort` 投影成 ACP 配置选项；切模型时从目录 `choices` 查 `unknown model option: ${value}`，切 effort 时校验模型能力 `unknown reasoning effort for ${provider}/${model}: ${value}`，且注明 “The Session's recorded model selection is the only state; a change applies from the Agent's next model step”；目录通过 `llm.listModels(provider.id)` 生成选项。对齐点：模型选择以注册/目录中的候选项为准、非法值明确报错、仅影响后续模型步骤；差异：DeepSeek 把模型/强度合成一个持久 `ModelSelection` 并做模型级 effort 能力校验，Moros TS 把模型与 effort 分开存储、只校验注册表；本阶段按 TS 分表迁移，effort 能力校验留待模型目录/运行阶段。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/types.ts:235, 463` 的 runtime config 持有 `modelSelection`，`:463` 注明 `ListModels` 依赖模型目录端口（缺席则能力缺席）；`runtime/model-selection.ts:3-9` 的 `cloneModelSelection` 在 runtime 初始化时克隆会话选择（`agent-runtime.ts:374-375`）。对齐点：模型选择是会话/运行时配置的独立字段、目录查询与选择分离、切换不影响全局默认；差异：ZCode 通过模型目录端口异步列举且持久化会话状态，Moros TS 同步映射本地配置并只存内存；Rust 阶段只迁本地目录与内存覆盖。
+- **opencode**：`packages/core/src/session/message-updater.ts:121-123` 的 `model-switched` 事件携带新 `model` 更新会话消息投影，`session/context-usage.ts:468, 816, 849-857` 的会话表持久化 `model` 列；`session/model-request.ts:651` 在请求解析时取当前模型。对齐点：会话模型是可按会话切换的独立选择并在后续请求生效；差异：opencode 通过事件流/SQLite 持久化 `model` 并在请求时解析，没有 Moros TS 的 `listModels`/`selectModel` 同名门面方法；本阶段对齐“会话级独立选择 + 后续请求生效”，不改事件流契约。
+- **Claude Code**：无本地开源源码；官方公开资料：`/model` 在当前会话切换模型并可列出可用模型，设置中的模型是全局默认，会话内切换不写回默认配置；模型需在已配置的供应商/模型范围内。对齐点：会话覆盖优先于全局默认、未设置回退默认、切换只影响后续请求；差异：Claude Code 无公开 Core API 的 `ModelCatalog` 结构与 `Unknown provider/model` 错误文案，Rust 保留 Moros TS 的脱敏目录形状与错误文案。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。新增 3 个方法（目录映射、校验写入、读取与失效回退）和 1 个配置缓存 helper；复用已有 `load_config`、`ProviderConfig`/`ModelConfig` 强类型与 `SessionService::overlays` 短锁；无新依赖、无新事件、无配置写回。
+2. **是否有更好实现方案？**
+   - 配置缓存：按项目根缓存 `Arc<LoadedConfig>` 与 TS `#loadedConfigs` 一致，避免每次 `listModels`/`selectModel`/`getSelectedModel` 重复读盘解析；未引入异步锁（缓存读取是短锁，装载前不持锁，重复并发装载最终收敛，结果一致），后续写配置统一清空。
+   - 信任门控：项目存在受信任资源且未信任时只读全局配置，避免未信任项目通过 `.moros/project.toml` 影响模型目录/选择校验；本阶段没有一次性信任表，传 `None`，后续信任阶段补 `session_trust` 并清配置缓存。
+   - 注册表校验：直接复用 `LoadedConfig.providers.providers`（`BTreeMap`）与 `ModelConfig.id`，不新增模型注册表结构；错误文案与 TS `assertRegisteredModel` 完全一致，便于 CLI/桌面端兼容。
+   - 失效覆盖清理：`getSelectedModel` 在覆盖失效时同锁删除 `models` 与 `efforts`（对齐 TS L1353-1354），避免旧 effort 残留；删除/归档删除/空清理/`dispose` 也清理 `models`，修复 TS 的残留（同阶段 112）。
+   - 不做 `#resolveRuntime`/运行循环合并：留到对应阶段，避免现在提前把配置解析、供应商密钥解析和请求模板耦合进来。
+3. **能否用最小代码实现？** 可以。`listModels` 是配置结构到 DTO 的一层字段映射；`selectModel` 约 15 行（装载→查 provider→查 model→写表）；`getSelectedModel` 约 30 行（查覆盖→校验→失效清理→读默认）；注册表校验 helper 约 10 行；缓存 helper 约 20 行；无额外抽象层次。
+4. **性能是否最好？** 常规路径命中配置缓存后仅一次短锁查 HashMap，无 IO；未命中时异步读配置一次并按项目根复用。模型选择/读取只做字符串比较与 map 查找（`models.len()` 线性扫描，单个供应商模型数很小），无克隆整份配置（`Arc<LoadedConfig>` 共享）；`listModels` 只在用户打开模型列表时构造 DTO，不参与运行热路径。比每调用一次同步读盘显著更省。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 六家都把模型选择作为会话/线程级覆盖：Grok ACP `set_session_model` 经注册表/可选项校验并只影响会话；pi `setModel` 先校验模型认证再写会话状态/记录 `model_change`；Codex `ThreadSettingsUpdateParams.model` 明确只覆盖后续 turn；DeepSeek `AcpModelControl` 从目录选候选项并校验未知模型/effort；ZCode runtime config 持有可克隆 `modelSelection` 并通过 `ListModels`/目录端口列举；opencode 在会话表/事件流保存 `model` 并用于后续请求；Claude Code `/model` 为会话级切换并回退全局默认。Rust 对齐共同核心：注册表/候选项校验、非法值报错、会话级覆盖、未覆盖或失效回退配置默认、模型与 effort 可独立切换；差异是各家持久化/在线目录/能力校验，本阶段保持 Moros TS 的本地配置投影与内存覆盖契约。
+6. **功能设计是否合理？** 合理。`listModels` 明确返回脱敏目录（不泄露 baseUrl/apiKey/cost），`selected` 缺省省略；`selectModel` 在写入前完成异步配置读取与校验，失败不改变已有覆盖；`getSelectedModel` 读取时才清理失效覆盖，不会因为一次 `selectModel` 后配置临时不可用就误删；`home_dir` 作为可选注入使测试可隔离，缺省按 `MOROS_HOME`/数据目录父目录推导，符合原有 `SessionService::new(data_dir)` 调用方式；配置缓存由服务实例持有，生命周期与 `dispose` 不冲突（仅内存只读数据，无需主动释放）。待后续阶段：`#resolveRuntime` 使用 `getSelectedModel`/`getSelectedApproval`/`getSelectedEffort` 合并实际请求；配置写操作清缓存；信任阶段接入 `sessionTrust` 并清缓存。
+
+### 实现设计
+
+- `core/src/session/session_manager.rs`：新增 `pub fn root(&self) -> &Path` 返回数据目录。
+- `core/src/services/session.rs`：
+  - 导入 `ConfigLoaderError`、`ConfigLoaderOptions`、`LoadedConfig`、`load_config`、`ModelCapability`、`ModelInputType`、`ModelReasoningEffort`、`ProviderConfig`?（按字段映射需要 `ModelConfig` 等）；`crate::session::project_dir::resolve_project_path`；`crate::trust::{requires_workspace_trust, resolve_workspace_trust}`。
+  - 新增 DTO：`ModelCatalog`、`ModelCatalogProvider`、`ModelCatalogModel`、`SelectedModel`（Serialize/Deserialize/PartialEq/Eq/Debug/Clone，`rename_all = "camelCase"`，可选字段 `skip_serializing_if = "Option::is_none"`）。
+  - `SessionServiceError` 增加 `Config(ConfigLoaderError)`、`ModelSelection(String)` 及 `Display`/`source`/`From<ConfigLoaderError>`。
+  - `SessionServiceOptions` 增加 `home_dir: Option<PathBuf>`；`SessionService` 增加 `home_dir: PathBuf`、`loaded_configs: StdMutex<HashMap<PathBuf, Arc<LoadedConfig>>>`。
+  - `with_options` 中推导 `home_dir`：`options.home_dir` → `MOROS_HOME` 非空 → `sessions.root().parent()` → `"."`（包成 `PathBuf`）。
+  - 配置 helper：
+    - `load_raw_config(&self, project_root: Option<&Path>)`：按 `PathBuf` 键（全局为空 PathBuf）读缓存，未命中异步 `load_config` 后写入 `Arc`。
+    - `load_config_for_project(&self, project_root: Option<&Path>)`：解析项目根（空视为全局）；若存在项目根且 `requires_workspace_trust` 为真，则先读全局缓存并用 `resolve_workspace_trust(&global.config, project, None)` 判定，未明确信任则返回全局配置；否则读取对应项目缓存。
+  - 模型目录/选择方法：
+    - `list_models`：调用 `load_config_for_project`，映射 `providers`（保持 `BTreeMap` 稳定顺序），`name` 为空字符串时映射为 `None`，`selected` 取 `config.provider`/`config.model` 都非空时构造。
+    - `select_model`：`load_config_for_project(Some(session.meta().project_root))`，用 `assert_registered_model` 校验，成功写 `overlays.models`。
+    - `get_selected_model`：装载配置；短锁取 `models` 覆盖克隆；若覆盖存在但未注册，则短锁同时移除 `models` 与 `efforts`；回退配置默认（provider/model 都非空且注册），否则 `None`。
+  - `forget_session_overlays` 增加 `models.remove(session_id)`；`dispose` 增加 `models.clear()`。
+- `core/tests/session_service.rs`：新增模型目录与选择测试（具体名称见校验结果）：
+  - 配置 fixture：临时 home 写 `.moros/config.toml` 与 `.moros/providers.json`；项目写 `.moros/project.toml` 覆盖 provider/model 或添加模型；测试 `listModels` 字段/缺省字段/selected、项目配置合并与未信任项目忽略项目配置（`AGENTS.md` 触发信任门控）。
+  - `selectModel` 校验未知 provider/model 错误文案且不改已有覆盖；成功后 `getSelectedModel` 返回覆盖，且不影响 `getSelectedEffort`。
+  - 未设置覆盖回退配置默认；配置无 provider/model 返回 `None`；覆盖模型从注册表移除后 `getSelectedModel` 返回默认且同时清掉 effort（`getSelectedEffort` 变 `None`）。
+  - 删除/归档删除/空清理/`dispose` 清模型覆盖、同 ID 重建不继承旧模型覆盖（可并入现有清理测试或新增独立测试）。配置非法（坏 TOML/providers）透传 `Config` 错误。
+
+### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过（修复 `load_config_for_project` 的 `collapsible_if` 提示）。
+- `cargo test -p moros-core --test session_service --quiet`：**69 passed / 0 failed**（新增 `list_models_maps_redacted_catalog_and_project_override`、`select_model_validates_registry_and_get_selected_model_falls_back`、`get_selected_model_handles_missing_default_and_config_errors`、`deleting_archiving_and_disposing_clear_model_overrides`；基线 65 → 69）。
+- `cargo test -p moros-core --lib services::session --quiet`：4 passed。
+- `cargo test --workspace --quiet --no-fail-fast`：**1195 passed / 0 failed / 92 组**（基线 1191 → 1195）。
+- 变更：`core/src/services/session.rs` 1968 → 2254 行（+327/-3），`core/src/session/session_manager.rs` 887 → 892 行（+5），`core/tests/session_service.rs` 4259 → 4657 行（+565），`docs/rust-refactor-log.md` 7998 → 8086 行（+165）；共 4 个文件 +1059/-3。
+
+### 已知边界
+
+- 配置缓存为进程内只读缓存，服务实例生命周期内不会自动感知外部磁盘修改；已提供 `invalidate_config_cache()` 供后续配置写操作/设置页写入/测试在修改配置后显式清空（TS `#loadedConfigs.clear()` 的对应入口）。当前尚无 `setDefaultModel`/`updateSettings` 等写方法，后续迁移时统一在写成功后清缓存。
+- 信任门控本阶段只按全局 `[trusts]` / 项目受保护资源判定，未接入 TS `#sessionTrust` 一次性信任表；`acceptWorkspaceTrust(remember=false)` 等信任方法迁移时需接入 `session_trust` 并清配置缓存。`resolve_workspace_trust` 传 `None` 的当前行为等价于 TS 尚未授予会话一次性信任的状态。
+- `listModels` / `getSelectedModel` / `selectModel` 的 `projectRoot` 语义：`list_models(None)` 只读全局层；`select_model` / `get_selected_model` 使用 `session.meta().project_root`；空字符串路径视为全局层。路径缓存键按 `resolve_project_path` 结果保存，未做 Windows 大小写归一（同一路径不同大小写写法可能各缓存一份，仅影响缓存命中不影响结果正确性）。
+- 配置无 `provider` 或 `model`、或默认选择未注册时 `get_selected_model` 返回 `Ok(None)`；覆盖模型失效时只清除该会话的 `models` 与 `efforts` 表项，不影响其他会话与 `approvals`；`select_model` 只写 `models`，不改变 `efforts`（对齐 TS）。
+- 错误契约：配置读取错误透传为 `SessionServiceError::Config(ConfigLoaderError)`（Display 与 `load_config` 原错误一致，含 `Cannot load configuration file ...`）；未知供应商/模型为 `SessionServiceError::ModelSelection`，文案精确对齐 TS `Unknown provider: <p>` 与 `Unknown model: <p>/<m>`。
+- 未迁移 `#resolveRuntime`（运行循环把模型/effort/approval 覆盖合并进 `AppConfig` 与激活供应商）、`#restoreSessionRuntime`（`openSession` 从 `llm.request` 恢复模型与 effort）、`setDefaultModel` / `setDefaultEffort` / `getConfigSummary` / 设置读写与供应商管理、`#sessionTrust` 信任方法、`resolveProvider`。
+- `ModelCatalog` DTO 的 `providers` 使用 `BTreeMap` 顺序（按供应商名排序），与 TS 对象插入顺序可能有差异，但结构/字段/缺省省略规则与 TS 对齐；`ModelCatalog` 类型定义在 `services::session`，与 `config::model_catalog` 的 models.dev 元数据 `ModelCatalog` 分属不同模块。
+- `forget_session_overlays` / `dispose` 清理 `models` 属于对 TS 残留状态的独立改进（TS 只在失效覆盖路径删除 `#sessionModels`，删除/空清理/`dispose` 不清理）；同 ID 重建不继承旧模型覆盖。
+- 尚未提交，工作树有 4 个修改文件，等待用户指示提交。
+
+## 2026-12-21 · 第一百一十四条：`services/session` `openSession` 运行时恢复（`#restoreSessionRuntime`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts`：
+  - `openSession`（L637-641）：解析 ID → `SessionManager.open` 后调用 `#restoreSessionRuntime(session)`，再返回会话句柄；
+  - `#restoreSessionRuntime`（L680-705）：
+    - 若该会话已有模型覆盖且已有推理强度覆盖，直接返回（避免重复扫描与配置装载）；
+    - 读取会话事件流并从末尾向前扫描，找到最近一条 `llm.request`；
+    - 若该事件没有 `provider`（旧格式），立即终止折叠（`break`），保持未恢复、回落全局默认；
+    - 读取该会话项目根配置（`#getConfig(resolve(session.meta.projectRoot))`，受工作区信任门控与缓存约束）；若历史请求中的 `provider/model` 已不在当前注册表，直接返回，不恢复覆盖（回落全局默认）；
+    - 仅在 `#sessionModels` 尚无该会话时写入历史请求的 `{ provider, model }`；仅在 `#sessionEfforts` 尚无该会话且历史请求带 `reasoningEffort` 时写入该档位；
+    - 只恢复最近一次实际请求的路由/档位：UI 上选择但从未发出请求的覆盖在重启后不保留（ZCode / DeepSeek Harness “持久事实是实际发出的请求”语义）。
+- Rust 实现：
+  - `SessionService::open_session`（`resolve_id` → `sessions.open` → `restore_session_runtime` → 返回 `Session`）；
+  - 新增私有 `restore_session_runtime(&self, session: &Session) -> Result<(), SessionServiceError>`，复用：
+    - `Session::events().load()` 返回已缓存的 `Arc<Vec<EventRecord>>`；
+    - `Event::LlmRequest { payload }`（`LlmRequestPayload { endpoint, model, provider, reasoning_effort, message_count }`）；
+    - 阶段 113 的 `load_config_for_project`、`is_registered_model`；
+    - `overlays` 短锁与 `SelectedModel` / `ReasoningEffort` 表。
+  - 恢复只在 `open_session` 进行；`open_session_for_mutation` 保持轻量打开不加载配置、不恢复（对齐 TS）。恢复不触碰 `approvals` 表（TS 只恢复模型与推理强度；审批档位不随历史请求静默变化）。
+- 不在本阶段：`#resolveRuntime`（运行循环把恢复出的覆盖合并进实际请求）、`#sessionTrust` / 信任方法、`setDefaultModel` / `setDefaultEffort` / 配置写回与摘要、`runSession` / `AgentLoop`。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/agent/mvp_agent/acp_agent.rs:40-98` 的 `set_model_gated` 经注册表解析模型并在切换后处理 `take_unavailable_model`；`agent/chat_modes.rs:163-173` 的 `modes_to_model_state` / `reconcile_current` 只在 `current_model_id` 位于可用集合内时保留它，否则回退到首个可用模型或空值。对齐点：恢复/对齐当前模型时必须对照当前可用模型集合，失效/不可用的旧引用不能继续生效，应回退可用默认；差异：Grok 由在线 `models_manager`/`SessionModelState` 驱动并实时校正，Moros TS 在打开会话时读取本地 `providers.json` 校验后决定是否恢复；本阶段按 TS 本地注册表校验迁移。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts:693-725` 在分支切换/恢复时调用 `_recordModelSelection` / `_recordThinkingLevel`，读取当前分支最后一条 `model_change` / `thinking_level_change`，并把思考档位 clamp 到当前模型可用档位；`core/session-manager.ts:423-427` 的 `buildSessionContext` 按顺序折叠 `thinking_level_change`、`model_change` 与 assistant 消息的 `provider/model`，得到恢复后的当前模型与档位。对齐点：会话恢复以持久化会话记录（实际请求/消息与选择记录）为准，最近记录生效，失效/不支持的档位收敛到可用范围；差异：pi 用专门 `model_change` / 思考档位条目并持久化，Moros TS 只以实际 `llm.request` 为事实源且本阶段不做模型能力 clamp；本阶段忠实迁移 TS。
+- **Codex**：`codex-rs/app-server-protocol/src/protocol/v2/thread.rs:411-495` 的 `ThreadResumeParams` 通过 `thread_id` 或 rollout `path` 恢复线程，支持 `history` 注入与 `model` / `model_provider` 等恢复覆盖；线程状态/设置随线程 rollout 与状态存储恢复，恢复参数缺省时沿用已持久化设置。对齐点：重新打开线程时恢复此前实际生效的模型/配置，显式恢复参数只在提供时覆盖；差异：Codex 持久化完整线程设置树（含 approval 等），Moros TS 仅从请求事件折叠模型与 effort，不持久化 approval；本阶段按 TS 范围恢复模型与 effort，不新增事件或持久化格式。
+- **DeepSeek Harness**：`packages/acp/acp/src/session.ts:133-145` 的 `AcpSession.resume` 注释明确 “The Session's recorded model selection survives; deployment options supply the route only when the Session records neither a selection nor a request.”；`packages/acp/acp/src/model-control.ts:32-34` 说明 “The Session's recorded model selection is the only state; a change applies from the Agent's next model step.”，模型选择由 session projection（`modelSelectionProjectionDefinition`）记录，恢复时优先于部署默认。对齐点：会话恢复优先采用该会话已记录的真实模型选择/请求，只有无记录时才回落部署配置；差异：DeepSeek 将模型选择作为持久化投影并支持 resume，Moros TS 把实际 `llm.request` 当唯一可恢复事实（选过但未实际请求不恢复）；Rust 精确迁移 TS 的“实际请求事实”策略。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/execution-state.ts:16-81` 通过 `sessionStore.saveSessionEntry` 持久化 runtime execution state（`mode`/`planEnabled`）并在恢复时由 `runtime.config`/`resolveExecutionState` 读取；`runtime/agent-runtime.ts:374-375` 在 runtime 初始化时从 `config.modelSelection` 克隆会话模型选择。对齐点：会话重新打开时从会话持久状态恢复运行时配置，且恢复值需与当前运行配置结合；差异：ZCode 用独立 session entry 持久化运行时状态，并显式保存模型选择；Moros TS 不因 UI 选择落盘、只从实际请求事件恢复；本阶段按 TS 迁移，不扩展事件流。
+- **opencode**：`packages/core/src/session/context-usage.ts:816, 849-857` 的会话表持久化 `model` 列，`:468` 附近把 `model-switched` 消息事件投影进会话上下文；`session/message-updater.ts:121-123` 在模型切换消息中携带新 `model`。对齐点：恢复会话时以持久化的当前模型/历史记录为准，后续请求沿用恢复结果；差异：opencode 以 SQLite 会话行与事件投影持久化，Moros TS 以 JSONL 事件流中的 `llm.request` 折叠；本阶段保持 JSONL 事实源约定。
+- **Claude Code**：无本地开源源码；官方公开资料：`--resume` / `--continue` 恢复既有会话历史，`/model` 切换当前会话模型，会话恢复后继续对话并沿用会话上下文设置。对齐点：会话重新打开时基于持久化历史恢复运行上下文，UI 临时选择不等于持久事实；差异：Claude Code 无公开的 `llm.request` 折叠规则或 Core API 错误契约，Rust 保留 Moros TS 的明确规则（只认最近带 `provider` 的 `llm.request`，旧格式/失效模型回落默认）。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只在 `open_session` 加一次私有 helper 调用，新增约 45 行私有函数；直接复用现有事件模型、配置缓存与注册表判定，无新 DTO、新错误、新字段、新事件、新依赖。
+2. **是否有更好实现方案？**
+   - 反向扫描 `Event::LlmRequest`：从末尾找最近一次实际请求；遇到旧格式（无 `provider`）立即 `break`，避免继续使用更早的模糊历史；模型未注册直接返回不恢复；与 TS 逐行对应，最直观且不引入额外状态。
+   - 不持久化 UI 选择、不写 `model.changed` 事件：TS 契约是“实际请求才是持久事实”，选过未用的覆盖重启后不恢复；DeepSeek/pi/ZCode/opencode 的持久化各有其会话条目/投影设计，本阶段不扩张 Moros 事件契约。
+   - 只在缺失时补写：已有模型覆盖但缺 effort 时保留模型、只补 effort；已有 effort 缺模型时只补模型；两者都已有则提前返回，不扫描事件、不读配置（O(1) 快路径）。
+   - 未在失效时删除已有覆盖：若历史模型未注册仅 `return`（对齐 TS L698）；覆盖失效的清理统一由 `get_selected_model`（阶段 113）在读取时执行，避免 open 阶段做未请求的清理。
+   - 不恢复 `approvals`：审批档位涉及权限安全，TS 未从历史恢复；不应因历史请求把当前会话审批静默降级/升级。
+3. **能否用最小代码实现？** 可以。单个私有 helper：短路检查 → `load()` → 反向 for + match → 配置查找 + `is_registered_model` → 短锁按需插入；`open_session` 只多一行调用。无新增公开 API。
+4. **性能是否最好？** 已有模型与 effort 时仅一次短锁检查即返回，无 IO 无扫描；否则 `Session::events().load()` 复用 `SessionManager::open` 已加载的 `Arc<Vec<EventRecord>>`（不重复读盘/解析），反向扫描在找到最近 `llm.request` 即停；配置装载命中阶段 113 缓存，仅首次读盘；不克隆事件列表、不写事件、不启动异步任务。最坏情况（无 `llm.request` 的会话）线性扫描常驻内存事件向量，打开会话低频操作，可接受。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 六家都从持久化会话历史/记录恢复运行选择：Grok 按可用模型集合校正当前模型；pi 折叠会话分支的 `model_change`/assistant 消息与思考档位；Codex `thread/resume` 从 rollout/线程设置恢复并支持显式覆盖；DeepSeek resume 保留已记录模型选择、仅无选择也无请求时才用部署默认；ZCode 从 session entry 恢复运行时状态并克隆模型选择；opencode 从会话表 `model` 与 `model-switched` 投影恢复；Claude Code 恢复历史并沿用会话上下文。Rust 对齐共同逻辑：以持久化事实恢复、最近有效记录生效、对照当前可用模型集合、无有效记录回落默认；同时保留 Moros TS 更严格的“只认实际 `llm.request`，选过未用不恢复”约定，并拒绝旧格式无 provider 事件，防止误用升级前历史。
+6. **功能设计是否合理？** 合理。恢复放在 `SessionManager::open` 加载并校验事件流之后、`open_session` 返回句柄之前，调用方紧接 `get_selected_model` / `get_selected_effort` 即可看到恢复结果；`open_session_for_mutation` 保持轻量不读配置；恢复失败（配置损坏）透传 `Config` 错误，与 TS `openSession` 抛错一致；恢复过程只写内存覆盖表，不获取租约、不写会话文件，不影响只读打开与租约并发；提前返回避免每次打开会话都读配置/扫事件。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - `open_session`：
+    ```rust
+    let id = self.sessions.resolve_id(session_spec).await?;
+    let session = self.sessions.open(&id).await?;
+    self.restore_session_runtime(&session).await?;
+    Ok(session)
+    ```
+  - 新增 `async fn restore_session_runtime(&self, session: &Session) -> Result<(), SessionServiceError>`：
+    1. `let session_id = &session.meta().id;`
+    2. 短锁检查 `overlays.models.contains_key(session_id) && overlays.efforts.contains_key(session_id)` → 直接 `Ok(())`。
+    3. `let events = session.events().load().await?;`
+    4. `for record in events.iter().rev()`，仅匹配 `Event::LlmRequest { payload }`；其他事件跳过。
+    5. `let Some(provider) = payload.provider.as_deref() else { break; };`
+    6. `let loaded = self.load_config_for_project(Some(Path::new(&session.meta().project_root))).await?;`（先在循环内取 project_root 避免重复 clone；可提前 clone 到局部 String）
+    7. 若 `!is_registered_model(&loaded, provider, &payload.model)` → `return Ok(())`。
+    8. 短锁更新：缺失 `models` 则插入 `SelectedModel { provider, model: payload.model.clone() }`；缺失 `efforts` 且 `payload.reasoning_effort` 为 `Some(effort)` 则插入；返回 `Ok(())`。
+    9. 循环结束无候选 → `Ok(())`。
+- `core/tests/session_service.rs`：
+  - 添加 `llm_request(provider, model, effort) -> NewEvent` 辅助；
+  - 新增测试：
+    - `open_session_restores_model_and_effort_from_latest_llm_request`：多次 `llm.request` 取最近一条，打开后 `get_selected_model` / `get_selected_effort` 为恢复值；
+    - `open_session_stops_at_legacy_llm_request_without_provider`：较新旧格式无 provider 事件终止折叠，即使更早存在有效请求也回落配置默认且 effort 为 `None`；
+    - `open_session_skips_unregistered_request_model`：历史请求模型已不在注册表不恢复，回落配置默认；配置损坏时 `open_session` 返回 `Config` 错误；
+    - `open_session_restores_only_missing_override_and_keeps_existing`：仅预设 effort 时只补模型、保留 effort；模型与 effort 都已存在且配置缓存被清空/配置损坏时直接返回不读配置（验证快路径）；`open_session_for_mutation` 不触发恢复。
+
+### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**73 passed / 0 failed**（新增 `open_session_restores_model_and_effort_from_latest_llm_request`、`open_session_stops_at_legacy_llm_request_without_provider`、`open_session_skips_unregistered_request_model_and_propagates_config_error`、`open_session_restores_only_missing_override_and_keeps_existing`；基线 69 → 73）。
+- `cargo test -p moros-core --lib services::session --quiet`：4 passed。
+- `cargo test --workspace --quiet --no-fail-fast`：**1199 passed / 0 failed / 92 组**（基线 1195 → 1199）。
+- 变更（阶段 114 增量）：`core/src/services/session.rs` 2254 → 2316 行（+62），`core/tests/session_service.rs` 4657 → 4975 行（+318），`docs/rust-refactor-log.md` 8086 → 8183 行（+97）；当前未提交工作树（含阶段 112/113/114）共 4 个文件 +1540/-7。
+- 实现中发现事件层与配置层的 `ReasoningEffort` 是两个独立枚举（`events::ReasoningEffort` 与 `config::ReasoningEffort` 变体相同但类型不同），新增局部 `event_reasoning_effort` 映射转换（穷尽 match，无 `unwrap`）；未改动事件 schema，避免破坏既有序列化契约。
+
+### 已知边界
+
+- 只在 `open_session` 恢复；`open_session_for_mutation` 保持轻量打开，不读配置、不扫描事件、不恢复覆盖（对齐 TS，已测试）。
+- 恢复只读 `llm.request` 事件：选过但未实际发出请求的会话级覆盖在重启后不恢复；旧格式（`provider` 缺失/为 `null`）事件立即终止反向折叠，即使更早存在带 provider 的请求也不采用（已测试）。
+- 历史请求的 `provider/model` 不在当前注册表（供应商删除/改名或模型删除）时不恢复模型与推理强度，也不在此处删除已有覆盖；已有无效覆盖的清理仍由 `get_selected_model` 在读取时执行（`get_selected_model` 会同时清 `models` 与 `efforts`）。
+- 已有模型与 effort 覆盖同时存在时走快路径直接返回，不读配置、不扫事件；只缺其一时仅补缺失项，不覆盖已有项（已测试）。
+- 恢复不触碰审批档位（`approvals`）与其他叠加层；审批档位不会因历史 `llm.request` 静默变化。
+- `open_session` 在需要恢复时会装载配置，配置损坏/不可读时返回 `SessionServiceError::Config`（对齐 TS `openSession` 抛配置错误，已测试）；无 `llm.request` 的普通会话不会触发配置读取。
+- 仍受阶段 113 边界约束：未迁移 `#resolveRuntime`（运行循环合并覆盖）、`setDefaultModel` / `setDefaultEffort` / `getConfigSummary` / 配置写回与摘要、`#sessionTrust` 信任方法、`runSession` / `AgentLoop`。
+- 工作树仍有阶段 112/113/114 改动未提交（4 个文件 +1540/-7），等待用户指示提交。
+
+## 2026-12-21 · 第一百一十五条：`services/session` 全局默认模型与推理强度写回（`setDefaultModel` / `setDefaultEffort`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts`：
+  - `setDefaultModel(provider, model)`（L1558-1565）：在 `#withSettingsWrite` 队列内先用全局配置执行 `assertRegisteredModel`，再 `updateGlobalConfig({ provider, model }, { homeDir })` 写回 `~/.moros/config.toml`，成功后 `#loadedConfigs.clear()`；
+  - `setDefaultEffort(effort)`（L1574-1581）：先校验允许档位，再在 `#withSettingsWrite` 队列内 `updateGlobalConfig({ reasoningEffort: effort }, { homeDir })`，成功后清配置缓存；
+  - `#withSettingsWrite`（L1629-1640）：用 Promise 链把全局配置/设置写操作串行化，避免 `config.toml` 的并发读-改-写互相覆盖；
+  - `settings-concurrency.test.ts`：并发提交多个设置补丁后全部保留。
+- Rust 实现：
+  - `core/src/config/schema.rs`：为 `ReasoningEffort` 增加 `pub fn as_str(self) -> &'static str`（`off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`，与 serde 小写序列化一致），供配置写回使用；强类型枚举让非法档位在编译期不可表示，替代 TS 的 `REASONING_EFFORTS.has` 运行时校验。
+  - `core/src/services/session.rs`：
+    - `SessionServiceError` 新增 `ConfigWrite(ConfigWriterError)`（Display 透传写回错误文案、Error::source 透传、`From<ConfigWriterError>`）；
+    - `SessionService` 新增 `settings_writes: AsyncMutex<()>`，覆盖整个“校验 → 读-改-写 → 清缓存”临界区；
+    - 新增私有 `with_settings_write` 串行执行配置写操作，为后续 `updateSettings` / 供应商 / MCP 写回复用；
+    - 新增 `pub async fn set_default_model(&self, provider: &str, model: &str) -> Result<(), SessionServiceError>`：加锁 → 只读取全局配置（`load_config_for_project(None)`，受阶段 113 缓存）→ `assert_registered_model` → `update_global_config(GlobalConfigPatch { provider, model, .. })` → 成功后 `invalidate_config_cache()`；
+    - 新增 `pub async fn set_default_effort(&self, effort: ReasoningEffort) -> Result<(), SessionServiceError>`：加锁 → `GlobalConfigPatch { reasoning_effort: Some(effort.as_str().to_owned()), .. }` → `update_global_config` → 成功后 `invalidate_config_cache()`；不读配置、不校验模型能力；
+    - 写回只修改全局 `~/.moros/config.toml`，不触碰会话内存覆盖（`overlays.models` / `overlays.efforts`）和项目配置；校验失败或写回失败在 `invalidate_config_cache()` 之前返回，保留原缓存。
+- 不在本阶段：`getConfigSummary`、`getSettings` / `updateSettings` / `writeSettings`、供应商与 MCP 配置写回、`#sessionTrust` / 信任方法、`#resolveRuntime`、`runSession` / `AgentLoop`。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/agent/handlers/model_switch.rs:52` 在模型切换流程入口获取 `agent.config_mutation_lock(&session_id).lock_owned().await`，把会修改会话运行配置的操作串行化；`agent/app.rs:1327` 的 `ConfigUpdate::Ui { theme, yolo, fork_secondary_model }` 表明配置由 watcher 通知并广播到运行中的 agent。对齐点：修改影响后续请求的模型/配置必须串行化，不能让并发切换互相覆盖；差异：Grok 把 `config.toml` 作为外部监听源并广播配置更新，已检查的模型切换路径没有与会话内切换并列的“全局默认模型写回”Core API；Moros TS 需要显式把全局默认写回 TOML 并让缓存立即可见，本阶段按 TS 契约迁移并复用现有行级写回器。
+- **pi**：`packages/coding-agent/src/core/settings-manager.ts:754-763` 的 `setDefaultModelAndProvider` 同时写 `defaultProvider` 与 `defaultModel` 并 `save()`；`:803-808` 的 `setDefaultThinkingLevel` 单独写思考档位；`:286`、`:517`、`:593`、`:687` 用 `writeQueue` Promise 链串行化写入并在 `flush` 等待；存储层 `withLock`（`:205-247`）通过 `proper-lockfile` 加锁后读-改-写文件。对齐点：默认模型必须把 provider 与 model 成对原子写入，默认推理强度单独补丁；全局配置写入必须排队串行，避免并发读-改-写丢失更新；思考档位是强类型联合类型。差异：pi 使用 JSON 设置文件并带跨进程文件锁，Moros TS 使用 TOML + 进程内 Promise 队列；Rust 用 `tokio::sync::Mutex` 在服务内串行并复用现有 TOML 行级写回器（保留注释与其他表），暂未做跨进程锁。
+- **Codex**：`codex-rs/app-server-protocol/src/protocol/common.rs:1301` 的 `modelProvider/default/set`、`:1682` 的 `config/value/write`、`:1686` 的 `config/batchWrite` 都声明 `serialization: global("config")`。对齐点：配置写操作按全局配置作用域串行执行，设置默认供应商/模型这类写操作不能并发穿插；差异：Codex 提供通用的 `config/value/write` / `config/batchWrite` 键级写入协议，Moros TS 只暴露经过注册表校验的默认模型/档位写回，本阶段不扩张成通用配置写 API。
+- **DeepSeek Harness**：`packages/acp/acp/src/model-control.ts:32-34` 明确会话记录的模型选择是唯一状态、改动从下一步生效；`packages/acp/acp/src/session.ts:133-145` 部署选项只在会话既无选择也无请求时提供路由。对齐点：要区分“会话内临时选择”与“部署/全局默认”，写回全局默认不应影响当前会话已经选定的覆盖；差异：DeepSeek 把默认路由留在部署配置中，不提供 ACP 侧全局默认写回，Moros TS 需要让用户在桌面端直接把默认写回本地配置文件，Rust 按 TS 实现并保持覆盖独立。
+- **ZCode**：`apps/zcode-cli/packages/bootstrap/src/auth-login.ts:357-359` 通过 `NodeModelSelectionConfigRepository.saveConfiguredDefault({ providerId, modelId })` 保存默认模型选择，注释说明与运行时共享文件/事务（`commitGuard`），首次写入保留旧用户 Provider，只更新默认值。对齐点：默认模型以 `provider + model` 成对保存，并保留文件中其他用户配置；写入需事务/串行保护；差异：ZCode 由登录/配置仓库层完成，Moros 在 Core 服务层做注册表校验后调用现有写回器，项目配置与会话覆盖保持不变。
+- **opencode**：`packages/cli/src/config/config.ts:88-118` 的 `cli.config.update` 用 `withLock` 包裹“重新 load → produce 新状态 → 计算最小文本 edit → 解析校验 → write”，只修改变化路径并保留原文件格式。对齐点：全局配置更新要串行化读-改-写、只做最小键修改、保留其他配置与格式；差异：opencode 是 JSONC 文本编辑 + Effect 锁，Moros 使用现有 TOML 行替换/插入写回器（同样保留注释与无关表，且能识别别名键冲突），服务层用异步锁包住整个流程。
+- **Claude Code**：无本地开源源码；官方公开资料：用户级设置位于 `~/.claude/settings.json`，项目级设置位于 `.claude/settings.json`，`/config` 修改设置、`/model` 选择当前会话模型，`model` 也是 settings 的配置键，优先级为 CLI/企业管理策略高于用户与项目设置。对齐点：用户级默认模型与当前会话模型选择分层管理，修改全局默认不应改写会话临时选择；差异：Claude Code 未公开内部配置写回队列/文件锁实现与 Core API 错误契约，Rust 保留 Moros TS 的明确 API、校验与错误文案。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`session.rs` 仅新增约 69 行（两个公开方法 + 一个私有串行 helper + 字段/错误变体/导入），`schema.rs` 新增 15 行 `as_str`；没有新模块、新依赖、新配置文件格式。直接复用阶段 113 的配置缓存/注册表校验、现有 `config::writer::update_global_config` 与 `invalidate_config_cache()`。
+2. **是否有更好实现方案？**
+   - 复用行级 TOML 写回器而不是“读成 `AppConfig` 再整体序列化”：后者会丢注释、丢未知键并重排格式；现有 `update_global_config` 只改 `provider`/`model`/`reasoning_effort`（含 camelCase 别名归一与冲突检测），符合 opencode/pi 的最小文本修改思路，且已覆盖完整 writer 测试。
+   - 用 `tokio::sync::Mutex<()>` 覆盖“读配置校验 → 写回 → 清缓存”整个临界区，而不是只锁文件写入：只锁写仍会两个请求读到同一旧内容并互相覆盖；也不使用 `StdMutex` 跨 `await`（会阻塞执行器并破坏 Future 可 Send 性）。
+   - 用 `load_config_for_project(None)` 只校验全局层，与 TS `#getConfig("")` 一致；项目 `.moros/project.toml` 的模型覆盖不是默认值来源，不应拿来校验默认模型。
+   - 校验放在写回前且校验失败直接返回：未知供应商/模型不触碰文件、不失效缓存；缓存只在写成功后清空，下一次读取才重新装载。
+   - 强类型 `ReasoningEffort` + `as_str()` 替代 TS 运行时集合判断；不在写回阶段校验模型是否 `reasoning=true` 或凭据是否有效，与 TS/配置加载口径一致（非 reasoning 模型只是运行时不使用该档位）。
+   - 失败不静默吞掉：新增 `ConfigWrite(ConfigWriterError)` 保留底层写回/冲突错误，而不是统一拍平成字符串。
+3. **能否用最小代码实现？** 可以。`set_default_effort` 仅 15 行（补丁 + 加锁 + 写回 + 清缓存）；`set_default_model` 25 行；`with_settings_write` 5 行；其余是字段、错误变体与 `as_str`。核心写回逻辑完全复用现有 writer，没有重复实现 TOML 解析。
+4. **性能是否最好？** 好。`set_default_effort` 不需要读配置或查模型表，仅一次加锁 + 一次文件读-改-写；`set_default_model` 的注册表校验命中阶段 113 的内存配置缓存，正常情况不额外读 `providers.json`/`config.toml`。异步锁只在并发全局写的争用期让任务等待，不占线程、不阻塞其他会话操作；写成功只清缓存一次，后续读取按需懒加载；写回本身只扫描顶层行并单次写文件，无全量反序列化/序列化开销。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 六家都把“当前会话选择”和“持久默认/部署配置”分层，并强调配置读-改-写不能并发覆盖：pi 用 `writeQueue` + 文件锁成对保存默认 provider/model 与独立 thinking level；Codex 在 app-server 协议层对 `modelProvider/default/set`、`config/value/write`、`config/batchWrite` 统一标 `serialization: global("config")`；opencode 用 `withLock` 包住 load/最小编辑/校验/write；ZCode 通过带 `commitGuard` 的仓库 `saveConfiguredDefault` 保留其他配置；DeepSeek 保持会话记录选择为唯一状态、部署默认只做兜底；Grok Build 用每会话 `config_mutation_lock` 串行化模型切换并由 watcher 广播配置更新。Rust 对齐主流共同逻辑：provider/model 成对写、默认档位独立写、全局写操作在服务层串行、保留其他配置与格式、写成功后使后续读取可见、会话覆盖不受影响。已知差异：pi/ZCode/opencode 有跨进程文件锁/事务，Moros 当前只有进程内异步锁；Codex/opencode 提供通用配置写接口，Moros 只迁移经过校验的默认模型/档位，后续设置写回复用同一队列。
+6. **功能设计是否合理？** 合理。API 放在 `SessionService`（Core 门面）模型选择方法旁，调用方在设置页直接调用即可；校验、缓存失效与串行队列属于服务层关注点，文件行级读改属于 `config::writer`，职责清晰；全局默认与 `select_model`/`select_effort` 的会话内存覆盖完全分离，避免设置页写回误改正在进行的会话；`setDefaultEffort` 用强类型枚举杜绝非法值；`ConfigWriterError` 通过独立枚举变体透传，前端可直接展示底层错误文案；私有 `with_settings_write` 已为后续设置页写操作预留统一串行入口。
+
+### 实现设计
+
+- `core/src/config/schema.rs`：
+  - 新增 `impl ReasoningEffort { pub fn as_str(self) -> &'static str }`，七个变体分别返回 `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`。
+- `core/src/services/session.rs`：
+  - 导入 `ConfigWriterError`、`GlobalConfigPatch`、`update_global_config`；
+  - `SessionServiceError::ConfigWrite(ConfigWriterError)`：Display 直接调用底层 `fmt`，`source()` 返回 `Some(error)`，并实现 `From<ConfigWriterError>`；
+  - `SessionService` 新字段 `settings_writes: AsyncMutex<()>`（`with_options` 中初始化为 `AsyncMutex::new(())`）；
+  - 新增私有：
+    ```rust
+    async fn with_settings_write<T, F>(&self, operation: F) -> Result<T, SessionServiceError>
+    where
+        F: AsyncFnOnce() -> Result<T, SessionServiceError>,
+    {
+        let _guard = self.settings_writes.lock().await;
+        operation().await
+    }
+    ```
+  - `set_default_model`：`with_settings_write` 内 `load_config_for_project(None)` → `assert_registered_model` → `update_global_config(&GlobalConfigPatch { provider: Some(..), model: Some(..), reasoning_effort: None }, &self.home_dir)` → `invalidate_config_cache()` → `Ok(())`；
+  - `set_default_effort`：`with_settings_write` 内构造 `GlobalConfigPatch { reasoning_effort: Some(effort.as_str().to_owned()), ..Default::default() }` → `update_global_config` → `invalidate_config_cache()` → `Ok(())`。
+- `core/tests/session_service.rs`：
+  - 新增测试：
+    - `set_default_model_validates_registry_and_updates_global_config`：未知 provider/model 返回 `ModelSelection` 且文案为 `Unknown provider: missing` / `Unknown model: fake/missing`，文件不变；成功写回后保留注释、`approval` 与 `[ui]` 表，缓存失效让无覆盖会话立即看到新默认，已有会话模型覆盖保持不变，`load_config` 验证落盘内容；
+    - `set_default_effort_writes_canonical_key_and_preserves_other_settings`：把 camelCase 别名 `reasoningEffort` 原位改为规范 `reasoning_effort` 并保留其余配置与表；遍历七个档位写回后 `load_config` 均读回对应值、文件中 `reasoning_effort` 只出现一次且无旧别名；会话内 `Off` 覆盖不受影响；
+    - `concurrent_default_model_and_effort_writes_serialize`：`tokio::join!` 并发提交 `set_default_model("fake", "fake-model-2")` 与 `set_default_effort(High)`，两者都成功且文件中 provider/model/effort/approval 同时保留，`load_config` 与 `get_selected_model` 均读到新默认；
+    - `default_config_writer_errors_propagate_without_clearing_cache`：先缓存有效配置，再把磁盘配置改成 `reasoning_effort` 与 `reasoningEffort` 并存触发 `ConfigWriterError::Conflict`，验证返回 `SessionServiceError::ConfigWrite`、错误文案含 `Conflicting config keys`/`reasoningEffort`、文件未被改写、缓存未被清空（仍读到旧默认）。
+
+### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**77 passed / 0 failed**（新增上述 4 个测试；基线 73 → 77）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1203 passed / 0 failed / 92 组**（基线 1199 → 1203）。
+- 变更（阶段 115 增量）：`core/src/config/schema.rs` 832 → 847 行（+15），`core/src/services/session.rs` 2316 → 2385 行（+69），`core/tests/session_service.rs` 4975 → 5235 行（+260），`docs/rust-refactor-log.md` 8183 → 8274 行（+91）；当前未提交工作树（含阶段 112-115）共 5 个文件 +1975/-7。
+
+### 已知边界
+
+- 配置写队列只在单个 `SessionService` 实例内串行；如果同时有另一个 Moros 进程（CLI/TUI/外部编辑器）写同一份 `config.toml`，仍可能发生跨进程读-改-写竞争（现有 Rust writer 与 TS 原实现都没有跨进程文件锁；pi/ZCode/opencode 有各自文件锁/事务）。桌面端单 Core 宿主进程内已保证不丢更新（已由并发测试覆盖）；若后续开放多进程同时改配置，再在 writer 层加进程间锁。
+- `set_default_model` 只校验全局 `providers.json` 注册表中是否存在该 provider/model，不检查凭据、端点可达性或模型能力；`set_default_effort` 不校验当前默认模型是否 `reasoning = true`、也不校验模型声明的 `reasoningEfforts` 是否包含该档位（对齐 TS：只有运行时对 reasoning 模型实际生效）。
+- 写回只改全局 `~/.moros/config.toml`：不改项目 `.moros/project.toml`，项目层配置仍会覆盖全局默认；不修改任何会话的内存覆盖，也不会推送给运行中的管线（运行循环尚未迁移）。
+- 校验失败或写回失败不会清空配置缓存（已测试）；失败前已缓存的旧配置在下次显式失效前仍可见，与 TS `#loadedConfigs.clear()` 只在成功后执行一致。
+- `set_default_effort` 不预读配置文件，冲突别名等写回错误由 `update_global_config` 直接返回 `ConfigWrite(ConfigWriterError)`；`set_default_model` 若缓存为空且配置文件本身损坏，会先返回 `Config(ConfigLoaderError)`。
+- 本阶段仍未迁移：`getConfigSummary`、`getSettings` / `updateSettings`、供应商增删改、MCP 配置写回、信任方法与 `#resolveRuntime`；新增的 `with_settings_write` 已可供这些后续写操作复用。
+- 工作树仍有阶段 112-115 改动未提交，等待用户指示“提交代码”。
+
+## 2026-12-21 · 第一百一十六条：`services/session` 脱敏配置摘要（`getConfigSummary`）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts`：
+  - `getConfigSummary(projectRoot?)`（L1587-1609）：经 `#getConfig(projectRoot ? resolve(projectRoot) : "")` 读取三层合并且受工作区信任门控的配置，返回只读展示用对象：`provider`、`model`、`approval`、`reasoningEffort`、`shellPath`、`httpProxy`、`memory`、`limits`、`retry`、`compaction`、`ui`、`providers`（仅名称数组）、`mcpServers`（仅 `{ name, type, enabled: !disabled }`）、`skipped`；不返回 `clientIdentity`、`proxyMode`、`trusts`、`compactModel`、`reviewModel`、`lsp`，也不返回任何供应商端点/密钥或 MCP 命令/URL/headers/env。
+  - 调用方：桌面端 `core-host.ts:407/1453/2734`（项目配置视图与视图构建，注释明确必须走 `getConfigSummary` 的信任门控）、TUI `adapter.ts:445`（启动时展示配置与 `skipped` 警告）、MCP 测试 `packages/core/tests/mcp/core.test.ts:43`（`mcpServers` 形状）。
+- Rust 实现：
+  - `core/src/services/session.rs` 新增公开 DTO：
+    - `ConfigSummary`（camelCase 序列化）：`provider` / `model` / `shell_path` / `http_proxy` 为 `Option<String>` 且 `skip_serializing_if = Option::is_none`（对齐 TS undefined 在 JSON/IPC 中省略），其余字段与 TS 返回键一一对应；
+    - `ConfigSummaryMcpServer { name, server_type: McpServerType, enabled }`，`server_type` 序列化为 `type`（`stdio` / `http` / `sse`），`enabled = !server.disabled`。
+  - 新增 `pub async fn get_config_summary(&self, project_root: Option<&Path>) -> Result<ConfigSummary, SessionServiceError>`：
+    - 复用 `load_config_for_project(project_root)`（阶段 113：受信任门控、路径解析、配置缓存）；
+    - 只拷贝摘要白名单字段；`providers` 取 `loaded.providers.providers.keys()`（不携带任何 `ProviderConfig` 内容）；`mcp_servers` 逐项映射为名称/类型/启用状态；`skipped` 直接克隆 `LoadedConfig::skipped`；
+    - 配置装载错误继续透传 `SessionServiceError::Config(ConfigLoaderError)`。
+- 不在本阶段：`getSettings` / `updateSettings`、供应商增删改、MCP 配置写回、信任方法与 `#resolveRuntime`、`runSession` / `AgentLoop`。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/config/mod.rs:934-940` 提供 `load_effective_config` / `load_effective_config_with_layers`（有效配置 = 各层合并 + campaign overlay）；`mcp_doctor.rs:78-84` 的 `DoctorReport` 只汇总配置来源状态（`sources`）、MCP server 状态与健康/失败计数供诊断展示。对齐点：UI/诊断读取的是有效配置的安全派生视图，而不是把完整原始配置（含凭据）直接透出；暴露诊断结果帮助用户修复手写配置；差异：Grok doctor 聚焦 MCP 健康与来源路径，Moros TS 摘要覆盖模型/限额/重试/压缩/UI/供应商名/MCP 启用状态/skipped，本阶段按 TS 字段白名单迁移。
+- **pi**：`packages/coding-agent/src/core/settings-manager.ts:475-481` 的 `getSettings()` 返回 `structuredClone(this.settings)`（global 与 project 合并后的只读快照副本），`:516` 的 `reload()` 先等待写队列再重新读存储；设置对象只含偏好项，不含 provider 密钥。对齐点：对外返回脱离内部状态的安全快照，避免调用方修改内部对象；配置按层合并并受项目信任状态影响；差异：pi 直接克隆整份设置，Moros `config.toml` 与 `providers.json`/MCP 配置分离，且 TS 显式挑字段，Rust 用独立 DTO 白名单保证不会把 `trusts`、端点、密钥、MCP 环境变量误带出去。
+- **Codex**：`codex-rs/app-server-protocol/src/protocol/common.rs:1657` 的 `config/read` 使用 `global_shared_read("config")`；`protocol/v2/config.rs:387-419` 的 `ConfigReadParams { include_layers, exclude_origins, cwd }` 与 `ConfigReadResponse { config, origins, layers }` 允许按可选工作目录（`cwd`）读取包含项目层的有效配置，响应只包含配置模型字段，凭据存储独立。对齐点：按可选项目目录解析有效配置，并支持只取配置值而省略来源；差异：Codex 额外可选返回 `origins`/`layers`，Moros TS 返回扁平摘要 + `skipped` 诊断，Rust 本阶段按 TS 不暴露来源层级。
+- **DeepSeek Harness**：`packages/acp/acp/src/session.ts:174-177` 的 `AcpSession.configOptions()` 转调 `modelControl.options()` 返回 ACP `SessionConfigOption[]`；`model-control.ts:60-93` 的 `options`/`set` 串行提供按供应商分组的模型与推理选项，只暴露可由 UI 选择的配置项，部署凭据/路由留在部署层。对齐点：面向 UI 的配置读取应是受控、按需裁剪的视图，而不是原始部署配置转储；差异：DeepSeek 只暴露会话模型/档位选项，Moros TS 的摘要覆盖静态配置展示与诊断，本阶段按 TS 字段迁移。
+- **ZCode**：`apps/zcode-cli/packages/adapters/src/config/config-factory.ts:280-310` 将默认配置、用户/项目配置、环境变量、CLI 覆盖按优先级合并；`:505-528` 解析 MCP server 并记录每个 server 的来源（user 覆盖 project）；`:533-552` 把用户/项目配置诊断（scope、path、code、severity）汇总记录。对齐点：配置视图基于分层合并结果，并把无效/被忽略条目作为诊断返回；MCP 配置按层解析；差异：ZCode 记录 MCP 来源映射并允许 user 覆盖 project，Moros TS 明确规定 MCP server 仅用户级、项目里的 `[mcp_servers]` 被忽略并进入 `skipped`，Rust 沿用现有 loader 行为，不改变语义。
+- **opencode**：`packages/core/src/config.ts:52-65` 的 `Config.Service` 通过 `entries()` 返回从低到高优先级的配置文档与发现来源，`reload`/watch 负责配置热更新；具体域消费者从条目自行合并所需字段。对齐点：配置读取与域视图分离，展示层只取自己需要的字段；差异：opencode 把分层条目暴露给内部插件，Moros 桌面端/TUI 需要单个稳定 DTO，Rust 在 Core 服务层直接产出白名单摘要。
+- **Claude Code**：无本地开源源码；官方公开资料：`/status` 打开只读状态/配置诊断视图（版本、模型、账户、连接状态等），`/config` 编辑设置，用户/项目/企业管理策略分层生效。对齐点：只读配置摘要与配置编辑分离，摘要只展示诊断/当前生效项且不含凭据；差异：Claude Code 未公开摘要字段清单或 Core API 错误契约，Rust 保留 Moros TS 的明确字段白名单与 `skipped` 文案。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`session.rs` 增量约 70 行：两个 DTO（`ConfigSummary` 14 个字段、`ConfigSummaryMcpServer` 3 个字段）+ 约 30 行映射方法；无新模块、新依赖、新缓存、新错误类型。复用现有 `load_config_for_project`（信任门控 + 缓存）与现有配置类型/枚举 serde。
+2. **是否有更好实现方案？**
+   - 显式 DTO 白名单而不是直接序列化 `LoadedConfig` / `AppConfig` 再删字段：直接序列化会把 `clientIdentity`、`proxyMode`、`trusts`、`compactModel`、`reviewModel`、`lsp` 等 TS 摘要未暴露字段带给前端，更容易在后续新增敏感字段时误泄漏；显式 DTO 让前后端契约编译期固定，`mcpServers` 只取名称/类型/启用状态，天然排除命令、参数、URL、headers、env。
+   - 不改成 `serde_json::Value` 动态对象：TS 用 `Record<string, unknown>` 是因为 TypeScript 返回对象字面量；Rust 用强类型 DTO 与桌面端 `ConfigSummary` 接口对应，测试可直接断言字段，序列化仍是 camelCase JSON。
+   - 复用 `load_config_for_project(project_root)`：与 `listModels`、`getSelectedModel` 共用同一份缓存和信任门控，未信任项目只返回全局层，不重复实现 `#getConfig` 逻辑，也不会因为绕过信任门控而在 UI 上展示与实际运行不一致的项目覆盖。
+   - `provider`/`model`/`shellPath`/`httpProxy` 用 `Option` + `skip_serializing_if`：对齐 TS 中值为 `undefined` 时 JSON/IPC 省略键的行为，同时 Rust 调用方可直接 `Option` 判空。
+   - `mcp_servers` 只映射 `name`、`server_type`、`enabled: !disabled`：与 TS 完全一致；不返回 timeout/headers 等编辑表单才需要的字段（后续设置页用独立详情接口）。
+3. **能否用最小代码实现？** 可以。核心方法仅一次 `load_config_for_project` 调用 + 字段克隆/映射；`providers` 只取键名数组，`mcp_servers` 用一次 `iter().map().collect()`；无额外 IO、无额外解析、无新增公共 helper。
+4. **性能是否最好？** 好。命中配置缓存时只做一次短 `StdMutex` 查表和 `Arc` 克隆，无磁盘 IO/解析；未命中时复用既有 loader 一次性读取合并，不重复读取 `providers.json`/`config.toml`/`project.toml`。构造成本只随摘要中字段数量、供应商数量与 MCP server 数量线性增长，不克隆 `ProviderConfig`/模型列表/密钥字段；`skipped` 克隆为诊断数组，通常为空。与 `list_models`/`get_selected_model` 共享缓存，连续调用不重复读盘。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 一致方向是“面向 UI/诊断返回有效配置的安全视图，不直接透出原始凭据”：Codex `config/read` 按 `cwd` 解析有效配置并可选返回 origins/layers；Grok 从有效配置层派生 doctor 报告；pi 返回合并设置的 `structuredClone` 快照；DeepSeek ACP 只暴露会话级 `SessionConfigOption[]`；ZCode 分层合并配置并汇总诊断、MCP 来源；opencode 暴露分层 `entries()` 由消费域自行裁剪；Claude Code 将只读 `/status` 诊断与 `/config` 编辑分离。Rust 对齐：按可选项目根解析受信任门控的有效配置、返回独立安全快照、携带 `skipped` 诊断、不暴露凭据。已知差异：Codex 可返回 origins/layers、ZCode 返回 MCP 来源映射、Grok doctor 含 MCP 健康状态，本阶段按 TS 摘要不包含这些；`providers` 顺序在 Rust 因 `BTreeMap` 为字典序，TS 为 `Object.keys` 插入顺序（与 Rust `list_models` 顺序一致，UI 只当名称集合使用）。
+6. **功能设计是否合理？** 合理。方法放在 `SessionService` 配置/模型方法区，桌面端与 TUI 可按同一契约读取；信任门控复用 `load_config_for_project`，因此未信任项目不会在 UI 显示 `project.toml` 的覆盖值（与 `core-host.ts` 注释口径一致）；摘要字段与 TS 一一对应且不含任何密钥/端点/MCP 内部细节；`memory` 字段保留（TS `getConfigSummary` 返回，虽然桌面 `ConfigSummary` 接口只声明了可选字段，缺失不影响兼容）；`mcpServers` 只读映射为后续设置页 MCP 详情接口留出独立空间，不把编辑表单需求混进摘要。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `ApprovalPolicy`、`CompactionConfig`、`ConfigSkip`、`LimitsConfig`、`MemoryConfig`、`RetryConfig`、`UiConfig` 与 `crate::mcp::McpServerType`；
+  - 新增 `ConfigSummary` 与 `ConfigSummaryMcpServer` DTO（`#[serde(rename_all = "camelCase")]`，可选字段 `#[serde(default, skip_serializing_if = "Option::is_none")]`，MCP `server_type` 用 `#[serde(rename = "type")]`）；
+  - `get_config_summary(project_root: Option<&Path>)`：
+    ```rust
+    let loaded = self.load_config_for_project(project_root).await?;
+    let config = &loaded.config;
+    Ok(ConfigSummary {
+        provider: config.provider.clone(),
+        model: config.model.clone(),
+        approval: config.approval,
+        reasoning_effort: config.reasoning_effort,
+        shell_path: config.shell_path.clone(),
+        http_proxy: config.http_proxy.clone(),
+        memory: config.memory.clone(),
+        limits: config.limits.clone(),
+        retry: config.retry.clone(),
+        compaction: config.compaction.clone(),
+        ui: config.ui.clone(),
+        providers: loaded.providers.providers.keys().cloned().collect(),
+        mcp_servers: config.mcp_servers.iter().map(|server| ConfigSummaryMcpServer {
+            name: server.name.clone(),
+            server_type: server.server_type,
+            enabled: !server.disabled,
+        }).collect(),
+        skipped: loaded.skipped.clone(),
+    })
+    ```
+- `core/tests/session_service.rs`：
+  - 新增测试：
+    - `get_config_summary_maps_safe_fields_and_mcp_servers`：构造含全局配置全套摘要字段、两个 MCP server（stdio 启用 / http disabled）、一个坏供应商 `broken` 与未知顶层键 `unknown_top` 的夹具；断言 DTO 字段、`providers == ["fake"]`、MCP `enabled = !disabled`、`skipped` 路径顺序 `["providers.broken", "unknown_top"]`；序列化 JSON 验证 camelCase 键（`reasoningEffort`、`shellPath`、`httpProxy`、`limits.maxTurns`、`memory.windowMessages`、`ui.workStepDetail`、`mcpServers[].type/enabled`）、未包含 `clientIdentity`/`proxyMode`，且全文不含 `secret-key`、`fake.test`、`broken.test`、`"baseUrl"`、`apiKey`、`server.mjs`、`mcp.test`；
+    - `get_config_summary_respects_workspace_trust_and_cache`：项目含 `AGENTS.md` 与 `.moros/project.toml`（覆盖模型/审批/档位 + 未知键 + 项目 MCP）；未信任时摘要只反映全局层且 `skipped` 为空；改写全局配置并加入 `[trusts]` 后未失效缓存仍返回旧全局值（验证缓存）；`invalidate_config_cache()` 后命中信任，摘要反映项目覆盖、`skipped` 为 `["unknown_project", "mcp_servers"]` 且不包含项目 MCP；`get_config_summary(None)` 仍只返回全局层；破坏 `providers.json` 并失效缓存后返回 `SessionServiceError::Config`。
+
+### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**79 passed / 0 failed**（新增上述 2 个测试；基线 77 → 79）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1205 passed / 0 failed / 92 组**（基线 1203 → 1205）。
+- 变更（阶段 116 增量）：`core/src/services/session.rs` 2385 → 2455 行（+70），`core/tests/session_service.rs` 5235 → 5448 行（+213），`docs/rust-refactor-log.md` 8274 → 8368 行（+94）；当前未提交工作树（含阶段 112-116）共 5 个文件 +2352/-7。
+
+### 已知边界
+
+- `providers` 顺序为 `BTreeMap` 键的字典序（与 Rust `list_models` 一致）；TS `Object.keys` 为 `providers.json` 中插入顺序。字段语义是供应商名称集合，若后续要求严格保持文件顺序需改动 `ProvidersFile` 底层映射类型。
+- 摘要只包含 TS 白名单字段：不返回 `clientIdentity`、`proxyMode`、`trusts`、`compactModel`、`reviewModel`、`lsp`，也不返回供应商 `baseUrl`/`apiKey`/headers/models 或 MCP `command`/`args`/`url`/`headers`/`env`/`timeoutSeconds`；`skipped.reason` 是 loader 诊断文案，可能提及字段名（如 `baseUrl`）但不包含配置值或密钥（已用测试断言）。
+- 配置缓存仍依赖 `invalidate_config_cache()`（或写操作自动失效）感知外部磁盘修改；`get_config_summary` 本身不主动重读磁盘，与阶段 113/115 其他配置读取口径一致。
+- 未信任项目走 `load_config_for_project` 全局层快路径，不解析 `project.toml`，因此项目的未知键/项目 MCP 等诊断不会出现在摘要 `skipped` 中（已测试）；只有信任后才合并项目层并暴露项目覆盖与项目诊断。
+- `ConfigSummary` 的 `memory` 字段与 TS 返回值一致（桌面端 `contract.ts` 的 `ConfigSummary` 接口未显式声明但运行时允许附加字段）；`mcpServers` 仅用于只读展示，编辑表单所需详情字段留待 MCP 设置接口。
+- 本阶段仍未迁移：`getSettings` / `updateSettings`、供应商增删改、MCP 配置写回、信任方法与 `#resolveRuntime`；工作树仍有阶段 112-116 改动未提交，等待用户指示“提交代码”。
+
+## 2026-12-21 · 第一百一十七条：`services/session` 设置页读写（getSettings / updateSettings）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts`：
+  - `getSettings()`（L1612-1614）：`return readSettings(this.#homeDir);`——每次都从 `homeDir/.moros` 读盘生成设置页快照（配置 + 脱敏供应商视图 + `skipped` 诊断 + 两个配置文件路径），不读 `#loadedConfigs` 缓存，因此能立即感知外部编辑、直接展示 loader 诊断。
+  - `updateSettings(patch: SettingsPatch)`（L1616-1625）：在 `#withSettingsWrite` 串行队列内调用 `writeSettings(this.#homeDir, patch)`（先 `SettingsPatchSchema.parse` 校验再 `updateGlobalSettings`，最后 `readSettings`），成功后 `this.#loadedConfigs.clear()` 使配置缓存失效；校验/写入失败时不会清缓存。
+  - 调用方：桌面端 `packages/desktop/src/main/core-host.ts:1376/1389-1403/1536/2916`（设置页读取、写入后推送 settings 事件、视图构建）。
+- Rust 实现：
+  - `core/src/services/session.rs` 新增 `SessionServiceError::Settings(SettingsError)` 变体（`Display`/`Error::source` 透传 + `From<SettingsError>`），用于不加包装地保留设置读写的 `Validation`/`Loader`/`Writer`/`WriteProviders`/`Message` 分类。
+  - 新增 `pub async fn get_settings(&self) -> Result<SettingsSnapshot, SessionServiceError>`：直接调用既有 `read_settings(&self.home_dir)` 并透传错误；不经过 `loaded_configs` 缓存，不做项目层合并/信任门控（设置页只读写全局设置）。
+  - 新增 `pub async fn update_settings(&self, patch: &SettingsPatch) -> Result<SettingsSnapshot, SessionServiceError>`：在既有 `with_settings_write`（与 `set_default_model` / `set_default_effort` 共用同一把 `settings_writes: AsyncMutex<()>`）内调用既有 `write_settings(&self.home_dir, patch)`；成功后调用 `invalidate_config_cache()`，再返回 `write_settings` 重读得到的快照；校验或写回失败时 `?` 提前返回，不失效缓存。
+  - 复用既有 `SettingsSnapshot` / `ProviderView` / `SecretView` / `SettingsPatch` 类型，不新增 DTO、不新增解析器或文件 IO。
+- 不在本阶段：供应商增删改（`upsertProvider` / `deleteProvider` / `renameProvider` / `revealProviderSecret`）、MCP 配置写回、信任方法、`#resolveRuntime`、`runSession` / `AgentLoop`。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/config/mod.rs:936-939` 导出 `load_effective_config` / `load_effective_config_with_layers` / `load_effective_config_disk_only`（配置读取以磁盘有效配置为准）；`crates/codegen/xai-grok-shell/src/agent/handlers/model_switch.rs:52` 用 `config_mutation_lock(&session_id).lock_owned().await` 串行化配置变更；`agent/app.rs:1192` 起消费 `ConfigUpdate`（含 `Ui` 等）做运行中配置热更新。对齐点：读取得到当前磁盘有效配置的安全/展示视图，写入经统一配置变更锁串行执行；差异：Grok 另有文件 watcher/reloader 主动推送 `ConfigUpdate`，本阶段按 TS 契约由调用方在读写后取快照/推送，不引入 watcher。Rust 用 `settings_writes` 异步锁覆盖所有全局设置写入，对应其配置变更锁思路。
+- **pi**：`packages/coding-agent/src/core/settings-manager.ts:286` 定义全局 `writeQueue: Promise<void>`，`:592-593` `enqueueWrite` 把所有设置写入串在同一条 Promise 链上；`:475` `getSettings()` 返回合并设置的 `structuredClone` 快照，`:516-517` `reload()` 先 `await this.writeQueue`；`:754` `setDefaultModelAndProvider` 与 `:803` `setDefaultThinkingLevel` 走同一写队列。对齐点：默认模型/档位写入与整份设置写回共享同一串行队列（Rust 已有 `with_settings_write`，本阶段 `update_settings` 接入同一锁；阶段 115 的 `set_default_model` / `set_default_effort` 已在其中）；读取返回独立快照；差异：pi 在内存维护设置对象并通过 `structuredClone` 返回，Moros TS/Rust 每次 `getSettings` 从磁盘读取（设置页需显示手改文件与诊断），Rust 不额外复制内存设置模型。
+- **Codex**：`codex-rs/app-server-protocol/src/protocol/common.rs:1031/1041` 的 `config/read` 使用 `global_shared_read("config")`（读可共享并发），`config/value/write`、`config/batchWrite` 等写方法使用 `global("config")`（写互斥）；`protocol/v2/config.rs` 的 `ConfigReadParams` 支持 `cwd`/`include_layers`/`exclude_origins`，`ConfigWriteResponse` 返回写入状态、版本与文件路径。对齐点：读不占写锁、写独占串行；写后返回可用的最新状态；差异：Codex 有配置版本号、layers/origins 与 `batchWrite`，Moros TS 设置页不暴露这些字段，本阶段保持 `SettingsSnapshot` 形状，不引入版本号协议。
+- **DeepSeek Harness**：`packages/acp/acp/src/session.ts:174-183` 的 `AcpSession.configOptions()` / `setConfig(...)` 转调 `model-control.ts:60-93`；`model-control.ts` 用 Promise 链串行 `options`/`set`，只暴露 `model` 与 `reasoning_effort` 等受控配置项，且变更从下一步生效。对齐点：读返回受控配置快照、写操作串行化，UI 只能看到暴露字段；差异：DeepSeek ACP 只暴露会话级选项，Moros 设置页覆盖全局 `config.toml`/`providers.json` 的完整脱敏快照，本阶段按 TS 迁移。
+- **ZCode**：`apps/zcode-cli/packages/adapters/src/config/config-factory.ts:280-310` 按默认/用户/项目/环境变量/CLI 分层合并配置，`:533-552` 搜集配置诊断；`apps/zcode-cli/packages/bootstrap/src/auth-login.ts:325/349/357` 通过 `commitGuard` 包裹 `repository.saveConfiguredDefault({ providerId, modelId })` 事务式写回默认选择并保留旧用户 Provider。对齐点：写入必须串行/事务式执行并保留无关配置字段；读取提供合并/诊断信息。Rust `update_settings` 复用既有 `update_global_settings`（保留原文件无关键）并在同一写锁内完成，写后重读拿到最新快照与 `skipped`；差异：ZCode 有跨文件事务与分层诊断 scope，Moros TS 未暴露这些，本阶段不扩张。
+- **opencode**：`packages/core/src/config.ts:52-67` 的 `Config.Service` 通过 `entries()` 暴露低到高优先级配置文档、`changes()` 暴露文件更新流、`update(patch)` 以最小编辑保留无关 JSONC；`packages/cli/src/config/config.ts:88-118` 的 `cli.config.update` 用 `withLock` 包裹 load→produce→最小文本编辑→解析校验→写回。对齐点：写回前串行锁 + 解析校验 + 保留无关内容，读取基于独立配置文档；差异：opencode 直接编辑 JSONC 文本并对外广播 watch 变更，Moros 当前配置为 TOML/JSON，TS 契约是写后由宿主主动重推 settings，本阶段不引入 watcher/最小编辑算法。
+- **Claude Code**：无本地开源源码；官方公开资料：用户设置 `~/.claude/settings.json`、项目 `.claude/settings.json`、本地 `.claude/settings.local.json`，`/config` 打开设置界面编辑并写回设置文件，`/status` 是只读诊断视图，生效优先级为 CLI/企业管理策略 > 本地 > 项目 > 用户。对齐点：设置页是“读取当前设置文件 + 编辑后写回文件”的分离模型，诊断与编辑分入口；差异：Claude Code 未公开 Core 层锁/缓存细节，Rust 保留 Moros TS 明确的 `settings_writes` 串行队列与快照契约。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`core/src/services/session.rs` 仅 +29 行：1 个错误变体 + `From` 实现 + `Display`/`source` 各 1 行匹配 + 2 个方法（`get_settings` 3 行、`update_settings` 14 行）与导入调整；没有新模块、新锁、新 DTO、新解析器、新依赖。核心读写、脱敏、范围校验都已在既有 `core/src/config/settings.rs` 中实现，本阶段只是把 `SessionService` 的 `home_dir`、错误分类、写队列和缓存失效接起来。
+2. **是否有更好实现方案？**
+   - 复用 `read_settings` / `write_settings` 而不是在 service 里直接调 `load_config` / writer：这样密钥脱敏（literal `***`、header 脱敏）、供应商失效诊断、`parse_settings_patch` 的范围/枚举校验与 `SettingsSnapshot` 形状只有一份实现，避免 service 与配置层产生行为漂移；阶段 116 的 `get_config_summary` 与 `get_settings` 分工也明确——前者是带信任门控/缓存的有效运行配置摘要，后者是设置页全量脱敏快照。
+   - `get_settings` 直接读盘、不用 `loaded_configs` 缓存：TS `getSettings` 就是 `readSettings(this.#homeDir)`，设置页要能立即看到外部手改的 `config.toml`/`providers.json` 与 `skipped` 诊断，同时只读全局层（不带项目配置/信任判断）。若复用缓存，会拿到旧值或合并后的项目覆盖，和设置页语义不符；测试已验证外部改盘后 `get_settings` 立即反映，而 `get_config_summary` 缓存保持不变直到显式失效。
+   - `update_settings` 接受 `&SettingsPatch` 而非 `&Value`：Rust 配置层已把“JSON 严格解析/未知键拒绝”放在 `parse_settings_patch(&Value) -> Result<SettingsPatch, String>`，把“枚举/范围校验与写回”放在 `write_settings(&Path, &SettingsPatch)`；service 保持强类型入参，和 `set_default_model`/`set_default_effort` 及现有 `write_settings` 一致。桌面 IPC/Tauri 适配层先把前端 JSON 交给 `parse_settings_patch` 再调用 `update_settings`，对应 TS `writeSettings` 入口的 `SettingsPatchSchema.parse`；直接调用 Rust service 的调用方按类型构造 `SettingsPatch` 时，`write_settings` 仍会执行 `validate_settings_patch` 兜底范围/枚举校验。
+   - 新增 `SessionServiceError::Settings(SettingsError)` 而不是复用 `ConfigWrite`：`ConfigWrite` 只包 `update_global_config` 的 `ConfigWriterError`，而设置页读写可能返回 `Validation`（补丁非法）、`Loader`（配置/供应商 registry 损坏）、`WriteProviders`（供应商文件写失败）等；透传 `SettingsError` 保留原始错误分类与 Display 文案，且 `From<SettingsError>` 让 `?` 无样板转换。`Display`/`source` 与既有 `Config`/`ConfigWrite` 一致地透传底层错误。
+   - 写回共用既有 `with_settings_write` 并在成功后 `invalidate_config_cache()`：与阶段 115 的 `set_default_model`/`set_default_effort` 共享一把异步锁，避免默认模型写回与设置保存并发读-改-写互相覆盖文件；清缓存放在 `write_settings` 成功返回之后，失败不会让缓存失效（对应 TS `#withSettingsWrite` 中 `writeSettings` 抛错时跳过 `#loadedConfigs.clear()`）。
+3. **能否用最小代码实现？** 可以。service 层净增约 29 行（含错误变体/转换/导入），没有复制配置读写逻辑；并发串行、缓存失效、错误透传各一行或一个 `?`；测试 3 个覆盖读盘脱敏、写入/失效/失败保留缓存、并发串行。
+4. **性能是否最好？** 符合语义前提下的最优：`get_settings` 只做一次 `read_settings`（读全局配置 + `providers.json` 并生成脱敏视图），不碰配置缓存，且不解析项目层/信任清单，成本与 TS `readSettings` 相同；`update_settings` 在锁内做一次补丁校验 + `update_global_settings` 原子读写 + 一次 `read_settings` 复读，与 TS `writeSettings`（parse→updateGlobalSettings→readSettings）IO 次数一致；锁只在写回期间持有，读操作不占写锁（对应 Codex `global_shared_read` 思路）。没有额外克隆或重复解析。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 一致方向是“设置读返回受控脱敏快照、写经统一串行队列并保留无关配置、写后返回最新状态”。Rust 对齐点：与 pi `writeQueue` 一致，把默认模型/档位与整份设置写回放进同一 `with_settings_write` 队列（pi `setDefaultModelAndProvider`/`setDefaultThinkingLevel` 也共用 `writeQueue`）；与 opencode `withLock`、ZCode `commitGuard`、Codex `global("config")` 写互斥、DeepSeek `serialize` Promise 链、Grok `config_mutation_lock` 一致地串行化配置写入；读取不占写锁（Codex `global_shared_read`）；写后失效缓存再返回快照。已识别但本阶段不额外对齐的差异：Codex 的配置版本号/`layers`/`origins`/`batchWrite`、Grok 的配置 watcher/reloader 推送、opencode 的 JSONC 最小编辑与 `changes()` watch、ZCode 的跨文件事务/分层 scope 诊断、pi 的持久内存设置对象。这些要么超出 Moros TS 契约、要么依赖运行管线/MCP/供应商后续阶段；六问判断后保持与 TS 一致，不为了“更像某家”引入额外协议或 watcher。
+6. **功能设计是否合理？** 合理。`getSettings` / `updateSettings` 放在 `SessionService` 配置方法区，与 `set_default_model` / `set_default_effort` / `get_config_summary` / `list_models` 同属配置域且共用 `home_dir` 与写锁；读与写职责清晰，脱敏与校验留在 `config::settings` 单点实现，service 只负责绑定 home、串行化、缓存失效与错误上抛；`update_settings` 不清会话级 model/effort 覆盖（与 TS 一致，覆盖属于会话内存状态，配置缓存失效只影响后续配置读取）；设置页不触碰项目层配置，不会因为未信任项目而泄漏或误合并项目覆盖。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 配置导入追加 `SettingsError`、`SettingsPatch`、`SettingsSnapshot`、`read_settings`、`write_settings`。
+  - `SessionServiceError` 新增 `Settings(SettingsError)`，`Display`/`source` 透传，并实现 `From<SettingsError> for SessionServiceError`。
+  - 新增方法（位于 `get_config_summary` 之后、`with_settings_write` 之前）：
+    ```rust
+    pub async fn get_settings(&self) -> Result<SettingsSnapshot, SessionServiceError> {
+        Ok(read_settings(&self.home_dir).await?)
+    }
+
+    pub async fn update_settings(
+        &self,
+        patch: &SettingsPatch,
+    ) -> Result<SettingsSnapshot, SessionServiceError> {
+        self.with_settings_write(async || {
+            let snapshot = write_settings(&self.home_dir, patch).await?;
+            self.invalidate_config_cache();
+            Ok(snapshot)
+        })
+        .await
+    }
+    ```
+- `core/tests/session_service.rs` 新增 3 个集成测试：
+  - `get_settings_reads_masked_snapshot_and_bypasses_config_cache`：用 `write_model_fixture` 建夹具（`approval = "yolo"`、字面量密钥 `secret-key`），断言 `get_settings` 返回的 `config`、`providers[0].api_key` 为 `SecretSource::Literal` 且 `display == "***"`、`config_path`/`providers_path` 正确、序列化 JSON 不含 `secret-key`；缓存旧摘要后直接改盘新增 `approval = "auto"` 与 `[ui] theme = "dark"`，`get_settings` 立即返回新值而 `get_config_summary` 仍为旧缓存值，调用 `invalidate_config_cache` 后才更新；破坏 `providers.json` 后 `get_settings` 返回 `SessionServiceError::Settings`。
+  - `update_settings_writes_patch_invalidates_cache_and_returns_snapshot`：用 `parse_settings_patch` 构造含 `approval: auto`、`reasoningEffort: high`、`shellPath: null`、`ui.theme: dark`、`ui.fontSize: 16`、`limits.maxTurns: 8`、`memory.enabled: false` 的补丁；断言返回快照保留既有 `provider`/`model`、字段全部生效、`providers` 仍为 1 个、`get_config_summary` 立即读到新值（缓存已失效）、`config.toml` 写入规范键且不含 `shell_path`；再传手工构造的非法 `SettingsPatch`（`ui.fontSize = 99`）断言返回 `SettingsError::Validation` 且文案含 `ui.fontSize`、文件内容逐字节不变；随后外部把文件改成 `approval = "yolo"`，`get_config_summary` 仍返回失败前缓存的 `ApprovalPolicy::Auto` 与 `UiTheme::Dark`（证明失败不清缓存）。
+  - `concurrent_settings_updates_and_default_model_writes_serialize`：用 `tokio::join!` 并发 3 个 `update_settings`（`approval: auto`、`ui.theme: dark`、`reasoningEffort: high`），断言最终文件三项全部保留；再并发 `set_default_model("fake", "fake-model-2")` 与 `update_settings(ui.theme = light)`，断言最终 `provider=fake`、`model=fake-model-2`、`ui.theme=light`、`approval=auto`、`reasoning_effort=high` 均保留，且 `get_config_summary` 读到最新值。
+
+### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**82 passed / 0 failed**（新增上述 3 个测试；基线 79 → 82）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1208 passed / 0 failed / 92 组**（基线 1205 → 1208）。
+- 变更（阶段 117 增量）：`core/src/services/session.rs` 2455 → 2484 行（+29），`core/tests/session_service.rs` 5448 → 5626 行（+178），`docs/rust-refactor-log.md` 8368 → 8454 行（+86）；当前未提交工作树（含阶段 112-117）共 5 个文件 +2645/-7。
+
+### 已知边界
+
+- `update_settings` 接收强类型 `SettingsPatch`；未知键/JSON 类型错误由桌面 IPC 适配层调用 `parse_settings_patch(&Value)` 时拦截（错误文案如 `Unrecognized key: ...`），service 层直接调用时只能触发 `write_settings` 的 `validate_settings_patch` 枚举/范围校验（编译期已不存在未知字段）。后续接 Tauri command 时按“先 `parse_settings_patch` 再 `update_settings`”桥接即可保持与 TS `SettingsPatchSchema.parse` 相同的入口校验。
+- 设置写锁只在单个 `SessionService` 进程内串行（沿用阶段 115 边界）；CLI/TUI/外部编辑器同时改 `~/.moros/config.toml` 仍无跨进程文件锁，也没有文件 watcher 主动广播变更。
+- `get_settings` 每次调用直接读盘且不持写锁：相比 `get_config_summary` 的缓存路径会多一次文件读取，但这是设置页显示最新磁盘内容与 `skipped` 诊断的语义要求（对齐 TS `readSettings`）；若 `update_settings` 正在写文件，`get_settings` 不做读互斥，与 TS 行为一致，IPC 层写后重推快照即可。
+- `update_settings` 不校验 `provider`/`model` 是否存在于供应商注册表（TS `SettingsPatchSchema` 只保证非空字符串，注册表校验属于 `select_model` / `set_default_model`）；修改默认 `provider`/`model` 后运行时会按新默认解析，若指向不存在项需由后续运行管线或模型选择接口报错。
+- `write_settings` 成功写入后还会调用 `read_settings` 生成返回快照；若写盘成功但随后的读盘失败（例如外部同时损坏文件），本方法返回错误、文件已变更且 `invalidate_config_cache()` 未执行缓存保留旧值——与 TS `writeSettings`（update 后再 read，抛错时跳过 clear）顺序一致；单进程内写锁保证 `set_default_model` / `set_default_effort` / `update_settings` 不会交错，但不阻止外部进程写破坏。
+- `SettingsSnapshot` 仅实现 `Serialize`（设置页输出 DTO），没有 `Deserialize`；测试通过字段与 `serde_json::to_string` 断言契约。
+- 本阶段仍未迁移：供应商增删改、MCP 配置写回、信任方法与 `#resolveRuntime`、`runSession` / `AgentLoop`；阶段 112-117 改动仍未提交，等待用户指示“提交代码”。
+
+## 2026-12-21 · 第一百一十八条：`services/session` 供应商设置管理门面（revealProviderSecret / upsertProvider / deleteProvider / renameProvider）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts`：
+  - `revealProviderSecret(name)`（L1643-1645）：透传 `revealProviderSecret(this.#homeDir, name)`，返回供应商 `apiKey` 原始表达式（`${ENV}` / `!command` 不解析，直接给设置表单回填）。
+  - `upsertProvider(name, draft)`（L1736-1743）：在 `#withSettingsWrite` 内调用配置层 `upsertProvider`，成功后 `#loadedConfigs.clear()`。
+  - `deleteProvider(name)`（L1745-1752）：同一写队列内调用配置层 `deleteProvider`，成功后清缓存。
+  - `renameProvider(from, to)`（L1754-1761）：同一写队列内调用配置层 `renameProvider`，成功后清缓存；重命名保留原配置（含密钥/headers），若为当前默认 provider 同步更新 `config.toml` 引用。
+- Rust 实现：
+  - `core/src/services/session.rs` 新增 4 个 `SessionService` 公开方法，全部转调已迁移的 `crate::config::settings` 实现，不复制合并/校验/写盘逻辑：
+    - `reveal_provider_secret(name)`：直接读 `providers.json` 返回原始密钥表达式，只读、不加写锁、不清配置缓存；错误经既有 `SessionServiceError::Settings(SettingsError)` 透传。
+    - `upsert_provider(name, &ProviderDraft)`：在既有 `with_settings_write` 内执行 `crate::config::upsert_provider`，成功后 `invalidate_config_cache()`，返回最新 `SettingsSnapshot`。
+    - `delete_provider(name)`：同一写锁内执行 `crate::config::delete_provider`，成功后清缓存。
+    - `rename_provider(from, to)`：同一写锁内执行 `crate::config::rename_provider`，成功后清缓存。
+  - 复用阶段 117 引入的 `SessionServiceError::Settings`、阶段 115 引入的 `with_settings_write` 与既有 `SettingsSnapshot` / `ProviderDraft` 类型；本阶段无新增 DTO、解析器、错误变体或模块。
+- 不在本阶段：`discoverModels`、`lookupModelMetadata`、`testModel`（模型发现/元数据/连通性测试），后续 MCP 配置写回、信任方法、`#resolveRuntime`、`runSession` / `AgentLoop`。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/config/mod.rs:936-939` 导出 `load_effective_config` / `load_effective_config_disk_only`，配置读取以磁盘有效配置为准；`agent/handlers/model_switch.rs:52` 用 `config_mutation_lock(&session_id).lock_owned().await` 串行化配置变更。对齐点：配置读取与写入边界清晰、写入串行化；本地源码未找到与 Moros 多供应商 JSON CRUD 对等的增删改接口（其 provider 凭据主要由 auth manager 管理），因此本阶段以“写串行 + 写后有效配置从磁盘重读”为对齐原则，不移植其认证存储结构。差异：Grok 另有配置 watcher/reloader 热更新，Moros 保持 TS 的主动重读/清缓存模型。
+- **pi**：`packages/coding-agent/src/core/auth-storage.ts:54-55/98/159` 提供 `withLock` / `withLockAsync` 文件锁保护 `auth.json` 凭据读写；`cli/auth-logout.ts:48/69` 删除凭据时明确提示环境变量与 `models.json` 保持不变；`core/model-registry.ts:55` 单独 reload `models.json`。对齐点：凭据/供应商配置与模型配置分离、写操作用锁串行、删除某一供应商不影响其他配置；Rust 复用既有 `providers.json` 读写与 `with_settings_write`，保留同文件其他 provider 与未知字段。差异：pi 有跨进程文件锁与 `models.json` 独立注册表，Moros 当前无跨进程锁，也没有独立 models.json。
+- **Codex**：`codex-rs/core/src/config/edit.rs:1-3` 使用 `write_atomically` 原子写配置，`ConfigEditsBuilder` 通过 `ConfigEdit` 显式编辑目标配置段；`codex-rs/app-server-protocol/src/protocol/common.rs:1036` 等配置写方法使用 `global("config")` 全局写互斥。对齐点：写入原子化、只修改目标项并保留无关配置、写操作互斥；Rust 复用 `config::settings` 的原子写与 writer 保留无关键，写操作进 `with_settings_write`。差异：Codex 以强类型 `ConfigEdit` 逐项编辑并带版本/审批类型，Moros 按 TS 直接写 `providers.json` 结构。
+- **DeepSeek Harness**：`packages/settings/settings/src/index.ts:44-54` 通过 `expectedRevision` 在写入时拒绝基于旧表单的覆盖（乐观并发）；`:79` 注释强调配置文档里未回传的 secret 不能在保存时被静默删除；`redact.ts:5` 说明配置展示面用 write-only secret 输入，`:380` 私有 `write` 负责合并写入。对齐点：密钥不回显明文、保存时保留未修改的密钥（`apiKey: "***"` 保留原值）、写入需要串行化；Rust 复用阶段 117 的脱敏快照与既有 `upsert_provider` 合并规则，写锁串行。差异：Moros TS 契约没有 `expectedRevision` 乐观并发，本阶段不新增版本字段，冲突由单进程写锁避免；跨标签页/跨进程旧表单覆盖仍是已知边界。
+- **ZCode**：`apps/zcode-cli/packages/adapters/src/config/config-factory.ts:280-310/533-552` 分层合并配置并汇总诊断；`apps/zcode-cli/packages/bootstrap/src/auth-login.ts:325/349/357` 用 `commitGuard` 包裹 `repository.saveConfiguredDefault({ providerId, modelId })`，事务式保存默认选择并保留旧用户 Provider。对齐点：写回串行/事务语义、失败不破坏旧配置、保留已有 Provider 字段；Rust `with_settings_write` 串行并复用既有原子写和失败早退。差异：ZCode 有跨文件 commitGuard 与分层诊断 scope，Moros 当前为单进程锁 + 既有 writer 行为，未做跨文件事务。
+- **opencode**：`packages/cli/src/config/config.ts:88-118` 的 `cli.config.update` 用 `withLock` 包裹 load→produce→最小文本编辑→解析校验→写回；`packages/core/src/config.ts:52-67` 的 `Config.Service.update(patch)` 保留无关 JSONC 并暴露 `changes()` 更新流。对齐点：串行锁 + 写前校验 + 保留无关键；Rust 复用 `config::settings` 保留 `providers.json` 未知字段、字段顺序、headers，并在成功后清服务缓存。差异：opencode 用 JSONC 最小编辑与 watch 流，Moros 按 TOML/JSON 全量原子写，不新增 watcher。
+- **Claude Code**：无本地开源源码；官方公开资料：设置文件分层编辑（`~/.claude/settings.json`、项目/本地设置）、`/config` 编辑设置、`/status` 只读诊断，没有公开的多供应商 CRUD Core API 契约。对齐点：设置页读写分离、原始密钥只供表单/测试调用按需读取而不进入展示快照；差异：Claude Code 未公开 Core 层写锁/缓存/错误类型，Rust 保留 Moros TS 的 `SettingsError` 分类与 `settings_writes` 串行队列。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`core/src/services/session.rs` 仅 +46 行：4 个薄封装方法 + `ProviderDraft` 导入，无新模块、新 DTO、新解析器、新错误类型、新锁、新依赖。所有合并、校验、原子写、默认引用清理、脱敏都由既有 `config::settings` 完成；service 只补 `home_dir` 绑定、共享写锁和缓存失效。
+2. **是否有更好实现方案？**
+   - 复用 `crate::config::upsert_provider` / `delete_provider` / `rename_provider` / `reveal_provider_secret`，而不是把合并逻辑搬进 service：这样 `apiKey: "***"` 保留、未知字段/headers 保留、`timeoutMs` 默认值、重命名同步当前 provider、删改后清理失效默认选择等细节与既有配置层及 TS 契约保持一致，避免两套实现漂移。
+   - 写操作全部进既有 `with_settings_write`（与 `update_settings` / `set_default_model` / `set_default_effort` 共用），成功后 `invalidate_config_cache()`：`providers.json` 与 `config.toml` 可能同时被修改（rename/delete 会改默认选择、clear_invalid_default_selection 会写 config.toml），共用一个队列才能与并发设置保存/默认模型写回串行，不丢更新；失败时 `?` 提前返回，缓存不失效。
+   - `reveal_provider_secret` 不加写锁、不清缓存：它是纯读 `providers.json` 的操作（TS 也是直接 `revealProviderSecret(this.#homeDir, name)`），不触碰配置缓存；如果加锁会不必要地阻塞表单回填。
+   - 保持强类型 `&ProviderDraft` 入参：与阶段 117 的 `&SettingsPatch` 一致；IPC 适配层先调用现有 `parse_provider_draft(&Value)` 做严格键/类型校验，对应 TS `ProviderDraftSchema.parse`；`config::settings` 仍保留 `validate_provider_draft` 兜底 URL/枚举/范围校验。
+   - 复用 `SessionServiceError::Settings(SettingsError)` 而不是新增错误变体：设置快照读取、补丁保存、供应商 CRUD 的错误分类一致，Display 文案保持 `Unknown provider: ...` / `Provider ... already exists` / `Provider name must not be empty` 等 TS 原文案。
+   - 未额外抽出“带锁写回并清缓存”的私有 helper：四个方法的闭包都是 5-6 行，抽成泛型 async 闭包 helper 会引入生命周期/高阶异步消耗且只省十几行，反而降低可读性；保持最小直接写法。
+3. **能否用最小代码实现？** 可以。service 层净增约 46 行（4 个方法），没有复制任何配置层逻辑；测试 2 个覆盖 reveal/CRUD/失败/并发串行/缓存失效。
+4. **性能是否最好？** 符合语义的最优：`reveal_provider_secret` 只读一次 `providers.json` 并提取 `apiKey` 字段，无锁无缓存拷贝；`upsert_provider` / `rename_provider` / `delete_provider` 复用既有实现的“一次读 registry → 内存合并/校验 → 原子写 → 必要时写 config.toml → 读快照”，写锁只在写回期间持有；成功后 `loaded_configs.clear()` 为 O(1)，后续首次配置读取重新装载一次。没有额外的 service 层 IO、克隆或重复解析。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 一致方向是“密钥不回显/保留原密钥 + 供应商写回串行/原子 + 保留无关配置 + 成功后刷新配置视图”：pi `auth-storage` 文件锁与 `models.json` 解耦、Codex 原子写与全局写互斥、DeepSeek 设置 write-only secret 与串行 write、ZCode `commitGuard` 保存默认选择、opencode `withLock` + 最小编辑保留无关键、Grok `config_mutation_lock` 串行配置变更，均支持 Rust 当前“共享写锁 + 既有原子写 + 写后清缓存”的做法。已识别但本阶段不额外对齐的差异：DeepSeek 的 `expectedRevision` 乐观并发、pi 的跨进程文件锁、opencode 的 JSONC 最小编辑与 `changes()` watch、Grok 的 watcher/reloader、ZCode 的跨文件事务与分层诊断 scope。判断依据：Moros TS 的 `Core` 契约本身没有版本号/跨进程锁/watcher，且桌面端单 Core 宿主进程内 `with_settings_write` 已覆盖并发保存与默认选择写回；引入这些协议会扩大接口面并影响前端约定，留待后续确需多进程同时改配置时再评估。
+6. **功能设计是否合理？** 合理。四个方法放在 `SessionService` 配置/模型方法区（紧跟 `update_settings`），与 `getSettings` / `updateSettings` / `setDefaultModel` / `setDefaultEffort` 同属配置域；只读的 reveal 与写操作分离，写操作共享同一串行队列与缓存失效规则；错误类型统一；供应商列表/默认选择/`config.toml` 联动由既有配置层单点负责，service 不持有新状态。已有边界（如 `upsert_provider` 不校验默认 provider 注册关系、`reveal_provider_secret` 返回原始表达式而非解析后的密钥）与 TS 一致，不需要在本阶段改变。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 配置导入追加 `ProviderDraft`。
+  - 新增公开方法（位于 `update_settings` 之后、`select_effort` 之前）：
+    ```rust
+    pub async fn reveal_provider_secret(&self, name: &str) -> Result<String, SessionServiceError> {
+        Ok(crate::config::reveal_provider_secret(&self.home_dir, name).await?)
+    }
+
+    pub async fn upsert_provider(&self, name: &str, draft: &ProviderDraft) -> Result<SettingsSnapshot, SessionServiceError> {
+        self.with_settings_write(async || {
+            let snapshot = crate::config::upsert_provider(&self.home_dir, name, draft).await?;
+            self.invalidate_config_cache();
+            Ok(snapshot)
+        }).await
+    }
+
+    pub async fn delete_provider(&self, name: &str) -> Result<SettingsSnapshot, SessionServiceError> {
+        self.with_settings_write(async || {
+            let snapshot = crate::config::delete_provider(&self.home_dir, name).await?;
+            self.invalidate_config_cache();
+            Ok(snapshot)
+        }).await
+    }
+
+    pub async fn rename_provider(&self, from: &str, to: &str) -> Result<SettingsSnapshot, SessionServiceError> {
+        self.with_settings_write(async || {
+            let snapshot = crate::config::rename_provider(&self.home_dir, from, to).await?;
+            self.invalidate_config_cache();
+            Ok(snapshot)
+        }).await
+    }
+    ```
+- `core/tests/session_service.rs`：
+  - 新增 `extra_provider_draft()` helper（parsed 草稿：`api=chat-completions`、`baseUrl=https://extra.example/v1`、`apiKey=${EXTRA_KEY}`、header `X-Fixture`、模型 `extra-model`）。
+  - 新增 `provider_management_reveals_crud_and_invalidates_cache`：从 `write_model_fixture` 出发，先缓存摘要（`providers=["fake"]`），验证 `reveal_provider_secret("fake")=="secret-key"` 与缺失供应商返回 `SettingsError::Message("Unknown provider: missing")`；`upsert_provider("extra", ...)` 返回快照含脱敏 env 密钥 `${EXTRA_KEY}`、模型 `extra-model`，且 `get_config_summary` 立即看到 `["extra","fake"]`；`rename_provider("fake","renamed")` 保留字面量密钥（reveal 仍为 `secret-key`、视图 `***`），同步默认 `provider=renamed` 且缓存刷新；拒绝重名 `Provider extra already exists` 与空名校验；`delete_provider("renamed")` 返回仅 `extra` 且默认 provider/model 被清空，摘要同步刷新；缺失删除返回 `Unknown provider: renamed`。
+  - 新增 `provider_mutations_serialize_with_settings_and_keep_cache_on_failure`：`tokio::join!` 并发执行 `upsert_provider("extra")`、`rename_provider("fake","renamed")`、`update_settings(ui.theme=dark)`，断言最终 `providers=["extra","renamed"]`、默认 `provider=renamed`、`model=fake-model`、`ui.theme=dark` 全部保留；随后非法草稿（`ftp://bad`）返回 `SettingsError::Validation` 且 `providers.json` 逐字节不变；外部改写 `config.toml` 后 `get_config_summary` 仍返回失败前缓存的 `renamed` 与 `Dark`（证明失败不清缓存）。
+
+### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**84 passed / 0 failed**（新增上述 2 个测试；基线 82 → 84）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1210 passed / 0 failed / 92 组**（基线 1208 → 1210）。
+- 变更（阶段 118 增量）：`core/src/services/session.rs` 2484 → 2530 行（+46），`core/tests/session_service.rs` 5626 → 5800 行（+174），`docs/rust-refactor-log.md` 8454 → 8554 行（+100）；当前未提交工作树（含阶段 112-118）共 5 个文件 +2965/-7。
+
+### 已知边界
+
+- `reveal_provider_secret` 返回 `providers.json` 中 `apiKey` 原始表达式（`${ENV}` / `!command` 不解析为真实密钥），与 TS 一致；该接口只应供设置表单/测试模型等可信调用方使用，不进入 `SettingsSnapshot` / `get_config_summary` 脱敏输出。缺失或 falsy 供应商返回 `SettingsError::Message("Unknown provider: <name>")`。
+- 供应商 CRUD 的强类型 `ProviderDraft` 需要 IPC 层先用 `parse_provider_draft(&Value)` 严格解析（未知键拒绝、JSON 类型校验），否则直接构造结构体调用只覆盖 `validate_provider_draft` 的 URL/枚举/范围校验；`upsert_provider` 省略 `timeoutMs` 时会按既有 TS 兼容规则覆盖为默认 120000，不会保留旧值。
+- 写锁只覆盖单个 `SessionService` 进程；外部进程（另一 Moros 实例/编辑器）并发修改 `providers.json` 或 `config.toml` 仍无跨进程文件锁；`reveal_provider_secret` 与 `upsert/rename/delete` 之间不做读互斥，与 TS 一致。
+- 写失败不清缓存已测试；若 provider 写盘成功但函数尾部 `read_settings` 失败（例如外部损坏配置），文件已变更但缓存尚未失效，窗口与阶段 117 的 `update_settings` 相同，属于单进程锁无法覆盖的外部写破坏。
+- `rename_provider` 会 trim `to`；目标重名返回 `Provider <name> already exists`；`delete/rename` 可能通过 `clear_invalid_default_selection` 清掉失效的默认 `provider`/`model`；`providers` 输出顺序为 `BTreeMap` 字典序（与之前阶段一致，测试按排序结果断言）。
+- 本阶段仍未迁移：`discoverModels`、`lookupModelMetadata`、`testModel`、图片/附件、MCP、运行管线、信任与 Skills 门面；当前工作树含阶段 112-118 改动未提交，等待用户指示“提交代码”。
+
+## 2026-12-21 · 第一百一十九条：`services/session` 模型发现与目录元数据（discoverModels / lookupModelMetadata）
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts`：
+  - `discoverModels(input)`（L1651-1668）：先把 `input.apiKey` trim；为空时若没有 `providerName` 抛 `"请先填写 API Key"`，否则调用 `revealProviderSecret(this.#homeDir, input.providerName)` 取已保存密钥并再 trim，仍为空抛同一文案；最后调用 `discoverProviderModels({ api, baseUrl, apiKey, timeoutMs? })` 返回供应商 `/models` 列表。
+  - `lookupModelMetadata(id)`（L1670-1677）：转调 `lookupModelMetadataInCatalog(id, { cachePath: join(this.#homeDir, "model-catalog.json") })`，返回 `CatalogModelMetadata | null`。
+- Rust 实现：
+  - `core/src/services/session.rs` 新增 `SessionService::discover_models(&self, input: &DiscoverModelsRequest) -> Result<Vec<DiscoveredModel>, SessionServiceError>`：按 TS 顺序处理 API Key（先 trim 直接密钥；为空且有 `provider_name` 时调用既有 `config::reveal_provider_secret(&self.home_dir, provider_name)` 并 trim；仍为空返回 `DiscoverModelsError::MissingApiKey`），再构造 `DiscoverProviderModelsInput` 调用既有 `config::discover_provider_models`（默认 `DiscoverProviderModelsOptions`：进程环境变量解析、无取消令牌），不复制 HTTP/响应解析/密钥展开逻辑；只读不持写锁、不清配置缓存。
+  - 新增 `SessionService::lookup_model_metadata(&self, id: &str) -> Option<ModelMetadata>`：转调既有 `config::model_catalog::lookup_model_metadata(id, &LookupCatalogOptions { cache_path: Some(self.home_dir.join("model-catalog.json")), ..Default::default() })`，精确匹配、带 `/` 前缀回退、内置快照与本地缓存合并、过期后台刷新都留在既有目录模块。
+  - `SessionServiceError` 新增 `ModelDiscovery(DiscoverModelsError)` 变体及 `Display` / `Error::source` / `From<DiscoverModelsError>`，直接透传底层 TS 同文案错误（如 `请先填写 API Key`、`请填写有效的 Base URL`、HTTP 状态/超时/中止/无模型等）；密钥读取仍走既有 `SessionServiceError::Settings(SettingsError)`。
+  - 无新增 DTO、解析器、模块、锁或 HTTP 客户端：全部复用 `config/model_discovery.rs` 与 `config/model_catalog/{metadata.rs,snapshot.json}`。
+- 不在本阶段：`testModel` 连通性测试、用户指令、快照/文件变更、附件、MCP、运行管线、信任与 Skills 门面。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-config/src/endpoints.rs` 定义模型列表端点默认 `{models_base_url}/models`，可用 `GROK_MODELS_LIST_URL` 覆盖；`distribution.rs` 区分 `/v1/models` 本地/远端能力，`remote_fetch.rs` 控制是否允许远端 `/v1/models` fetch。对齐点：模型发现走显式 `/models` 端点、可配置可用远端开关；Rust 复用既有 `discover_provider_models` 的 URL 归一化与 `/models` 拼接，远端请求由调用方显式发起。差异：Grok 有自己的端点配置层级，Moros 按 TS 请求里的 `api/baseUrl/timeoutMs` 传参。
+- **pi**：`packages/ai/catalog/sources/models-dev.ts` 以 models.dev v2 目录（`https://models.dev/experimental/v2.0/api.json`）作为模型元数据来源，另有模型注册表重载（`core/model-registry.ts` 读取 `models.json`）。对齐点：**实时可用模型发现**与**模型元数据目录**分离；Rust `discover_models` 每次按请求探测供应商 `/models`，`lookup_model_metadata` 查询 models.dev 快照/缓存，两者互不混用。差异：pi 的 models.dev 目录源主要在构建/加载时消费，Moros 既有实现带本地缓存与过期后台刷新。
+- **Codex**：`codex-rs/app-server/src/request_processors/catalog_processor.rs` 的 `model/list` 通过 `list_models_from_snapshot(..., RefreshStrategy::OnlineIfUncached)` 读取模型目录，并支持 `limit`/`cursor`/`include_hidden` 分页与 `next_cursor`；`model_catalog.rs` 维护快照与刷新 worker。对齐点：元数据查询优先用本地快照、未命中/过期才在线刷新且不阻塞主路径；Rust 复用既有 `OnceLock` 内置快照 + `model-catalog.json` 缓存 + 过期时后台刷新的实现。差异：TS `lookupModelMetadata(id)` 只查单个 ID 返回 `ModelMetadata | null`，没有分页/隐藏模型协议，本阶段不额外给 `SessionService` 加分页接口。
+- **DeepSeek Harness**：`packages/acp/acp/src/model-control.ts` 并行调用 `llm.listProviders()` 与每个 provider 的 `llm.listModels(provider.id)`，单个 provider 目录失败时返回空 options 而不拖垮整个模型列表；`packages/acp/acp/src/model-control.ts` 还会在选中模型不在目录时补回当前选择。对齐点：模型发现按供应商维度独立、失败边界清晰，`discover_models` 对单供应商直接返回底层分类错误供 UI 单卡片展示，不把整个设置页锁死。差异：Moros `SessionService` 一次只处理一个 `DiscoverModelsRequest`，多供应商并发聚合由桌面前端组合调用；TS Core 契约没有批量 `listAllModels` 方法。
+- **ZCode**：`apps/zcode-cli/packages/bootstrap/src/app/model-catalog-port.ts` 的 `listModels()` 每次调用现读 `registry.getView()`，绝不缓存（注释说明 stale provider registry 会让子代理挑到已删除的模型），并复制 `reasoningLevels` 避免调用方改到注册表视图。对齐点：**供应商可用模型发现结果不缓存**，`discover_models` 每次现请求 `/models`；供应商注册表变更后的配置缓存失效已由阶段 113-118 的 `invalidate_config_cache()` 保证，不保留冻结的模型选择视图。差异：ZCode 的 port 读内存注册表视图，Moros 模型发现是网络请求，必须显式由调用方触发。
+- **opencode**：`packages/ai/script/catalog.ts` 从 `https://models.dev/experimental/v2.0/api.json` 生成内置 provider 模型目录，`script/providers.ts` 校验 provider 差异；运行时 provider 列表与模型元数据目录分离。对齐点：内置快照（`config/model_catalog/snapshot.json`）做离线兜底、运行时实时发现走独立请求；Rust 复用既有快照与缓存读取，不在 service 层再维护一份内存目录。差异：opencode 的目录是构建期生成产物，Moros 既有实现增加运行时缓存刷新与 in-flight 去重。
+- **Claude Code**：无本地开源源码；官方公开资料只有 `/model` 选择器与模型配置，没有公开的 `/models` 发现或模型目录查询 Core API。对齐点：把发现与元数据查询留在 Core 服务接口、设置 UI 只消费结果；差异：没有公开实现可对比，本阶段按 Moros TS 契约与既有底层实现迁移。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。service 仅新增 2 个薄方法、1 个错误变体与导入（约 +55 行），没有新模块、新 DTO、新解析器、新缓存、新锁、新 HTTP 客户端；所有请求拼接、鉴权、响应解析、快照合并、缓存读写与后台刷新均复用既有模块。
+2. **是否有更好实现方案？**
+   - `discover_models` 直接复用 `config::discover_provider_models` 与 `DiscoverModelsRequest` / `DiscoverProviderModelsInput`，避免在 service 再写一遍 `/models` 路径拼接和响应解析；API Key 回退顺序严格对齐 TS：直接密钥 trim → 若有 `providerName` 调 `reveal_provider_secret` 再 trim → 仍空返回 `MissingApiKey`。特别保留 `api_key: Some("   ")` 且带 `provider_name` 时回退已保存密钥的行为（TS `input.apiKey?.trim() ?? ""` 后再判断），以及 `provider_name` 不存在时透传 `SettingsError::Message("Unknown provider: ...")`。
+   - `lookup_model_metadata` 不在 `SessionService` 内缓存结果或自建 catalog：底层已具备 `OnceLock` 内置快照、24h 磁盘缓存、过期/缺失时立即回退快照并后台刷新、按 cache path 的 `IN_FLIGHT` 去重、原子写缓存；再在 service 缓存会引入重复状态与陈旧风险，违反 ZCode 提示的“别冻结模型目录”原则。
+   - 错误分类新增 `ModelDiscovery(DiscoverModelsError)` 而不是塞进 `Config` 或字符串：底层发现错误已有稳定 Display 文案与结构化分类，透传后 IPC 可映射错误码；密钥读取仍归 `Settings`，职责清楚。
+   - 元数据查询保持 `Option<ModelMetadata>` 不抛错：与 TS `CatalogModelMetadata | null` 对齐，底层网络刷新失败静默且不阻塞本次返回；不要在 service 层把后台刷新失败变成用户可见错误。
+3. **能否用最小代码实现？** 可以。service 净增约 55 行（含错误变体/导入/2 个方法），没有复制底层逻辑；测试新增 2 个集成用例覆盖密钥直传/已保存密钥回退/缺密钥/未知供应商与缓存路径/前缀回退/内置快照。
+4. **性能是否最好？** 符合语义的最优：`discover_models` 每次只发一次底层 `/models` GET（网络本身是必要成本），service 只做一次必要 trim 与两次短字符串克隆（`base_url` 与最终 `api_key`，后者需交给异步请求体）；`lookup_model_metadata` 在新鲜缓存命中时只做一次小文件异步读 + `OnceLock` 快照内存查表，不发网络；缓存缺失/过期时立即返回快照结果，后台只触发一个按 cache path 去重的刷新任务，不阻塞调用方。额外在 service 层做内存缓存只会增加失效复杂度，且无法优于“每个命中一次小缓存读”的现有语义。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？** 一致方向：**实时模型列表与元数据目录分离、元数据快照优先且按需刷新、不冻结供应商可用模型列表**。pi/opencode 用 models.dev 目录做元数据源，Codex 用快照 + 在线刷新策略，Grok 走显式 `/models` 端点并受远端开关控制，DeepSeek 按 provider 独立列模型并隔离失败，ZCode 每次现读注册表视图不缓存，均与 Rust 当前“`discoverProviderModels` 实时请求 + `lookupModelMetadata` 快照/缓存”一致。未对齐差异及理由：Codex 的 `model/list` 分页/隐藏模型参数、DeepSeek 的多 provider 并行聚合与失败降级为 selected fallback 属于上层列表协议，Moros TS `Core.lookupModelMetadata(id)` 与 `discoverModels(input)` 无这些契约；Grok 的端点配置层、pi/opencode 的构建期目录生成流程属于各自产品配置系统，Moros 沿用 TS 的请求入参与已有快照模块，不新增配置层。
+6. **功能设计是否合理？** 合理。两个方法放在 `SessionService` 配置/模型区域（紧跟供应商设置门面），与 `listModels` / `selectModel` / `getSettings` 同属模型配置域；`discover_models` 只读、不持写锁、不改缓存，`lookup_model_metadata` 只读且后台刷新尽力而为；错误类型与 `Settings` 分层清晰，返回 DTO 直接使用既有 camelCase 序列化类型，密钥只进入请求头不回传。与 TS 的差异仅在强类型入参：IPC 适配层需先用 `serde_json` 解析 `DiscoverModelsRequest`（`parse_provider_draft` 风格），未知字段/类型错误在入口拦截。
+
+### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `config::model_catalog::{LookupCatalogOptions, ModelMetadata}` 与 `config::{DiscoverModelsError, DiscoverModelsRequest, DiscoverProviderModelsInput, DiscoverProviderModelsOptions, DiscoveredModel}`。
+  - `SessionServiceError` 新增 `ModelDiscovery(DiscoverModelsError)`；`Display` / `source` 透传；`impl From<DiscoverModelsError>`。
+  - 新增方法（位于 `rename_provider` 之后、`with_settings_write` 之前）：
+    ```rust
+    pub async fn discover_models(
+        &self,
+        input: &DiscoverModelsRequest,
+    ) -> Result<Vec<DiscoveredModel>, SessionServiceError> {
+        let mut api_key = input.api_key.as_deref().unwrap_or("").trim().to_string();
+        if api_key.is_empty() {
+            let Some(provider_name) = input.provider_name.as_deref() else {
+                return Err(DiscoverModelsError::MissingApiKey.into());
+            };
+            api_key = crate::config::reveal_provider_secret(&self.home_dir, provider_name)
+                .await?
+                .trim()
+                .to_string();
+            if api_key.is_empty() {
+                return Err(DiscoverModelsError::MissingApiKey.into());
+            }
+        }
+        let provider_input = DiscoverProviderModelsInput {
+            api: input.api,
+            base_url: input.base_url.clone(),
+            api_key,
+            timeout_ms: input.timeout_ms,
+        };
+        Ok(crate::config::discover_provider_models(
+            &provider_input,
+            &DiscoverProviderModelsOptions::default(),
+        )
+        .await?)
+    }
+
+    pub async fn lookup_model_metadata(&self, id: &str) -> Option<ModelMetadata> {
+        crate::config::model_catalog::lookup_model_metadata(
+            id,
+            &LookupCatalogOptions {
+                cache_path: Some(self.home_dir.join("model-catalog.json")),
+                ..LookupCatalogOptions::default()
+            },
+        )
+        .await
+    }
+    ```
+- `core/tests/session_service.rs`：
+  - 导入 `std::io::{Read, Write}`、`std::net::TcpListener` 与 `DiscoverModelsError` / `DiscoverModelsRequest`。
+  - 新增 `serve_models_once(body)` 本地最小 HTTP 服务助手：监听随机端口、读取到 `\r\n\r\n` 为止的请求、返回 `200 OK` JSON，返回 `http://<addr>/v1` 与捕获请求文本的线程句柄；仅测试使用。
+  - 新增 `discover_models_uses_direct_key_saved_secret_and_validates_missing_key`：返回 `data[0]` 含 `model-a / Model A / context_window 64000 / reasoning true`，断言解析字段、请求 `GET /v1/models` 与 `Authorization: Bearer sk-direct`；再用 `provider_name="fake"`、`api_key=None` 断言回退 `write_model_fixture` 的 `secret-key`；最后验证空白密钥无 provider 返回 `ModelDiscovery(MissingApiKey)` 且 Display 为 `请先填写 API Key`，未知 provider 返回 `Settings(Message("Unknown provider: missing"))`。
+  - 新增 `lookup_model_metadata_uses_home_catalog_cache_and_bundled_snapshot`：向 `home/model-catalog.json` 写入当前 `fetchedAt` 的新鲜缓存（含 `service-cache-only`），断言 `lookup_model_metadata("service-cache-only")` 合并出 `From Cache / contextWindow 4096`、带 `auto/` 前缀能走裸名回退、未知 ID 返回 `None`、内置快照 `glm-4.7` 返回 `GLM-4.7 / 202752 / 16384`；新鲜缓存路径不触发后台网络刷新。
+
+### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**86 passed / 0 failed**（新增上述 2 个测试；基线 84 → 86）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1212 passed / 0 failed / 92 组**（基线 1210 → 1212）。
+- 变更（阶段 119 增量）：`core/src/services/session.rs` 2530 → 2585 行（+55），`core/tests/session_service.rs` 5800 → 5964 行（+164），`docs/rust-refactor-log.md` 8554 → 8663 行（+109）；当前未提交工作树（含阶段 112-119）共 5 个文件 +3293/-7。
+
+### 已知边界
+
+- `discover_models` 的 `DiscoverModelsRequest` 为强类型入参；桌面 IPC 层需先把 JSON 解析为该类型（未知字段/JSON 类型错误在入口报错），service 层只做业务校验与密钥回退。
+- `discover_models` 复用底层 `DiscoverProviderModelsOptions::default()`：密钥表达式中的 `${ENV}` 从当前进程环境展开、不支持调用方传入取消令牌；`timeout_ms` 省略时走底层默认超时。发现结果不缓存，每次调用都会发网络请求（与 ZCode“不冻结模型列表”和 TS 行为一致）。
+- `discover_models` 不返回密钥，但直接密钥/解析出的密钥会在请求 `Authorization` 头中使用；错误链中若有底层 `Secret` 错误由现有 `DiscoverModelsError` 负责文案，不额外回显密钥。已保存密钥为空时统一返回 `MissingApiKey`；未知供应商返回 `SettingsError::Message("Unknown provider: <name>")`，与 TS `revealProviderSecret` 抛错一致。
+- `lookup_model_metadata` 返回 `Option`：底层缓存命中且新鲜时不发网络；缓存缺失/过期或解析失败时本次仍用内置快照应答，并在 tokio 运行时内后台触发一次刷新，刷新失败静默且不影响返回值；同一 cache path 的并发刷新通过底层 `IN_FLIGHT` 去重，但仅限单进程，不支持跨进程去重。缓存每次命中都异步读取一次小文件，未在 service 再做内存缓存。
+- 缓存路径固定为 `homeDir/model-catalog.json`（与 TS 一致）；默认 `source_url` 与 24h TTL 由底层 `model_catalog` 提供。测试写入当前时间戳的缓存以避免触发真实网络请求。
+- 本阶段仍未迁移：`testModel`、用户指令、快照/文件变更、`runHooks`、图片/附件、MCP、运行管线、诊断导出、信任、Skills；当前工作树含阶段 112-119 改动未提交，等待用户指示“提交代码”。
+
+## 2026-12-21 · 第一百二十条：`services/session` 模型连通性测试 `testModel`
+
+### 范围
+
+- 对应原 `packages/core/src/core.ts` 的 `testModel(input: TestModelRequest)`（L1679-1734）；`TestModelRequest` / `TestModelResult` 类型定义在原 `packages/core/src/config/model-discovery.ts`：
+  - `TestModelRequest`：`api`、`baseUrl`、`modelId`、`apiKey?`、`providerName?`、`timeoutMs?`、`httpProxy?`。
+  - `TestModelResult`：`{ ok: true, durationMs, text? } | { ok: false, durationMs, error }`。
+  - TS 流程：记录开始时间；`apiKey.trim()` 为空时，无 `providerName` 直接失败，有则 `revealProviderSecret(homeDir, providerName)` 后 trim（reveal 抛错也转成失败结果），仍为空失败；创建 `maxRetries: 0, maxDelayMs: 0` 的 LLM 客户端；读取全局配置（`#getConfig("")`），把该供应商的 `headers` 逐个 `resolveSecret` 后叠加 `clientIdentity` 请求头；发 `maxTokens: 16, reasoningEffort: "off", messages: [{ role: "user", content: "Reply with OK." }]` 的最小白名单请求；成功返回 `text.trim().slice(0, 200)`（空串则省略 `text`），请求失败返回 `error: error.message`。
+- Rust 实现：
+  - `core/src/config/model_discovery.rs` 新增 `TestModelRequest` / `TestModelResult`（`#[serde(rename_all = "camelCase")]`，可选字段 `skip_serializing_if = "Option::is_none"`），并在 `config/mod.rs` 公开导出；与原 TS 类型字段一一对应。
+  - `core/src/services/session.rs` 新增 `SessionService::test_model(&self, input: &TestModelRequest) -> TestModelResult`：
+    - 记录 `Instant`；Rust 直接返回结果对象而不是 `Result`，与 TS 文档“@returns 测试结果”一致：密钥缺失、未知供应商、密钥表达式解析失败、全局配置读取/校验失败、headers 表达式解析失败、HTTP/SSE/超时/网络错误全部收敛为 `{ ok: false, durationMs, error }`，不再像 TS 那样让配置读取或 headers 解析异常穿透成 rejected Promise。
+    - API Key：先 trim 直接密钥；为空且无 `provider_name` 返回 `请先填写 API Key`；有 `provider_name` 调既有 `config::reveal_provider_secret` 并 trim（错误转 `error`），仍为空返回同文案。随后对最终 API Key 调用 `config::resolve_secret`，支持 `${ENV}` 与 `!command` 表达式，使其与实际对话 `resolveActiveProvider` 的密钥解析保持一致（修复 TS `testModel` 只解析 headers 未解析 apiKey 的缺口）。
+    - 配置读取：直接调用 `config::load_config(&ConfigLoaderOptions { home_dir, project_root: None })` 重新读全局层，绕过 `SessionService.loaded_configs` 缓存（对齐 ZCode 连接测试前主动刷新 provider registry 的做法），保证 headers / `clientIdentity` / 全局代理都是磁盘最新值；只读全局层，与 TS `#getConfig("")` 一致，不涉及项目信任门控，也不清缓存。
+    - headers：若 `providerName` 存在于新装载的注册表且配置了 `headers`，逐项 `resolve_secret` 并收集到 `BTreeMap`，再复用 `llm::request_client_headers(&headers, config.client_identity)` 叠加客户端标识（`default` 保留原 headers；预设值替换 `User-Agent`）；任一 header 解析失败转 `{ ok: false, error }` 且不发请求。
+    - 代理：`test_model_proxy(input, config)` 解析策略——显式非空 `input.http_proxy` 优先（`proxy_mode: None, http_proxy: Some`，与 TS 透传 `httpProxy` 等价）；否则继承全局 `config.proxy_mode`，`Manual` 时带上非空 `config.http_proxy`，`Manual` 但未配地址则 `Direct`，其余模式透传 `System` / `Direct`（对齐真实对话 `#modelRequest` 与 ZCode 复用运行时模型绑定的思路，补上 TS `testModel` 未继承全局手动代理的缺口）。
+    - 请求：复用 `llm::ModelRequest` 与 `LlmClient::new(LlmClientOptions { retry: RetryLimits { max_retries: Some(0), max_delay_ms: Some(0) }, ..Default::default() })`；`provider = input.provider_name.clone().unwrap_or("test")`、`model = input.model_id`、`api/base_url/timeout_ms` 透传、`stream_idle_timeout_sec: None`、`max_tokens: 16`、`reasoning_effort: Some(ReasoningEffort::Off)`（各适配器按自身协议省略或关闭推理，Chat Completions 不写 `reasoning_effort` 字段，与 TS 适配器 `!== "off"` 判断一致）、单条 `CanonicalMessage::User { content: UserContent::Text("Reply with OK.") }`、`tools: None`。
+    - 结果：成功时 `response.text.trim().chars().take(200)`（trim 后为空则 `text: None`），`duration_ms` 为从方法入口到完成的总毫秒（包含密钥/headers 解析、配置读取与请求）；失败时 `text: None, error: Some(error.to_string())`。不新增 `SessionServiceError` 变体，不改 `SessionService` 字段或构造函数。
+- 不在本阶段：用户指令、快照/文件变更、`runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等。
+
+### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-config/src/remote_fetch.rs` 定义 `resolve_remote_fetch_enabled()` 控制是否允许从 xAI 后端 fetch `/v1/models` 与 `/v1/settings`（受 distribution capability、MDM/requirements/managed/system/user 配置层控制）；`crates/codegen/xai-grok-config/src/endpoints.rs` 提供模型列表端点与覆盖能力；`crates/codegen/xai-grok-cloud-config/src/settings_get.rs` 用按 `(origin, identity)` 唯一的 owner task + 缓存加载远端设置。未找到独立的“聊天补全连通性测试”Core API。对齐点：探测必须复用现有请求客户端与端点解析，不另起一套 HTTP 实现；Grok 对远端 fetch 有显式开关，Moros `testModel` 由设置页用户显式触发，天然满足“只有用户点测试才发请求”，不做后台探测。差异：Grok 的 `/models`、`/v1/settings` 拉取属于配置同步，Moros `testModel` 需要验证实际推理链路（模型名、API Key、协议适配器、SSE 结束标记），因此发一次最小 completion。
+- **pi**：`packages/coding-agent/src/cli/auth-check.ts` 的 `checkProviderAuth` 只检查 provider 是否存在、凭据是否配置（`ready` / `not_ready` / `invalid`，原因含 `provider_not_found`、`credentials_not_configured`、`credential_not_available`、`invalid_state`），`createAuthCheckModelRuntime` 明确设置 `allowModelNetwork: false, refreshOnCreate: false`，不发推理或网络请求；`interactive-mode.ts` 中模型目录刷新有超时回退缓存提示。对齐点：凭据/配置类错误在发网络请求前快速失败（缺 Key、未知供应商、headers 表达式缺失直接返回），且不把本地检查结果混同真实推理可用性——Moros `testModel` 是 TS 定义的“真实最小对话测试”，所以不会用本地 auth-check 替代；失败原因直接带出，不做静默降级。差异：pi `auth check` 与推理连通性是两个命令，Moros 设置页只需 `testModel` 一个结果对象。
+- **Codex**：`codex-rs/cli/src/doctor.rs` 的 `run_doctor` 分离 auth、provider HTTP reachability、Responses WebSocket reachability 等检查；`provider_reachability_plan` 对 Inference URL（`/responses`）发 `HEAD` 探活，并在非 Bedrock/非 Azure Responses 时额外对 `GET /models` 做 route probe（期望 2xx/401/403，404 提示 API 前缀错误），`websocket_reachability_check` 通过 `resolve_request` + runtime provider + `http_client_factory` 解析真实认证与端点后检查 DNS/连接，来源配置的代理策略随 `HttpClientFactory` 传入。对齐点：探测走真实配置解析与 HTTP 客户端/代理；区分“路由不存在/连接失败/认证失败”并输出可读原因；本阶段 Rust 同样复用真实适配器、`clientIdentity`、headers、全局代理与错误文案（`provider_failure` 提取上游 message）。差异：Codex doctor 用 HEAD + `/models` 路由探测，不消耗推理 Token、不验证模型名与流结束；Moros TS 契约要求发最小推理请求并返回文本预览，因此采用单次最小 completion；但沿用 Codex 的“零重试 + 显式超时 + 细节可诊断”原则。
+- **DeepSeek Harness**：`packages/api/settings-controller/src/models.ts` 的 `buildModelCatalog` 从 live LLM registry 逐 provider `listProviders` / `listModels` / `resolveModelInfo`，单 provider 失败作为 failure 项隔离；`hasProviderApiKey` 独立检查配置的 `apiKeyEnv` credential ref 是否 configured，不依赖模型是否可用；本地设置控制器未提供推理连通性 probe。对齐点：配置/凭据就绪与模型可用性分离——Moros `testModel` 在发请求前先给出 `请先填写 API Key`、`Unknown provider: ...`、`Secret ...` 等精确错误；供应商 headers 解析失败也作为测试失败结果返回，不落到未处理异常。差异：DeepSeek 通过账户/凭据服务间接判定，Moros 沿用自己的 `${ENV}` / `!command` 密钥解析器与 `revealProviderSecret`。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/methods/workspace-generate-text.ts` 的 `testModelConnectivity` 是最直接的同类实现：连接测试先 `refreshProviderRegistry?.("provider-connectivity")` 主动刷新（注释说明旧跨进程 watcher 可能漏掉原子写，否则会反复查旧 registry）；通过 `createRuntimeModel` 复用正式运行时模型绑定（同一 provider/认证/headers/代理）；构造固定最小 prompt（system `"You are ZCode connectivity probe."` + user `"hi"`），绑定最低 reasoning 档位，`maxOutputTokens = Math.min(512, model.maxOutputTokens)`，默认 60s 超时，必须收到 finish 事件才算成功，失败抛错；`workspace-model-runtime.ts` 的 `testProviderModelConnectivity` 成功返回 `{ success: true }`，不缓存结果。对齐点（采纳）：① 连接测试前重新读盘刷新配置，不能依赖可能陈旧的配置缓存；② 测试请求走正式 LLM 客户端/适配器、客户端标识、供应商 headers 与全局代理绑定，而不是手写 fetch；③ 最小固定 prompt + 关闭推理降低 Token/延迟；④ 必须完整读到结束标记（Rust `LlmClient.complete` 对 SSE 要求 finish/done 标记，否则报流提前结束）；⑤ 结果不作为缓存复用。差异与判断：ZCode 用 512 输出预算并能读取绑定模型的上限，Moros `testModel` 可测试尚未保存的表单草稿模型（注册表中无 `maxOutputTokens` 可读取），直接抬高到 512 可能超过小上限模型并增加费用，所以保留 TS 的 `maxTokens: 16` + `reasoningEffort: Off`；ZCode 抛错交由协议层，Moros 插件/UI 契约是带 `ok/text/error/durationMs` 的结果对象，因此统一为结果对象；ZCode 固定 60s，Moros 透传表单 `timeoutMs`，缺省走 `LlmClient` 默认超时。
+- **opencode**：`packages/cli/src/commands/handlers/models.ts` 的 `models` 命令向服务端 `client.model.list({ location })` 拉取模型列表并输出 `provider/model`；认证走独立 `auth` / `login` 命令（`packages/cli/src/commands/commands.ts`、`handlers/auth/*`），本地源码未找到独立的推理连通性测试 handler。对齐点：模型列表/认证登录与真实推理探测职责分开，`testModel` 不混入目录缓存或登录流程，直接复用 `LlmClient` 发最小请求。差异：不存在可直接对等的 probe 接口，按 Moros TS 契约实现。
+- **Claude Code**：无本地开源源码；官方公开资料为 `/model` 选择模型与配置诊断，无公开的“测试模型连通性”Core API 文档。对齐点：测试入口留在 Core 服务层、设置 UI 只发请求展示结果；差异：无公开实现可对比，继续以 TS `testModel` 行为基线。
+
+### 六问判断
+
+1. **是否把功能做复杂了？** 没有。改动集中在两个 DTO（+29 行）与一个 `test_model` 方法（复用 `LlmClient` / 适配器 / HTTP 传输 / `resolve_secret` / `reveal_provider_secret` / `request_client_headers` / `load_config`），以及 `test_model_failure`、`elapsed_millis`、`test_model_proxy` 三个约几行的私有助手；没有新模块、新依赖、新错误变体、新缓存或新锁。
+2. **是否有更好实现方案？**
+   - 复用正式 `LlmClient` 最小请求，而不是像 Codex doctor 那样只发 HEAD 探活：`testModel` 的契约文本预览与“模型/协议/SSE 真能跑通”只有真实 completion 能验证；同时通过 `RetryLimits { max_retries: 0, max_delay_ms: 0 }` 避免失败重试拖慢设置页或放大 401/500 请求。
+   - 直接 `load_config` 重新读盘而不是 `load_config_for_project(None)` 缓存：按钮点击是低频诊断操作，读一个 `config.toml` + `providers.json` 成本极小，却能避免在外部编辑/跨进程修改后测到旧 headers 或旧 `clientIdentity`（ZCode 在连接测试入口显式 `refreshProviderRegistry` 的经验）；不写缓存、不改状态，无失效风险。
+   - 对最终 API Key 调用 `resolve_secret`：TS 只解析了 headers，`revealProviderSecret` 返回的 `${ENV}` / `!command` 原文会原样进入 `Authorization` 头导致测试保存过的表达式密钥必然失败，而真实对话会经 `resolveActiveProvider` 解析；Rust 补齐这一步，使“连接测试通过”能真实反映对话可用性。解析失败按测试失败结果返回，不回显密钥内容。
+   - 继承全局代理：TS `testModel` 只透传 `input.httpProxy` 且不设 `proxyMode`，桌面 UI 也未传该字段，导致手动代理用户测试请求绕过代理、与真实对话不一致；Rust 显式 `httpProxy` 优先，否则继承 `config.proxyMode/httpProxy`，`Manual` 无地址回退 `Direct`，与真实 `#modelRequest` 逻辑一致。
+   - 统一结果对象：TS 中 `#getConfig("")` 失败、headers `resolveSecret` 失败会 reject Promise，而其他失败返回 `TestModelResult`；Rust 把这类预请求失败也收敛为 `{ ok: false, durationMs, error }`，调用方只需检查 `ok`/`error` 一条路径，符合方法文档与设置页按钮的“永远返回结果”语义，也避免把配置问题升级为 IPC 异常。
+   - `maxTokens: 16` 保持 TS 基线：ZCode 用 512 是为规避部分上游输出下限并依赖模型注册表上限；Moros 支持未保存草稿模型，拿不到可信上限，16 + 关闭推理成本最低、更符合 TS 现有契约；若后续实际遇到上游最小输出限制，可在底层适配器或表单携带模型上限后统一调整。
+3. **能否用最小代码实现？** 可以。核心逻辑只做“密钥回退 → 解析 → 读盘配置 → headers → 构造最小请求 → 调用 `LlmClient::complete` → 截断结果”，没有重写任何协议或 HTTP 代码；新增测试覆盖所有关键分支。
+4. **性能是否最好？** 对一次性诊断请求已是最小成本：单次 POST、`max_tokens: 16`、关闭推理、零重试、无流式回调、无中间事件缓存；无表达式时不启动子进程，不读项目层、不读 MCP/模型目录；fresh config 读取仅在用户点击时发生，避免缓存失效管理开销。响应文本 `trim` 后只收集前 200 个字符，不保留整段大响应副本（`ModelResponse.text` 仍需由底层解析完整流，但上层预览有界）。失败前置检查（缺 Key/未知供应商/headers 解析失败/配置无效）在发网络请求前返回，不消耗网络等待。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：探测走真实客户端/认证/代理/headers；配置/凭据类错误在发网络前暴露；请求最小化、有超时上限、零或有限重试；结果不缓存；错误清晰但脱敏。
+   - 具体：ZCode 的连接测试复用 runtime model、先刷新 provider registry、固定最小 prompt + 最低推理档、必须收到 finish；Codex doctor 复用运行时 provider/client factory 做可达性并区分路由/认证/连接问题；Grok 用显式远端 fetch 开关与端点解析；pi 将凭据就绪检查与模型网络分离；DeepSeek 的模型目录与凭据配置检查分离并隔离单 provider 失败；opencode 模型列表与 auth 登录分离。Rust 当前实现采纳了 ZCode/Codex 的“真实运行时路径 + 先刷新配置 + 最小请求 + 结束标记校验”，并对 TS 的三处缺口做了主动对齐：apiKey 表达式解析、全局代理继承、配置/headers 预请求失败对象化。
+   - 未对齐差异：ZCode 的 512 输出预算、错误抛给协议层、固定 60s 超时；Codex 的 HEAD `/models` 路由探测与 doctor 报告格式；Grok/pi/DeepSeek/opencode 各自的配置/凭据/目录协议。这些均因 Moros TS `TestModelRequest/TestModelResult` 契约、未保存草稿模型测试需求与现有 `LlmClient` 架构而不照搬，核心正确性逻辑保持一致。
+6. **功能设计是否合理？** 合理。`test_model` 是只读诊断方法，紧跟 `lookup_model_metadata` 放在模型配置区；返回结构同时提供 `ok`、`durationMs`、成功预览或失败原因，设置页无需区分“抛异常”与“ok:false”两种失败通道；`providerName` 只作为“复用保存密钥/headers/客户端名称”的可选提示，允许直接传 `apiKey` 测试未保存草稿，未知 `providerName` 在直传密钥时按 TS 不报错，仅在有已保存 headers 时读取；所有密钥/headers 表达式均复用 `config::secrets` 解析，保持与实际对话一致的 `${ENV}` / `!command` 语义；不写文件、不改缓存、不占会话/租约/管理锁，符合只读诊断职责。
+
+### 实现设计
+
+- `core/src/config/model_discovery.rs`：新增 `TestModelRequest`、`TestModelResult`（camelCase 序列化/反序列化，可选字段缺省省略）。
+- `core/src/config/mod.rs`：从 `model_discovery` 导出 `TestModelRequest`、`TestModelResult`。
+- `core/src/services/session.rs`：
+  - 导入 `BTreeMap`、`Instant`、`AppConfig`、`ProxyMode`、`SecretResolverOptions`、`TestModelRequest`、`TestModelResult`、`resolve_secret` 与 `llm::{CanonicalMessage, CompleteOptions, LlmClient, LlmClientOptions, ModelRequest, RetryLimits, UserContent, request_client_headers}`。
+  - 新增 `SessionService::test_model`（约 104 行）与私有 `elapsed_millis`、`test_model_failure`、`test_model_proxy` 助手。
+  - 单测 `test_model_proxy_prefers_input_and_inherits_manual_config`：校验默认 `System`、`Manual` 无地址回退 `Direct`、`Manual` 带地址、显式 `input.http_proxy` 优先级。
+- `core/tests/session_service.rs`：
+  - 将原 `serve_models_once` 泛化为 `serve_http_once(status, content_type, body)`（读取请求头并依据 `Content-Length` 读完请求体，返回 `http://<addr>/v1` 与捕获的完整请求文本），保留 `serve_models_once` 包装；新增 `request_body(request)` 解析捕获请求体 JSON。
+  - 新增 `test_model_streams_minimal_probe_and_returns_truncated_preview`：以 camelCase JSON 反序列化 `TestModelRequest`，直传去除首尾空白后的 `sk-direct`；mock SSE 返回两侧带空白、长度 230 的文本；断言 `ok`、预览严格截为 200 字符、`error` 省略、`durationMs` 为数字、序列化无 `error` 字段；断言请求 `POST /v1/chat/completions`、`Authorization: Bearer sk-direct`、请求体 `model`、`max_tokens: 16`、`max_completion_tokens: 16`、无 `reasoning_effort`、`stream: true`、唯一消息 `{"role":"user","content":"Reply with OK."}`。
+  - 新增 `test_model_uses_saved_secret_headers_identity_and_fresh_config`：先调用 `get_config_summary(None)` 预热配置缓存，再改写磁盘上的 `providers.json`（`apiKey: "!echo command-key"` + `headers: { "X-Fixture": "probe-header" }`）与 `config.toml`（`client_identity = "codex"`）；调用 `test_model` 且 `api_key: None, provider_name: Some("fake")`，断言成功、预览 `OK`，捕获请求含 `Authorization: Bearer command-key`（验证保存密钥表达式解析）、`x-fixture: probe-header`（验证 headers 合并）和 `user-agent: codex_cli_rs/...`（验证 fresh config 的客户端标识覆盖旧缓存）。
+  - 新增 `test_model_returns_failure_result_without_throwing_for_invalid_setup_and_http_errors`：空白密钥无 provider 返回 `请先填写 API Key`（校验序列化 `ok: false`、有 `error`、无 `text`）；未知 provider 无密钥返回 `Unknown provider: missing`；mock 返回 500 `{"error":{"message":"probe failed"}}` 返回 `error: "probe failed"` 且仅请求一次（零重试）；改写 provider `broken` 的 header 为未设置环境变量表达式，断言不抛错、不发请求、错误文本包含缺失环境变量名。
+
+### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**89 passed / 0 failed**（基线 86 → 89，新增 3 个集成测试）；含 `--lib` 新增的 1 个代理策略单测（全量计数已体现在下条）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1216 passed / 0 failed / 92 组**（基线 1212 → 1216，+3 集成测试 +1 服务单测）。
+- 变更（阶段 120 增量）：`core/src/services/session.rs` 2585 → 2755 行（+170），`core/tests/session_service.rs` 5964 → 6196 行（+232），`core/src/config/model_discovery.rs` 490 → 519 行（+29），`core/src/config/mod.rs` 57 → 59 行（+2），`docs/rust-refactor-log.md` 8663 → 8745 行（+82）；当前未提交工作树（含阶段 112-120）共 7 个文件 +3809/-9。
+
+### 已知边界
+
+- `test_model` 返回 `TestModelResult` 而非 `Result`：所有预请求失败与请求失败都进入 `{ ok: false, durationMs, error }`；TS 原本在 `#getConfig("")` 与 headers `resolveSecret` 失败时 reject，Rust 统一为失败结果（UI 只需看 `ok/error`），若中间层希望区分配置错误需自行比对文案，本阶段未新增错误码字段以保持 DTO 不变。
+- `apiKey` 最终值会经 `resolve_secret` 解析 `${ENV}` / `!command`，这比 TS 原实现多做一步（TS 仅解析 headers）；当用户直接输入字面量 `${...}` 作为真实 API Key 时会被当作表达式解析，若需要字面量需按既有密钥转义约定处理；解析失败不会回显表达式内容以外的密钥材料。
+- 每次调用都重新读取全局 `config.toml` + `providers.json`（`project_root: None`，不合并项目层，与 TS `#getConfig("")` 一致），因此不读取项目级 `clientIdentity`/代理覆盖，也不改动 `loaded_configs` 缓存；孤立/损坏的全局配置会作为测试失败原因返回（错误来自 `ConfigLoaderError::to_string()`）。
+- `provider_name` 只在需要复用保存密钥或保存 headers 时查注册表：未知 `providerName` 且直传 `apiKey` 时不报错（与 TS 一致），仅 `provider` 标签不同；已保存密钥中表达式为空/解析失败返回失败结果；headers 按 `BTreeMap` 字典序解析，多个坏 header 时报第一个字典序错误，与 TS 对象插入顺序可能不同但均不泄漏取值。
+- 代理：显式非空 `input.http_proxy` 优先且 `proxy_mode: None`；否则继承全局 `proxy_mode`（`Manual` 无地址或空地址回退 `Direct`）；`Manual` 配置空字符串 `http_proxy` 视为未配置；`System` 下沿用底层 `HttpTransport` 读取进程代理环境。测试仅覆盖纯策略函数，未搭真实代理链路做端到端转发断言。
+- 请求固定 `max_tokens: 16`、`ReasoningEffort::Off`（Chat Completions 适配器省略该字段）、单条 `"Reply with OK."` 用户消息，不发送 system 消息（与 TS 一致；ZCode 的 system+user 最小探针与 512 预算未照搬，理由见六问）；`timeout_ms` 省略时走 `LlmClient` 默认超时（120s），`stream_idle_timeout_ms` 不设；零重试，SSE 若未出现 finish/done 标记按 `LlmClient` 规则失败；上游错误文本沿用底层 `provider_failure` 解析（只取 message/error 字段并限制长度），不额外重写脱敏规则。
+- 响应预览先按 Unicode 标量值 `trim` 后取前 200 个 `char`，与 JS `String.slice(0, 200)` 按 UTF-16 code unit 计数在 emoji 等代理对字符上截断长度可能不同（Moros 不会截出非法 UTF-8/孤立代理项）；文本为空时省略 `text` 字段；`durationMs` 覆盖密钥/headers/配置读取与完整请求时间。
+- 本阶段仍未迁移：用户指令、快照/文件变更、`runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等；Core 公开方法已迁移 **55 / 102**，剩余 **47 个**。当前工作树含阶段 112-120 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百二十一条：Core 脱敏配置装载 `loadConfig`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `loadConfig(projectRoot?: string): Promise<LoadedConfig>` 到 `SessionService::load_config(&self, project_root: Option<&Path>) -> Result<LoadedConfig, SessionServiceError>`。
+- 返回完整 `LoadedConfig`（`config`、`providers`、`skipped`），其中仅 `providers` 按 TS `redactSecrets` 规则脱敏后重新校验解析；`config` 与 `skipped` 保持装载结果原样。
+- 复用 `SessionService` 既有 `loaded_configs` 缓存与工作区信任门控（`load_config_for_project`），脱敏只构造新副本，不污染缓存中的原始配置。
+- 不在本阶段：用户指令、快照/文件变更、`runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-config/src/effective_config.rs` 提供 `load_effective_config()` / `load_effective_config_with_layers()`，`config_layers.rs` 另有 `effective_config_disk_only()` / `load_effective_config_disk_only()`，把“带远程/覆盖层配置”和“纯磁盘配置”明确分开；`loader.rs` 的脱敏规则集中维护，解析错误也走脱敏；`config_requirements.rs` 对 `deployment_key`、`events_api_key`、`mixpanel_token` 等展示统一使用 `[redacted]`。对齐点：对外读取必须统一脱敏且不散落规则；Rust 复用 `config::secrets::redact_secrets` 单一规则。差异：Moros 只有全局 `config.toml` + 可选项目 `project.toml` + 全局 `providers.json`，没有 Grok 的 managed/system/remote 多层，不在服务层重造分层。
+- **pi**：`packages/coding-agent/src/core/settings-manager.ts` 的 `SettingsManager` 维护 `globalSettings` / `projectSettings` / `projectTrusted`；`setProjectTrusted(false)` 清空项目设置并重算为仅全局合并，`setProjectTrusted(true)` 才重新加载可信项目设置；`getGlobalSettings` / `getProjectSettings` 返回 `structuredClone` 防止调用方改动内部状态。对齐点（采纳）：① 未信任项目不得参与有效配置；② 对外返回副本而不是内部可变对象。Rust `load_config` 走既有 `load_config_for_project` 信任门控，并且脱敏生成独立 `LoadedConfig`，缓存中的原始 `Arc<LoadedConfig>` 保持不变。
+- **Codex**：`codex-rs/app-server/src/request_processors/config_processor.rs` 的 `ConfigRequestProcessor::read` 先 `load_latest_config(cwd)`，失败时先通过 `config_manager.read(params)` 报告配置层读取/解码错误；成功时由 `ConfigManager::config_read_response(&config.config_layer_stack, &params)` 生成对外响应，不直接把内部完整结构裸传。对齐点：公开读取走受控投影、保留装载错误上下文；Rust 复用已校验的 `LoadedConfig` 结构作为 TS 契约投影，装载错误透传 `SessionServiceError::Config`，不另造响应类型。差异：Codex 有独立层堆栈与 app-server 读协议，Moros 的公开 DTO 就是 `LoadedConfig`。
+- **DeepSeek Harness**：`packages/settings/settings/src/index.ts` 的 `SettingsForms.describe(options?: { redactSecrets?: boolean })` 明确要求 wire 读取总是脱敏，并按 schema `role('secret')` 返回脱敏值加 `secrets: { path, set }[]` 侧车（只告诉存在性，不回传 secret）；`src/redact.ts` 深拷贝 detach，不 mutate 输入；`packages/api/settings-controller/src/models.ts` 调 `describe({ redactSecrets: true })`。对齐点（采纳）：对外读取脱敏且不修改内部原对象；Rust 同样克隆后再处理。差异：DeepSeek 按 schema 删除 secret 并给侧车，Moros TS 契约是按名称规则替换为 `"***"` 且保留字段形状，因此 Rust 保持 TS 规则与形状。
+- **ZCode**：`apps/zcode-cli/packages/bootstrap/src/app/create-app.ts` 通过 config-factory 构建配置服务（分层合并/诊断，变更由 `commitGuard`/写锁保护）；阶段 120 已确认连接测试前会主动刷新 provider registry 以避免 watcher 漏事件。对齐点：配置读取与写入互斥、写入后刷新缓存；Rust `load_config` 只读共享缓存，写操作仍经 `with_settings_write` 并在成功后 `invalidate_config_cache`。差异：ZCode 有独立 config-factory 服务和变更订阅，Moros 服务层只有全局+项目两层 TOML 与全局 `providers.json`，不引入额外抽象。
+- **opencode**：`packages/core/src/config/` 以模块化 config plugin 组织 provider/mcp/policy/identity/instruction 等配置，`packages/core/src/env-secret/redact.ts` 负责环境密钥脱敏；`Config.Service.update` 走 `withLock` 完成 load→produce→最小编辑→校验→写。对齐点：读取返回脱敏视图，写入有锁并清缓存；Rust `load_config` 复用 `redact_secrets` 与既有单写锁/缓存失效链路。差异：opencode 配置来源与插件系统复杂得多，Moros 保持现有最小配置模型。
+- **Claude Code**：无本地开源源码；官方公开资料为 settings 分层（user/project/local 等）与 `/config` 编辑、诊断，未公开与 `loadConfig` 对等的 Core API。对齐点：配置读取统一收口在 Core、UI 不自行解析文件；差异：按 Moros TS `loadConfig` 契约迁移动，脱敏采用现有名称规则。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。只在 `SessionService` 增加一个约 20 行的公开方法：`load_config_for_project` 取原始配置 → `serde_json::to_value(&loaded.providers)` → `redact_secrets` → `parse_providers_file` 重新校验 → 克隆 `config`/`skipped` 组装返回；无新模块、新依赖、新错误变体、新缓存、新锁或新 DTO。
+2. **是否有更好实现方案？**
+   - 复用 `load_config_for_project` 而不是新增读取链路：`loaded_configs` 缓存与信任门控已经存在，直接复用可保证 `loadConfig`、`getConfigSummary` 与实际运行配置口径一致，也避免两份缓存各自失效。
+   - 对 `loadConfig` 加上工作区信任门控：TS `loadConfig` 调 `#loadRawConfig` 绕过信任门控，而运行路径的 `#getConfig`/`getConfigSummary` 受门控，桌面 `#buildView` 甚至专门注释必须用 `getConfigSummary` 以避免未信任 `project.toml` 污染视图。pi 的 `SettingsManager` 也在未信任时清空项目设置。未信任项目的 `project.toml` 本就不应影响有效配置，因此 Rust 统一走 `load_config_for_project`，修正 TS 两个公开读取 API 口径不一致的问题；需要原始未合并全局的调用可直接用全局 `None`，与 `#loadRawConfig` 的“只用于内部解析供应商原始密钥”定位不冲突。
+   - 用 `serde_json::to_value` + `redact_secrets` + `parse_providers_file`：与 TS `parseProvidersFile(redactSecrets(loaded.providers)).providers` 流程完全同构，既能递归处理 `headers` 嵌套值、数组，也保留“脱敏后仍必须通过供应商 schema 校验”的契约；`redact_secrets` 已是阶段 0 移植并通过独立测试的单一规则，不重写匹配逻辑。
+   - 只脱敏 `providers`，不碰 `config` 与 `skipped`：TS 明确只对 `loaded.providers` 调用 `redactSecrets`；`config` 字段（如 `mcp_servers`）在桌面端用于 MCP 编辑表单回填，若一并打码会破坏编辑保存。`skipped` 本就不含密钥，原样透传便于诊断。
+3. **能否用最小代码实现？** 可以。实现仅复用现有 `load_config_for_project`、`redact_secrets`、`parse_providers_file` 与 `LoadedConfig`，没有新增辅助模块；测试 2 个集成测试覆盖脱敏、嵌套 headers、缓存不污染、信任门控、缓存命中/失效、写后刷新与装载错误透传。
+4. **性能是否最好？** 是当前契约下最小成本：命中 `loaded_configs` 缓存时只做一次 `ProvidersFile` JSON 序列化 + 脱敏递归 + 解析校验，通常只有一两个供应商；不复读磁盘、不新增缓存副本，仅在返回时分配一份脱敏 `LoadedConfig`。未信任项目走全局缓存且不写项目缓存；可信项目合并结果缓存复用。相比保存一份“脱敏缓存”，按需生成避免双份内存与原始缓存被脱敏覆盖的风险（原始缓存仍需供运行时解析真实密钥）。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：对外配置读取先脱敏再返回；不把内部可变对象直接暴露给调用方（pi 深拷贝、DeepSeek detach、Rust 克隆重建）；配置读取受工作区信任约束（pi 显式 clear project settings，Rust 复用 `load_config_for_project`）；装载/解析错误保留并上抛（Codex config/read 先报告层错误）；写入有锁并刷新缓存（ZCode/opencode/Rust 既有写锁与 `invalidate_config_cache`）。
+   - 主动对齐/修正：① 信任门控采用 pi 与 Moros 运行路径口径，修正 TS `loadConfig` 绕过门控导致未信任 `project.toml` 可被公开读取的问题；② 脱敏后继续走 `parse_providers_file`，保证返回结构仍合法（沿用 TS 做法）；③ 输出是独立副本，不污染缓存（对齐 pi/DeepSeek，避免 TS 注释担心的缓存共享副作用）。
+   - 未对齐差异：DeepSeek 按 schema 删除 secret 并返回 `secrets` 侧车、Grok 分层来源与 `[redacted]` 展示文案；这些属于各自配置模型，Moros 保持 TS `***` 名称规则与 `LoadedConfig` 字段形状。
+6. **功能设计是否合理？** 合理。`load_config` 是只读配置入口，与 `get_config_summary` 同区放置、共享信任门控与缓存，但比摘要返回更多信息（完整 config、完整 providers 结构、skipped），满足设置页/MCP 诊断/插件读取需求；`project_root: Option<&Path>` 与 Rust 其他配置 API 一致；不写文件、不改缓存、不占会话/租约/管理锁；错误统一为 `SessionServiceError::Config`，调用方只需处理一种配置错误；脱敏只作用于对外副本，运行时原始配置仍能解析 `${ENV}` / `!command` 密钥。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 配置导入补充 `parse_providers_file`、`redact_secrets`。
+  - 新增 `SessionService::load_config(&self, project_root: Option<&Path>) -> Result<LoadedConfig, SessionServiceError>`：调用 `load_config_for_project(project_root)` 取带信任门控与缓存的 `Arc<LoadedConfig>`；将 `loaded.providers` 序列化为 `serde_json::Value`，经 `redact_secrets` 后交给 `parse_providers_file` 重新校验并取 `.providers`；任何序列化/解析错误映射为 `SessionServiceError::Config(ConfigLoaderError::Schema(message))`；返回新的 `LoadedConfig { config: loaded.config.clone(), providers, skipped: loaded.skipped.clone() }`。缓存中的原始 `Arc` 不被修改。
+- `core/tests/session_service.rs`：
+  - 新增 `load_config_returns_redacted_providers_and_full_config`：写入带 `apiKey: "sk-plain-secret"`、敏感 headers（`Authorization`、`Cookie`）与普通 header（`X-Trace: keep-me`）的 `providers.json`；断言返回的 `config` 字段完整且 `skipped` 为空；`providers.fake.apiKey`、`Authorization`、`Cookie` 均变为 `"***"`，`X-Trace` 与模型定义（`maxTokens`、`contextWindow`）保持原样；序列化 JSON 中不含原始密钥与 Authorization 值；再次调用结果仍为 `"***"`，验证缓存不因脱敏被破坏。
+  - 新增 `load_config_respects_workspace_trust_cache_and_invalidation`：构造含 `project.toml` 覆盖（模型/审批/推理强度/未知字段/项目 MCP）的项目；未信任时返回全局配置、`skipped` 为空、供应商密钥已脱敏；把项目写入全局 `[trusts]` 后仍命中旧全局缓存；`invalidate_config_cache` 后才合并项目层并返回 `unknown_project` 与 `mcp_servers` 两条跳过项；全局 `load_config(None)` 返回当前全局层且 `reasoning_effort` 仍为 `Off`；通过 `upsert_provider` 将 `fake.models` 置空后，缓存自动失效，`load_config(Some(&project))` 看到空模型列表且密钥仍为 `"***"`；最后写坏 `providers.json` 并清缓存，断言 `load_config(None)` 返回 `SessionServiceError::Config`。
+
+#### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**91 passed / 0 failed**（基线 89 → 91，新增 2 个集成测试）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1218 passed / 0 failed / 92 组**（基线 1216 → 1218，+2 集成测试）。
+- 变更（阶段 121 增量）：`core/src/services/session.rs` 2755 → 2778 行（+23），`core/tests/session_service.rs` 6196 → 6334 行（+138），`docs/rust-refactor-log.md` 8745 → 8809 行（+64）；当前未提交工作树（含阶段 112-121）共 7 个文件 +4034/-9。
+
+#### 已知边界
+
+- 与 TS 的刻意差异：TS `loadConfig` 调 `#loadRawConfig` 不受工作区信任门控；Rust `load_config` 统一走 `load_config_for_project`，未信任项目只返回全局层（与 `getConfigSummary` 及实际运行口径一致，对齐 pi）。因此未信任 `project.toml` 中的覆盖与项目级跳过项不会出现在 `loadConfig` 结果中；若后续确实需要读取未门控的原始合并配置，应单独提供内部/受控 API，而不是恢复绕过门控的公开入口。
+- 脱敏只作用于 `providers`（与 TS 一致），`config` 内的 `mcp_servers` 等字段原样返回（供 MCP 编辑表单回填），本方法不负责对 `config` 做二次打码；`getConfigSummary` 仍是对外展示配置的非敏感摘要入口。
+- `LoadedConfig`、`ProvidersFile`、`ProviderConfig`、`AppConfig`、`ConfigSkip` 均为既有 `camelCase` 序列化 DTO；`loadConfig` 返回结构与 TS `LoadedConfig` 对齐，不新增 DTO 或错误变体。`providers` 经 `serde_json::to_value` → `redact_secrets` → `parse_providers_file` 的往返理论上不会改变已通过校验的带类型字段，但 JSON 数字/字符串的表示仍以 serde 为准（与 TS 对象形态一致）。
+- 缓存口径与 TS `#loadRawConfig` 的差异：可信项目与全局共用 `loaded_configs`（按规范化项目路径分键），未信任项目不写入项目键缓存；外部直接改盘不会自动刷新，需要 `invalidate_config_cache` 或经服务写操作触发（`upsert_provider`/设置写回等已自动失效）；`test_model` 仍直接读盘不受该缓存影响。
+- 脱敏规则复用 `config::secrets::redact_secrets`：键名匹配 `/api.?key|authorization|cookie|secret|token|password/i` 且值为字符串时替换为 `"***"`，递归数组/对象；非字符串值（如数值 `maxTokens`、布尔 `reasoning`）保持原样；`headers` 键按 `BTreeMap` 顺序解析与序列化，与 TS 对象插入顺序不同但语义一致。
+- 本阶段仍未迁移：用户指令、快照/文件变更、`runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等；Core 公开方法已迁移 **56 / 102**，剩余 **46 个**。当前工作树含阶段 112-121 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百二十二条：Core 用户个性化指令 `getUserInstructions` / `saveUserInstructions`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `getUserInstructions(): Promise<UserInstructionsSnapshot>` 与 `saveUserInstructions(content, expectedRevision): Promise<UserInstructionsSnapshot>` 到 `SessionService::get_user_instructions` / `SessionService::save_user_instructions`。
+- 底层 `crate::instructions::{read_user_instructions, write_user_instructions, UserInstructionsSnapshot, InstructionsError}` 此前已完整迁移（含 `<home>/.moros/AGENTS.md` 路径解析、32 KiB 字节上限、SHA-256 revision、乐观并发冲突、BOM/CRLF 保留、原子写与损坏/非普通文件/非法 UTF-8 错误）；本阶段只补齐 `SessionService` 门面、单实例写队列与错误映射，不重写文件读写逻辑。
+- 不在本阶段：快照/文件变更、`runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-agent/src/prompt/user_message.rs` 把规则分为 `workspace_rules` 与 `user_rules`（`~/.grok/`、`~/.claude/` 下的用户级规则与工作区 `AGENTS.md` 等），以 `<workspace_rules>` / `<user_rules>` 分段渲染，并对文件内容里伪装的规则/提醒标签做中和；规则发现遵循 gitignore 与预算截断。本地源码未找到类似设置页的“读取/保存用户指令并做 revision 冲突检测”的 Core API，用户规则由文件系统或其它入口维护。对齐点：用户级指令是独立的全局层、与项目级规则分开组装；Moros `home_dir/.moros/AGENTS.md` 同样是独立用户层，运行时由既有 `load_workspace_instructions` 与项目层分开读取。差异：Grok 支持多文件发现和标签中和，Moros 沿用 TS 的单文件可编辑快照契约。
+- **pi**：`packages/coding-agent/src/core/resource-loader.ts` 的 `loadContextFileFromDir` 按 `AGENTS.override.md`、`AGENTS.md`、`AGENTS.MD`、`CLAUDE.md`、`CLAUDE.MD` 顺序取目录内首个文件；`loadProjectContextFiles` 先加载 `agentDir`（用户级全局指令），再自 cwd 向上收集祖先文件，以真实路径/平台大小写去重，并在运行时 `stripBom`。`settings-manager.ts` 的 `SettingsStorage.withLock` 用 `proper-lockfile` 对全局/项目设置文件做锁内读-改-写，只在实际需要写入时创建目录与锁文件。本地源码未提供用户指令编辑器式的 revision 冲突保存。对齐点：用户级文件先于项目层生效；写入走锁串行和原子替换；运行时/编辑器对同一事实源读写。差异：pi 接受多候选文件名并容忍覆盖文件，Moros TS 契约固定 `AGENTS.md` 单文件且在编辑快照中保留 BOM/CRLF 字节。
+- **Codex**：`codex-rs/core/src/agents_md.rs` 只从项目根到 cwd 收集 `AGENTS.md`（可配置 fallback 文件名和 `project_doc_max_bytes` 预算），当 `config.active_project.is_untrusted()` 或预算为 0 时直接不加载项目指令；`agents_md_manager.rs` 的 `AgentsMdManager` 用 `Semaphore(1)` 串行化刷新、用独立状态锁缓存快照且调用 provider 时不持锁；`core/src/context/user_instructions.rs` 用 `# AGENTS.md instructions` / `<INSTRUCTIONS>` 标记包裹用户级指令。对齐点：用户级与项目级来源分离；项目级指令受信任门控；刷新/写入串行化且不持状态锁做慢 I/O；指令有明确字节预算。差异：Codex 本地源码没有面向编辑器的用户级 AGENTS.md 保存与 revision 冲突 API，Moros 按 TS 契约提供可编辑快照和 SHA-256 乐观锁。
+- **DeepSeek Harness**：`packages/context/agent-instructions/README.md` 与 `src/snapshot.ts` 定义用户全局链 `$DSH_HOME/AGENTS.md` 与 `<agentsHome>/AGENTS.md` 及项目链（根到 cwd），按裁剪后内容去重；每个候选文件带 `version`（`FsVersion`），刷新时用 `expectedVersions` 在版本未变时跳过内容流式读取；基线/增量以带来源的 `user/message` 事件持久化，用户全局链和项目链各有 `maxBytes`（默认 65536），单源文件上限 1 MiB。对齐点（采纳思路）：用内容版本/摘要判断文件是否变化，避免无谓重读与重复刷新；读取有界；用户全局层独立预算。差异：Moros 编辑器快照按 SHA-256 revision 做保存冲突检测且 32 KiB 超限拒绝；DeepSeek 的版本令牌用于运行时快照复用、没有公开的编辑保存冲突接口，也不在编辑器侧做变更通知。
+- **ZCode**：`packages/services/src/setting/settingService.ts` 的 `getUserInstructions` / `saveUserInstructions` 与本阶段最接近（设计说明见 `docs/ui/settings-personalization.md`）：单一事实源 `~/.zcode/AGENTS.md`；`saveUserInstructions` 进程内 FIFO 排队，并在文件级 `withAtomicFileLock` 内原子写（Unix 固定 0600，先建目录再取锁）；`getUserInstructions` 先 `await userInstructionsWriteQueue` 排空已接纳写入再读，避免保存后立即重开读到旧内容；共享常量 `USER_INSTRUCTIONS_MAX_BYTES`（100 KiB）作为服务端最终校验，超限抛 `user_instructions_too_large`，UI 同步显示字节计数并阻止保存；桌面本地入口才可编辑，未保存草稿跨分区保留、外部改动文件优先。对齐点（采纳）：① 用户级指令读写只走单一 Core 服务；② 写入按 Core 实例串行，避免并发保存互相覆盖；③ **读取也等待在途保存完成**，修正 TS `getUserInstructions` 直接读盘可能读到旧内容的竞态；④ 服务层做最终字节上限校验；⑤ 原子写入且失败保留旧文件。差异：Moros TS 契约使用 32 KiB 上限与 SHA-256 `expectedRevision` 乐观冲突（ZCode 为 100 KiB、最后一次保存生效无版本冲突），Rust 保持 TS 契约；ZCode 额外用文件锁支持跨进程写串行，并固定私有文件权限，Moros 当前 `atomic_write_file` 只保证进程内串行与原子替换，沿用 TS 既有权限行为。
+- **opencode**：`packages/core/src/config/plugin/instruction.ts` 通过 `Global` 解析全局配置目录，将全局 `AGENTS.md`（以及缺失时回退的 `~/.claude/CLAUDE.md`）与项目祖先链的指令文件一起登记到指令发现；`Watcher` 订阅各候选文件变化，并用 `Semaphore(1)` 保护刷新/更新；本地源码未找到用户指令编辑保存/版本冲突 API。对齐点：全局指令单文件来源、同一事实源被运行时读取、更新串行化。差异：opencode 用文件 watcher 实时刷新内存索引，Moros 设置页采用显式读取 + 保存快照，不在 Core 服务里常驻 watcher，避免额外句柄和 CPU 开销。
+- **Claude Code**：无本地开源源码；官方公开资料为用户级记忆文件 `~/.claude/CLAUDE.md` 与 `/memory` 编辑器入口，未公开 revision 乐观冲突或原子写 Core 契约。对齐点：用户级指令是独立全局事实源、设置编辑器读写同一文件、保存后影响后续会话；差异：按 Moros TS 的 32 KiB、SHA-256 revision 和错误类型契约迁移。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。底层文件逻辑和错误类型已存在且通过测试；本阶段只增加两个各约 5 行的服务方法、一个 `AsyncMutex<()>` 字段和一个错误变体映射，没有新增 DTO、缓存、watcher、线程或文件格式。
+2. **是否有更好实现方案？**
+   - 直接复用 `read_user_instructions` / `write_user_instructions`，而不是在服务层重复路径拼接、大小检查、revision 计算和原子写；这样校验规则、错误文案和边界行为与独立模块测试保持一致。
+   - 用每个 `SessionService` 独立的 `AsyncMutex<()>` 而不是复用 `settings_writes`：两者写不同文件，分开锁避免保存个性化指令被无关的 `config.toml`/`providers.json` 慢写入阻塞，也与 TS 的 `#userInstructionsWrite` 与 `#settingsWrites` 分离一致。
+   - **读取也获取同一把锁**：ZCode 的 `getUserInstructions` 明确先等待在途保存队列排空，否则“保存刚返回/并发保存中立即读取”可能读到旧文件；TS `#userInstructionsWrite` 只串行写、不约束读。Rust 用同一把 tokio 互斥锁让读写线性化，代码不加长且消除了该竞态。
+   - 用 `SessionServiceError::Instructions(InstructionsError)` 保留 `Conflict` 与 `Message` 两类语义，而不是压成字符串：调用方能像 TS 判断 `UserInstructionsConflictError` 一样用 `matches!` 区分冲突与 I/O/超限错误，同时 `Display`/`source` 透传原错误。
+   - 不引入文件 watcher 或跨进程锁：本阶段 API 是显式读取/保存快照，底层已有原子替换和 SHA-256 乐观锁；watcher 常驻会增加句柄与事件处理复杂度，跨进程锁则需要平台相关锁文件语义，超出本阶段最小实现范围。
+3. **能否用最小代码实现？** 可以。服务层新增约 14 行逻辑（两个方法体各为加锁 + 转调 + `?`），加字段初始化与错误映射；并发与文件安全全部复用已有模块。
+4. **性能是否最好？** 最小成本：读取只在调用时打开文件，缺失文件快速返回空快照；超过 32 KiB 时模块通过 metadata 直接标记 `oversized` 而不读入大文件；保存只读取当前文件计算 SHA-256（上限 32 KiB）后一次原子写；队列在无并发时不产生额外任务或轮询，锁只在 I/O 期间持有；未增加常驻内存、后台任务或配置缓存（指令不经过 `loaded_configs`，不需要缓存失效）。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：用户级指令是独立于项目级的全局事实源（Grok/pi/Codex/DeepSeek/ZCode/opencode 均如此）；项目级指令需信任门控（Codex 显式跳过未信任项目，Moros 既有 `load_workspace_instructions` 由调用方传 `include_project` 判定）；写入串行化并原子替换（ZCode FIFO + 文件锁、pi 设置锁、Codex 刷新信号量、opencode Semaphore、DeepSeek 快照版本）；读取有界且行为与运行时一致（DeepSeek 预算、ZCode 100 KiB、Moros 32 KiB）。
+   - 主动对齐/修正：① 采纳 ZCode“读取等待在途写入”，用读写共用互斥锁修正 TS 读-写竞态；② 服务端保留最终字节上限与冲突错误类型，防止绕过 UI 的调用方写入超限内容；③ 失败不触碰旧文件，错误透传为可匹配的 `Instructions` 变体。
+   - 未对齐差异：ZCode 为 100 KiB、无 revision 冲突且使用跨进程文件锁/Unix 0600；DeepSeek 为多文件链 + 快照版本令牌 + 双预算；pi 支持多个候选名并在运行时剥离 BOM；Codex 仅项目链且有独立用户指令 provider；opencode 使用 watcher；Grok 做多规则发现与标签中和。这些属于各自配置/运行时模型，Moros 保持 TS 的单文件 32 KiB + SHA-256 revision 契约。
+6. **功能设计是否合理？** 合理。`get_user_instructions` 返回不可变 `UserInstructionsSnapshot`（内容、revision、oversized、maxBytes），与运行时 `load_workspace_instructions` 共用同一文件；`save_user_instructions(content, expected_revision)` 的签名与 TS 一致（`expectedRevision: string | null` 对应 `Option<&str>`），首次保存传 `None`，外部改动后旧 revision 必冲突；服务层不写配置缓存、不占会话租约、不影响运行中会话；错误统一收口在 `SessionServiceError::Instructions`，调用方可区分冲突并提示用户重新加载。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `InstructionsError`、`UserInstructionsSnapshot`、`read_user_instructions`、`write_user_instructions`。
+  - `SessionServiceError` 新增 `Instructions(InstructionsError)`，补齐 `Display`、`Error::source` 与 `From<InstructionsError>`。
+  - `SessionService` 新增字段 `user_instructions_write: AsyncMutex<()>`（构造时初始化），位于 `settings_writes` 之后。
+  - 新增 `get_user_instructions(&self) -> Result<UserInstructionsSnapshot, SessionServiceError>`：持有 `user_instructions_write` 锁后调用 `read_user_instructions(&self.home_dir)`。
+  - 新增 `save_user_instructions(&self, content: &str, expected_revision: Option<&str>) -> Result<UserInstructionsSnapshot, SessionServiceError>`：持有同一把锁后调用 `write_user_instructions(&self.home_dir, content, expected_revision)`。
+- `core/tests/session_service.rs`：
+  - 导入 `InstructionsError`、`MAX_INSTRUCTION_BYTES`。
+  - 新增 `user_instructions_roundtrip_conflict_and_error_mapping`：验证缺失文件返回空快照且不创建文件；首次保存写入 `<home>/.moros/AGENTS.md` 并返回 64 位 revision；`get_user_instructions` 与保存快照一致；JSON 序列化为 `content`/`maxBytes`/`oversized`；外部改写文件后用旧 revision 保存返回 `SessionServiceError::Instructions(InstructionsError::Conflict)`、错误文案与文件内容保持外部版本；读取修改后文件得到新 revision；超过 32 KiB 的保存返回含 `32 KiB` 的 `Message` 且旧文件保留；写入非法 UTF-8 字节后读取返回含 `UTF-8` 的 `Message`。
+  - 新增 `user_instructions_serialize_concurrent_saves_with_same_revision`：以 `tokio::join!` 并发提交两个相同 `expectedRevision = None` 的保存，断言恰好一个成功、另一个返回 `InstructionsError::Conflict`，磁盘内容与成功结果一致，随后读取得到同一快照。
+
+#### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**93 passed / 0 failed**（基线 91 → 93，新增 2 个集成测试）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1220 passed / 0 failed / 92 组**（基线 1218 → 1220，+2 集成测试）。
+- 变更（阶段 122 增量）：`core/src/services/session.rs` 2778 → 2812 行（+34），`core/tests/session_service.rs` 6334 → 6434 行（+100），`docs/rust-refactor-log.md` 8809 → 8877 行（+68）；当前未提交工作树（含阶段 112-122）共 7 个文件 +4236/-9。
+
+#### 已知边界
+
+- 与 TS 的刻意差异：TS `getUserInstructions` 直接调用 `readUserInstructions` 不与写队列同步；Rust 读取也持有 `user_instructions_write`，因此并发保存期间调用读取会等待保存完成再返回新快照（对齐 ZCode 读取前排空写队列的做法）。单次保存内部仍是对当前文件求 SHA-256 后比较 revision，超限/冲突/非法 UTF-8 等失败不修改旧文件。
+- 锁的边界是单个 `SessionService` 实例（等价 TS 单个 Core 实例的 `#userInstructionsWrite`），不提供跨 Core 或多进程的文件锁。同一实例内读写串行；两个进程同时基于同一 revision 保存时，原子替换保证文件不会写坏，但理论上仍可能先后通过 revision 检查并由后写者覆盖先写者（TS 同样如此）。若后续需要多进程编辑安全，可在 `instructions` 模块增加文件锁或引入跨进程锁，本阶段未扩大范围。
+- 保留 TS 的 32 KiB 上限（`MAX_INSTRUCTION_BYTES`）而非 ZCode 的 100 KiB：超限文件读取返回 `content: ""`, `revision: None`, `oversized: true` 且不整份读入；保存超过 32 KiB 返回 `Message("个性化指令不能超过 32 KiB")`；现存超限文件保存返回“请在外部缩减后重新载入”，均沿用既有模块行为与测试。
+- 字节保真：编辑读取/保存保留 BOM 与 CRLF 原始字节；运行时 `load_workspace_instructions` 仍按既有规则做 32 KiB 截断、空文件跳过及缺失文件静默省略；`get_user_instructions` 不做截断，便于编辑器完整展示/修改。不新增运行时刷新通知：保存后新会话或下一次构建工作区指令时读取同一文件生效。
+- 不涉及配置缓存（`loaded_configs`）失效——用户指令不参与配置装载；不占会话租约、不写事件流、不改动运行中会话已有上下文；错误统一映射到 `SessionServiceError::Instructions`，`Conflict` 与 `Message` 语义由 `InstructionsError` 保留。
+- 本阶段仍未迁移：快照/文件变更、`runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等；Core 公开方法已迁移 **58 / 102**，剩余 **44 个**。当前工作树含阶段 112-122 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百二十三条：Core 检查点与回滚 `latestCheckpoint` / `listCheckpoints` / `restoreCheckpoint` / `rollbackStep` / `rollbackTask`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `latestCheckpoint`、`listCheckpoints`、`restoreCheckpoint(id)`、`rollbackStep()`、`rollbackTask()` 到 `SessionService::{latest_checkpoint, list_checkpoints, restore_checkpoint, rollback_step, rollback_task}`。
+- 复用既有 `FileSnapshotStore`（`<dataDir>/snapshots` 的按会话快照记录/对象仓库）与 `ToolPipeline::{rollback_step, rollback_task, restore_checkpoint}`（冲突预检、临时文件清理、反向快照追加、`rollback.done` 事件）；本阶段只补服务门面、DTO、错误透传与恢复选记录修正。
+- 不在本阶段：文件变更查看 `readFileChange` / `diffChange` / `changeStats`、`runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-workspace/src/session/checkpoint.rs` 以 prompt/轮次为键维护 `RewindCheckpoint`，把 `RewindPoint`（文件前/后快照，`after_snapshots` 用于检测外部改动）、hunk delta、可选 git HEAD/index 打包在一起；`file_state.rs` 兼容相对/绝对 legacy 路径，回滚前用 after 快照比较当前文件检测冲突；`checkpoint_store` 持久化检查点。对齐点：恢复前做外部改动冲突预检、失败不写文件；反向快照使已回滚状态可再回滚。差异：Grok 是多域（文件 + hunk + git）按轮次聚合，Moros 按 pipeline 的快照记录/检查点 ID 组织，保持 TS 模型不引入 hunk/git。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/helpers/rewind.ts`、`methods/workspace-checkpoints.ts`、`methods/workspace-fork.ts` 与 `docs/file-summary-safe-rewind.md` 定义 `WorkspaceCheckpointArtifact`（逐文件 `beforeContent` / `afterContent` / `existedBefore` / `structuredPatch`，`checkpointCreated` 事件挂到 message/tool）；恢复前重新预检，有不安全文件时 all-or-nothing 不写任何文件；同一文件多次修改按 checkpoint 倒序回放；bash/shell 修改不进入 summary 撤销；`restoreWorkspaceCheckpointFiles` 删除原本不存在的文件、原子写回原本存在的文件。对齐点：恢复前全量预检、冲突时不改文件、反向记录可再次回滚。差异：ZCode 面向消息轮次与 artifact 摘要，Moros 保持 TS 的快照记录与 pipeline 契约。
+- **opencode**：`packages/core/src/snapshot.ts` 基于项目 Git 的 content-addressed tree 捕获（快照缓存在全局 data 下的独立 snapshot git 仓库，忽略 home/root/自身数据等过宽目录），提供 `capture` / `files` / `diff` / `restore(RestoreInput { files })`；restore 把选中路径恢复到关联 tree，路径不在 tree 中则删除，map 外路径不动；快照关闭或非本地项目时 noop，pack pack 按 10 分钟节流。对齐点：恢复只动选中路径、原本不存在的文件被删除、不常驻额外后台任务。差异：Git tree 方案依赖重，Moros 复用自研内容寻址快照仓库已足够且更轻。
+- **pi**：核心 `packages/coding-agent/src` 没有内建文件快照/检查点恢复 API；示例扩展 `examples/extensions/git-checkpoint.ts` 只在 `turn_start` 用 `git stash create` 保存轻量 ref，`session_before_fork` 询问用户后 `git stash apply` 恢复，`agent_settled` 清空。对齐点：检查点不默认常驻保存全量文件内容、恢复按需触发。差异：Moros TS 契约要求会话内建快照记录与检查点 API，因此沿用快照仓库。
+- **Codex**：本地源码 `codex-rs/core/src` 未发现通用工作区文件检查点/回滚 API；`session/guardian_checkpoint.rs` 是 guardian history checkpoint，`context_manager/history.rs` 的 rollback/history checkpoint replay 属于对话上下文历史回滚而非工作区文件快照。对齐点：回滚/恢复与租约和串行化配合，持久化状态有明确边界。差异：Moros 提供的是文件级快照回滚。
+- **DeepSeek Harness**：`docs/persistence-changes/2026-12-03-session-origin-rewind.md` 是会话级 rewind：新增 `rewind` 的 Session origin，用子会话取代被撤回消息的源会话并归档源会话，涉及持久化格式演进与兼容；本地未发现直接对等的文件快照恢复实现。对齐点：rewind 是显式、可持久化、受控的状态变更，不与普通读取混在一起。差异：DeepSeek 侧重会话血缘，Moros 侧重工作区文件回滚。
+- **Claude Code**：无本地开源源码；官方公开资料提供 `/rewind` 检查点，用于恢复代码或对话，并在编辑前自动建立检查点；未公开冲突检测、原子恢复或并发控制的源码实现，相关细节无法核对。对齐点：检查点自动/显式记录、可恢复代码；实现按 Moros TS 契约并标注无源码可核对。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。回滚算法、冲突预检、原子替换、反向快照与事件追加都已在 `ToolPipeline` 中实现并有测试；服务层只做薄封装（5 个方法均约 5–13 行）、一个 DTO、一个错误变体和一个快照仓库字段复用，没有新增模块、依赖、后台任务、watcher 或锁。
+2. **是否有更好实现方案？**
+   - 复用 `ToolPipeline::{rollback_step, rollback_task, restore_checkpoint}`，避免在服务层重复实现冲突检测、临时文件清理、原子写回和事件追加；同时天然保证与 pipeline 行为一致。
+   - 回滚专用 `checkpoint_pipeline` 只注入快照仓库、事件 sink、`workspace_root`/`roots`（无 workspace 时回退 `project_root`），不装配工具、不加载配置/模型/审批策略。好处：配置损坏或供应商不可用时仍能回滚；每次回滚也不必解析配置与构建工具表，开销最小。审批档位用 `ApprovalMode::Ask` 占位，因为回滚路径不读取 policy/approval。
+   - `latest_checkpoint` / `list_checkpoints` 只读 `FileSnapshotStore::read_records`（索引 JSON），不读快照对象内容、不获取会话租约；写操作 `rollback_*` / `restore_checkpoint` 走既有 `with_session_lease(session, false, ...)` 串行化并刷新会话状态，与 TS `#withSessionLease` 包裹 pipeline 行为一致。
+   - 快照仓库克隆只共享内部 `Arc`，每次回滚构造的 `ToolPipeline` 很轻；`FileSnapshotStore` 作为服务字段复用，避免每次调用重新构造/恢复索引。
+   - **修正真实 bug**：真实快照的 `Before` 与 `After` 记录共享同一 `id`，原 `ToolPipeline::restore_checkpoint` 用 `records.iter().find(id)` 会选中更早的 `Before` 记录（其 `after: None`），恢复时把“期望当前状态”当缺失，导致恢复目标检查点必定报冲突/无法恢复。改为优先反向查找同 id 的非 `Before` 记录（`After` / `Rollback`），仅当没有非 `Before` 记录时才回退任意匹配；不改变 TS 的数据格式与对外结果。
+3. **能否用最小代码实现？** 可以。服务层新增约 148 行（含 DTO、错误映射、字段初始化、5 个公开方法、2 个私有辅助与注释），`pipeline.rs` 仅 +12/-3（两个结果类型加 `Serialize`/`Deserialize` + `camelCase`，以及恢复选记录 8 行替换），没有新增公开模块或跨模块抽象。
+4. **性能是否最好？** 读写路径都保持最低成本：`latest`/`list` 只读取会话的索引记录文件并克隆记录摘要，不加载快照对象；回滚/恢复只在 `ToolPipeline` 内按需加载相关对象，`dry_run = true` 仅做预检不写文件/不追加事件（测试验证文件、事件数、检查点数不变）；每次回滚只构造轻量 `ToolPipeline`，不解析配置、不初始化工具/MCP；无轮询、无常驻 watcher、无额外锁或通道；反向快照追加的大小只与本次涉及文件有关。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：恢复前预检外部改动并在冲突时不动任何文件（Grok、ZCode、Moros pipeline 的 `prepare_rollback_entry` 均如此）；支持回到更早检查点且反向记录使回滚状态可再次回滚（Grok、ZCode）；恢复只处理选定记录/路径，原本不存在的文件删除、存在的文件恢复（ZCode、opencode）；检查点默认轻量、按需恢复，不常驻全量扫描（pi、opencode 的节流/扩展思路）；回滚写操作受会话级串行化保护（Codex 的状态回滚边界思路）。
+   - 主动对齐/修正：① 服务层只暴露显式 API，不让快照读取抢占运行租约；写路径统一走会话租约，避免与运行中的工具写入竞争；② 修正 `restore_checkpoint` 选错同 id `Before` 记录的问题，使“恢复指定检查点”真正可用，这是 TS 管线的真实缺陷；③ 回滚管线不加载配置，向 Grok/pi 等“恢复应独立于模型配置可用”的稳健性靠拢。
+   - 未对齐差异：不引入 Grok 的多域（hunk/git）检查点与轮次聚合、不做 ZCode 的 artifact 摘要/消息挂点（Moros 的快照记录直接带 `files` 与 phase，pipeline 已有全量预检和冲突时不写文件），不采用 opencode 的 Git tree 快照仓库（依赖和复杂度更高），不引入 pi 的扩展式 git stash。DeepSeek 的会话血缘 rewind 与 Claude Code 的 `/rewind` 属不同层面的产品契约，不改变 Moros 的文件级快照模型。
+6. **功能设计是否合理？** 合理。`CheckpointInfo { id, seq, ts?, phase?, files }` 为 `camelCase` DTO：`latest_checkpoint` 不返回 phase（对齐 TS），`list_checkpoints` 带 phase 且按记录顺序过滤掉 `Before`；文件列表直接复用 `SnapshotFile`，避免前后端另造字段。`restore_checkpoint` 保留 `dry_run` 参数与原 Rust pipeline 一致，UI 可先预检再执行；返回 `RollbackPlan { files, restored, removed }` 或 `CheckpointRestore { restored, removed }` 并支持序列化直达前端。`SessionServiceError::Snapshot(String)` 透传索引读取/恢复错误（如 `Checkpoint missing does not exist`、`Rollback conflicts: a.txt`），调用方可直接展示冲突路径；不修改会话业务字段、不写事件之外的额外状态，与现有服务职责边界一致。
+
+#### 实现设计
+
+- `core/src/harness/pipeline.rs`：
+  - `RollbackPlan`、`CheckpointRestore` 增加 `Serialize, Deserialize` 与 `#[serde(rename_all = "camelCase")]`，支持 Tauri/TS 直接序列化返回。
+  - `ToolPipeline::restore_checkpoint` 查找记录改为：先反向查找 `record.id == id && record.phase != SnapshotPhase::Before`，找不到再回退反向任意同 id 记录；注释说明修复 Before/After 同 id 导致选到 `after: None` 的冲突问题。
+- `core/src/services/session.rs`：
+  - 新增 `SessionServiceError::Snapshot(String)`，`Display` 直接输出消息，`source` 返回 `None`。
+  - 新增 DTO `CheckpointInfo`：`id: String`、`seq: u64`、`ts: Option<String>`、`phase: Option<SnapshotPhase>`、`files: Vec<SnapshotFile>`；`serde(rename_all = "camelCase")`、`ts`/`phase` 为 `None` 时跳过序列化；自由函数 `checkpoint_info(record, include_phase)` 负责转换（`latest` 不填 phase）。
+  - `SessionService` 新增字段 `snapshots: FileSnapshotStore`，构造时以 `sessions.root().join("snapshots")` 与 `SnapshotStoreOptions { now: None, on_recovery_warning: options.on_warning.clone() }` 初始化；克隆只共享内部 `Arc`。
+  - 新增公开方法：
+    - `latest_checkpoint(&self, session: &Session) -> Result<Option<CheckpointInfo>, SessionServiceError>`：读取记录后反向找最后一条非 `Before` 记录，无则 `None`。
+    - `list_checkpoints(&self, session: &Session) -> Result<Vec<CheckpointInfo>, SessionServiceError>`：按顺序过滤 `Before` 并带上 `phase`。
+    - `rollback_step(&self, session: &mut Session, dry_run: bool) -> Result<RollbackPlan, SessionServiceError>`：`with_session_lease(session, false, ...)` 内调用 `checkpoint_pipeline(current).rollback_step(dry_run)`。
+    - `rollback_task(&self, session: &mut Session, dry_run: bool) -> Result<RollbackPlan, SessionServiceError>`：同上调用 `rollback_task(dry_run)`。
+    - `restore_checkpoint(&self, session: &mut Session, id: &str, dry_run: bool) -> Result<CheckpointRestore, SessionServiceError>`：同上调用 `restore_checkpoint(id, dry_run)`。
+  - 新增私有辅助：`read_checkpoint_records`（`self.snapshots.read_records(&session.meta().id)` 并把错误转成 `Snapshot(error.to_string())`）；`checkpoint_pipeline`（`workspace_root.as_deref().unwrap_or(&project_root)`，事件 sink 为 `session.events().clone()`，快照 store 为 `self.snapshots.clone()`，`roots` 由 `meta.roots` 转 `PathBuf`，`ApprovalMode::Ask` 占位，不加载配置/工具）。
+- `core/tests/session_service.rs`：
+  - 新增 `checkpoints_list_restore_and_report_snapshot_errors`：空会话 `latest_checkpoint == None`、`list_checkpoints` 为空、`rollback_step(false)` 返回默认计划且不追加事件；写入同一 id `"cp-1"` 的 `Before` + `After` 两条记录后校验 `latest_checkpoint` 的 `id`/`seq`/`ts`/`phase == None`/`files` 与 JSON（无 `phase`、`ts` 为字符串）；`list_checkpoints` 只返回 1 条带 `phase: After` 的记录（JSON 为 `"after"`）；`restore_checkpoint("missing", true)` 返回 `SessionServiceError::Snapshot("Checkpoint missing does not exist")` 且 `Display` 一致；`restore_checkpoint("cp-1", true)` dry-run 返回 `restored = 1, removed = 0` 且不修改文件、不追加事件或检查点；真实恢复后 workspace 的 `a.txt == "before"`、项目根的 `keep.txt` 未被触碰、最后事件为 `Event::RollbackDone`、检查点列表新增一条 `phase: Rollback` 且 id 不同于 `cp-1`、`latest_checkpoint` 等于该新检查点且无 `phase`；再次恢复 `"cp-1"` 返回包含 `Rollback conflicts: a.txt` 的 `Snapshot` 错误且文件保持 `before`。
+  - 新增 `rollback_step_and_task_follow_workspace_root_and_dry_run`：验证会话设置 `workspace_root` 时 step/task 回滚在 workspace 根执行（项目根 `keep.txt` 不变）；`rollback_step` dry-run 返回 `{ files: ["a.txt"], restored: 1, removed: 0 }` 且不改文件/事件/检查点，真实执行后 `a.txt` 回到 `before`、事件为 `RollbackDone`、检查点新增 `Rollback` 记录；`rollback_task` 覆盖修改 + 新建混合记录（`b.txt` 原不存在），返回 `files: ["a.txt", "b.txt"], restored: 1, removed: 1`，执行后 `a.txt == "before"`、`b.txt` 被删除、项目根不变；外部改写 `a.txt` 后 `rollback_step(false)` 返回 `Rollback conflicts: a.txt` 且外部内容保留。
+
+#### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**95 passed / 0 failed**（基线 93 → 95，新增 2 个集成测试）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1222 passed / 0 failed / 92 组**（基线 1220 → 1222，+2 集成测试）。
+- 变更（阶段 123 增量）：`core/src/services/session.rs` 2812 → 2960 行（+148），`core/src/harness/pipeline.rs` +12/-3 行，`core/tests/session_service.rs` 6434 → 6812 行（+378），`docs/rust-refactor-log.md` 8877 → 8952 行（+75）；当前未提交工作树（含阶段 112-123）共 8 个文件 +4854/-17。
+
+#### 已知边界
+
+- 与 TS 的修复性差异：TS/Rust 原 `restore_checkpoint` 用第一条同 id 记录恢复，真实快照中 `Before`/`After` 同 id 会选到 `Before`（`after: None`）导致必冲突；Rust 改为优先非 `Before` 记录。仅存在 `Before` 记录时仍回退到该记录（结果按原逻辑因缺少 `after` 冲突），不伪造成功后状态。
+- 服务层 `latest_checkpoint` / `list_checkpoints` 不占会话租约，只读索引文件；若与写操作并发，读取可能看到写入前后某个完整索引版本（底层索引原子替换保证不读半截文件）。`rollback_*` / `restore_checkpoint` 通过 `with_session_lease(session, false, ...)` 串行化单服务实例内的写操作，与其它会话服务写方法共用租约；不提供跨进程锁（沿用现有边界）。
+- `SessionServiceError::Snapshot(String)` 只透传错误文案，未保留 `SnapshotStoreError` / 冲突路径的结构化类型；当前 TS 端也是字符串错误，调用方可展示文案，若后续 UI 需要按文件路径高亮冲突可再引入结构化变体，本阶段不扩大改动。
+- `rollback_step` / `rollback_task` / `restore_checkpoint` 均保留显式 `dry_run: bool` 参数，与既有 Rust `ToolPipeline` API 一致；TS 无此参数，UI 默认传 `false`，预检场景可传 `true`（只读检查、不写文件/事件）。返回结构 `RollbackPlan` / `CheckpointRestore` 与 TS 字段一致（`files`/`restored`/`removed`）。
+- `checkpoint_pipeline` 不加载配置/工具，因此回滚不受损坏配置影响；代价是审批档位仅为 `ApprovalMode::Ask` 占位，若未来回滚路径新增需要策略/审批的分支，必须显式传入真实策略。回滚只覆盖快照记录涉及的受管根目录文件，不处理 shell 等外部进程绕过 pipeline 的写入（与 ZCode 的已知边界一致）。
+- 尚未迁移本批剩余的快照文件变更查看（`readFileChange` / `diffChange` / `changeStats`）以及 `runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等；Core 公开方法已迁移 **63 / 102**，剩余 **39 个**。当前工作树含阶段 112-123 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百二十四条：Core 文件变更查看与汇总 `readFileChange` / `diffChange` / `changeStats`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `readFileChange(sessionId, seq)`、`diffChange(sessionId, seq)`、`changeStats(sessionId)` 到 `SessionService::{read_file_change, diff_change, change_stats}`。
+- 复用既有 `FileSnapshotStore::get`（zlib 解压 + SHA-256 完整性校验）与 `diff::line_diff`（`decode_diff_text`、`diff_lines`、`summarize_change_stats`，已有 18 个测试）；本阶段只补服务门面、两个 DTO、一个错误变体。
+- 文件变更来源是事件流中的 `file.changed` 事件及其 `before`/`after` 快照哈希，不直接读取工作区当前文件；不涉及写文件、回滚或快照记录结构变更。
+- 不在本阶段：`runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-pager-diff/src/lib.rs` 把编辑转成带 `text/lo/ln/tag`（旧/新行号 + equal/insert/delete）的 `DiffLine` 与 `DiffHunk`，依赖 `similar::TextDiff`；`MAX_CONTEXT = 3`；`diff_hunks_from_strings` 对整文件文本用 500ms 超时的 `TextDiff::configure().timeout(...)` + `grouped_ops(MAX_CONTEXT)` 生成多个 hunk；提供 `stitch_overlapping_hunks` / `diff_hunks_to_patch`。对齐点：行级 diff 带双侧行号、3 行上下文、按变更分 hunk、超限降级为粗粒度结果。差异：Grok 主要面向 edit 工具的 `SearchReplaceEditDetail` 做片段拼接与 unified patch 输出，不提供按会话事件/快照哈希读取内容或会话级增删行汇总；Moros 保留 TS 契约的整文件 before/after 快照比较、二进制嗅探与 2 MiB/4M 单元格降级。
+- **ZCode**：`packages/services/src/session/taskChangeSummary.ts` 的 `buildTaskChangeSummary` / `buildPerTurnChangeSummaries` 按 path 归并快照（首条 `beforeContent` → 末条 `afterContent`），逐文件 `computeLineChangeStat` 并累加 added/removed，同一文件多写只计一次，按路径排序；`apps/zcode-cli/packages/core/src/tool/diff.ts` 用 `structuredPatch`（3 行上下文、5s timeout）生成 `DiffHunk[]` 并统计增删行。对齐点：按路径去重的“首个 before → 末个 after”净变化统计、每文件独立行级 diff、3 行上下文、重复修改只算净变化。差异：ZCode 面向消息轮次的 artifact 摘要，带 `writeCount` / `lastTurnIndex` / 每轮独立汇总；Moros 按 TS 契约从原始 `file.changed` 事件汇总整个会话，不引入轮次分组或写次数。
+- **opencode**：`packages/core/src/session/diff.ts` 的 `SessionDiff.turn` 以轮次起止快照树（SQLite 消息上的 `snapshot.start/end`）做 `snapshot.diff({ from, to, context })`，按 3 行上下文生成轮次内文件差异，运行中步骤对比工作副本；`snapshot.ts` 基于 Git content-addressed tree 捕获/比较，不基于事件逐条查看。对齐点：都是比较 before/after 两份不可变快照生成 diff、支持上下文窗口、按需计算而非常驻。差异：opencode 绑定 Git tree 与数据库消息边界，不提供单条变更内容读取与会话级增删行统计；Moros 用自研内容寻址对象库按 `file.changed` 的 seq 精确取历史内容并支持会话汇总。
+- **pi**：`packages/coding-agent/src/core/tools/edit-diff.ts` 负责编辑替换的行级计算；`packages/coding-agent/src/modes/interactive/components/diff.ts` 的 `renderDiff` 在终端渲染 diff，并在 `renderIntraLineDiff` 里用 `Diff.diffWords` 做行内词级高亮。核心没有会话级 `file.changed` 查询或 `changeStats` API。对齐点：核心只提供行级 diff 数据，不把高亮渲染逻辑耦合进数据层；行内词级高亮属于 UI 展示。差异：pi 在 TUI 渲染时做词级 diff；Moros 的 `FileChangeDiff` 返回结构化 hunk 行，词级高亮留给 TS 桌面端按需实现。
+- **Codex**：`codex-rs/core/src/turn_diff_tracker.rs` 从已提交的 apply_patch 变更维护每轮净 diff（baseline → current），不回读工作区；按路径与内容 revision 缓存渲染结果，diff 超时 `DIFF_TIMEOUT = 100ms` 时退回粗粒度但内容精确的结果；`codex-rs/tui/src/diff_render.rs` 把 unified diff 带行号/gutter 符号/语法高亮渲染。对齐点：净变化按首次基线到最终结果计算、极端输入降级为整段替换而不卡住、diff 基于已记录的内容而非当前磁盘。差异：Codex 是内存中的轮次跟踪器 + unified diff 字符串输出，服务于 TUI；Moros 持久化内容寻址快照与 `file.changed` 事件，按需从持久化对象计算结构化 hunk 与会话统计，不增加常驻内存跟踪器或渲染缓存。
+- **DeepSeek Harness**：`packages/fs/tool-fs/src/diff.ts` 的 `computeHunkDiffs` 用 `structuredPatch`（3 行上下文）为 write/edit 工具结果生成每 hunk 的 `oldText/newText` 并写入工具结果 meta 供重放；`packages/deliverables/workspace-changes/src/compare.ts` 的 `compareText` 用超时降级为单个整文件替换 hunk 并标记 `coarse`，宿主侧 `WorkspaceFileDiff` 区分 `text` / `binary` / `oversized`，摘要按轮次列出文件路径与增删计数，文件比较在读取请求时按需计算（README 标明 `maxFileBytes = 2 MiB`、超时降级）。对齐点：3 行上下文、二进制/超大降级不抛错、粗粒度替换标记、摘要只含轻量计数、按需读取完整内容；一次事件流读取按路径汇总净变化。差异：DeepSeek 依赖 Git 快照 + 临时文件副本，摘要与比较只保留在宿主进程内存中、按轮次事件发布；Moros 持久化快照与事件、提供会话级统计 API，用 `binary` 标志 + 2 MiB 截断 + 4M 单元格 `degraded` 表示降级，不新增 `oversized` 或 `coarse` 字段。
+- **Claude Code**：无本地开源源码；官方文档（https://code.claude.com/docs/en/interactive-mode 的 “Review changes with /diff”）说明 `/diff` 打开交互式 diff 面板，列出变更文件及新增/删除行数并展示每个文件的 diff，每个轮次的视图来自 Claude 的文件编辑而不是 git（纯 shell 改动只出现在 Current 工作树视图）；桌面端 Changes 卡片显示增删行数并可打开 diff 视图。对齐点：变更文件列表带增删行计数、单文件 diff 按需查看、文件编辑记录独立于 git、会话级汇总。差异：无源码可核对算法/超时/内存边界；按 Moros TS 契约实现事件 seq 寻址与快照哈希读取。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。二进制嗅探、2 MiB 文本截断、行级 LCS/hunk 切分、4M 单元格降级、按路径去重统计都已在 `diff/line_diff.rs` 实现并有 18 个测试；快照哈希校验/zlib 解压已在 `FileSnapshotStore::get`。服务层只加 3 个方法（合计约 90 行）、2 个 DTO 和 1 个错误变体，没有新模块、依赖、缓存、锁或后台任务。
+2. **是否有更好实现方案？**
+   - `read_file_change` 通过 `session.events().load()` 取已缓存的事件 `Arc`，按 `seq` **二分查找**（`binary_search_by_key`，O(log n)）而不是线性 `find`；依据是 `EventStore` 加载时强制 `record.seq == 行号` 的连续递增不变量，查找更快且无额外内存。
+   - 内容只从 `FileSnapshotStore::get` 按事件里的 `before`/`after` 哈希读取：Zlib 解压在 `spawn_blocking` 执行不阻塞异步运行时，读后校验 SHA-256，天然防止快照损坏/被篡改；不回读工作区，保证查看的是该次变更的历史内容而非后来被改过的文件。
+   - `diff_change` 直接复用 `decode_diff_text` + `diff_lines`，不在服务层重复实现二进制检测/截断/超限降级；`decode_diff_text` 传入完整字节后 `beforeBytes`/`afterBytes` 保留原始大小，截断与二进制语义与 TS 完全一致。
+   - `change_stats` 只加载一次事件流并用 `filter_map` 提取 `file.changed`，交给现有 `summarize_change_stats`；`before == after` 的文件在发起任何快照 I/O 前就被跳过，单个快照缺失/损坏只跳过该文件不影响整体，避免逐文件调用 `diff_change` 的重复事件读取。
+   - `FileChangeDiff` 用 `#[serde(flatten)]` 内嵌 `DiffResult`，序列化 JSON 与 TS `FileChangeDiff extends DiffResult` 顶层平铺字段完全一致，不复制 8 个字段也不手工拼装 JSON；`FileChangeContent` 用 `Option<Vec<u8>>` 原样保留 `before`/`after` 为 `null` 的语义。
+   - 错误边界：seq 不存在或事件不是 `file.changed` 返回新变体 `FileChange(String)`，文案保持 TS 的 `No file change event at seq {seq}`；快照对象缺失/损坏仍走既有 `Snapshot(String)`；事件加载失败走 `EventStore`。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` +133 行（含 2 个 DTO、错误变体、导入与 3 个方法），`core/tests/session_service.rs` +292 行（2 个集成测试）；`line_diff.rs`、`snapshot_store.rs`、`pipeline.rs` 零改动，无新依赖或公开模块。
+4. **性能是否最好？** 读取路径：事件流已打开/缓存时 `load()` 仅克隆 `Arc`；seq 定位 O(log n)；只读取实际需要的快照对象，新建/删除文件少读一侧；没有轮询、watcher 或预计算。`diff_change` 只在内存中对最多 2 MiB/侧文本做 Myers diff，超过 4M 单元格退化整段替换，避免病态输入卡顿；`change_stats` 单次事件扫描 + 对净变化文件才读快照（回退原样的文件零 I/O），且复用同一个解压/解码路径。`read_file_change` 的 before/after 两次读取按顺序执行（最多 2 个对象），避免并发解压提高峰值内存。未新增解压结果缓存：快照对象不可变且由操作系统页缓存承载，常驻缓存会引入内存上限与淘汰策略。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：变更查看以持久化/记录的 before-after 内容为依据而不是重新读当前工作区（Codex、DeepSeek、opencode、ZCode）；行级 diff 使用 3 行上下文和双侧行号（Grok、ZCode、DeepSeek）；极端输入降级为整段替换且标记 degraded/coarse（Grok 超时、Codex 100ms、DeepSeek timeout）；二进制内容不抛错、标记 `binary` 且不生成 hunk（DeepSeek、Moros）；会话/任务级统计按路径去重取首个 before → 末个 after（ZCode、Codex 净变化）；轻量摘要只含计数，完整内容/差异按需读取（DeepSeek、Claude Code）。
+   - 主动对齐/改进：① seq 定位改用二分查找，比 TS 线性扫描更省 CPU，且严格依赖事件流已校验的连续性；② 快照读取强制哈希完整性校验，比 TS `snapshots.get` 仅解压读取更稳健（Rust 快照库既有行为）；③ 保持读方法不占会话租约，UI 查看 diff 不会阻塞或抢占运行中的会话。
+   - 未对齐差异：不引入 Grok 的编辑片段拼接/unified patch；不引入 ZCode 的每轮分组、`writeCount`、`lastTurnIndex`；不引入 opencode 的 Git tree/数据库轮次边界；不引入 pi 的核心词级 diff；不引入 Codex 的常驻轮次跟踪器/渲染缓存；不引入 DeepSeek 的 `oversized`/`coarse` 字段与宿主内存摘要生命周期。以上均属各自产品模型或 UI 层能力，Moros 保持 TS 的 `FileChangeContent` / `FileChangeDiff` / `ChangeStats` 契约与既有 `line_diff` 降级语义。
+6. **功能设计是否合理？** 合理。`FileChangeContent { seq, path, op, before, after }` 与 TS 字段一致，`before`/`after` 为 `Option<Vec<u8>>`，新建/删除对应侧为 `null`；`FileChangeDiff { seq, path, op, #[serde(flatten)] diff: DiffResult }` 输出与桌面端现有 `diffGet` 消费的 JSON 完全一致，无需改前端字段；`change_stats` 返回既有 `ChangeSummary { files, added, removed }`（`camelCase` 同名字段）。Rust 方法接收 `&Session` 而非 TS 的 `sessionId: string`：调用方已持有打开的会话对象，避免每次查看重复解析 ID/打开会话，与 `read_events` / `latest_checkpoint` 等既有 Rust 服务接口一致；只读方法不修改状态、不占租约、不触发配置或事件写入。`FileChangeOp` 直接复用事件层的 snake_case 枚举，前端得到 `"create" | "modify" | "delete"` 与 TS 一致。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `crate::diff::{ChangeSummary, DiffOptions, DiffResult, FileChangeEntry, decode_diff_text, diff_lines, summarize_change_stats}`，事件导入增加 `FileChangeOp`。
+  - `SessionServiceError` 新增 `FileChange(String)`：`Display` 直接输出消息、`source` 为 `None`。
+  - 新增 DTO `FileChangeContent`（`seq`、`path`、`op: FileChangeOp`、`before: Option<Vec<u8>>`、`after: Option<Vec<u8>>`，`camelCase`）与 `FileChangeDiff`（`seq`、`path`、`op` + `#[serde(flatten)] diff: DiffResult`，`camelCase`）。
+  - 新增 `read_file_change(&self, session: &Session, seq: u64) -> Result<FileChangeContent, SessionServiceError>`：`session.events().load()` 后二分查找 `seq`，仅接受 `Event::FileChanged`（否则 `FileChange("No file change event at seq {seq}")`）；按 `payload.before/after` 的可空哈希逐个调用 `self.snapshots.get`，错误映射为 `Snapshot(error.to_string())`。
+  - 新增 `diff_change(&self, session: &Session, seq: u64) -> Result<FileChangeDiff, SessionServiceError>`：调用 `read_file_change` 后用 `decode_diff_text(..., None)` 解码两侧，构造 `DiffOptions { binary, before_bytes, after_bytes }` 调用 `diff_lines`，返回平铺 DTO。
+  - 新增 `change_stats(&self, session: &Session) -> Result<ChangeSummary, SessionServiceError>`：加载事件一次并提取所有 `FileChanged` 的 `FileChangeEntry`，以借用 `self.snapshots` 的异步闭包把 `SnapshotStoreError` 转为 `io::Error::other`，调用 `summarize_change_stats` 返回汇总。
+- `core/tests/session_service.rs`：
+  - 导入 `FileChangedPayload`、`FileChangeContent`。
+  - 新增 `read_file_change_and_diff_change_use_snapshots_and_report_errors`：写入 modify（`a\nb\n` → `a\nc\nd\n`）、delete（`old\nline\n` → null）、create 二进制（`[0,1,2,255]`）三类 `file.changed` 事件并验证 `read_file_change` 的原始字节、`null` 侧与 JSON 字段；验证 `diff_change` 的 `added=2/removed=1/beforeBytes=4/afterBytes=6`、单个 hunk 的行数/行号范围及平铺 JSON（`seq/path/op/added/removed/binary/degraded/beforeBytes/afterBytes/hunks`）；验证删除文件 `removed=2`、二进制 create 返回 `binary=true` 且 `hunks` 为空；验证非 `file.changed` 事件与不存在 seq 返回精确错误文案 `No file change event at seq ...`；验证快照对象缺失（`"0" * 64` 哈希）映射为 `SessionServiceError::Snapshot`。
+  - 新增 `change_stats_aggregates_net_changes_and_skips_missing_snapshots`：空会话返回 `{0,0,0}`；同一路径两次修改按首 before → 末 after 计为 `added=2`；改后还原（before == after）不计；`None → None` 的创建后删除不计；新建 2 行、删除 2 行分别累加；快照缺失文件整体跳过不影响其它文件；中间插入 `mode.switched` 事件被忽略；最终 `{files:3, added:4, removed:2}` 且 JSON 一致；关闭事件存储并用新 `SessionService` 重新 `open_session` 后再次校验统计与 `read_file_change` 可重放。
+
+#### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**97 passed / 0 failed**（基线 95 → 97，新增 2 个集成测试）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1224 passed / 0 failed / 92 组**（基线 1222 → 1224，+2 集成测试）。
+- 变更（阶段 124 增量）：`core/src/services/session.rs` 2960 → 3093 行（+133），`core/tests/session_service.rs` 6812 → 7104 行（+292），`docs/rust-refactor-log.md` 8953 → 9024 行（+71）；当前未提交工作树（含阶段 112-124）共 8 个文件 +5351/-17。
+
+#### 已知边界
+
+- `FileChangeContent` 的 `before`/`after` 为 `Option<Vec<u8>>`，序列化为 JSON 字节数组（缺失侧为 `null`），不引入 Base64 转换；桌面端目前只消费 `diff_change` 的文本 hunk（无原始字节跨 IPC），Rust CLI/TUI 在进程内直接使用结构体。若后续 Tauri 命令需要把原始字节传到 WebView，可在命令边界统一编码（如 Base64）而不改 Core 语义。
+- `read_file_change` 读取完整快照对象（与 TS 一致，无单文件大小上限），仅 `diff_change` 在解码时截断到 2 MiB/侧并做 8 KiB NUL 二进制嗅探；`change_stats` 对二进制/截断文件按 `diff_lines` 的降级结果计入 `files` 但增删行为 0，与 TS `summarizeChangeStats` 一致。
+- `change_stats` 读取全部原始事件流（不走对话折叠），因此被后续输入替换分支上的历史 `file.changed` 事件仍会参与汇总（TS 同样读 `session.events.read()` 原始事件）；同一路径按事件出现顺序取首个 `before` 与最后一个 `after`，若事件流中路径先删除后重建（`None → hash → ...`）会按净变化处理。
+- `seq` 定位依赖 `EventStore` 加载时强制的 1..N 连续递增不变量；`seq = 0` 或超出末尾都返回 `FileChange("No file change event at seq {seq}")`，即使对应 seq 存在但事件类型不是 `file.changed` 也返回同一文案（对齐 TS）。
+- 三个方法都是只读，不占会话租约、不修改会话状态、不写事件；并发查看与运行中写入可同时进行，读取的是调用时事件流中已持久化的内容。`FileChangeDiff` 的 `diff` 字段在 Rust 侧需通过 `.diff` 访问（如 `change.diff.added`），JSON 序列化时平铺到顶层，与 TS 结构一致。
+- 本阶段未新增词级行内 diff（pi TUI 风格）或 unified patch 文本输出（Grok/Codex 风格），这两项属于展示层能力，留给 TS 桌面端或后续 TUI 按需实现。
+- 尚未迁移 `runHooks`、附件、MCP、运行循环/诊断导出/信任、Skills 等；Core 公开方法已迁移 **66 / 102**，剩余 **36 个**。当前工作树含阶段 112-124 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百二十五条：Core 生命周期钩子 `runHooks`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `runHooks(event, input)` 到 `SessionService::run_hooks(event, input, signal)`：手动触发生命周期 hooks，CLI 用它包住会话启动与结束。
+- 复用既有 `harness::hooks::HookManager`（已实现 `hooks.json` 严格解析、用户级/项目级配置加载与按项目 `OnceCell` 缓存、信任检查、matcher、并发执行外部命令、stdin 单行 JSON、16 KiB 输出上限、退出码 2 阻断、JSON 决定解析、超时/取消杀进程树、fail-open 告警；`core/tests/hooks.rs` 已有完整集成测试）。
+- 本阶段只补服务接线：`SessionServiceOptions.env`、`HookManager` 字段与构造（告警回调适配、信任门控闭包）、`run_hooks` 方法（补默认 `cwd` 与时间戳、透传取消信号）。
+- 不在本阶段：`runSession` 内自动触发 hooks、供应商请求 `PermissionRequest` hook 接线（随运行循环迁移）、附件、MCP、诊断导出/信任、Skills 等。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-hooks` 是独立 crate，从 `~/.grok/hooks/` 与 `<git-worktree-root>/.grok/hooks/` 发现 settings 兼容 JSON，支持 command 与 HTTP 两类 handler、matcher group、`updatedInput` 改写、allow/ask/deny、prompt/stop gate、每事件独立默认超时预算（普通 5s、Stop/PostToolUse 600s、Prompt gate 30s、SessionEnd 1.5s 预算）与 `trust` 模块，默认 fail-open（失败不阻断）。对齐点：外部命令钩子、用户级+项目级 JSON 分层、matcher 过滤、项目级内容信任门控、超时终止、失败只告警不阻断、stdin JSON 载荷。差异：Grok 支持 HTTP hooks、matcher 分组、每事件超时预算、`updatedInput`/ask、环境变量展开与专门 trust 模块；Moros 按 TS 契约只支持 command、扁平 `{command, matcher?, timeoutMs?}`、默认 30s 超时（配置范围 100ms–600s），同事件处理器并发执行。
+- **pi**：核心不读取 `hooks.json` 或启动外部命令钩子进程，而是进程内 TypeScript 扩展运行时：`pi.on(...)` 注册 `session_start` / `input` / `before_agent_start` / `tool_call` / `tool_result` / `turn_end` / `agent_end` / `session_shutdown` 等事件，可在 `tool_call` 阻断或改写输入、在 `tool_result` 改写结果、在 `session_start` 前执行 `project_trust`；`docs/extensions.md` 说明事件顺序与链式转换。对齐点：会话/提示/工具前/工具后/结束等生命周期门控点、工作区资源加载前的项目信任、用户级与项目级来源分层。差异：pi 是进程内扩展 API（无 shell 子进程、无 JSON stdin/stdout 协议、无超时/输出上限配置），Moros 按 TS 契约保留外部命令钩子协议与 `HookManager`。
+- **Codex**：`codex-rs/hooks` 是完整 Rust hooks 引擎：14 个事件（`PreModelRequest`、`PostModelRequest`、`PreToolUse`、`PermissionRequest`、`PostToolUse`、`PreCompact`、`PostCompact`、`SessionStart`、`SessionEnd`、`UserPromptSubmit`、`SubagentStart`、`SubagentStop`、`Stop`、`Interrupt`），支持 command/MCP/environment 多类 runner、插件声明与指纹/信任（`plugin_trust`）、失败策略 `FailedContinue`/`FailedAbort`、输出 spill 与按事件的结果类型（`PreToolUseOutcome`、`StopOutcome` 等）。对齐点：外部 command 钩子、JSON stdin 载荷、分层/插件来源、项目与插件信任门控、失败默认继续并告警、超时/取消、输出大小控制。差异：Codex 事件面大得多且含 MCP/环境执行器、插件信任摘要、输出 spill 文件与各事件强类型结果；Moros 固定 7 个事件、仅 command、统一 `HookOutcome` 聚合与 16 KiB 截断。
+- **ZCode**：`docs/usage/09-hooks.md` 与 `core/src/hooks/runner.ts` 定义 7 个事件（比 TS 多 `PostToolUseFailure`、无 `SessionEnd`），来源含用户配置、项目配置与插件；项目 Hook 默认未信任，需按声明摘要 review/grant/revoke，信任存储损坏 fail-closed；同步 `PreToolUse` 可返回 `allow`/`ask`/`deny`/`updatedInput`/`additionalContext`，退出码 2 阻断，异步 hook 不能同步阻断；执行按顺序、每个 hook dispatch 前重验授权，并发出 `hook/invoked`/`hook/result` 等生命周期事件。对齐点：项目级 hook 需信任才加载、用户级始终生效、matcher 匹配、退出码 2 以 stderr 为拒绝理由、异常/超时/非法输出只诊断不误判为拒绝、取消与超时终止。差异：ZCode 有按内容摘要绑定的逐 Hook 信任存储、顺序执行与审计事件、ask/updatedInput、异步 hook；Moros 按 TS 契约复用工作区信任门控（受保护资源存在时需已信任才读项目 `.moros/hooks.json`，否则只读用户级），同事件并发执行，无摘要信任与钩子审计事件。
+- **DeepSeek Harness**：核心提供进程内拦截缝（`agent/created`、`agent/pre-step`、`tools/pre-execute`、`tools/post-execute`、`agent/turn-stopping`、`subagent/start|end`）；实验性桥接包 `dsh-hooks-claude-code` / `dsh-hooks-codex` 负责运行 Claude Code / Codex 的 `hooks.json` command 子集，支持 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PostToolUse`、`Stop`、`SubagentStart/Stop`，按配置顺序串行执行，决定按 `deny > ask > allow` 折叠，支持 `${CLAUDE_PROJECT_DIR}` 等替换，默认超时 600s，配置不可读/解析失败记告警且不运行任何钩子，钩子崩溃继续运行。对齐点：兼容外部 command hook 协议（stdin JSON/stdout 决定/退出阻断）、配置层不可读只告警不影响主流程、上下文与阻断分离、事件映射到内部拦截缝、阻塞决定最严格优先。差异：DeepSeek 桥接串行以保持日志配对与顺序可审计、提供 ask、默认超时 600s、含 Subagent 事件且配置路径进程级固定；Moros 按 TS 契约并发执行、7 个固定事件、默认 30s。
+- **opencode**：核心 `packages/core/src/plugin/hooks.ts` 是进程内 `PluginHooks.Service`，按 `aisdk` / `session` / `permission` / `push` / `shell` / `tool` 域注册回调、`trigger` 顺序调用、Scope 释放时自动注销；只有 Claude Agent SDK provider 适配层用 SDK hooks 在 `PreToolUse`/`PostToolUse` 替换 MCP 工具输出。核心没有外部 `hooks.json` 命令执行器。对齐点：工具执行前/后、会话/消息、停止等生命周期拦截点的语义，以及作用域化注册/注销；Moros 按 TS 契约保留外部命令钩子。差异：opencode 是进程内函数回调（无子进程、无配置信任/matcher/超时进程管理），Moros `HookManager` 是外部命令执行器。
+- **Claude Code**：无本地开源源码；官方 Hooks reference（https://docs.anthropic.com/en/docs/claude-code/hooks 与 https://code.claude.com/docs/en/hooks-guide）列出 `SessionStart`、`UserPromptSubmit`、`PreToolUse`、`PermissionRequest`、`PostToolUse`、`Stop`、`SubagentStop`、`PreCompact`、`SessionEnd` 等事件与 `command` / `http` / `mcp_tool` / `prompt` / `agent` 等 hook 类型，stdin 传 JSON（含 `session_id`/`cwd`/`hook_event_name` 等），matcher 按工具名/来源匹配，退出码 2 阻断。对齐点：command hook 的 JSON stdin/stdout 协议、matcher、`SessionStart`/`UserPromptSubmit`/`PreToolUse`/`PostToolUse`/`Stop`/`SessionEnd` 生命周期与上下文注入、退出码 2 表示阻断；Moros TS 契约本质是 Claude Code hooks 的早期 command 子集。差异：Claude Code 现支持更多事件与 hook 类型、`hookSpecificOutput` / `updatedInput` / `continue` 等控制字段；Moros 保持 7 个事件、扁平决定 JSON（`decision`/`reason`/`additionalContext`）与独立进程执行器。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。所有执行逻辑（配置解析、缓存、信任检查、matcher、并发子进程、超时/取消、输出截断、退出码与 JSON 解析、聚合结果）已由既有 `harness::hooks::HookManager` 实现并有完整集成测试；服务层只加一个字段、构造接线、一个 `env` 选项和一个 9 行的方法，没有新增模块、依赖、后台任务或锁。
+2. **是否有更好实现方案？**
+   - 直接持有 `HookManager` 并实现 `HookRunner`，与后续 `ToolPipeline` 共用同一实例与按项目处理器缓存；`run_hooks` 只负责 TS `Core` 的触发入口语义（`into_input` 补 `cwd` 与时间戳），不复制配置或执行逻辑。
+   - 信任门控复刻 TS `#isTrustGated`：先在 `resolve_project_path` 后的项目根上调用 `requires_workspace_trust`（无受保护资源直接可信、零配置 I/O），只有存在受保护资源时才 `load_config(project_root: None)` 读取全局配置并用 `resolve_workspace_trust(..., None) == Some(true)` 判断；读取失败返回 `Err`，`HookManager` 按既定路径告警并退回仅用户级。这里不借用 `self.loaded_configs` 缓存，是因为 `HookManager` 必须在 `SessionService` 构造完成前创建，而 `loaded_configs` 目前在 `Self` 内部；`HookManager` 对每个 `(home_dir, project_root)` 用 `OnceCell` 缓存加载结果，信任检查每个项目最多发生一次，直接 `load_config` 没有重复代价，也避免为闭包改动缓存字段所有权。
+   - 告警类型适配：`SessionServiceOptions.on_warning` 是 `Fn(&str)`，而 `HookManager` 需要 `Fn(String)`；构造时用一层轻量闭包转换，不改变既有服务告警 API，也不额外分配队列，调用同步透传。
+   - `SessionServiceOptions` 增加可选 `env: Option<HashMap<String, String>>` 对应 TS `CoreOptions.env` 传入 `HookManagerOptions.env`：未设置时继承进程环境，设置时清空后注入指定变量（与 `HookManager` 既有实现一致）；这是钩子行为一致性和测试可注入性所需的最小改动。
+   - 默认时间戳复用事件流的 `event_store::current_iso8601`（UTC ISO8601 毫秒，与 TS `new Date().toISOString()` 同形），不重复实现格式化；`cwd`/`timestamp` 缺省由既有 `HookTriggerInput::into_input` 填充。
+   - 取消信号不进 `HookTriggerInput`（该结构文档已约定由调用方单独传入），所以 `run_hooks` 签名接收 `Option<CancellationToken>` 并原样透传给 `HookRunner::run`；预取消的 token 会阻止命令启动并走告警路径。
+   - 返回 `HookOutcome` 而非 `Result`：与 TS `runHooks` 一致，配置错误、命令失败、超时、非法输出都由 `HookManager` 转为告警并按 fail-open 返回空/部分决定，服务层无需新增错误变体。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` +50 行（`env` 选项、导入、`hooks` 字段、构造约 35 行、`run_hooks` 9 行），`core/tests/session_service.rs` +218 行（跨平台 stdin 回显脚本辅助、触发/服务辅助与 2 个集成测试）；`core/src/harness/hooks.rs` 零改动，无新依赖或新模块。
+4. **性能是否最好？** 没有配置 hooks 时 `run_hooks` 只读一次 `OnceCell` 缓存（首次加载每个项目一次），匹配为空立即返回默认 `HookOutcome`，不序列化 stdin、不启动进程、不创建任务；配置了 handler 才并发 `tokio::spawn`，每个命令输出捕获在 16 KiB 上限内（读取线程继续排空管道避免子进程阻塞），超时/取消时杀进程树，无常驻子进程、无轮询、无全局锁。信任检查对无受保护资源的项目只做路径存在性探测；受保护项目首次才加载全局配置，结果随 handler 加载缓存。默认时间戳仅在触发时格式化一次。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：用户级 + 项目级 `hooks.json` 分层、项目级可执行内容受信任门控（Grok/ZCode/Codex/Claude 实践；pi 的 `project_trust` 同理）、外部 command hook 通过 stdin 接收 JSON 事件载荷并向 stdout 输出决定（Grok/Codex/ZCode/DeepSeek 桥接/Claude Code）、matcher 过滤、退出码 2 阻断并优先用 stderr 作为理由、异常/超时/非法 JSON 只告警不阻断（fail-open / `FailedContinue`）、输出大小有上限且超时/取消会终止子进程、同事件上下文以空行拼接注入。
+   - 主动对齐/改进：① 服务层 `run_hooks` 的信任判断严格复刻 TS `#isTrustGated`（无受保护资源直接可信，存在 `AGENTS.md`/`.moros/project.toml`/`.moros/skills` 时查全局 `[trusts]`），不引入新信任存储；② 复用 `HookManager` 既有进程树清理（Windows `taskkill /T /F`、Unix 进程组 `kill -s KILL`）与精确 16 KiB 截断，比 TS 仅 `child.kill()` 和可能按块超限的字符串累加更稳健；③ 预取消信号在启动子进程前即返回，避免无效 spawn。
+   - 未对齐差异：不引入 Grok 的 HTTP hooks、matcher group、`updatedInput` 与每事件超时预算；不引入 Codex 的 14 事件、MCP/environment runner、插件信任指纹与输出 spill；不引入 ZCode 的按内容摘要逐 hook 信任存储、顺序执行、审计事件、ask/`updatedInput`、async hook；不引入 DeepSeek 的桥接配置路径与 `Subagent*` 事件；不引入 pi/opencode 的进程内扩展回调模型；不引入 Claude Code 新增的 hook 类型与扩展控制字段。以上均超出 Moros 现有 TS `hooks.json` 契约（7 事件、扁平 command 配置、`HookOutcome` 聚合），后续若有需求可按功能阶段扩展。
+6. **功能设计是否合理？** 合理。`run_hooks(&self, event, input, signal) -> HookOutcome` 与 TS `runHooks(event, input)` 语义对应，`signal` 独立参数与 `HookRunner` trait 和 `HookTriggerInput` 文档一致；`HookTriggerInput` 复用已有类型，不新增重复触发结构；`HookManager` 在服务生命周期内单例持有，缓存与后续 pipeline 共享；`env` 作为服务选项与 `home_dir`/`on_warning` 并列，默认继承环境不改变现有行为；信任检查闭包只依赖 `home_dir` 与共享 `Arc`，不持有 `SessionService` 的强引用，避免循环引用。`run_hooks` 为只读触发（不占会话租约、不写事件、不改会话状态），适合 CLI 在会话启动/结束外层调用。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 新增导入：`Future`/`Pin`、`CancellationToken`、`crate::session::event_store::current_iso8601`、hooks 类型（`HookEventName`、`HookManager`、`HookManagerOptions`、`HookOutcome`、`HookRunner`、`HookTriggerInput`、`HookTrustChecker`、`HookWarningCallback`）。
+  - `SessionServiceOptions` 新增 `pub env: Option<HashMap<String, String>>`（钩子子进程环境覆盖；缺省继承进程环境）。
+  - `SessionService` 新增字段 `hooks: HookManager`；`with_options` 中在移入 `LeaseCoordinator` 前构造：
+    - `hook_on_warning`：把 `ServiceWarningCallback`（`Fn(&str)`）适配为 `HookWarningCallback`（`Fn(String)`）；
+    - `is_trusted: HookTrustChecker`：闭包内对 `resolve_project_path(project_root)` 检查 `requires_workspace_trust`，不需要信任直接 `Ok(true)`；否则用 `home_dir` 加载全局配置（`project_root: None`），返回 `resolve_workspace_trust(&global.config, &project, None).await == Some(true)`，错误转为 `String`；
+    - `HookManager::new(HookManagerOptions { home_dir, on_warning, env: options.env.clone(), is_trusted: Some(is_trusted) })`。
+  - 新增 `pub async fn run_hooks(&self, event: HookEventName, input: HookTriggerInput, signal: Option<CancellationToken>) -> HookOutcome`：`input.into_input(event, current_iso8601())` 后调用 `self.hooks.run(event, input, signal)`（`HookRunner` trait 方法）。
+- `core/tests/session_service.rs`：
+  - 新增测试辅助 `write_service_hooks_json`、`hook_stdin_command`（跨平台 cmd/sh 脚本，读取 stdin 一行并回显 `INPUT:<json>` 与 `ENV:<MOROS_HOOK_ENV>`）、`hook_trigger`、`hook_service`。
+  - 新增 `run_hooks_wires_trust_env_defaults_warning_and_cancellation`：项目含 `AGENTS.md` 时未信任，项目级 `SessionStart` hook 不加载，只得到用户级 `user-context`；写入受信任配置并重建服务后，同时得到 `"user-context\n\nproject-context"`；触发 `UserPromptSubmit` 验证默认 `cwd == project_root`、默认时间戳为 24 字符 `YYYY-MM-DDTHH:MM:SS.sssZ` 形态、`sessionId`/`prompt` 正确透传、`MOROS_HOOK_ENV=from-options` 注入；传入预取消 `CancellationToken` 时无决定/无上下文且告警含 `UserPromptSubmit hook failed: hook was cancelled`。
+  - 新增 `run_hooks_warns_on_invalid_config_and_fails_open`：用户 `hooks.json` 写入非法 JSON 时，`run_hooks` 仍返回空 `HookOutcome`（`denied = false`、`reason = None`），告警含 `Invalid hooks config` 与文件名。
+
+#### 校验结果
+
+- `cargo fmt --all` / `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**99 passed / 0 failed**（基线 97 → 99，新增 2 个集成测试）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1226 passed / 0 failed / 92 组**（基线 1224 → 1226，+2 集成测试）。
+- 变更（阶段 125 增量）：`core/src/services/session.rs` 3093 → 3143 行（+50），`core/tests/session_service.rs` 7104 → 7322 行（+218），`docs/rust-refactor-log.md` 9025 → 9097 行（+72）；当前未提交工作树（含阶段 112-125）共 8 个文件 +5695/-20。
+
+#### 已知边界
+
+- 项目级 `.moros/hooks.json` 的信任沿用 TS `requiresWorkspaceTrust` 门控：只有项目存在 `AGENTS.md`、`.moros/project.toml`、`.moros/skills` 等受保护资源且全局 `[trusts]` 未明确信任时，才跳过项目 hooks 只加载用户级；没有受保护资源的项目会加载项目 hooks（与 TS 一致，不等同于 ZCode 的逐 hook 内容摘要信任）。`hooks.json` 本身不在信任资源清单中；若后续需要更严格的项目 hooks 信任，应在信任阶段单独设计，不在本阶段私自改变现有语义。
+- `HookManager` 按 `(home_dir, project_root)` 用 `OnceCell` 永久缓存处理器列表：同一 `SessionService` 生命周期内首次加载后，修改 `hooks.json` 或后来授予信任不会重新加载（与 TS `#loaded` 行为一致）；需要新配置时重启服务/CLI 或后续为 `HookManager` 增加失效接口。被跳过的 `SessionStart` 不会在授予信任后补跑（与 ZCode 说明一致）。
+- `run_hooks` 不在会话租约内运行，也不检查 `SessionService` 是否已 `dispose`；它不读写会话数据，由调用方（CLI 生命周期）决定时序。`HookManager` 的 hooks 加载与执行失败均为 fail-open：配置非法、命令不存在、非零退出、超时、取消、非法 JSON 都只产生告警并忽略该 handler，最终 `denied` 仅在成功解析出 `decision: "deny"` 或退出码 2 时为 `true`。
+- 钩子进程当前使用进程环境或 `options.env` 覆盖，不含 `CLAUDE_PROJECT_DIR` 等 Claude Code 专属变量替换；`stdin` 载荷为 Moros TS 契约字段（`event`/`sessionId`/`projectRoot`/`cwd`/`timestamp` 及可选 prompt/tool/toolInput/toolResult/isError/reason/finalText），不包含 `hook_event_name` 等 Claude 别名。若需要兼容 Claude hooks 文件格式，应作为独立适配层，不改变现有 `hooks.json` 解析。
+- 自动生命周期触发（`SessionStart`/`UserPromptSubmit`/`PreToolUse`/`PostToolUse`/`Stop`/`SessionEnd` 在运行循环与工具管线内自动运行）及供应商审批回调中的 `PermissionRequest` hook 尚未接线，分别随运行循环与审批阶段迁移；本阶段只提供 Core 手动触发入口 `run_hooks`。事件层 `PermissionRequest` 已有事件名与执行器能力，接线时复用同一 `HookManager` 即可。
+- 尚未迁移附件（`prepareImage`/`prepareImageUrl`/`prepareImageBytes`/`readAttachment`）、MCP、运行循环/诊断导出/信任、Skills 等；Core 公开方法已迁移 **67 / 102**，剩余 **35 个**。当前工作树含阶段 112-125 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百二十六条：Core 图片附件准备与历史读取 `prepareImage` / `prepareImageUrl` / `prepareImageBytes` / `readAttachment`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `prepareImage(projectRoot, path)`、`prepareImageUrl(url)`、`prepareImageBytes(bytes)`、`readAttachment(sessionId, attachmentId)` 到 `SessionService::{prepare_image, prepare_image_url, prepare_image_bytes, read_attachment}`。
+- 复用既有 `session/image_file.rs`（`prepare_image_file` / `prepare_image_buffer` / `encode_base64` 与 22 个单元测试）、`session/image_url.rs`（`prepare_image_url` SSRF 守卫与单元测试）、`session/attachment_store.rs`（`AttachmentStore::get` 与 4 个单元测试）；本阶段只补服务门面、一个返回 DTO 与三个错误变体。
+- 不涉及缩放、转码、裁剪、metadata 清洗、保存附件、事件写入或运行循环接入；不新增模块、依赖、缓存、锁或后台任务。
+- 不在本阶段：MCP、运行循环/诊断导出/信任、Skills 等。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code / Claude 官方公开资料）
+
+- **Grok Build**：`crates/codegen/xai-grok-image/src/lib.rs` 的 `validate_image_bytes` 做格式嗅探 + MIME 白名单（PNG/JPEG/GIF/WebP/BMP/TIFF）+ 可选全像素解码（捕捉 CRC/IDAT 损坏，JPEG 额外检查 EOI 结构）；`crates/codegen/xai-grok-shell/src/session/image_normalize.rs` 在附件超过 `MAX_IMAGE_BYTES = 1_500_000`、`MAX_ENCODE_PIXELS = 2_408_448` 或边长 `MAX_ENCODE_SIDE_PX = 2000` 时解码并重编码为 PNG 以适配会话上限，同时读取文件头探测尺寸与像素上限；`xai-grok-tools` 的 `read_file/image.rs` 另有 `read_file` 图片结果门控。对齐点：文件头嗅探格式与像素尺寸、边长 2000、原始字节上限、统一的可直接入会话的图片输入、Base64 内联。差异：Grok 允许 BMP/TIFF 且默认全像素解码、超限时重编码/降采样、有严格 1024 px 外部 harness 档位；Moros 按 TS 只接受 PNG/JPEG/WebP/GIF、仅读头部不完整解码、不缩放不转码、超限直接报错要求调用方先处理。
+- **pi**：`packages/coding-agent/src/utils/image-process.ts` 的 `processImage` 规范化 MIME 白名单（PNG/JPEG/WebP/GIF，`image/jpg` 归并 JPEG），其他格式尝试转换为 PNG；`image-resize.ts` 通过 worker（或进程内回退）按 provider 内联限制自动缩放；`tool-result-images.ts` 对历史工具结果图片也调用同一处理，`read` 工具与 `@file` 附件走 `processImage`。对齐点：四种格式白名单、统一处理入口、尺寸与 MIME 随数据一起返回、历史图片按事件/内容重新取用。差异：pi 默认自动缩放与转码、使用 worker 线程与 provider 画像；Moros 按 TS 明确不缩放不转码、同步校验、由调用方先处理。
+- **Codex**：`codex-rs/utils/image/src/lib.rs` 定义 `MAX_DIMENSION = 2048`、`MAX_SANITIZED_IMAGE_BYTES = 79 MiB`、`encoded_dimensions` 仅解码头部数十字节获取显示尺寸、`parse_base64_image_data_url` 轻量解析数据 URL；`sanitizer.rs` 解码 PNG/GIF 重编码 PNG、JPEG/WebP 重编码 JPEG，限制 `MAX_DECODED_PIXELS = 10_240_000` 并剥离源元数据；`core/src/image_preparation.rs` 按 high/original detail 的 `PromptImageResizeLimits` 缩放；`app-server` 的 `thread_image_references.rs` 支持 data URL、路径与远程 URL 引用。对齐点：头部/轻量尺寸解析、支持 Base64 data 表示、对超大输入有明确上限、本地路径解析。差异：Codex 2048 px/79 MiB 上限并大量自动缩放、重编码清洗元数据，且有按 detail 的像素/补丁预算；Moros 按 TS 为 2000 px、8 MiB 原始字节、不重编码。
+- **ZCode**：`packages/shared/src/zcode-task-types-core.ts` 的 `ZCodePromptImageAttachment` 分离元数据与字节：本地文件走 `localPath`（桌面 GUI 不再为普通文件发送 Base64，零拷贝），无路径环境回退 `dataBase64`，`sizeBytes` 记录大小；`packages/ui/src/lib/chatAttachments.ts` 限制 `MAX_CHAT_ATTACHMENTS = 10`、内联图片上限 20 MiB，历史消息预览通过附件协议引用读取。对齐点：元数据（MIME/尺寸）与二进制存储分离、事件只记引用、历史按附件 ID 读取并返回 Base64 与原始元数据、桌面优先避免无谓传输。差异：ZCode 有独立上传事务、路径零拷贝与 20 MiB 内联上限，且不提供 Core 级 URL 抓取入口；Moros 按 TS 返回 Base64 字符串给任意调用方，历史读取不区分桌面/远程。
+- **DeepSeek Harness**：`packages/attachment/attachment-local/src/image.ts` 的 `detectImage` 在入库时用 sharp 全量解码并检查 `maxPixels` / `maxDimension`，`probeImage` 在摘要校验后的读取路径只解析头部；`request-image.ts` 按路由维度与字节上限生成 `request-v7` 变体（阶梯式编码/缩放，小图不放大），附件仓库按内容摘要去重；客户端历史图片通过 `attachment` 引用请求 `imageUrl`。对齐点：入库时校验格式/尺寸/字节上限、事件只存附件元数据、读取历史时按元数据返回、Base64 与尺寸一起给前端。差异：DeepSeek 全量解码并重编码、按 provider 路由生成变体与摘要去重；Moros 仅头部嗅探、不重编码、按会话目录存储附件，保持 TS 契约。
+- **opencode**：`packages/core/src/image.ts` 的 `Image.normalize` 默认 `maxWidth = maxHeight = 2000`、`maxBase64Bytes = 5 * 1024 * 1024`，可通过 Photon WASM 或宿主注入 `Resizer` 自动缩放并校验输出 MIME 白名单；`packages/core/src/session/media-limit.ts` 根据供应商报错学习每路由/每会话图片数量与整体字节窗口；会话媒体 blob 外置存储。对齐点：2000 px 边长、原始/编码字节上限、四种允许 MIME、二进制外置与元数据引用。差异：opencode 默认自动缩放、按 Base64 长度（5 MiB）计量并有自适应媒体预算；Moros 按 TS 以原始字节 8 MiB 计量、超限报错不自动处理。
+- **Claude Code / Claude 官方资料**：Claude Code 官方 Common workflows 文档列出三种图片入口——拖拽图片到窗口、`Ctrl+V`（Windows/WSL 为 `Alt+V`）粘贴、在提示词中提供图片路径；Claude 平台 Vision 文档列出支持 JPEG/PNG/GIF/WebP，单图最大 10 MB（Base64 编码后）、最大 8000×8000 px，超过 20 张图的请求每图建议不超过 2000 px，并说明服务端会自动缩小超限图片而应用也可通过 `transformations` 要求拒绝。对齐点：四种格式、本地路径/粘贴/URL 三类显式入口、边长 2000 px 的保守推荐、带 MIME/宽高/Base64 的标准图片输入。差异：Claude 服务端会自动缩小且按 Base64 大小限制；Moros 按 TS 在客户端严格拒绝超过 2000 px 或原始 8 MiB 的图片，不发送超限数据也不依赖服务端兜底。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。格式嗅探、像素尺寸解析、Base64 编码、8 MiB/2000 px 限制、URL SSRF 守卫、逐跳重定向校验、流式体积截断、超时取消与附件目录读写均已在既有模块实现并有测试；本阶段只是在 `SessionService` 上暴露四个与 TS Core 对应的门面方法，新增一个五字段返回结构和错误透传，无新执行路径、无新配置项。
+2. **是否有更好实现方案？** 有且已采用：
+   - 直接复用 `prepare_image_file` / `prepare_image_url` / `prepare_image_buffer` / `AttachmentStore::get`，不在服务层重复任何校验、网络或文件逻辑；`encode_base64` 由 `image_file` 内部私有改为 `pub(crate)` 并通过 `session` 模块内部重导出，避免复制编码实现。
+   - `read_attachment` 接收 `&Session` 而非 TS 的 `sessionId: string`：调用方已持有打开的会话，可直接复用其 `events()` 与 `directory()`，避免重新解析前缀、打开事件流和恢复运行时覆盖（与第一百二十四条 `read_file_change` / `diff_change` / `change_stats` 约定一致）。
+   - 元数据查找只加载一次已缓存事件 `Arc`（`session.events().load()`），顺序遍历 `user.input` / `tool.result` 的 `images` 列表并借用事件，只复制命中元数据的 `media_type`/`width`/`height`（均为 `Copy`），保持 TS “首个匹配 `attachmentId` 的 `user.input`/`tool.result` 图片”语义；只有元数据存在时才读附件文件，未知 ID 零磁盘 I/O。
+   - 返回 `AttachmentContent` 复用 `ImageMediaType` 强类型与 `serde(rename_all = "camelCase")`，JSON 形状与 TS 返回对象一致。
+   - 错误分层透传：图片文件错误 `ImageFile(ImageFileError)`、URL 抓取错误 `ImageUrl(ImageUrlError)` 保留原始类型与 `source()` 原因链；未知附件元数据用 `Attachment(String)` 输出 TS 原文 `Unknown attachment: {id}`；附件文件缺失/ID 非法仍走既有 `AttachmentStore(AttachmentStoreError)`。
+   - 不把 TS `CoreOptions.fetch` 移植为服务选项：Rust `prepare_image_url` 为防 DNS rebinding 将已校验 IP 固定给 reqwest 连接，无法安全接受任意 `fetch` 替换；测试可通过模块既有可注入解析器覆盖，生产走默认 reqwest 客户端即可。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` 约 +100 行（三个错误变体与 `From`/`Display`/`source`、一个 DTO、四个方法），`core/src/session/image_file.rs` 仅把 `encode_base64` 可见性改为 `pub(crate)`，`core/src/session/mod.rs` 增加一条内部重导出；`image_url.rs`、`attachment_store.rs` 零改动，无新依赖或公开模块。
+4. **性能是否最好？** 准备路径全部复用既有零额外拷贝实现：`prepare_image` 一次异步读取后单次嗅探、校验与线性 Base64 编码；`prepare_image_bytes` 不读磁盘不做多余解码；`prepare_image_url` 仅显式调用时发起请求，先限制 URL 长度/协议/凭据并校验全部解析地址，连接固定已校验 IP，重定向每跳重验，按 `Content-Length` 与流式读取双重限制 8 MiB（超出立即中止），10 秒总超时/取消可落空；`read_attachment` 事件命中缓存时仅克隆 `Arc`，顺序扫描 O(n) 且只借用不克隆事件列表，未知 ID 不触发文件读取，读取后一次线性 Base64 编码；无轮询、无常驻任务、无新增缓存或全局锁。同步 `prepare_image_bytes` 与既有模块一致，不引入任务调度开销。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：PNG/JPEG/WebP/GIF 四种光栅格式白名单；从文件头嗅探格式与宽高，不信任文件名/MIME 声明；对边长与原始字节设置硬上限并在入库/入会话前拒绝超限；图片输入统一携带 MIME、Base64 数据、像素宽高（网络来源额外记录 `sourceUrl`）；事件只持久化附件元数据与引用，二进制字节落在独立会话附件目录；历史消息按事件记录的附件 ID 读取并回传 Base64 与原始元数据；URL 抓取只在用户显式动作时发起且不自动嗅探（Grok/Codex/Claude Code 的本地路径/粘贴/数据显示了“显式入口 + 受限预处理”的共同方向）。
+   - 主动对齐/改进：① 复用 Rust 已有的已校验 IP 固定连接（reqwest）与进程内无 `unsafe`，比 TS 注释中承认的 DNS rebinding 残留窗口更严格；② 30 秒以下默认 10 秒总超时 + 强制 `Content-Length` 与流式双上限 + 响应体丢弃，避免慢链接占用；③ 复用 `AttachmentStore` 的附件 ID 白名单校验与 `atomic_write` 写入语义，`read_attachment` 不额外复制文件或扫描目录；④ `encode_base64` 单一实现，统一全部四个入口的编码输出。
+   - 未对齐差异：不引入 Grok 的全像素解码、BMP/TIFF、超限重编码、1024 px 严格档位；不引入 pi 的自动缩放/格式转码与 worker 池；不引入 Codex 的 2048 px/79 MiB 上限、元数据清洗重编码、detail 像素预算与远程 URL 数据引用；不引入 ZCode 的 `localPath` 零拷贝上传事务/20 MiB 内联上限；不引入 DeepSeek 的全量解码、按路由缩放变体与内容摘要去重；不引入 opencode 的 5 MiB Base64 预算、自动缩放与自适应媒体限额；不引入 Claude 的服务端自动缩小/`transformations` 语义。以上均超出 Moros 现有 TS 契约（2000 px/8 MiB 原始字节、仅头部校验、不缩放不转码、超限报错），后续若桌面端需要缩略/缩放应在 UI/宿主预处理后调用同一入口。
+6. **功能设计是否合理？** 合理。四个方法对应四类明确入口（本地文件、显式 URL、内存字节、历史读取），都放在附件门面 `SessionService` 上且彼此不重叠；`prepare_image` / `prepare_image_url` 异步执行文件/网络 I/O，`prepare_image_bytes` 保持同步纯 CPU 处理，与 TS 调用习惯一致；`read_attachment(&Session, attachment_id)` 只读、不占会话租约、不写事件、不触发配置加载或运行时恢复，符合前一百二十四条只读查询约定；`AttachmentContent` 字段与 TS 返回对象一一对应并 camelCase 序列化，桌面端可直接消费；新增错误变体保留错误分类与 `source()` 链，不破坏既有 `AttachmentStore` 错误语义。
+
+#### 实现设计
+
+- `core/src/session/image_file.rs`：`encode_base64` 可见性由私有改为 `pub(crate)`（函数体与行为不变）。
+- `core/src/session/mod.rs`：增加 `pub(crate) use image_file::encode_base64;`。
+- `core/src/services/session.rs`：
+  - 导入 `ImageMediaType`、`ImageFileError`、`ImageUrlError`、`SessionImageInput`、`prepare_image_buffer`、`prepare_image_file`、`prepare_image_url`、`encode_base64`。
+  - `SessionServiceError` 新增 `ImageFile(ImageFileError)`、`ImageUrl(ImageUrlError)`、`Attachment(String)`；`Display` 前两者透传底层文案、后者输出消息；`source` 前两者返回底层错误；新增 `From<ImageFileError>`、`From<ImageUrlError>`。
+  - 新增 DTO `AttachmentContent { attachment_id: String, media_type: ImageMediaType, width: u32, height: u32, data: String }`（`camelCase`）。
+  - `prepare_image(&self, project_root: &Path, path: &Path)`：调用 `prepare_image_file(project_root, path).await` 并映射 `ImageFile`。
+  - `prepare_image_url(&self, url: &str)`：调用 `crate::session::prepare_image_url(url).await` 并映射 `ImageUrl`。
+  - `prepare_image_bytes(&self, bytes: &[u8])`：调用 `prepare_image_buffer(bytes)` 并映射 `ImageFile`。
+  - `read_attachment(&self, session: &Session, attachment_id: &str)`：`session.events().load().await?` 后按顺序查找首个 `Event::UserInput`/`Event::ToolResult` 的 `images` 中 `attachment_id` 相等项；未命中返回 `Attachment(format!("Unknown attachment: {attachment_id}"))`；命中后 `AttachmentStore::new().get(session.directory(), attachment_id).await?`，用 `encode_base64` 编码并返回 `AttachmentContent`。
+- `core/tests/session_service.rs`：
+  - 新增 `prepare_image_entry_points_share_validation_and_error_contract`：相对路径读取 3×2 PNG 与 `prepare_image_buffer` 结果逐字段一致（`Png`、宽高、无 `sourceUrl`）；`prepare_image_bytes` 同样返回相同输入；非法字节返回 `ImageFile(UnsupportedOrCorrupt)` 与 TS 文案；2001×2 返回 `DimensionsTooLarge { width: 2001, height: 2 }` 与精确文案；缺失文件返回 `FileNotFound` 且路径以 `missing.png` 结尾；`file:///etc/passwd` 返回 `ImageUrl(UnsupportedProtocol("file"))`；`http://127.0.0.1/a.png` 返回 `ImageUrl(BlockedAddress { host: "127.0.0.1" })` 且不发起网络请求。
+  - 新增 `read_attachment_uses_first_event_metadata_and_reports_missing_files`：会话依次写入含 `other-image` 的 `user.input`、含 `target`（JPEG 640×480、带 `sourceUrl`）的 `tool.result`、重复引用 `target` 的 `user.input`、`ghost` 与 `../escape`；将 `b"abcdef"` 写入 `target` 附件；`read_attachment(&session, "target")` 取首条 `tool.result` 元数据并返回 `data == "YWJjZGVm"`，序列化 JSON 含 `attachmentId/mediaType("image/jpeg")/width/height/data` 且不含 `sourceUrl`；未知 ID 返回 `Attachment("Unknown attachment: missing")`；元数据存在但文件缺失返回 `AttachmentStore(Io(NotFound))`；事件元数据含非法 ID `../escape` 返回 `AttachmentStore(InvalidAttachmentId)`。
+
+#### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**101 passed / 0 failed**（基线 99 → 101，新增 2 个集成测试）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1228 passed / 0 failed / 92 组**（基线 1226 → 1228，+2 集成测试）。
+- 变更（阶段 126 增量）：`core/src/services/session.rs` 3143 → 3250 行（+107），`core/tests/session_service.rs` 7322 → 7520 行（+198），`docs/rust-refactor-log.md` 9097 → 9169 行（+72），`core/src/session/image_file.rs` 575 行（仅 `encode_base64` 可见性 1 行改动），`core/src/session/mod.rs` 61 行（仅内部重导出 1 行改动）；当前未提交工作树（含阶段 112-126）共 10 个文件 +6074/-22。
+
+#### 已知边界
+
+- 沿用 TS 契约只做文件头嗅探与尺寸/字节校验，不做完整像素解码/CRC 校验；伪造文件头或截断内容可能通过校验，交给模型供应商解码时才会被拒绝（与 TS `sniffImageDimensions` 一致）。
+- 不缩放、不转码、不清洗 EXIF/元数据；超过 2000 px 或原始 8 MiB 直接返回错误，调用方（桌面端/CLI/TUI）需自行压缩后再调用；网络图片同样在流式读取超过 8 MiB 时立即中止。
+- `prepare_image_url` 的网络抓取走默认 reqwest 客户端与系统 DNS；不提供 TS `CoreOptions.fetch` 的自定义实现注入，也不支持通过环境代理配置覆盖（沿用 `image_url.rs` 既有边界，测试在模块层通过 `lookup` / `resolve_overrides` 覆盖）。
+- `read_attachment` 接收已打开的 `&Session`，不自动解析会话 ID 前缀，也不在内部刷新运行时覆盖；只读取事件中 `user.input` / `tool.result` 的 `images` 元数据，若附件文件缺失/损坏由 `AttachmentStore` 错误透传；若同一附件 ID 在多条事件出现不同元数据，按 TS 取事件流中第一条匹配项。
+- 尚未迁移 MCP、运行循环/诊断导出/信任、Skills 等；Core 公开方法已迁移 **71 / 102**，剩余 **31 个**。当前工作树含阶段 112-126 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百二十七条：Core 工作区信任 `getWorkspaceTrust` / `acceptWorkspaceTrust` / `denyWorkspaceTrust`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `getWorkspaceTrust(projectRoot, roots?)`、`acceptWorkspaceTrust(projectRoot, remember, roots?)`、`denyWorkspaceTrust(projectRoot, roots?)` 到 `SessionService::{get_workspace_trust, accept_workspace_trust, deny_workspace_trust}`。
+- 复用既有 `trust/mod.rs`（`workspace_trust_resources` / `requires_workspace_trust` / `resolve_workspace_trust_for_roots` / `trust_prompt_skill_files`）与 `config/writer.rs`（`update_global_trusts` / `TrustsPatch`）；本阶段只补服务门面、会话级信任集合接线、一个返回 DTO 与配置缓存失效。
+- 不新增模块、依赖或持久化文件；不改信任判定规则、不增加仓库根/父目录自动信任。
+- 不在本阶段：MCP、运行循环/控制、诊断导出、Skills。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`xai-grok-workspace/src/folder_trust.rs` + `xai-grok-permission-rules/src/trust.rs` 采用双层决策：`PROCESS_DECISIONS` 保存进程内显式同意/拒绝，`TrustStore` 持久化到 `~/.grok/trusted_folders.toml`，`is_trusted_this_process` 优先进程内决定再回退持久存储；`GrantOutcome` 区分 `Durable` / `ProcessLocalOnly` / `AlreadyDurable` / `Refused`，锁/重命名失败时保留进程内决定并给出提示；home、文件系统根、非绝对路径属于不可持久化的“不安全根”，不弹窗也不写入存储；workspace key 基于仓库根发现，`repo_configs_present` 决定是否需要信任。对齐点：进程内临时决定与持久决定分离、信任变更立即影响本进程门控、只有存在需要信任的项目资源时才触发询问、持久化采用锁/原子写。差异：Grok 使用独立 TOML 信任文件、git 仓库根作 key、拒绝 home/根目录持久化并返回细粒度结果提示；Moros 按 TS 在 `config.toml` `[trusts]` 表按归一化路径记录，支持最近祖先条目继承，会话级集合只记正向 `true`。
+- **pi**：`coding-agent/src/core/project-trust.ts` 与 `trust-manager.ts` 使用独立 JSON 信任文件（`proper-lockfile` 加锁、排序写回、路径规范化），按当前目录向父目录查找最近条目；询问选项含“Trust”“Trust parent folder”“Trust (this session only)”“Do not trust”“Do not trust (this session only)”，`defaultProjectTrust` 支持 `ask`/`always`/`never`；需要信任的资源包括 `settings.json`、`mcp.json`、`extensions`、`skills`、`prompts`、`themes`、`SYSTEM.md`、`APPEND_SYSTEM.md`；扩展可通过 `project_trust` 事件弹窗并选择是否记住，无 UI 默认拒绝，扩展/记忆文件未信任时跳过并省略。对齐点：持久化按路径键值 + 父目录继承、会话级临时信任、无 UI 非交互兜底、展示触发信任的资源清单；差异：pi 会话级也支持临时拒绝、单独信任存储加文件锁、默认策略可配置、扩展事件可介入；Moros 按 TS 保持 `config.toml` 持久化、只提供正向会话级信任、触发资源为 `.moros/project.toml` / `.moros/skills` / `AGENTS.md`。
+- **Codex**：`config/src/project_trust.rs` + `core/src/config/edit.rs` 在 `[projects."<path>"]` 下持久化 `trust_level`（`Trusted` / `Untrusted`），支持 `set_project_trust_level` 配置编辑；合并后的 projects 映射按 cwd 与仓库根多组原始/规范化键匹配，Windows 大小写不敏感、POSIX 大小写敏感，cwd 条目优先于仓库根；受管策略与权限也可隐含项目信任；`agents_md_manager` 等在未信任时省略项目指令。对齐点：按项目路径持久化布尔信任、路径规范化后匹配、未信任时不加载项目级配置/指令；差异：Codex 有 cwd/仓库根双键、配置层合并、云项目与策略推导，且 Core 配置编辑不维护 UI 会话级集合；Moros 按 TS 只做归一化路径 + 最近祖先继承。
+- **ZCode**：工作区信任按子系统拆分：`pluginManagementService` 提供 `setWorkspacePluginTrust` 与 `ZCodePluginsWorkspaceTrustResult`，`WorkspaceMcpTrustReview` 记录 MCP 来源信任审查，hooks 使用独立 `workspace-hook-trust-v1.json` 信任存储且损坏/不可读时 fail-closed 全部按未持久信任处理，并支持按声明摘要 review/grant/revoke。对齐点：项目提供的可执行/可加载资源必须先获信任，审查页需要明确列出将受影响的文件/目录；差异：ZCode 是插件 / hook / MCP 分域信任与摘要级授权，没有统一的“整个文件夹可信”单一开关；Moros 按 TS 保持文件夹级信任控制全部项目资源。
+- **DeepSeek Harness**：本地快照未定位到与 Core 对等的统一工作区信任门面或持久化项目信任集合；其核心拦截缝（`agent/created`、`agent/pre-step`、`tools/pre-execute`）与插件启动诊断承担能力准入，权限由审批/沙箱层约束。对齐点：项目提供的能力必须经过准入再参与运行，启动期诊断不阻断主流程；差异：没有统一的 `getWorkspaceTrust` 状态查询/接受/拒绝三方法，也没有文件级资源清单 DTO；Moros 保持 TS 明确的工作区信任契约。
+- **opencode**：`packages/core/src/file-access.ts` 把工作区外访问建模为 `external_directory` 权限动作并产出 `ExternalDirectoryAuthorization`、可保存规则；`permission/policy.ts` 用规则集评估允许/询问/拒绝；桌面端对不可信项目深链有文件夹确认对话框（本地快照路径以实际文件为准）。对齐点：项目边界之外或项目自带能力需要显式用户确认，确认结果可只对当前会话或持久保存；差异：opencode 按动作/目录规则细粒度授权并引入 workspace/machine 身份，而非单一文件夹信任布尔；Moros 按 TS 保持单布尔持久决定 + 多根聚合。
+- **Claude Code 官方资料**：官方 permissions 文档说明交互式会话在未信任目录启动时弹出工作区信任对话框，并按 git 仓库根（worktree 用主检出根，非仓库按启动目录）保存信任，信任覆盖其子目录但排除嵌套仓库；`~/.claude.json` 的 `projects["<path>"].hasTrustDialogAccepted` 记录持久决定；在 home 目录启动时信任只保留当前会话不写盘；脚本或无对话框场景未信任直接报 `Workspace not trusted`；项目 `.claude/settings.json` 的 allow 规则与 `.mcp.json` 的项目服务器在信任前不生效。对齐点：未信任时仅加载用户级配置、信任前展示资源清单、会话级临时信任与持久信任分离、持久存储按归一化路径、信任变化需使配置缓存失效。差异：Claude Code 以仓库根为 key 并排除嵌套仓库、home 目录禁止持久化、无全局 session-only 正向集合 API；Moros 按 TS 保持 `[trusts]` 最近祖先继承与显式 `roots` 聚合。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。资源探测、信任解析、技能文件列举、`[trusts]` 原子写回均已存在并有测试；本阶段只补三个服务方法和接线：
+   - 新增 `WorkspaceTrustStatus` 五字段 DTO；
+   - `SessionService` 增加一个共享 `Arc<StdMutex<HashSet<PathBuf>>>` 会话级信任集合，供 `load_config_for_project` 与 `HookManager` 信任回调读取；
+   - 新增私有 `unique_workspace_roots`（复刻 TS 的去重 + 首次出现顺序）；
+   - `get_workspace_trust` 并发探测各根资源并汇总；
+   - `accept_workspace_trust` 根据 `remember` 写会话集合或通过 `with_settings_write` + `update_global_trusts` 持久化；`deny_workspace_trust` 持久化 `false`；
+   - 写入/会话信任变化后调用 `invalidate_config_cache()`。
+2. **是否有更好实现方案？** 有且已采用：
+   - 复用 `workspace_trust_resources` / `resolve_workspace_trust_for_roots` / `trust_prompt_skill_files` / `update_global_trusts`，不在服务层重复判定与写 TOML。
+   - `get_workspace_trust` 用 `JoinSet` 并发处理各根，并用索引槽位保持 TS `Promise.all` 的根顺序与文件顺序（每根 `projectConfig` → `AGENTS.md` → 排序后的技能 `SKILL.md`）；无根时不创建任务。
+   - `load_config_for_project` 与 hooks 信任回调只短暂锁定 `session_trust` 后克隆小集合/判成员，不跨 `.await` 持 `std::sync::MutexGuard`；接受临时信任后无需清空 hooks 管理器即可立即生效。
+   - 持久写入复用 `with_settings_write` 与设置/供应商写回共用同一串行队列，避免并发读-改-写 `config.toml` 丢条目（比 TS 直接写更稳健）；`update_global_trusts` 自身支持移除/重排重复键，accept 覆盖 deny 结果时不产生重复项。
+   - `accept/deny` 先完成写盘/集合更新再失效缓存；写盘失败返回 `ConfigWrite` 且不改动会话集合与缓存，保持“失败时现有状态不受影响”。
+   - `roots` 参数采用 `Option<&[PathBuf]>`，与 `normalize_workspace_roots` 等既有多根 API 一致；私有 helper 与 TS `uniqueWorkspaceRoots` 一样接受未包含主根的额外根，不额外要求 `roots[0]` 必须等于主根，因为信任聚合没有“首根即主根”的路径解析语义。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` +161 行（字段/导入/DTO/helper/三个方法/信任接线），`core/tests/session_service.rs` +238 行（2 个集成测试），`docs/rust-refactor-log.md` 最终 +77 行；`trust/mod.rs`、`config/writer.rs` 零改动，无新依赖、无新模块。
+4. **性能是否最好？** 是。`get_workspace_trust` 对每个根并发启动一个任务做最多 4 次 `metadata` + 一次目录扫描（技能目录），总耗时取决于最慢根而非根数之和，结果按索引回填无排序开销；`accept` 非持久模式只更新内存 HashSet 并清空配置缓存指针表；持久模式复用配置行级写回，不重写整个 TOML AST；`load_config_for_project` 只在项目存在受保护资源时克隆很小的信任集合，无额外 I/O；`HookManager` 回调先查会话集合命中即返回，避免重复 `metadata` 与全局配置装载；不新增后台任务、轮询或常驻缓存。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：对项目自带配置/技能/指令等受保护资源执行“先信任后生效”；未信任时只加载用户级配置/指令；持久决定按规范化项目路径保存并支持祖先继承；会话级临时信任只影响当前进程且不写盘；询问页需要列出将受信任的资源清单；信任状态变化后使已缓存配置失效。
+   - 主动对齐/改进：① 复用 `update_global_trusts` 的逐行保留未知表/注释式写回与 `atomic_write`，不破坏用户手改的 `config.toml`；② 持久写与设置页/供应商写共用 `settings_writes` 串行队列，消除 TS 中直接 `updateGlobalTrusts` 与 `#withSettingsWrite` 并发时的丢更新窗口；③ 会话级信任集合用 `Arc<StdMutex<HashSet<PathBuf>>>` 实时接入配置装载与 hooks 信任检查，授予临时信任后无需重启或清空 hooks 缓存；④ 多根探测用 `JoinSet` 并发并保持确定性输出顺序；⑤ 信任写失败时保留旧状态，返回类型化 `ConfigWrite`。
+   - 未对齐差异：不引入 Grok 的 git 仓库根 key、独立 `trusted_folders.toml`、home/根目录拒绝持久化和 `GrantOutcome` 细分结果；不引入 pi 的独立 JSON 信任文件加锁、临时拒绝、父目录快捷选项与 `defaultProjectTrust` 配置；不引入 Codex 的 `[projects."<path>"].trust_level`、cwd/仓库根双键、配置层合并与策略推导；不引入 ZCode 的插件/hook/MCP 分域信任与摘要级授权；不引入 opencode 的 `external_directory` 动作规则与 workspace/machine 身份；不引入 Claude Code 的仓库根 key、排除嵌套仓库与 home 目录禁止持久化。以上依赖 Moros 当前 TS 契约与存储模型，后续若需要仓库根语义应作为独立阶段评审。
+6. **功能设计是否合理？** 合理。三个方法与 TS 一一对应且职责清晰：`get_workspace_trust` 只读查询，`accept_workspace_trust` / `deny_workspace_trust` 只改信任配置与缓存；`WorkspaceTrustStatus` 字段（`required` / `decision` / `files` / `skill_directories`）与 TS 返回对象一致并 camelCase 序列化，可直接驱动信任页；`accept` 的 `remember` 布尔与 TS 一致，`false` 仅写会话集合、`true` 持久化；`SessionService` 持有的临时集合只在进程生命周期内有效，`dispose` 后不持久；不引入额外错误变体（写失败复用 `ConfigWrite`）；与上一阶段 `SessionServiceOptions.env` 和 hooks 信任回调兼容。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `TrustsPatch`、`update_global_trusts`、`tokio::task::JoinSet`、`resolve_workspace_trust_for_roots`、`trust_prompt_skill_files`、`workspace_trust_resources`、`WorkspaceTrustResources`。
+  - 新增 DTO `WorkspaceTrustStatus { required: bool, decision: Option<bool>, files: Vec<PathBuf>, skill_directories: Vec<PathBuf> }`（`camelCase`）。
+  - `SessionService` 新增 `session_trust: Arc<StdMutex<HashSet<PathBuf>>>` 字段；`with_options` 构造该集合，并在 hooks 信任闭包中克隆 Arc：回调先查会话集合，命中直接 `Ok(true)`，否则按原有 `requires_workspace_trust` + 全局配置 + `resolve_workspace_trust(..., Some(&session_snapshot))` 判定。
+  - `load_config_for_project` 在受保护路径分支传入会话信任快照 `Some(&session_trusted)`。
+  - 新增私有 `unique_workspace_roots(primary, extra)`：依次对主根与额外根做 `normalize_project_root` 去重，保留首次出现的 `resolve_project_path` 结果。
+  - `get_workspace_trust(&self, project_root: &Path, roots: Option<&[PathBuf]>)`：读全局配置（`load_raw_config(None)`）；并发探测每个根的资源和技能文件；汇总 `required`、`files`、`skill_directories`；调用 `resolve_workspace_trust_for_roots(&global.config, &all_roots, Some(&session_trusted))` 得 `decision`。
+  - `accept_workspace_trust(&self, project_root: &Path, remember: bool, roots: Option<&[PathBuf]>)`：`remember == false` 将规范化根插入 `session_trust` 并失效配置缓存；`remember == true` 在 `with_settings_write` 内构造 `TrustsPatch { set: [(normalized, true)...], remove: [] }` 调用 `update_global_trusts`，成功后失效配置缓存。
+  - `deny_workspace_trust(&self, project_root: &Path, roots: Option<&[PathBuf]>)`：在 `with_settings_write` 内写入 `[(normalized, false)...]`，成功后失效配置缓存。
+- `core/tests/session_service.rs`：
+  - 新增 `workspace_trust_status_lists_resources_in_root_order`：项目根含 `.moros/project.toml`、`AGENTS.md`、技能 `beta`/`alpha` 与无 `SKILL.md` 的 `not-a-skill`，额外根含 `AGENTS.md` 与技能 `gamma`，空目录根无资源；传入 `[project, extra, project]` 验证去重后 `required == true`、`decision == None`、`files` 顺序为项目配置 → `AGENTS.md` → `alpha`/`beta` 技能文件 → 额外根 `AGENTS.md` → `gamma` 技能文件，`skill_directories == [project/.moros/skills, extra/.moros/skills]`；JSON 字段为 `required`/`decision: null`/`skillDirectories`；空目录根返回 `required == false`、`decision == Some(true)` 与空清单。
+  - 新增 `workspace_trust_decisions_gate_config_and_persist_across_services`：两个带 `.moros/project.toml` + `AGENTS.md` 的根，未信任时项目门面配置保持全局 `fake-model`、状态 `required == true`/`decision == None`；`accept_workspace_trust(..., false, Some(&roots))` 后本服务立即读项目配置 `fake-model-2`/`ApprovalPolicy::Auto`/`ReasoningEffort::High`，两根状态均为 `Some(true)`，且 `config.toml` 不出现 `[trusts]`；新服务仍为 `None` 并读全局模型；新服务 `deny_workspace_trust(&project, Some(&roots))` 后两根状态 `Some(false)`、项目仍被门控，`config.toml` 出现 1 个 `[trusts]` 与 2 条 `= false`；同服务 `accept_workspace_trust(..., true, Some(&roots))` 覆盖为两根 `Some(true)`、项目配置生效，文件中 2 条 `= true` 且无 `= false`；再创建的新服务直接看到 `Some(true)` 与 `fake-model-2`。
+
+#### 校验结果
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-core --test session_service --quiet`：**103 passed / 0 failed**（基线 101 → 103，新增 2 个集成测试）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1230 passed / 0 failed / 92 组**（基线 1228 → 1230，+2 集成测试）。
+- 变更（阶段 127 增量）：`core/src/services/session.rs` 3250 → 3411 行（+161），`core/tests/session_service.rs` 7520 → 7758 行（+238），`docs/rust-refactor-log.md` 9169 → 9246 行（+77）；当前未提交工作树（含阶段 112-127）共 10 个文件 +6550/-22。
+
+#### 已知边界
+
+- `accept_workspace_trust` 的会话级临时信任只存在当前 `SessionService` 进程内，不写盘、不跨进程共享；`dispose` 后自然丢弃，无法通过 `remember: false` 单独表达“本次仅拒绝”（TS 无此接口，拒绝始终持久化）。
+- 持久化键使用现有 `normalize_project_root` 规则（词法绝对化、Windows 小写、POSIX 保留大小写），继承语义依赖既有的向父目录最近条目查找；不引入 git 仓库根 key、嵌套仓库排除或 home/根目录禁止持久化。
+- `get_workspace_trust` 的全局配置来自 `load_raw_config(None)` 的缓存；若用户绕过 Core 直接手改 `config.toml`，需调用 `invalidate_config_cache` 或创建新服务后才能看到新信任决定。
+- `accept/deny` 持久写与设置/供应商写共用 `settings_writes` 队列，但与外部进程同时改 `config.toml` 仍可能竞争；沿用 writer 的原子写与逐行保留策略。
+- 尚未迁移 MCP、运行循环/控制、诊断导出、Skills 等；Core 公开方法已迁移 **74 / 102**，剩余 **28 个**。当前工作树含阶段 112-127 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百二十八条：Core 技能门面 `listSkills` / `skillsDirectories` / `createSkill` / `updateSkill` / `deleteSkill` / `getSkillDocument` / `importSkill`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 7 个技能方法与 `SkillSummary` / `SkillDocument` / `SkillDraft` 返回契约到 `SessionService`：
+  - `list_skills(project_root: Option<&Path>, roots: Option<&[PathBuf]>) -> Result<Vec<SkillSummary>, SessionServiceError>`
+  - `skills_directories(project_root: Option<&Path>) -> SkillsDirectories`
+  - `create_skill(name: &str, draft: &SkillDraft) -> Result<SkillSummary, SessionServiceError>`
+  - `update_skill(skill_path: &Path, draft: &SkillDraft) -> Result<SkillSummary, SessionServiceError>`
+  - `delete_skill(skill_path: &Path) -> Result<(), SessionServiceError>`
+  - `get_skill_document(skill_path: &Path) -> Result<SkillDocument, SessionServiceError>`
+  - `import_skill(source_dir: &Path) -> Result<SkillSummary, SessionServiceError>`
+- 复用既有 `core/src/skills/mod.rs`（`list_skills` / `create_user_skill` / `update_user_skill` / `delete_user_skill` / `read_skill_document` / `import_skill_from_folder` 与目录函数，以及其单元/集成测试）；本阶段只补服务门面、技能错误变体、目录返回 DTO，并把阶段 127 的 `unique_workspace_roots` 扩展为可接受可选主根。
+- 不新增技能存储格式、扫描规则、排序规则或目录约束；不改 `skills/mod.rs`。
+- 不在本阶段：MCP、运行循环/控制、诊断导出。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`xai-grok-agent/src/prompt/skills.rs` 按 local → intermediate → repo → optional workspace-user → user → extra config paths → server → bundled 的优先级发现技能；同名技能由高优先级来源覆盖，按规范路径与名称去重（同作用域名落败者可改用目录名）；`.agents` 始终参与，`.claude`/`.cursor` 由兼容配置开关控制；`project_trusted` 为假时跳过项目链与 workspace-user 覆盖层；`xai-grok-shell/src/extensions/skills.rs` 支持 `[skills].paths` 注入、禁用列表（禁用项仍留在列表中但不出现在系统提示词与调用中）、`/import-claude` 导入与 UI 列表。对齐点：SKILL.md 技能目录、用户/项目作用域、未信任项目不加载项目技能、列表保留禁用状态、按名称去重与稳定顺序；差异：Grok 有多级来源优先级/插件/配置注入/禁用缓存更新与兼容目录发现；Moros 按 TS 只扫描用户四个目录与已信任项目根各一层、同名不同来源都保留、无禁用状态与插件来源。
+- **pi**：`coding-agent/src/core/skills.ts` 要求技能目录含 `SKILL.md`，解析 frontmatter（`name`、`description`、`disable-model-invocation`），名称规范为小写字母/数字/连字符且最长 64、不得首尾连字符或连续连字符，description 必填且最长 1024；扫描目录支持 `.gitignore`/`.ignore`/`.fdignore` 与递归发现，遇到含 `SKILL.md` 的目录即作为技能根不继续递归，发现结果附带诊断。对齐点：SKILL.md + frontmatter 解析、名称校验、描述 trim、目录发现与诊断、用户/项目作用域；差异：pi 递归扫描与忽略文件、description 上限/必填、模型调用禁用标志；Moros 按 TS 单层扫描、名称/大小规则沿用既有 `skills/mod.rs`、允许空描述。
+- **Codex**：`ext/skills` 实现完整技能目录（插件/远程/账户/内置技能与快照），`config/skills_config.rs` 支持按路径或名称的启用/禁用规则、配置层合并、内置技能开关与技能目录 token 预算，`app-server/src/skills_watcher.rs` 监听技能变更并推通知，协议层提供 `SkillsChangedNotification` 等。对齐点：SKILL.md 元数据目录、按作用域/配置控制可用性、列表只返回轻量摘要（名称/描述/路径）；差异：Codex 是插件化技能平台（远程/账户/内置/配置规则/监听/预算），无 Core 级用户技能表单式 CRUD 门面；Moros 保持 TS 的本地用户技能 CRUD + 本地目录导入。
+- **ZCode**：`services/src/skills/skillsService.ts` 扫描工作区祖先根、worktree 根、用户与官方插件缓存目录，按真实路径/SHA-256 去重，解析 SKILL.md 元数据，维护 CLI 配置里的技能启用映射（`updateJsonObjectFile` 损坏时拒绝写、只改 skills 字段、原子替换），记录技能审计日志，并有 `skillSync` 归档/路径/数据同步服务。对齐点：用户/项目作用域、SKILL.md 元数据扫描、启用状态持久化、原子写与损坏保护、本地技能导入/迁移；差异：ZCode 有祖先/worktree 自动发现、插件缓存、云同步与审计日志；Moros 按 TS 仅扫描指定根与用户四目录，import 只复制本地目录内容。
+- **DeepSeek Harness**：`api/session-controller/src/skill-catalog.ts` 的 `SessionSkillCatalog` 提供按会话组合的技能目录远程命名空间，调用作用域技能注册表 `list({ cwd, scope })` 并过滤 `isUserInvocable`，只向客户端返回名称、描述等轻量元数据；技能注册表按会话/插件组合复用。对齐点：列表只返回摘要、按工作区与会话作用域过滤、用户可调用过滤；差异：DeepSeek 技能来自可组合注册表与远程服务，本地 Core 不做用户技能 CRUD/导入；Moros 保持 TS 本地文件式技能管理与导入。
+- **opencode**：`packages/core/src/skill.ts` 把技能建模为服务对象：来源支持目录、URL 与内嵌，技能带 ID/名称/路径/内容/虚拟附加文件，正文按需懒加载，`available` 受权限策略控制，配置插件 `config/plugin/skill.ts` 做目录扫描与 frontmatter/摘要校验，支持文件监听与变更事件。对齐点：列表只带元数据、正文/文档按需读取、作用域与权限策略控制可见性、frontmatter 错误诊断；差异：opencode 支持 URL/内嵌/虚拟文件/摘要校验/监听与策略过滤；Moros 按 TS 仅本地文件、无策略过滤与监听，列表读取 frontmatter 摘要。
+- **Claude Code 官方资料**：官方 Skills 文档说明个人技能存放在 `~/.claude/skills/`、项目技能存放在 `.claude/skills/`，每个技能是包含 `SKILL.md` 的目录；`SKILL.md` 使用 YAML frontmatter 与 Markdown 正文，`name` 仅小写字母/数字/连字符且最长 64、`description` 最长 1024；采用三层渐进披露（frontmatter 摘要常驻、正文按相关性加载、链接的 scripts/references/assets 按需读取）。<RichMediaReference>["https://code.claude.com/docs/en/skills?c=gugacast","https://docs.claude.com/en/docs/claude-code/skills.md"]</RichMediaReference>对齐点：用户/项目两个作用域、目录式技能与 SKILL.md、名称校验、描述 trim、列表只读摘要而正文/文档单独读取、本地导入复制整个技能目录；差异：Claude Code 有 `when_to_use`/`allowed-tools`/`disable-model-invocation`/`context: fork` 等大量 frontmatter 字段与插件/团队分发；Moros 按现有 TS/Rust 技能契约只保留 name/description/body。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。技能扫描、frontmatter 解析、名称校验、用户目录约束、创建/更新/删除原子写、目录导入复制全部已在 `skills/mod.rs` 实现并有完整测试；本阶段只是：
+   - `SessionServiceError` 新增 `Skill(String)` 变体透传这些函数的错误文案；
+   - 新增 `SkillsDirectories { user, all_user, project }` 返回 DTO（`camelCase`，`project` 为 `None` 时省略）；
+   - `list_skills` 按 TS 语义计算信任：主根与额外根去重；无根时 `trusted = false`；有根时读全局配置并调用 `resolve_workspace_trust_for_roots(..., Some(&session_trusted)) == Some(true)`，然后委托 `skills::list_skills`；
+   - 其余 6 个方法各一行映射到既有函数。
+2. **是否有更好实现方案？** 有且已采用：
+   - 不复制任何技能解析/校验/写盘逻辑，全部调用 `crate::skills` 既有函数；`create/update/delete/get_document/import` 用 `.map_err(SessionServiceError::Skill)` 保留原始中文错误文案，不新增 `From<String>` 污染全局转换。
+   - 复用阶段 127 的私有 `unique_workspace_roots`，把第一参数由 `&Path` 扩展为 `Option<&Path>`，同时保留信任路径（主根必传 `Some`）与 `list_skills`（`project_root` 可选）的统一根去重/解析语义。
+   - `list_skills` 的信任判断直接复用上一阶段的会话级信任集合 `session_trust`，因此 `accept_workspace_trust(..., remember: false)` 后无需重启即可看到项目技能，持久化/拒绝语义完全复用 `resolve_workspace_trust_for_roots`。
+   - `ListSkillsOptions` 传入已解析去重的全部根（`project_root: None, roots: all_roots`），避免 `skills::list_skills` 再次规范化路径；但保留其内部按 `normalize_project_root` 去重作为防御。
+   - `skills_directories` 直接调用既有 `user_skills_directory` / `user_skill_directories` / `project_skills_directory`，返回 `PathBuf` 与技能 DTO 路径类型一致，JSON 序列化为字符串。
+   - 不增加技能写锁、缓存或监听：TS Core 没有跨调用缓存，文件系统是唯一真相源；每次列表重新扫描确保手改目录立即可见，且桌面端只在打开技能页时调用（低频）。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` 约 +110 行（错误变体 + DTO + 7 个方法 + helper 参数调整），`core/tests/session_service.rs` 约 +220 行（2 个集成测试），`docs/rust-refactor-log.md` 约 +75 行；`skills/mod.rs` 零改动，无新依赖、无新模块。
+4. **性能是否最好？** 与现有模块一致且无额外开销：`skills_directories` 纯内存路径拼接；`create/update/delete/get_document/import` 直接一次委托无中间分配；`list_skills` 只在存在根时读一次已缓存的全局配置并并发探测各根是否受信任，随后用户四目录 + 每个已信任项目根各做一次单层 `read_dir`（不递归、不读正文内容），排序为 UTF-16 键的 `slice::sort_by`；无新增后台任务、监听器或缓存。项目未信任时只扫描用户四目录，额外根不产生任何项目目录 I/O。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：每个技能是含 `SKILL.md` 的独立目录；用户级技能总是可见，项目级技能仅在项目受信任后可见；列表只返回名称/描述/作用域/路径摘要，正文完整文档在编辑或调用时单独读取；路径有作用域/目录约束，导入复制源文件夹全部内容；技能源目录变更后重新扫描即可发现，不依赖重启；错误信息可直接展示给使用者。
+   - 主动对齐/改进：① 复用 `skills/mod.rs` 已对齐 Agent Skills 的名称规则（kebab-case、最长 64、禁首尾/连续连字符）与 64 KiB `SKILL.md` 上限、BOM/CRLF/引号 frontmatter 解析，比 TS Core 原样转调更集中；② 阶段 127 的会话级信任集合直接驱动 `list_skills`，临时信任后项目技能立刻出现在列表且不写盘，与 Trust 门面严格一致；③ 列表摘要来自 frontmatter 解析，不返回正文，符合渐进披露/轻量目录原则；④ 更新/创建使用原子写，删除不越出 `~/.moros/skills` 根目录且幂等；⑤ `SkillsDirectories.project` 为 `None` 时省略字段，与 TS 对象展开语义一致。
+   - 未对齐差异：不引入 Grok 的多级来源优先级/同名覆盖/插件与配置注入路径/禁用项仍列出的状态/兼容 `.claude`/`.cursor` 开关；不引入 pi 的递归扫描、忽略文件、description 必填与 1024 上限、`disable-model-invocation`；不引入 Codex 的远程/账户/内置/插件技能快照、配置路径启用规则、token 预算与文件监听；不引入 ZCode 的祖先/worktree 根自动发现、插件缓存、云同步、审计日志与启用映射；不引入 DeepSeek 的会话组合注册表远程命名空间；不引入 opencode 的 URL/内嵌来源、虚拟附加文件、权限策略过滤与摘要校验。以上均超出 Moros 现有 TS 技能契约，后续如需可单独立项评审。
+6. **功能设计是否合理？** 合理。7 个方法与 TS Core 一一对应且按“读列表/目录 → 写用户技能 CRUD/导入”分组；`list_skills` 与 `skills_directories` 是只读查询、不占租约、不写事件、不改配置（除可能读取全局配置触发缓存装载）；`create/update/delete/import` 只操作用户户级 `~/.moros/skills`，项目技能只读列出，避免未信任任意写项目文件；`Skill(String)` 错误统一透传底层中文文案，不改变既有 `SessionServiceError` 分类；`SkillsDirectories` 字段与 TS 返回对象一致并 camelCase，`project` 可选省略；与阶段 127 的信任门控、会话级信任集合无缝衔接，不增加配置或死锁风险。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `crate::skills` 类型与函数：`ListSkillsOptions, SkillDocument, SkillDraft, SkillSummary, create_user_skill, delete_user_skill, import_skill_from_folder, list_skills as collect_skills, project_skills_directory, read_skill_document, update_user_skill, user_skill_directories, user_skills_directory`（`list_skills` 方法同名，使用别名 `collect_skills` 避免歧义）。
+  - `SessionServiceError` 新增 `Skill(String)`（`Display` 透传消息，`source()` 返回 `None`，归入无底层错误分支）。
+  - 新增 DTO `SkillsDirectories { user: PathBuf, all_user: Vec<PathBuf>, project: Option<PathBuf> }`（`camelCase`，`project` `skip_serializing_if = "Option::is_none"`）。
+  - 将 `unique_workspace_roots(primary: &Path, extra)` 改为 `unique_workspace_roots(primary: Option<&Path>, extra)`，阶段 127 调用点改为 `Some(project_root)`；元素迭代改为 `primary.into_iter().map(Path::to_path_buf).chain(extra...)`。
+  - `list_skills(project_root, roots)`：`all_roots = unique_workspace_roots(project_root, roots)`；若 `all_roots` 为空 `trusted = false`，否则 `global = self.load_raw_config(None).await?`、`session_trusted = lock_unpoisoned(&self.session_trust).clone()`、`trusted = resolve_workspace_trust_for_roots(&global.config, &all_roots, Some(&session_trusted)).await == Some(true)`；调用 `collect_skills(&ListSkillsOptions { home_dir: self.home_dir.clone(), project_root: None, roots: all_roots, trusted }).await` 返回 `Ok`。
+  - `skills_directories(project_root)`：`user = user_skills_directory(&self.home_dir)`、`all_user = user_skill_directories(&self.home_dir)`、`project = project_root.map(project_skills_directory)`。
+  - `create_skill` / `update_skill` / `delete_skill` / `get_skill_document` / `import_skill`：直接委托对应 `skills::*` 函数，用 `map_err(SessionServiceError::Skill)`。
+- `core/tests/session_service.rs`：新增 2 个集成测试（详见校验结果）。
+
+#### 校验结果
+
+- `cargo fmt --all -- --check`：通过（`fmt_exit=0`）。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过，无警告。
+- `cargo test -p moros-core --test session_service --quiet`：**105 passed / 0 failed**（阶段 127 基线 103，新增 `skills_facade_lists_directories_and_gates_project_skills_by_trust` 与 `skills_facade_runs_user_crud_and_folder_import_round_trip` 2 个集成测试）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1232 passed / 0 failed / 92 组**（阶段 127 基线 1230）。首次运行遇到既有 `llm_client::client_and_per_call_retry_limits_compose` 的 Windows 本地测试服务器偶发 `Os { code: 10035, kind: WouldBlock }`（`core/tests/llm_client.rs:82`，与本阶段改动无关）；单独重跑该测试 8 passed，再全量重跑通过。
+- 变更：`core/src/services/session.rs` 3411→3518（+107 行），`core/tests/session_service.rs` 7758→7984（+226 行），`docs/rust-refactor-log.md` 9246→9326（+80 行）；`skills/mod.rs` 等未改。当前工作树（阶段 112-128）`git diff --shortstat`：**10 files changed, 6963 insertions(+), 22 deletions(-)**，`git diff --check` 通过（仅日志 CRLF 提示）。
+
+#### 已知边界
+
+- `skills::list_skills` 每次调用扫描目录，文件系统是唯一真相源；若外部正在写 `SKILL.md`，可能读到旧/新任一完整原子版本，但无锁跨进程协调（与 TS 一致）。
+- 项目技能只读，不提供修改/删除/新建项目技能的 Core 方法（TS 契约仅允许写用户技能目录 `~/.moros/skills`）；`delete_skill` 删除整个技能目录（含脚本/附件），拒绝越界路径与删除技能根目录；目标不存在视为成功（幂等）。
+- `import_skill` 会把源目录全部内容复制到 `~/.moros/skills/<frontmatter name>`，同名目标已存在时报错；不跟随/不保留符号链接语义沿用既有 `skills/mod.rs` 实现。
+- 列表仅扫描用户四个固定目录（`.moros`、`.agents`、`.codex`、`.claude`）与每个项目根的 `.moros/skills` 一层，不递归子目录、不读取 `scripts/`/`references/`；不引入禁用状态、description 长度校验、插件/远程技能或监听器。
+- 本阶段改动集中在 `core/src/services/session.rs`（技能门面 7 方法、`Skill(String)` 错误变体、`SkillsDirectories` DTO、`unique_workspace_roots` 可选主根泛化）与 `core/tests/session_service.rs`（目录展示/camelCase 省略/未信任过滤/多根去重/会话级临时信任立即生效且不跨服务持久化、CRUD 往返/描述 trim/重复与非法名称/越界删除/目录导入含附件复制/重复导入/幂等删除/缺失文档报错）。
+- 尚未迁移 MCP、运行循环/控制、诊断导出等；Core 公开方法已迁移 **81 / 102**，剩余 **21 个**。当前工作树含阶段 112-128 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百二十九条：Core 会话导出 `exportSession`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `exportSession(session, target?, { allowOutsideSandbox? })` 到 `SessionService`：
+  - `export_session(&self, session: &Session, target: Option<&str>, allow_outside_sandbox: bool) -> Result<SessionExportResult, SessionServiceError>`
+  - 默认目标 `<主工作区根>/moros-<session.id>.md`；按目标扩展名选择格式：`.json` → JSON，`.html` / `.htm` → HTML（大小写不敏感），其余 → Markdown。
+  - 目标先经会话全部工作区根的路径沙箱校验（`allowMissingLeaf = true`，拒绝 `.git` / `.moros` 等受保护路径与越界路径）；仅当 `allowOutsideSandbox == true` 且显式传入绝对目标路径时跳过沙箱并按词法绝对化写入。
+  - 只读校验并读取完整事件流，调用既有 `render_session_export` 渲染，使用既有 `atomic_write_file` 原子写入（自动创建父目录），返回 `{ path, format, bytes, created }`。
+- 复用既有 `core/src/session/session_export.rs` 渲染逻辑与 `core/src/harness/path_sandbox.rs` 沙箱、`core/src/support/atomic_file.rs` 原子写；不复制渲染或路径校验逻辑。
+- 不新增导出格式、历史记录写入、剪贴板通道、附件打包或远程分享；不改事件流。
+- 不在本阶段：`replay`、`getSessionMetrics`、`readAudit`、`doctor`、`resolveProvider`、MCP、运行循环/控制。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`xai-grok-pager/src/slash/commands/export.rs` 与 `app/dispatch/transcript.rs` 的 `/export [filename]` 无文件名时把完整 transcript 复制到剪贴板，有文件名时按 UTF-8 Markdown 写盘（支持 `~` 展开、父目录创建）；`scrollback/export.rs` 从界面块渲染 Markdown。`xai-grok-shell/src/session/export.rs` 另有面向分享的 `ExportedSession { session_id, messages, metadata }`，从 `updates.jsonl` 的 ACP/Xai 通知生成消息数组并附带标题、cwd、模型、创建/更新时间、消息数、父会话等元数据；`storage/mod.rs` 用同目录临时文件 + rename 原子写。对齐点：以会话持久化事件/更新流为唯一事实源、导出只读、Markdown 便于人读、元数据头完整、原子写文件、相对/绝对路径展开；差异：Grok 提供剪贴板模式与远程分享结构，不提供 JSON/HTML 本地导出；Moros 按 TS 契约提供 JSON（可回放完整事件数组）、Markdown 与自包含 HTML，三格式由扩展名选择，返回字节数与是否新建文件。
+- **pi**：`coding-agent/src/core/session-export.ts` 的 `exportSessionToJsonl` 序列化当前分支（session header + 带 parentId 链的 entries + 可选尾部元数据）写 JSONL 文件；`core/export-html/index.ts` 的 `exportSessionToHtml` 把 header、entries、leafId、systemPrompt、tools（及可选预渲染工具 HTML）嵌入单文件 HTML，内联主题样式、无外部资源，默认文件名 `pi-session-<basename>.html`；`/share` 同时生成 JSONL 与 HTML。对齐点：多格式导出、HTML 自包含可离线打开、结构包含会话元数据与完整记录、由 Core/渲染层分工（纯渲染 vs 写文件）；差异：pi 保留分支树与 system prompt/tools，HTML 带主题与交互脚本；Moros 按 TS 契约输出线性事件流、JSON 带 `schema/version/exportedAt/replayable/eventCount/lastSeq`，HTML 仅内联静态 CSS、不做分支裁剪或工具预渲染。
+- **Codex**：`tui/src/app/transcript_export.rs` 的 `/export` 导出完整 Markdown-preserving 会话，可到剪贴板或文件；导出前从 app-server hydrate 完整线程历史（分页失败时回退旧接口/可见 transcript），遍历历史单元渲染 Markdown；写文件用同目录临时文件 + `create_new` 检测冲突，默认不覆盖，冲突时 UI 提供显式替换；替换时打开父目录 nofollow 并拒绝网络共享路径。对齐点：事件/线程历史为源、保留 Markdown 与工具细节、先渲染后落盘、临时文件写入、已存在文件不静默损坏（返回 `created`）；差异：Codex 强制不覆盖并在 UI 提供替换确认、有剪贴板目的地与网络共享限制；Moros 按 TS 契约覆盖写入并返回 `created: false`（保留 UI 自行确认的余地），不做 nofollow 与网络共享特殊判断，路径边界交给统一沙箱。
+- **ZCode**：`apps/zcode-cli/packages/bootstrap/src/session-transcript.ts` 从 `SessionStorePort.messages` 投影 `SessionTranscriptMessage[]`，按 part 去重并过滤 summary 与仅模型可见的 user 输入，输出 user/agent 文本与 text/thought/tool 结构；`session-fork.ts` 复用 transcript 复制。未发现面向使用者的本地文件/Markdown/HTML 导出 API。对齐点：导出内容来自持久化事件/消息、过滤内部模型专用输入与 summary、保留工具调用/结果摘要；差异：ZCode 只提供展示/回放投影与 fork，无本地导出格式契约；Moros 的 Markdown/HTML 渲染跳过 `llm.request` 内部事件，JSON 保留完整事件流用于 `replay()`。
+- **DeepSeek Harness**：`packages/session-query/session-log-export` 注册 `/export`：Host 路由提供原始会话日志 ZIP（可含子会话与附件，流式下载）与 Markdown 导出；Markdown 通过 `sessionQuery.readSession` 的 detached observation 读取事件快照并配合同一快照的最新标题格式化，不创建/保留 Agent、不写会话数据；浏览器端先 HEAD 预检再触发下载，错误只返回脱敏状态不泄露绝对路径。对齐点：导出是只读 detached 快照、Markdown 人读、元数据与正文来自同一事件快照、错误信息不泄露多余内部细节；差异：DeepSeek 是 HTTP 流式 ZIP/附件/子会话导出且不落 Core 本地目标文件；Moros 返回经沙箱校验的本地绝对路径、支持 JSON/Markdown/HTML 三格式，不打包附件与子会话。
+- **opencode**：`packages/core/src/session/transfer.ts` + 协议 `GET /api/experimental/session/:sessionID/export` 导出结构化 `SessionTransfer.Data { info, messages }`（`sessions.messages` 升序并过滤 settled 消息）；`sanitize=true` 将标题、消息文本、文件数据、路径与 metadata 替换为 `[redacted:kind:id]`；CLI `session export` 输出格式化 JSON 到 stdout，`session import` 可重新导入并检测冲突。对齐点：导出为只读、稳定结构、按会话作用域读取全部消息、提供脱敏导出思路、导出结果可独立消费；差异：opencode 导出的是结构化迁移数据并支持脱敏/导入/HTTP；Moros 输出完整事件流快照与本地文件，不引入 sanitize 或导入往返。
+- **Claude Code 官方资料**：官方 sessions 与 interactive-mode 文档说明 `/export [filename]` 导出当前对话：不带文件名打开菜单，可复制到剪贴板或保存为纯文本文件；带文件名跳过菜单直接写入，v2.1.327 起拒绝覆盖已存在文件；`/export` 生成供人阅读的渲染 transcript，脚本场景另用 `--output-format json` / `transcript_path` 等结构化接口。<RichMediaReference>["https://code.claude.com/docs/en/sessions","https://docs.anthropic.com/en/docs/claude-code/interactive-mode"]</RichMediaReference>对齐点：会话事件为源、只读导出、人读 transcript、支持默认/显式目标路径、目标格式明确、保留是否新建信息；差异：Claude 仅纯文本/剪贴板且默认不覆盖；Moros 按既有 TS 契约支持 JSON/Markdown/HTML、原子覆盖并返回 `created`，UI 可据此提示或二次确认。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。渲染器（三格式逐字对齐 TS 测试）、路径沙箱、原子写（含 Windows 占用重试）此前均已实现并有独立测试；本阶段只新增 `SessionService::export_session` 一个编排方法、一个 `Export(String)` 错误变体和少量私有 helper，把“会话工作区根 → 沙箱校验 → 选择格式 → 读事件快照 → 渲染 → 原子写 → 返回结果”串起来，没有新模块、新依赖、新格式。
+2. **是否有更好实现方案？** 有且已采用：
+   - 复用 `resolve_sandbox_path(&roots, requested, &PathSandboxOptions { allow_missing_leaf: true, .. })`：与工具写文件/计划写盘使用同一套跨平台路径校验、受保护目录规则和符号链接检查，不手写路径穿越判断。
+   - 独立的私有 helper `session_workspace_roots(session)` 精确对齐 TS `#workspaceRootsOf`：会话有 `roots` 直接使用；旧会话没有 `roots` 时回退到 `resolve_project_path(workspace_root ?? project_root)` 的单根数组。默认导出因此落在主工作区根（任务组独立 workspaceRoot 也正确），不是硬编码 projectRoot。
+   - `events.snapshot()` 取得共享只读事件快照，渲染只借用 `&[EventRecord]`，避免 `read()` 的全量 clone；渲染一次完成，字节数用 `content.len()`（UTF-8 字节，等价 Node `Buffer.byteLength`）。
+   - 用既有 `atomic_write_file` 落盘，父目录不存在自动创建，写入失败清理临时文件；`created` 在写前检查（与 TS `existsSync` 语义一致），返回给 UI 判断新建还是覆盖。
+   - 绝对路径放行条件直接使用 `is_absolute_export_target` 并在 Windows 上兼容 `/foo`、`\foo` 等 Node `path.isAbsolute` 形式；`allow_outside_sandbox=true` 但目标缺省或相对路径时仍走沙箱，避免该开关意外放大范围。
+   - 遵循 TS 不提供跨调用的导出锁或缓存；事件流只在调用时读取一次。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` 3518→3603（+85 行：错误变体、两个 helper、1 个方法），`core/src/session/session_export.rs` 997→1002（+5 行：为 DTO/格式补 serde 派生），`core/tests/session_service.rs` 7984→8169（+185 行：2 个集成测试），`docs/rust-refactor-log.md` 9326→9405（+79 行）；无新文件、无新依赖、无 `Cargo.toml` 改动。
+4. **性能是否最好？** 读取阶段只有事件流的 `snapshot()` 一次必要读取与校验，无二次复制事件向量；渲染阶段的临时字符串分配沿用已逐字对齐 TS 的纯渲染实现；沙箱校验只对目标路径做必要的词法解析与叶子父目录 realpath；写入阶段使用同目录临时文件 + rename（Windows 占用按既有退避重试），无加密、压缩或全量附件扫描。导出是用户显式触发的低频操作，不占租约、不写事件、不启动后台任务，不污染会话运行热路径；成功后事务性完成，不留半截文件。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：导出纯只读、只从会话持久化事件/消息读取；导出前读完并校验完整历史；支持默认文件名与显式目标路径；根据输出格式渲染 Markdown/结构化数据/自包含页面；写入目标前做路径约束与原子写；Markdown/HTML 面向人读并跳过内部推理/请求事件，结构化格式保留完整记录以便程序消费；结果返回路径、格式、字节数与是否新建文件。
+   - 主动对齐/改进：① 完整校验事件流（`snapshot()` 会校验 seq 连续/末行完整），坏事件流导出返回 `EventStoreError`，不会产出半截导出；② 复用统一工作区路径沙箱，保护 `.git`/`.moros` 不被导出覆盖，且多根工作区/任务组 `workspaceRoot` 自动生效；③ 格式选择按扩展名大小写不敏感，`.htm`/`.html` 等价；④ 保留完整事件流 JSON 的 `replayable` 与 `lastSeq`，与 `replay()` 契约一致；⑤ HTML 不含任何外部资源，离线可读；⑥ 原子写确保覆盖旧导出时读者不会看到半截文件。
+   - 未对齐差异：不引入 Grok/Claude 的剪贴板模式与远程分享；不引入 pi 的分支树裁剪、主题交互脚本、system prompt/tools 内嵌；不引入 Codex 的默认拒绝覆盖 + 二次替换确认与网络共享限制；不引入 DeepSeek 的 ZIP/附件/子会话打包与 HTTP 流式下载；不引入 opencode 的 sanitize 脱敏与导回导入。以上均超出 Moros 现有 TS 导出契约，后续如需要可单独评审。
+6. **功能设计是否合理？** 合理。`export_session` 是一个纯查询+写导出文件的方法：不占租约、不修改会话状态、不追加事件、不依赖模型配置，因此配置损坏或会话处于归档状态也能导出。参数 `target: Option<&str>` 与 `allow_outside_sandbox: bool` 与 TS 选项一一对应，Rust 侧不提供默认参数重载，调用语义清晰；目标路径始终先沙箱后写，默认只能写工作区根内；结果 DTO 增加 camelCase 序列化，Tauri/TS 可直接消费；错误经 `Export(String)` 透传与 TS 一致的文案，不新增底层错误转换。唯一与部分主流不同的覆盖策略是按既有 TS 契约覆盖并返回 `created`，由上层 UI 决定是否提示，不隐藏覆盖事实。
+
+#### 实现设计
+
+- `core/src/session/session_export.rs`：
+  - `SessionExportFormat` 增加 `Serialize, Deserialize` 且 `#[serde(rename_all = "lowercase")]`，JSON 值为 `"json"` / `"markdown"` / `"html"`。
+  - `SessionExportResult` 增加 `Serialize, Deserialize` 且 `#[serde(rename_all = "camelCase")]`（字段 `path` / `format` / `bytes` / `created` 保持原名）。
+- `core/src/services/session.rs`：
+  - 导入 `resolve_sandbox_path, PathSandboxOptions`、`atomic_write_file`、`render_session_export, SessionExportFormat, SessionExportMeta, SessionExportResult`。
+  - `SessionServiceError` 新增 `Export(String)`（`Display` 原样输出，`source()` 为 `None`）。
+  - 新增私有 `is_absolute_export_target(target: &str) -> bool`（`Path::is_absolute` 或 Windows 下 `/`/`\` 前缀）。
+  - 新增私有 `session_workspace_roots(session: &Session) -> Vec<PathBuf>`：优先 `meta.roots`，否则 `[resolve_project_path(meta.workspace_root ?? meta.project_root)]`。
+  - 新增 `pub async fn export_session(&self, session: &Session, target: Option<&str>, allow_outside_sandbox: bool) -> Result<SessionExportResult, SessionServiceError>`：
+    1. `default = format!("moros-{}.md", meta.id)`，`requested = target.unwrap_or(&default)`；
+    2. `allow_outside_sandbox && target.is_some_and(is_absolute_export_target)` 时 `resolve_project_path` 得目标；否则 `resolve_sandbox_path(&roots, requested, PathSandboxOptions{allow_missing_leaf:true,..})`；
+    3. 由 `path.extension()` 小写判断格式；
+    4. `let events = session.events().snapshot().await?;` 构造 `SessionExportMeta` 并 `render_session_export(&meta, &events, format)`；
+    5. `created = !path.exists()`；`atomic_write_file(&path, content.as_bytes()).await`（错误映射 `Export(error.to_string())`）；
+    6. 返回 `SessionExportResult { path, format, bytes: content.len(), created }`。
+- `core/tests/session_service.rs`：新增 2 个集成测试（见校验结果）。
+
+#### 校验结果
+
+- `cargo fmt --all -- --check`：通过（`fmt_exit=0`）。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过，无警告。
+- `cargo test -p moros-core --test session_service --quiet`：**107 passed / 0 failed**（阶段 128 基线 105，新增 `export_session_uses_primary_workspace_root_and_extension_formats` 与 `export_session_enforces_sandbox_and_allows_explicit_outside_target` 2 个集成测试；覆盖主工作区根默认文件、Markdown 覆盖与 `created` 变化、JSON 相对子目录自动创建/结构检查/结果 serde、大写 `.HTM` 自包含页面、事件流不追加、越界/受保护路径/allow flag 相对路径拒绝、显式绝对路径放行、无目标时仍落工作区）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1234 passed / 0 failed / 92 组**（阶段 128 基线 1232）。
+- 变更：`core/src/services/session.rs` 3518→3603（+85 行），`core/src/session/session_export.rs` 997→1002（+5 行），`core/tests/session_service.rs` 7984→8169（+185 行），`docs/rust-refactor-log.md` 9326→9405（+79 行）。当前工作树（阶段 112-129）`git diff --shortstat`：**11 files changed, 7317 insertions(+), 25 deletions(-)**，`git diff --check` 通过（仅日志 CRLF 提示）。
+
+#### 已知边界
+
+- 目标已存在时原子覆盖写入并返回 `created: false`（TS 契约；不实现 Claude/Codex 的默认拒绝覆盖），上层 UI 若需二次确认应使用 `created` 或提前检查。
+- 默认文件名固定为 `moros-<id>.md` 且落在主工作区根；显式相对路径基于主工作区根解析（多根时也被 `root:N/` 前缀支持）；绝对路径默认同样受沙箱限制，只有 `allow_outside_sandbox=true` 且显式绝对路径才放行。
+- 导出只读取并校验事件流，不打包附件文件、不递归子代理会话、不写第二份投影；JSON 保留完整事件（含 `llm.request`），Markdown/HTML 跳过内部请求事件并对单条文本按 8,000 字符裁剪展示。
+- 导出过程不占会话租约、不等待后台任务；若导出期间有并发追加，`snapshot()` 读取的是读取时刻的完整一致前缀（事件流 append 原子顺序），结果对应那一刻。
+- 尚未迁移 `replay`、`getSessionMetrics`、`readAudit`、`doctor`、`resolveProvider`、MCP、运行循环/控制；Core 公开方法已迁移 **82 / 102**，剩余 **20 个**。当前工作树含阶段 112-129 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百三十条：Core 会话回放 `replay`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `replay(sessionId)` 到 `SessionService`：
+  - `pub async fn replay(&self, session_id: &str) -> Result<Vec<EventRecord>, SessionServiceError>`
+  - 按精确完整会话 ID 打开会话（`SessionManager::open`，不解析前缀、不读配置、不恢复模型/推理强度覆盖），加载并严格校验事件流（`seq` 连续/末行完整）后返回全部原始事件副本；不占租约、不追加事件、不改写文件。
+- 直接复用既有 `self.sessions.open(session_id)` 与 `self.read_events(&session, EventReadOptions::default())`，不新增模块、错误变体或缓存。
+- 不在本阶段：`getSessionMetrics`、`readAudit`、`doctor`、`resolveProvider`、MCP、运行循环/控制。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`xai-grok-shell/src/session/storage/replay.rs` 从 `updates.jsonl` 回放会话：先按 rewind 标记过滤有效行，跳过空行与无法解析的行（debug 日志），逐个反序列化 ACP/xAI 更新；`ReplayToolCollapser` 把流式 ToolCall + ToolCallUpdate 合并为完成态 ToolCall，子会话流到 EOF flush 未完成调用；记录最大 `eventId` 用于恢复后 reseed 全局事件计数；校验 session ID 为单一安全路径组件，并支持 cwd hints / relocation 查找；提供流式逐条回放作为默认路径、物化 `Vec` 作为测试参考；缺失文件返回 `None`。对齐点：以持久化事件文件为唯一来源、只读回放、顺序输出、完整 ID 查找并防御路径穿越、缺失会话明确失败；差异：Grok 容错跳过坏行并做 rewind 过滤/流式工具合并/游标恢复，Moros 按 TS 契约走严格事件流校验（坏流返回 `EventStoreError`，不静默吞行），返回原始 `EventRecord` 不做 UI 合并。
+- **pi**：`coding-agent/src/core/session-manager.ts` 的 `loadEntriesFromFile` 流式读取 JSONL，跳过空行和 JSON 解析失败行，校验首条为 `session` header（否则返回空），文件缺失返回空，末尾缺少换行时补一个防止追加粘行；条目通过 `id`/`parentId` 形成树，`buildSessionPath` 从 `leafId` 回溯到根，`buildSessionContext`/`getSessionContextSettings` 按路径折叠 compaction、branch summary 与模型/思考档位变化。对齐点：持久化 JSONL 为源、只读重建、顺序稳定、完整读取失败不写回；差异：pi 是树形分支模型且容忍坏行并投影 LLM 上下文，Moros 是线性追加流并返回全部原始事件（不做树裁剪或上下文折叠），严格校验坏流。
+- **Codex**：`rollout/src/recorder.rs` 把会话持久化为 `.jsonl` rollout 以便回放/检查，`get_rollout_history` / `load_rollout_items` 读取 rollout 条目（支持压缩 rollout、图像 replay source 与 SQLite 索引/快速路径）；`app-server-protocol/src/protocol/thread_history.rs` 的 `build_turns_from_rollout_items` 把持久化条目重建成保留原 `turn_id` 的 Turn 列表；app-server 对长线程采用 `thread/turns/list` 与 `thread/items/list` 分页加载。对齐点：持久化日志只读重建结构化历史、按原顺序保留标识、完整读取后再交给上层、路径解析带索引优化；差异：Codex 重建为 Turn/Item 分页模型并支持压缩与数据库索引，Moros 返回完整线性 `EventRecord[]`、无分页/压缩/索引。
+- **ZCode**：`bootstrap/src/zcode-protocol-v4/replay.ts` 导出纯函数回放桶：`synthesizeEventsFromMessages`、`mergeColdConversationEvents` 与 `ProductProjection`；`transcript-hydration.ts` 在纯对话 fork/rewind 导致事件日志不完整时，把 message transcript 反向合成最小等价 `SessionEvent` 序列，保证 `reduce(transcript) ≡ reduce(events)`；`session-transcript.ts` 再把消息投影为用户可见 transcript。对齐点：事件日志是回放事实源、回放/投影为纯函数、只读无副作用；差异：ZCode 侧重把持久消息合成事件并归约成 UI 投影（含历史修补），Moros 直接返回原始事件流，不合成、不投影。
+- **DeepSeek Harness**：`session-query/session-query/src/cold-read.ts` 的 `readColdSessionLog` 以只读句柄打开持久化日志、读取完整连续校验后的事件（不获取写所有权），并为中断的末尾 turn 在内存追加确定性的 `interruptedTurnClosers` 使 transcript 平衡（不写回磁盘）；`observation.ts` 提供 live-preferred / prepared 冷读缓存（按持久化实例与 revision 复用不可变事件切面）。对齐点：只读打开、完整校验事件序列、缺失/损坏错误类型化、读取不改变磁盘；差异：DeepSeek 还有内存修复 closer、revision 缓存与投影快照，Moros 按 TS 契约原样返回磁盘事件，不补合成事件、不做跨调用缓存。
+- **opencode**：`packages/core/src/session/projector.ts` 订阅 `SessionEvent.DurableDefinitions`，用 `projectSession` 逐类事件投影到 SQLite 的 session/message/part 表；`session/history.ts` 从持久化行重建消息历史并按模型/凭证过滤可重放的 native compaction 窗口。对齐点：持久事件流为唯一事实源、顺序消费、可重建历史、损坏/不兼容数据有明确回退策略；差异：opencode 持续维护物化 SQL 投影并做模型相关重放过滤，Moros `replay` 只返回原始事件列表，由调用方决定如何投影。
+- **Claude Code 官方资料**：官方 sessions 文档说明会话 transcript 保存在本地磁盘，保留期可配置（默认 30 天），内部条目格式会随版本变化，脚本不应直接解析内部文件，应使用 `/export` 或 `--output-format json` / `transcript_path` 等接口；interactive-mode 文档说明 `/export` 生成人读 transcript，`/copy` 复制最后一条回复。<RichMediaReference>["https://code.claude.com/docs/en/sessions","https://docs.anthropic.com/en/docs/claude-code/interactive-mode"]</RichMediaReference>对齐点：以本地持久会话记录为回放源、读取只读、对脚本/调用方提供稳定输出接口而非暴露易变内部格式；差异：Claude Code 未公开 `replay` 等价 API，公开的是导出与脚本接口；Moros 沿用 TS Core 的 `replay(sessionId) -> EventRecord[]` 稳定契约。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`replay` 语义就是“按完整会话 ID 打开并读回全部已校验事件”，底层 `SessionManager::open`、`EventStore::read` 与服务层 `read_events` 都已实现并有完整测试；本阶段只新增一个 3 行委托方法和 1 个集成测试，没有新类型、错误变体、模块或依赖。
+2. **是否有更好实现方案？** 有且已采用：
+   - 直接调用 `self.sessions.open(session_id)`，精确对齐 TS 的 `this.#sessions.open(sessionId)`：**不**走 `open_session` 的前缀解析与 `restore_session_runtime`（后者会读全局/项目配置并探测模型注册表，而 `replay` 只看事件流，不应因配置损坏或模型下线失败）。
+   - 随后调用已有 `self.read_events(&session, EventReadOptions::default())`，复用默认无过滤读取，避免重复写 `session.events().read(...)` 和错误转换。
+   - `SessionManager::open` 首次 `load()` 已填充 EventStore 缓存，`read_events` 的 `read(Default)` 复用缓存后按序克隆 `Vec<EventRecord>`，等价 TS `session.events.read()` 返回副本，调用方可自由持有而不暴露内部共享数组。
+   - 不引入事件流校验/修复新逻辑：既有 EventStore 在加载时严格校验 `seq` 连续性、JSON 完整性与末行换行，坏流透明映射 `SessionServiceError::EventStore`，符合 TS `events.read()` 抛错语义。
+   - 不获取会话租约、不加锁会话管理队列，纯只读不阻塞正在运行的会话。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` 3603→3610（+7 行：方法 + 文档注释），`core/tests/session_service.rs` 8169→8229（+60 行：1 个集成测试），`docs/rust-refactor-log.md` 9405→9476（+71 行）；无新文件、无新依赖、无 `Cargo.toml` 改动。
+4. **性能是否最好？** 读取是必要的 O(n) 一次加载+一次克隆（返回 `Vec` 需要所有权），打开时目录定位是现有 O(项目目录数) 扫描（与所有 `SessionManager::open` 共用）；不读配置、不做事件折叠、不创建订阅、不占租约、不写磁盘、不启动后台任务。与 TS 返回 `readonly EventRecord[]` 的复制成本同阶，且没有额外序列化或中间表示。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：回放只读、以持久化会话日志为唯一来源、按日志顺序输出、完整读取并校验后再返回、对缺失/非法会话明确报错、不修改磁盘；调用方获得独立事件列表用于诊断/导出/UI 核对。
+   - 主动对齐/改进：① 完整 ID 精确查找，不做前缀模糊匹配，避免诊断接口歧义；② 不做配置/模型恢复，确保配置损坏时仍能回放排障；③ 严格校验事件流，不静默跳过损坏行，导出/回放看到的就是可信任的完整日志；④ 不占租约，不影响正在运行的会话；⑤ 复用 `read_events` 保证与已有事件读取 API 的过滤/错误/顺序语义完全一致。
+   - 未对齐差异：不引入 Grok 的 rewind 过滤、流式工具合并、坏行跳过与游标恢复；不引入 pi 的树形分支路径选择与 compaction 上下文折叠；不引入 Codex 的 Turn/Item 分页重建、压缩 rollout 与 SQLite 索引；不引入 ZCode 的 transcript→event 合成及 UI 投影；不引入 DeepSeek 的 interrupted-turn 内存 closer 与 revision 缓存；不引入 opencode 的持久 SQL 投影与按模型过滤 compaction。以上均为各项目自身运行时/展示层扩展，超出 Moros 现有 TS `replay` 契约。
+6. **功能设计是否合理？** 合理。`replay` 是纯只读诊断 API，输入为完整会话 ID，输出为原始 `EventRecord[]`，语义单一清晰；不持租约、不解析前缀、不恢复模型覆盖、不读写配置，因此在配置损坏、模型下线、会话正在运行时都能稳定工作；严格校验让损坏事件流不会被误当作正常回放，调用方可据此提示用户；放在 `SessionService` 与 `exportSession` 相邻，`exportSession` 的 JSON 快照声明 replayable，两者共享同一事件流语义；实现直接复用 `sessions.open` + `read_events`，无重复逻辑和状态。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 在 `export_session` 后新增：
+    ```rust
+    /// 校验事件并返回按事件顺序排列的原始回放记录；按完整会话 ID 只读打开，不占租约。
+    pub async fn replay(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<EventRecord>, SessionServiceError> {
+        let session = self.sessions.open(session_id).await?;
+        self.read_events(&session, EventReadOptions::default()).await
+    }
+    ```
+- `core/tests/session_service.rs`：新增 1 个集成测试（见校验结果）。
+
+#### 校验结果
+
+- `cargo fmt --all -- --check`：通过（`fmt_exit=0`）。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过，无警告。
+- `cargo test -p moros-core --test session_service --quiet`：**108 passed / 0 failed**（阶段 129 基线 107，新增 `replay_reads_full_id_raw_events_without_side_effects` 1 个集成测试；覆盖完整 ID 回放与事件快照逐条相等、`seq`/事件类型、不创建租约、不追加事件、短前缀不作模糊匹配、缺失 ID 与非法路径 ID 错误映射）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1235 passed / 0 failed / 92 组**（阶段 129 基线 1234）。
+- 变更：`core/src/services/session.rs` 3603→3610（+7 行），`core/tests/session_service.rs` 8169→8229（+60 行），`docs/rust-refactor-log.md` 9405→9476（+71 行）。当前工作树（阶段 112-130）`git diff --shortstat`：**11 files changed, 7455 insertions(+), 25 deletions(-)**，`git diff --check` 通过（仅日志 CRLF 提示）。
+
+#### 已知边界
+
+- 必须传完整会话 ID：与 TS `#sessions.open` 一致，不走 `open_session` 的唯一前缀解析；非法 ID 返回 `SessionManagerError::InvalidSessionId`，不存在的 ID 返回 `SessionNotFound`，均经 `SessionServiceError::Session` 透传。
+- 返回原始完整事件流（含 `llm.request`、输入替换等内部/历史事件），不做对话折叠、不做 UI 投影、不合成 interrupted-turn 结束事件，也不修改磁盘。
+- 不获取会话租约；可与会话运行并发，读取结果对应 EventStore 加载/读取时刻的一致前缀。若事件流损坏（seq 断裂、最后一行截断/非法 JSON），返回 `EventStoreError`。
+- 尚未迁移 `getSessionMetrics`、`readAudit`、`doctor`、`resolveProvider`、MCP、运行循环/控制；Core 公开方法已迁移 **83 / 102**，剩余 **19 个**。当前工作树含阶段 112-130 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百三十一条：Core 会话用量指标 `getSessionMetrics`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `getSessionMetrics(session)` 到 `SessionService`：
+  - `pub async fn get_session_metrics(&self, session: &Session) -> Result<SessionMetrics, SessionServiceError>`
+  - 遍历事件流中的 `llm.response`：累计 `inputTokens` / `outputTokens` / `cacheReadTokens` / `cacheWriteTokens`（缓存字段缺省按 0），`contextUsed` 取最后一条 `llm.response` 的 `inputTokens`；`cacheHitRate = inputTokens > 0 ? clamp(cacheReadTokens / inputTokens, 0, 1) : 0.0`。
+  - 返回 camelCase DTO `SessionMetrics { contextUsed, cacheHitRate, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens }`；无用量事件时全为 0。
+- 只读事件快照，不占租约、不写文件、不改配置；复用既有 `Event::LlmResponse` / `Usage` 字段，不新增模块或错误变体。
+- 不在本阶段：`readAudit`、`doctor`、`resolveProvider`、MCP、运行循环/控制。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`xai-chat-state/src/usage.rs` 的 `UsageLedger`/`UsageTotals` 汇总 `input_tokens`、`output_tokens`、`cached_read_tokens`、`cache_creation_tokens`、`reasoning_tokens`、`model_calls`、`api_duration_ms` 与可选 USD 成本；按模型分桶，子代理用量可折叠但不算主循环调用；累加统一用 `saturating_add`，另维护 `incomplete` 标记与成本缺失计数。pager 的 `agent_status` / `context_info` 展示当前上下文长度与累计用量。对齐点：以输入/输出/缓存读写为核心累计指标、饱和累加防溢出、上下文占用与累计消耗分开呈现；差异：Grok 有按模型分桶、成本/时长/推理 token/完整性标记，Moros 按 TS 契约只返回 6 个字段，不记录成本与按模型明细。
+- **pi**：`apps/p2/src/runtime/conversation-stats.ts` 区分“活跃上下文大小”和“最新响应 usage”：`ContextTally` 用最新成功 assistant 响应的 `calculateContextTokens` 加上其后消息估算，跳过 aborted/error/deferred；`cacheHitRate` 分母为 `input + cacheRead + cacheWrite`（pi 的 `input` 不含缓存），无 prompt 时返回 undefined；`responseCosts` 逐条响应算成本与缓存命中。对齐点：上下文占用取最近一次响应、缓存命中按累计比率、无数据返回零值而非报错、只读事件/条目；差异：pi 会按消息估算追加 token 并剔除失败/中止响应，且分母包含 cacheRead/cacheWrite；Moros 沿用 TS 契约把 `inputTokens` 视为总输入（含缓存），分母只用 `inputTokens`，直接取最后一条 `llm.response`、不做估算。
+- **Codex**：`protocol/src/protocol.rs` 的 `TokenUsage { input_tokens, cached_input_tokens, cache_write_input_tokens, output_tokens, reasoning_output_tokens, total_tokens }` 与 `TokenUsageInfo { total_token_usage, last_token_usage, model_context_window }`：每条响应追加累计、保存最后一条用量，并附带模型上下文窗口；`last_token_usage` 用于当前上下文占用，`total_token_usage` 用于会话累计。对齐点：累计总量与最后一条上下文用量分开、输入/输出/缓存读/缓存写四类核心 token、DTO 可直接展示；差异：Codex 还有 reasoning token、总量字段、上下文窗口与压缩后的上下文填充；Moros 不返回窗口大小和推理 token，`contextUsed` 直接取最近一次输入 token。
+- **ZCode**：`adapters/src/storage/session-store/repositories/usage.ts` 把每次模型请求写入 `model_usage` 表（输入/输出/推理/缓存创建/缓存读取/供应商总量/计算总量、模型、耗时、重试、错误等），按逻辑请求 upsert；`bootstrap/src/zcode-protocol/usage-stats-builder.ts` 聚合用量时注明 `inputTokens` 已是总输入、缓存字段只是 breakdown，因此命中率分母优先用 `inputTokens`，仅在没有总输入时回退 `cacheCreation + cacheRead`，再计算活跃天数/热力格/模型与工具错误率。对齐点：`inputTokens` 作为总输入、缓存读/写作为拆分项、命中率分母不再重复加缓存、无输入时命中率为 0、6 项核心聚合口径一致；差异：ZCode 有 SQLite 永久用量表、按请求/天/模型/工具维度的统计与热力图；Moros 不建第二份投影，直接从事件流聚合，不提供时间序列。
+- **DeepSeek Harness**：`packages/llm/token-meter/src/usage-projection.ts` 定义纯折叠投影 `tokenUsageProjectionDefinition`：从 `assistant/message` / `assistant/attempt` 的 stream 取最后 usage，`llm/retry-started` 关闭重试槽位、同一 turn/step 的后续样本替换而非重复累加，避免重试重复计数；同时有独立的 `contextPressure` 投影，以请求侧 `input + cacheRead + cacheWrite` 作为压力 token，并结合上下文窗口与 surface 变动估算下一次请求占用。对齐点：累计用量与当前上下文占用分开、缓存读写独立累计、纯函数只读折叠、无事件时归零；差异：DeepSeek 处理重试替换与 stream 增量采样、上下文压力估算和上下文窗口；Moros 事件流每次 `llm.response` 已是一次最终响应且无重试中间样本，故按 TS 直接累加，不做替换/估算。
+- **opencode**：`core/src/session/projector.ts` 在 `SessionEvent.UsageRecorded` 时调用 `applyUsage` 更新会话表 `tokens_input` / `tokens_output` / `tokens_reasoning` / `tokens_cache_read` / `tokens_cache_write` 与 `cost`，再发布 `UsageUpdated` 事件；`ai/src/cost.ts` 按模型单价和缓存读写分别计价，并区分非缓存输入 = 总输入 - cacheRead - cacheWrite。对齐点：输入/输出/缓存读/缓存写四桶独立累计、缓存读写属于输入拆分、上下文用量与累计用量区分；差异：opencode 将用量物化进 SQLite 并维护成本与推理 token、推送实时 UsageUpdated；Moros 按需从事件快照 O(n) 聚合、不维护投影也不计算价格。
+- **Claude Code 官方资料**：官方 sessions 文档说明会话记录保存在本地磁盘，内部条目格式会随版本变化，脚本应使用 `/export` 或 `--output-format json` / `transcript_path` 等稳定接口，而不是直接解析内部文件；本轮未检索到与 `getSessionMetrics` 逐字段对应的 Core 公开指标 schema。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>对齐点：从持久会话记录只读派生展示数据、调用方使用稳定结构化接口、不要求写入第二份统计；差异：Claude Code 公开契约侧重 transcript 导出与脚本 JSON，未定义单独的 6 字段会话用量 DTO；Moros 按既有 TS `SessionMetrics` 契约返回持久事件流聚合结果。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。指标定义完全由 TS 契约确定，字段只有 6 个；本阶段仅新增一个 DTO、一个约 25 行的聚合方法和 1 个集成测试，没有新模块、缓存、投影表或后台任务，也没有把成本、按模型分桶、时间序列等扩展塞进来。
+2. **是否有更好实现方案？** 有且已采用：
+   - 使用 `session.events().snapshot()` 的 Arc 事件快照按借用遍历，不 clone 事件向量；一次线性扫描只匹配 `Event::LlmResponse`，其他事件直接跳过，复杂度和内存都优于维护增量缓存或 SQLite 投影（调用频率是页脚打开/刷新，不是每次流式分片）。
+   - `contextUsed` 在循环中直接赋值为每次 `llm.response` 的 `usage.input_tokens`，循环结束自然得到“最后一条”值，无需 `iter().rev().find(...)` 二次扫描。
+   - 累加 token 使用 `saturating_add`，避免损坏/极端事件中的超大 `u64` 在 debug 下溢出 panic，同时不改变正常数据的精确结果；`cacheHitRate` 用 `f64` 计算 `cache_read / input` 并 `.clamp(0.0, 1.0)`，与 JS `Math.min(1, Math.max(0, ...))` 一致，输入为 0 时返回 `0.0`。
+   - 缓存读/写字段为 `Option<u64>` 时 `unwrap_or(0)`，精确对应 TS `?? 0`；没有把 `inputTokens` 改成 `input + cacheRead + cacheWrite`，因为 Moros 事件里的 `input_tokens` 与 TS 口径一致已经代表总输入。
+   - 不引入内部自增计数器或增量事件监听：事件流是唯一事实源，重放/重开/测试夹具都能得到一致结果，且快照可选地带有并发追加后的完整前缀，避免缓存与磁盘漂移。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` 3610→3654（+44 行：DTO + 方法），`core/tests/session_service.rs` 8229→8318（+89 行：1 个集成测试），`docs/rust-refactor-log.md` 9476→9556（+80 行）；无新文件、无新依赖、无 `Cargo.toml` 改动。
+4. **性能是否最好？** 时间复杂度 O(n) 且只做一次匹配分支，不分配中间集合、不反序列化、不 clone 事件；token 累加为寄存器级整数运算，返回的 DTO 仅 48 字节（6 个标量），一次完成。不读配置、不占租约、不写磁盘、不启动任务；与维护持久物化投影相比，省去写放大和迁移复杂度，适合按需查询；若未来 UI 需要每一帧流式刷新，可在调用方节流或后续单独引入增量缓存，但当前契约是显式调用。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：用量只从会话记录/事件流聚合、只读无副作用；输入、输出、缓存读、缓存写分别累计；当前上下文占用取最近一次响应而不是累计总量；缓存命中率按累计缓存读 / 累计总输入并限制在 0–1；无用量记录时所有指标为 0；`inputTokens` 是总输入、缓存字段是拆分项。
+   - 主动对齐/改进：① 直接遍历不可变事件快照，避免二次 clone 与重复扫描；② 用饱和加法和显式限幅，异常数据不 panic、不产生越界命中率；③ 不维护第二份投影，消除写放大与不一致风险，与 `replay`/`exportSession` 共享同一事件源；④ DTO camelCase 与 TS `SessionMetrics` 逐字段一致，Tauri/TS 可直接用于页脚。
+   - 未对齐差异：不引入 Grok 的按模型分桶、推理 token、成本/时长、完整性标记；不引入 pi 的追加消息 token 估算与剔除失败响应的逻辑；不引入 Codex 的 `reasoning_output_tokens`、`total_tokens`、`model_context_window` 与压缩后填充；不引入 ZCode 的 SQLite 用量表与日/模型/工具错误率热力图；不引入 DeepSeek 的重试槽位替换与上下文压力 surface 估算；不引入 opencode 的物化用量列、成本计算与实时推送。这些超出 Moros 现有 TS `getSessionMetrics` 契约。
+6. **功能设计是否合理？** 合理。方法接收 `&Session` 与 TS 完全一致（调用方已持有会话句柄，无需再做一次 ID 解析）；返回轻量值类型 DTO，可序列化给桌面端页脚直接消费；只读事件流、不依赖配置和模型，配置损坏或会话运行中也能出指标；缓存命中率分母采用总输入符合 Moros 事件统计口径，并用限幅保护脏数据；方法无状态、幂等，多次调用结果稳定。放在 `SessionService` 的只读导出/回放方法附近，与导出快照共享事件流语义。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 新增可序列化 DTO：
+    ```rust
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SessionMetrics {
+        pub context_used: u64,
+        pub cache_hit_rate: f64,
+        pub input_tokens: u64,
+        pub output_tokens: u64,
+        pub cache_read_tokens: u64,
+        pub cache_write_tokens: u64,
+    }
+    ```
+  - `SessionService::get_session_metrics(&self, session: &Session)`：
+    1. `let events = session.events().snapshot().await?;`
+    2. 初始化 `SessionMetrics::default()`；遍历 `Event::LlmResponse { payload }`：四类 token 用 `saturating_add` 累加（缓存字段 `unwrap_or(0)`），`context_used = payload.usage.input_tokens`。
+    3. `cache_hit_rate = if input_tokens > 0 { (cache_read_tokens as f64 / input_tokens as f64).clamp(0.0, 1.0) } else { 0.0 }`。
+    4. 返回 `Ok(metrics)`。
+- `core/tests/session_service.rs`：新增 1 个集成测试（见校验结果）。
+
+#### 校验结果
+
+- `cargo fmt --all -- --check`：通过（`fmt_exit=0`）。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过，无警告。
+- `cargo test -p moros-core --test session_service --quiet`：**109 passed / 0 failed**（阶段 130 基线 108，新增 `session_metrics_aggregate_usage_and_clamp_cache_hit_rate` 1 个集成测试；覆盖无用量事件全 0 与 camelCase JSON、多数值累计、缓存字段缺省为 0、上下文占用取最近一次响应、命中率精确比值、异常缓存读限幅为 1.0、不追加事件）。
+- `cargo test --workspace --quiet --no-fail-fast`：**1236 passed / 0 failed / 92 组**（阶段 130 基线 1235）。
+- 变更：`core/src/services/session.rs` 3610→3654（+44 行），`core/tests/session_service.rs` 8229→8318（+89 行），`docs/rust-refactor-log.md` 9476→9556（+80 行）。当前工作树（阶段 112-131）`git diff --shortstat`：**11 files changed, 7669 insertions(+), 26 deletions(-)**，`git diff --check` 通过（仅日志 CRLF 提示）。
+
+#### 已知边界
+
+- 只统计 `llm.response` 事件；`llm.request`、工具、错误、中断等不参与指标。未发生响应时 `contextUsed` 与累计值均为 0。
+- `cacheHitRate` 使用 `cacheReadTokens / inputTokens` 并限幅 0–1；没有把 `cacheWriteTokens` 加入分母（Moros 的 `inputTokens` 按 TS 口径为总输入）；缓存字段缺省按 0。`inputTokens` 为 0 时命中率为 0。
+- 返回 DTO 为 `u64` 与 `f64`；异常超大 token 累加会饱和而不是回绕/溢出，命中率限制在 0–1。
+- 每次调用重新扫描事件快照，不维护增量缓存，不占租约、不修改事件流，也不释放事件流缓存（已有 EventStore 生命周期行为）。
+- 尚未迁移 `readAudit`、`doctor`、`resolveProvider`、MCP、运行循环/控制；Core 公开方法已迁移 **84 / 102**，剩余 **18 个**。当前工作树含阶段 112-131 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百三十二条：Core 项目审计 `readAudit`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `readAudit(projectRoot, { grep? })` 到 `SessionService`：
+  - `pub async fn read_audit(&self, project_root: &Path, grep: Option<&str>) -> Result<Vec<AuditRecord>, SessionServiceError>`
+  - `project_root` 词法解析为绝对路径后，通过 `SessionManager::list(Some(&root))` 列出该项目会话；按每个会话 `events.snapshot().await` 严格校验并读取完整事件流。
+  - 会话 `mode == Creator` 时保留全部事件；`Standard` 只保留 `error` / `limit.blocked` / `approval.denied`。
+  - 每条记录为 `AuditRecord { sid, seq, type, summary }`；`summary` 对齐 TS `auditSummary(event)` 的精简字段（路径、命令、审批结果、耗时等可 grep 信息，不包含工具输出全文、图片二进制、请求正文）。
+  - 提供 `grep` 时按 `regex::Regex` 匹配整条记录的 JSON 序列化文本（键顺序 `sid, seq, type, summary`，`serde_json` 已启用 `preserve_order`，summary 内字段顺序与 TS `auditSummary` 一致）。
+  - 正则无效映射 `SessionServiceError::Audit(String)`；会话打开/事件流损坏分别透传既有 `Session` / `EventStore` 错误；只读，不占租约、不写盘。
+- 不新增第二份审计投影、数据库或配置项；审计直接从 append-only 事件流派生。
+- 不在本阶段：`doctor`、`resolveProvider`、MCP、运行循环/控制。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`xai-grok-sandbox/src/logging.rs` 的 `SandboxLogger` 在内存记录 profile applied / fs violation / net violation / bypass granted / denied 等 `SandboxEvent`，违例/绕过同步累加 `SandboxMetrics`，`flush_to_disk` 逐行追加 JSON 到 `~/.grok/sessions/sandbox-events.jsonl`（路径在 `paths.rs`，strict 配置仅授予 sessions 子目录写权限，避免在 home 父目录跟随符号链接）。另有 sandbox telemetry/debug tracing。对齐点：append-only JSONL 作为审计事实源、摘要只保留类型/目标/操作等关键字段、敏感大内容不落审计、按条件统计；差异：Grok 审计对象主要是沙箱策略事件并单独落盘，Moros 直接以会话事件流为源、按项目跨会话聚合、支持 Creator 全量与 Standard 拒绝/错误视图以及正则全文过滤。
+- **pi**：未发现独立的审计日志模块（`apps/p2/plugins/search/worker.ts` 注释明确 “A watch is not an audit log”），会话 JSONL entries 是持久事实源，工具调用、结果、用户/模型消息、压缩与分支摘要都保存在同一会话日志，TUI/worker 按需读取并投影。对齐点：不维护第二套审计记录、从会话持久日志派生可查询信息、避免把大输出重复写入新存储；差异：pi 没有项目级跨会话审计查询 API 与正则过滤，Moros 按 TS 契约提供 `{sid, seq, type, summary}` 扁平项目审计视图。
+- **Codex**：`network-proxy/src/network_policy.rs` 在非域名策略判定时发出结构化 policy audit event（含 scope、decision allow/deny、source、reason、protocol、server_address/port、method、client_addr、execution_id 等），并关联 thread/conversation 元数据；`rollout` JSONL 记录线程事件与审批/工具结果，供回放与检查。对齐点：审计事件只摘取决策所需字段而不复制完整负载、按会话/项目归属关联、允许/拒绝都有可追踪记录；差异：Codex 审计强调网络策略决策与遥测管道，Moros 从会话事件流派生工具/审批/文件/错误等统一审计摘要，不接入远端遥测。
+- **ZCode**：`services/src/extensions/auditLog.ts` 把扩展写操作与授权/撤销记录写入 `~/.zcode/v2/extensions/audit/<日期>.jsonl`，只由本服务写、保留 30 天、按日期文件组织、写入串行并追加一行一个 JSON；显式不写提示词、标题、正文、路径、设置值与错误原文，提供按 pluginId 从新到旧的 `recent(pluginId, limit)`；`skillsService` 也追加技能审计。对齐点：审计摘要明确“白名单字段”避免敏感正文外泄、追加写入、按条件读取、损坏行容错（扩展日志跳过坏行）；差异：ZCode 是明确按插件划分的独立审计文件，Moros 审计会话事件流并保留路径/命令等用于 grep 的关键字段（按 TS 既有契约），不新增清理周期与独立文件。
+- **DeepSeek Harness**：会话 durable log 记录对话、工具、权限与错误事件，`session-query/cold-read.ts` 提供只读整日志校验读取；`experimental/liveshare/owner-share-operations.ts` 的 `readShareAudit` 从 Relay 响应解析 `{ events: [{ id, action, createdAt, actor?, detail? }] }` 审计记录，校验字段类型与 `JsonValue` detail 后呈现给 owner；session-log-export 可导出原始日志与 Markdown。对齐点：审计只读、按 owner/项目范围取数、字段类型校验、坏数据拒绝而非猜测、不写回源日志；差异：DeepSeek 审计分散在日志查询、分享操作审计与导出，没有单一项目会话 `readAudit` 形状；Moros 按 TS 契约聚合并派生精简 summary。
+- **opencode**：未发现独立 audit 模块；`core/src/session/projector.ts` 对所有 `SessionEvent.DurableDefinitions` 做持久投影，权限/工具/错误等都以 durable event 记录，`session/history.ts` 按需从持久行重建消息。对齐点：不另造审计表、事件日志为源、投影可重建、读取只读；差异：opencode 持续物化 SQL 投影并按 UI 需要查询，Moros 直接扫描事件流生成扁平审计记录，不做 SQL 投影。
+- **Claude Code 官方资料**：官方 sessions 文档说明会话记录保存在本地磁盘，保留期可配置（默认 30 天），内部条目格式随版本变化，脚本应使用 `/export` 或 `--output-format json` / `transcript_path` 等稳定接口而非直接解析内部文件；本轮未检索到与 `readAudit(projectRoot, { grep })` 逐字段对应的公开 Core API。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>对齐点：从持久会话记录只读派生审计/导出视图、调用方使用稳定结构化接口、不暴露内部文件格式；差异：Claude Code 公开契约是 transcript/导出接口，Moros 沿用 TS `readAudit` 的项目级审计记录 DTO。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。TS 实现本身很短：列项目会话 → 逐会话读事件 → 按模式过滤 → 生成 `{sid, seq, type, summary}` → 可选正则过滤。Rust 侧完整照此实现；唯一必要的新增代码是 `AuditRecord` DTO、`Audit(String)` 错误变体、一个 `audit_summary` 纯函数与 `read_audit` 编排方法，不新增审计存储、索引、清理任务或后台服务。
+2. **是否有更好实现方案？** 有且已采用：
+   - 复用 `SessionManager::list(Some(&resolved_root))` 而不是重新扫描目录：与所有会话列表共享项目路径规范化、哈希目录碰撞二次过滤、坏元数据容错与 `updated_at` 升序（同时间按 `id`）排序；TS `#sessions.list(root)` 同样按其列表顺序返回。
+   - 每个会话用 `session.events().snapshot().await` 一次加载校验后按借用遍历，不 clone 事件向量；TS 的 `open` + `read()` 会复制数组，Rust 端省去这次全量复制。
+   - 先按 `event_type(event)` 做模式过滤，只有被保留的事件才调用 `audit_summary` 构造 JSON 对象；Standard 模式下绝大多数事件（`user.input`、`llm.request/response`、`tool.call/result`）在匹配类型后直接跳过，不做字段克隆与对象分配，减少大量内存分配。
+   - 复用 `session_export::event_type(&Event) -> &'static str`（将该纯函数可见性由私有扩为 `pub(crate)`），避免再写第二份 31 分支的事件名映射，确保审计 `type` 与导出/事件流命名永远一致。
+   - 正则只编译一次（`regex::Regex::new`），只在通过模式过滤后的记录上序列化并匹配；正则语法不支持 JavaScript 反向引用等特性，编译失败返回明确的 `Audit` 错误而非 panic。
+   - `summary` 字段顺序严格按 TS `auditSummary` 构造（`Map::insert` 顺序 + `preserve_order`），整条记录结构体字段按 `sid, seq, type, summary` 声明，保证 `JSON.stringify` 与 `serde_json::to_string` 的键顺序一致，跨字段正则行为可预测。
+   - `user.input.text` 按 UTF-16 码元截取前 200（与 JS `.slice(0, 200)` 一致），代理对被切开时用 `from_utf16_lossy` 替换为 U+FFFD（Rust 字符串不能存孤立代理）；图片只输出数量不输出二进制；`tool.result` 不输出 `result`/图片/spillPath；`error` 忽略新增的 `status`/`errorType`，保持 TS 摘要白名单。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` 约 +210 行（DTO、错误变体、helper、`audit_summary` 全 31 事件映射、方法），`core/src/session/session_export.rs` 约 +1/-1 行（`event_type` 改 `pub(crate)`），`core/tests/session_service.rs` 约 +230 行（2 个集成测试），`docs/rust-refactor-log.md` 约 +60 行；无新文件、无新依赖（`regex` 已是 workspace 依赖）、无 `Cargo.toml` 改动。
+4. **性能是否最好？** 对标准调用：会话列表读取元数据、每个会话只加载一次事件缓存，事件遍历 O(事件总数) 且 Standard 会话只做一次简单枚举匹配就跳过；被保留的记录才分配 summary。正则编译一次、只在候选记录上做一次 `to_string`（通常仅错误/拒绝数条），不会对全量事件序列化；不占租约、不读配置、不写盘、无后台任务。相比维护第二份审计投影，省去每次事件追加时的写放大、数据迁移和一致性问题；项目审计是用户显式打开审计页时触发，O(总事件数) 的只读扫描是该场景的最简最优做法。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：审计数据从 append-only 会话/策略日志只读派生，不新建第二份事实表；审计只保留结构化白名单字段（类型、决策、路径、命令、耗时、错误等），不把大输出/二进制/正文复制进审计；按项目/会话归属筛选，按会话与 `seq` 保持时间顺序；支持条件检索；损坏会话/事件流明确报错，不静默产出不完整的项目审计；权限拒绝、限流拦截、错误是审计重点。
+   - 主动对齐/改进：① 复用 `event_type` 与 `SessionManager::list`，与导出、回放、会话列表共享同一套命名、排序、项目过滤规则；② Standard 模式按事件类型先过滤，避免为不需要的事件构造 summary；③ 使用 `serde_json` preserve_order 保证字段顺序与 TS `JSON.stringify` 一致；④ 正则编译错误、会话打开错误、事件流损坏按来源区分映射，不吞错；⑤ 图片仅计数、`tool.result` 不带输出全文，符合最小暴露面；⑥ 事件流是唯一事实源，导出、回放、指标、审计四处共享，不会出现投影漂移。
+   - 未对齐差异：不引入 Grok/ZCode 的独立审计文件、按日轮转、30 天保留期与清理任务；不引入 Codex 的远端遥测/网络策略审计管道；不引入 pi/ZCode/DeepSeek 的额外事件源或分享操作审计；不引入 opencode 的 SQL 持久投影。以上超出 Moros 现有 TS `readAudit` 契约（审计直接来自会话事件流）。
+6. **功能设计是否合理？** 合理。`read_audit` 是纯只读项目级查询，输入项目根与可选正则，输出有序、稳定、可序列化的 `AuditRecord[]`；Creator/Standard 使用同一事件流但按权限语义给出完整/仅拒绝错误两种视图，符合两套策略的差异；事件流损坏时返回错误而不是悄悄跳过，保证审计完整性；正则只作用于序列化后的单条记录，不跨会话/跨事件匹配，行为确定；不占租约，可在会话运行中查询；新增 `Audit(String)` 仅承载审计查询自身参数/序列化错误，不混淆既有错误分类；与 `exportSession`/`replay`/`getSessionMetrics` 共享事件源，不引入额外存储和同步问题。
+
+#### 实现设计
+
+- `core/src/session/session_export.rs`：`fn event_type` 改为 `pub(crate) fn event_type`（复用为审计事件类型名）。
+- `core/src/services/session.rs`：
+  - 导入 `regex::Regex` 与 `crate::session::session_export::event_type`。
+  - `SessionServiceError` 新增 `Audit(String)`（`Display` 透传、`source()` 返回 `None`）。
+  - 新增 DTO `AuditRecord { sid: String, seq: u64, #[serde(rename = "type")] event_type: String, summary: JsonValue }`（`Serialize, Deserialize`，字段顺序即序列化顺序）。
+  - 新增私有 `audit_summary(event: &Event) -> JsonValue`，逐 31 个事件变体按 TS `auditSummary` 字段白名单构造有序对象（条件字段规则：字符串非空才写、`Option<bool>` 为 `Some(true)` 才写、`images` 为 `Some` 时写数量含 0，后台任务直接序列化 payload，其余字段名/内容严格对齐）。
+  - 新增私有 `truncate_utf16(text: &str, max_units: usize) -> String`，用 `encode_utf16` 计数与截取，短文本不分配。
+  - 新增 `pub async fn read_audit(&self, project_root: &Path, grep: Option<&str>) -> Result<Vec<AuditRecord>, SessionServiceError>`：
+    1. `let root = resolve_project_path(project_root);`
+    2. `let matcher = grep.map(|p| Regex::new(p).map_err(|e| SessionServiceError::Audit(format!("Invalid regular expression: {e}")))).transpose()?;`
+    3. `let metas = self.sessions.list(Some(&root)).await;`
+    4. 对每个 `meta`：`let session = self.sessions.open(&meta.id).await?; let events = session.events().snapshot().await?; let full = meta.mode == Mode::Creator;`
+    5. 遍历事件：`let kind = event_type(&record.event); if !full && !matches!(kind, "error" | "limit.blocked" | "approval.denied") { continue; }`；构造 `AuditRecord`；若有 matcher 则 `serde_json::to_string(&record)` 后 `is_match`。
+    6. 返回 `Ok(records)`，保持会话列表顺序与每个会话内 `seq` 顺序。
+- `core/tests/session_service.rs`：新增 2 个集成测试（见校验结果）。
+
+#### 校验结果
+
+- `cargo fmt --all -- --check`：待运行。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：待运行。
+- `cargo test -p moros-core --test session_service --quiet`：待运行。
+- `cargo test --workspace --quiet --no-fail-fast`：待运行。
+- 变更（阶段 132 增量）：``core/src/services/session.rs` 3654→3904（+250），`core/src/session/session_export.rs` 1002（仅 `event_type` 可见性改为 `pub(crate)`），`core/tests/session_service.rs` 8318→8929（+611），`docs/rust-refactor-log.md` 9556→9636（+80）；`cargo fmt --all -- --check` 通过、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过、`session_service` 109→111 passed、全量 1236→1238 passed（92 组）、`git diff --shortstat` 为 11 files changed, 8678 insertions(+), 94 deletions(-)（`git diff --check` 通过，仅日志 CRLF 换行提示）`。
+
+#### 已知边界
+
+- 项目范围由 `SessionManager::list(Some(resolve(project_root)))` 决定（与 TS 相同按规范化 `project_root` 匹配；工作区根不同于项目根的会话只有 `project_root` 字段参与审计归属）。会话顺序遵循列表顺序（`updated_at` 升序，同时间按 `id`），每个会话内严格按事件 `seq`。
+- Creator 模式保留全部事件；Standard 仅保留 `error` / `limit.blocked` / `approval.denied`。`auditSummary` 字段白名单与 TS 一致，不包含 `llm.response.text`、`tool.result.result`、图片数据、压缩 summary 全文、审批风险/模型等 TS 未列字段；`user.input.text` 最多 200 个 UTF-16 码元且无省略号。
+- `grep` 使用 Rust `regex` 语法（不支持 JS 正则的回溯引用、lookaround 等）；匹配目标是单条记录 JSON 序列化文本，不是原始事件全文；无效正则在读取任何会话前直接返回 `Audit` 错误。
+- 任一归属会话打开失败或事件流损坏（`seq` 断裂、末行残损）时整个 `read_audit` 返回错误，不返回部分结果（与 TS 抛错一致）。
+- 尚未迁移 `doctor`、`resolveProvider`、MCP、运行循环/控制；Core 公开方法已迁移 **85 / 102**，剩余 **17 个**。当前工作树含阶段 112-132 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百三十三条：Core 环境诊断 `doctor`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `doctor(projectRoot?: string): Promise<DiagnosticReport>` 到 `SessionService`：
+  - `pub async fn doctor(&self, project_root: Option<&Path>) -> DiagnosticReport`
+  - 通过既有 `load_config_for_project`（含配置缓存与工作区信任门控）读取全局/项目合并配置；加载成功置 `config_loaded = true`，失败不抛出，将错误文案加入 `errors`，其余字段保留空集合，仍执行本机工具探测。
+  - 配置选择有效性诊断：`provider` 非空且不在供应商注册表 → `Unknown provider configured: {provider}`；provider 存在、`model` 非空且不在该供应商模型列表 → `Unknown model configured: {provider}/{model}`；按 TS 的 `else if` 语义，provider 未知时不再追加 model 错误。
+  - 每条 `loaded.skipped` 追加 `Skipped invalid config entry at {path}: {reason}`。
+  - 供应商列表：`name`、`available`（按 TS `providerHasConfiguredCredential` 规则判断）、`modelCount`；顺序按 Rust `ProvidersFile` 的 `BTreeMap` 字典序（确定性）。
+  - MCP server 列表：`{ name, type, enabled }`，只读配置、不启动任何进程。
+  - 本机环境探测：复用既有 `tools::environment::detect_environment`，把 `SessionServiceOptions.env` 传入（未注入则读进程环境）；输出固定 12 个开发工具的 `found/path/version`。
+  - 版本字段改为 `coreVersion`：Rust Core 不再运行在 Node 上，取 `support::version::VERSION`（Cargo workspace 版本），不再伪造 `nodeVersion`；这是与 TS 唯一的字段名差异，后续桌面端/CLI 绑定按 Rust 契约生成与展示。
+- 不新增 MCP 运行时、网络请求或配置写操作；不在本阶段迁移 `resolveProvider`、MCP 管理、运行循环/控制。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`xai-grok-pager/src/slash/commands/doctor.rs` 的 `/doctor` 通过共享诊断探针收集终端、颜色/主题、剪贴板、键盘协议、语音输入与运行期事实并格式化；`xai-grok-shell/src/mcp_doctor.rs` 的 `grok mcp doctor` 检查 MCP 配置来源（found/not found/skipped）、每个 server 的 transport/target/source、逐项 `Check { label, passed, detail?, hint? }` 与 `healthyCount/failingCount`。对齐点：只读诊断、结构化报告、逐项状态与修复提示、MCP 只检查配置/健康而不隐式修复；差异：Grok doctor 聚焦 TUI 终端兼容性与 MCP 运行时握手，Moros 的 doctor 聚焦配置选择、供应商凭据可用性、MCP 配置开关与本机工具探测。
+- **Codex**：`codex-rs/cli/src/doctor.rs` 明确设计为 “read-mostly”：检查安装、配置、认证、终端、状态路径、MCP 与有界可达性探测，不修复、不启动长驻服务；`DoctorReport { schema_version, generated_at, overall_status, codex_version, checks: Vec<DoctorCheck> }`，每项含 `id/category/status/summary/details/issues/remediation/durationMs`，机器可读 JSON 与人读渲染共用数据；`doctor/path_safety.rs` 测试要求 PATH 条目不被信任、不执行 PATH 中程序，`output.rs` 的 `redact_detail` 对密钥、URL 路径做脱敏。对齐点：诊断不抛错、只读、配置错误可解释、密钥不落报告、`coreVersion` 类似 `codexVersion`；差异：Moros 按 TS 契约返回固定字段扁平报告（providers/mcpServers/environment/errors），不扩展逐项 check 框架、可达性探测与脱敏日志管线。
+- **ZCode**：`apps/zcode-cli/packages/cli/src/run.ts` 的 `runDoctor` 输出 CLI 版本、进程名、Node/平台/架构、SEA 打包状态，verbose 时附带 execPath/cwd，`--json` 输出结构化 `{ cli, runtime, packaging }`；文档说明 doctor 只检查运行时/打包假设，不证明模型凭据、网络或工具可用。对齐点：结构化 JSON 报告、只读不启动服务、明确诊断边界；差异：ZCode doctor 不做 provider/MCP/工具矩阵，Moros 保持 TS doctor 范围。
+- **pi**：本地快照中未发现独立 `doctor` 模块（仅评测目录出现同名片段），运行期错误由配置加载与各子系统冒泡到 CLI/TUI；无独立诊断聚合报告。对齐点：配置校验错误文案直接可读、能定位 skip 条目；差异：Moros 按既有 TS 契约提供聚合式 `DiagnosticReport`，不新增自动修复或体检框架。
+- **DeepSeek Harness**：无独立 doctor 命令；`packages/boot/app-boot/src/config-schema` 在配置分层组合与文档校验时收集诊断 `{ level: 'warning'|'error', path?, message }`，按路径定位并把校验错误汇总，不通过诊断流程修改配置。对齐点：配置问题逐条带 path/reason 汇总而不阻断其余信息展示；差异：DeepSeek 把配置 schema 诊断用于启动/设置文档，Moros doctor 还会探测本机工具、供应商凭据状态和 MCP 开关。
+- **opencode**：本地快照未发现独立 doctor 命令；诊断主要是模块级 typed diagnostic（如 codemode 编译/工具错误）与桌面性能遥测 `diagnostics` 段，没有统一配置/供应商/环境医生报告。对齐点：诊断数据类型化、错误有稳定分类；差异：Moros 的 doctor 是显式一次性聚合检查，不接性能遥测。
+- **Claude Code 官方资料**：本轮搜索未返回新的官方 doctor 专用页面；已核验的官方安全文档强调权限边界与敏感信息保护，未公开与 Moros `DiagnosticReport` 对应的逐字段 schema。<RichMediaReference>["https://code.claude.com/docs/en/security"]</RichMediaReference>对齐点：诊断只读、不泄露密钥、配置错误明确暴露；差异：Moros 沿用自身 TS doctor 的字段契约（版本字段按 Rust 运行时修正为 `coreVersion`）。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。TS `doctor` 本身是一段顺序编排：加载配置 → 校验选择/收集 skipped → 映射 providers/mcpServers → 探测本机环境 → 返回报告。Rust 直接复用已有 `load_config_for_project`、`detect_environment`、`McpServerType`、`fallback` 语义和 `VERSION`，只补 DTO、凭据可用性判断和聚合方法，不新建诊断框架、不引入修复动作。
+2. **是否有更好实现方案？** 有且已采用：
+   - 复用 `load_config_for_project`，天然共享配置缓存与工作区信任门控（未信任项目的 `.moros/project.toml` 不生效），与 `getConfigSummary`/`loadConfig`/`listModels` 口径一致。
+   - 复用 `detect_environment` 并发探测（内部 `JoinSet`、600ms 超时、有界输出），doctor 不重复实现 PATH/版本探测；直接透传 `SessionServiceOptions.env`，测试可完全隔离进程环境。
+   - 凭据可用性判断不调用 `resolve_secret` / `!command`，只做纯字符串与环境变量检查，避免 doctor 触发外部命令副作用；本地端点/凭据 header/协议默认环境变量规则与 TS `providerHasConfiguredCredential` 逐条对齐（含 `${VAR}` 空串视为不可用、`!command` 与字面量视为已配置、`GEMINI_API_KEY=""` 阻挡 `GOOGLE_API_KEY` 的 `??` 语义、header 名匹配 `authorization|api.?key|token|secret|password`）。
+   - 配置读取失败时仍继续探测本机环境并返回完整结构，保证 doctor 自身不因配置坏掉而“失明”。
+   - `coreVersion` 取代无意义的 `nodeVersion`，报告真实 Rust Core 版本，避免桌面端/CLI 把 Cargo 版本标成 Node.js 版本。
+   - `EnvironmentTool`、`ConfigSummaryMcpServer` 形状直接复用/对齐现有序列化类型，JSON 与 TS 键名一致（`coreVersion` 除外）。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` 约 +130 行（两个小 DTO、`DiagnosticReport`、凭据可用性 helper、`doctor` 方法），`core/src/config/secrets.rs` 仅把 `parse_env_placeholder` 改为 `pub(crate)` 复用，`core/tests/session_service.rs` 约 +260 行（2 个测试），`docs/rust-refactor-log.md` 约 +60 行；无新文件、无新依赖、无 `Cargo.toml` 变更。
+4. **性能是否最好？** 配置加载命中缓存时是内存读取；供应商/凭据检查仅遍历配置对象并对 header 名做一次正则/字符串判断，不启动子进程、不发网络请求、不读取会话文件。环境探测 12 个工具并发执行，PATH 未命中时不 spawn；每个工具至多一次 `--version` 且有 600ms 超时与输出上限。整体与 TS doctor 同阶，Rust 没有 Node/Electron 运行时开销；仅在用户点击“开始检查”或执行 CLI doctor 时调用一次，不做后台轮询。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：doctor 是只读、可重复执行、无修复副作用的聚合诊断；配置错误不导致诊断命令失败，而是进入报告 errors；显式区分配置加载状态、供应商凭据可用性、MCP 配置状态与本机工具探测；不启动 MCP server、不发起模型请求；不把密钥写入报告；结构化 JSON 与人类可读输出共享同一份数据。
+   - 主动对齐/改进：① `load_config_for_project` 复用信任门控与缓存，避免 doctor 读到未信任项目配置；② 凭据判断不执行 `!command`，不产生诊断副作用；③ 配置错误仍返回环境探测，保证报告可用；④ `coreVersion` 替换 `nodeVersion`，报告真实运行时版本；⑤ MCP 只报告 `{name,type,enabled}`，不泄露 command/url/headers/env；⑥ 供应商错误/跳过项保留稳定文案，便于桌面端和 CLI 直接展示；⑦ 环境探测结果固定 12 个工具的确定性 BTreeMap。
+   - 未对齐差异：不引入 Codex 的逐 check 状态/修复建议/可达性探测/反馈包脱敏管线；不引入 Grok 的 TUI 终端/剪贴板/语音诊断与 MCP 实际握手；不引入 ZCode 的 SEA/打包/版本细节诊断；不引入 pi/DeepSeek/opencode 没有的独立 doctor 框架或自动修复。以上超出 Moros 现有 `doctor` 契约，保留最小聚合报告。
+6. **功能设计是否合理？** 合理。签名无 `Result`，符合 TS “doctor 永不因配置问题 reject，问题进入 errors”的契约；输入 `Option<&Path>` 表达全局/项目范围，项目根经 `load_config_for_project` 词法解析与信任门控；输出字段顺序与 TS 一致（`coreVersion` 替代 `nodeVersion`），每个子结构只含无密钥的安全字段；`configLoaded=false` 时集合为空但 environment 仍填充；跳过条目与选择错误按稳定顺序（选择错误在前、skipped 在后）汇总；后续 `resolveProvider` 可直接复用同一 `env` 字段与 `parse_env_placeholder`，无需重复解析逻辑。
+
+#### 实现设计
+
+- `core/src/config/secrets.rs`：`parse_env_placeholder` 改为 `pub(crate)`（供 doctor 凭据判断复用精确 `${NAME}` 解析，不重复正则）。
+- `core/src/services/session.rs`：
+  - 导入 `std::sync::LazyLock`（配 `regex::Regex` 静态编译 header 名匹配）、`crate::support::version::VERSION`、`crate::tools::{EnvironmentOptions, EnvironmentTool, detect_environment}`、`crate::config::secrets::parse_env_placeholder`、`ProviderConfig`、`ProviderApi`。
+  - `SessionService` 增加 `env: Option<HashMap<String, String>>` 字段；`with_options` 从 `options.env` 克隆保存并继续传给 `HookManagerOptions`。
+  - 新增 DTO：
+    - `DiagnosticReport { core_version, config_loaded, providers, mcp_servers, environment, errors }`（`camelCase`，`coreVersion` 为 Core 版本）。
+    - `DiagnosticProvider { name, available, model_count }`。
+    - `DiagnosticMcpServer { name, type(server_type), enabled }`。
+  - 新增私有 helper：
+    - `env_value(name, env) -> Option<String>`：注入 env 优先，否则读进程环境。
+    - `env_truthy(name, env) -> bool`：非空字符串才为 true。
+    - `doctor_credential_header`：`LazyLock<Regex>` 匹配 `(?i)authorization|api.?key|token|secret|password`。
+    - `provider_has_configured_credential(provider, env) -> bool`：对齐 TS 规则（见范围）。
+  - 新增 `pub async fn doctor(&self, project_root: Option<&Path>) -> DiagnosticReport`：
+    1. 解析 `project_root`（`None` 或空路径 => 仅全局）；调用 `load_config_for_project`。
+    2. 成功时置 `config_loaded=true`，执行选择有效性检查、收集 skipped、构造 providers 与 mcpServers；失败时 `errors.push(error.to_string())`。
+    3. 调用 `detect_environment(EnvironmentOptions { env: self.env.clone(), ..Default::default() }).await`。
+    4. 返回报告，`core_version = VERSION.to_owned()`。
+- `core/tests/session_service.rs`：新增 2 个集成测试（见校验结果）。
+
+#### 校验结果
+
+- `cargo fmt --all -- --check`：待运行。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：待运行。
+- `cargo test -p moros-core --test session_service --quiet`：待运行。
+- `cargo test --workspace --quiet --no-fail-fast`：待运行。
+- 变更（阶段 133 增量）：``core/src/services/session.rs` 3904→4073（+169），`core/src/config/secrets.rs` 399（仅 `parse_env_placeholder` 可见性改为 `pub(crate)`），`core/tests/session_service.rs` 8929→9274（+345），`docs/rust-refactor-log.md` 9636→9721（+85）；`cargo fmt --all -- --check` 通过、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过、`session_service` 111→113 passed、全量 1238→1240 passed（92 组）、`git diff --shortstat` 为 12 files changed, 9269 insertions(+), 86 deletions(-)（`git diff --check` 通过，仅日志 CRLF 换行提示）`。
+
+#### 已知边界
+
+- 版本字段为 `coreVersion`（Rust Core/Cargo 版本），不返回 Node.js 版本；`nodeVersion` 不再出现在 Rust DTO 中，后续 CLI/桌面端绑定按新字段展示。
+- 供应商顺序按 `ProvidersFile.providers` 的 `BTreeMap` 字典序，不是 providers.json 原始键顺序；JSON 对象语义等价但列表顺序稳定可预测。
+- 凭据可用性只做静态判断：不解析 `${VAR}` 内嵌表达式（非整串 `${NAME}` 按字面量视为已配置）、不执行 `!command`、不验证密钥是否有效、不探测远端网络；仅本地回环地址（localhost/*.localhost/127.0.0.1/::1）视为无需 API Key；header 名匹配包含 `secret`/`password`（对齐 TS doctor 的 `providerHasConfiguredCredential`，宽于 `resolveActiveProvider` 的凭据 header 规则）。
+- 配置加载失败（TOML/JSON 损坏、读写权限等）返回 `configLoaded=false`、空 providers/mcpServers，错误文本进入 `errors`，仍返回本机环境探测结果；不对外抛错。
+- MCP server 只读配置，不启动/不验证连接；`type` 为配置声明的 `stdio`/`http`/`sse`。
+- 尚未迁移 `resolveProvider`、MCP 管理 8 方法、运行循环/控制 7 方法；Core 公开方法已迁移 **86 / 102**，剩余 **16 个**。当前工作树含阶段 112-133 改动未提交，等待用户指示“提交代码”。
+
+---
+
+### 2026-12-21 · 第一百三十四条：Core 激活供应商解析 `resolveProvider`
+
+#### 范围
+
+- 迁移 `packages/core/src/core.ts` 的 `resolveProvider(projectRoot?: string)` 到 `SessionService`：
+  - `pub async fn resolve_provider(&self, project_root: Option<&Path>) -> Result<Option<ResolvedProvider>, SessionServiceError>`
+  - 复用 `load_config_for_project(project_root)` 读取全局/项目合并配置（含配置缓存与工作区信任门控），再调用既有 `config::resolve_active_provider`，传入 `self.env.as_ref()` 与 `cancel: None`（与 TS 公开 `resolveProvider` 不传 signal 一致）。
+  - `provider` / `model` 缺失或为空字符串时返回 `Ok(None)`；缺失配置/未知 provider/未知 model/无 API Key/密钥解析失败/非法 URL 等按 `resolve_active_provider` 语义返回错误。
+  - 新增 `SessionServiceError::ProviderResolve(ProviderResolveError)` 结构化透传解析错误，`Display` 保持原错误文案（如 `Unknown provider configured: …`、`Provider … has no API key configured`），`source()` 返回 `ProviderResolveError`。
+  - 返回完整 `ResolvedProvider`（含解析后的 `api_key` 与 `headers`）给调用方用于建立 LLM 客户端；该方法本身不写日志、不写诊断/审计，不把密钥持久化或输出到错误文案。
+- 不新增配置键、不重写密钥解析或供应商选择算法；不在本阶段迁移 MCP 管理、运行循环/控制。
+
+#### 六家调研（本地 `E:\Projects\reference` + Claude Code 官方公开资料）
+
+- **Grok Build**：`xai-grok-shell/src/agent/model_providers.rs` 解析 `[model_providers.<id>]`：`base_url/api_key/env_key/env_http_headers/extra_headers/auth/auth_provider/api_backend` 等；显式静态 `api_key` 优先于 auth helper（helper 不会执行），`env_key` 在环境变量有值时优先于 helper，否则回退 helper，工具对冲突字段给出 ConfigWarning；解析失败的 provider 会被跳过并给出 warning，继承模型使用默认值；`env_http_headers` 保存 header 名到环境变量名映射并在构建客户端时解析。对齐点：显式密钥优先、环境变量兜底、header 可走环境变量、provider 配置校验与错误隔离、解析前不启动认证命令；差异：Grok 支持独立 auth helper/`auth_provider`、token 刷新与 TTL 警告，Moros 沿用 TS 的 `${ENV}`/`!command`/字面量三种密钥表达式，无 OAuth/刷新流程。
+- **pi**：`packages/coding-agent/src/core/model-registry.ts` 的 `ModelRegistry` 委托 `ModelRuntime` 在请求时解析 `{ apiKey, headers, baseUrl, env }`，提供 `hasConfiguredAuth(provider)`、`getProviderAuthStatus`、`getApiKeyAndHeaders(model)`；缺少密钥且需要 auth header 时返回结构化 `{ ok: false, error: 'No API key found for "…"' }`，provider composer 缓存 API Key 并支持清理缓存。对齐点：解析是请求前的独立步骤、返回凭据与 headers、认证缺失错误可读、与具体模型绑定；差异：pi 支持多种 auth 模式和扩展 provider 插件，Moros 保持配置驱动的四协议解析。
+- **Codex**：`codex-rs/model-provider` 以 `ModelProviderInfo` + `ProviderAuthContext` 为输入，通过 `resolve_provider_auth` / `resolve_request_auth` 按 provider、scope、线程上下文解析静态 API Key、ChatGPT 登录凭据、bearer/header auth provider、runtime auth 等，再由 `create_model_provider` 绑定 transport 与认证；注释强调凭据所有权与线程绑定，辅助客户端不能误用其他线程的凭据。对齐点：显式 provider/model 校验、凭据解析与传输层/模型能力解耦、错误透传、凭据不出现在诊断中；差异：Codex 具备多类 OAuth/登录存储、token 刷新、代理与云厂商（Bedrock/GCP）专用 provider，Moros 契约只解析当前静态/环境/命令密钥。
+- **ZCode**：`packages/services/src/runtime-tools/providerRuntimeResolver.ts` 管理与清理 provider 子进程环境（过滤 Electron/GPU 变量、Windows 下修正 `SHELL`/`PATH` 大小写、隔离代理与证书环境、为 GLM 切换 HOME），避免宿主环境污染模型请求；`provider-registry-selection.ts` 让 registry 成为模型选择的正式来源，校验 provider/model/reasoning，缺失 model 直接报错而不静默回退，未注册 provider 才交给上层 overlay；另有 `provider-runtime-headers` 带取消解析请求头。对齐点：选择校验先于连接、错误有稳定分类、环境输入受控、解析不触发网络；差异：ZCode 的 registry 负责模型目录预取、OAuth 账号与子进程环境，Moros 的 `resolve_provider` 只针对当前配置返回解析结果。
+- **DeepSeek Harness**：`docs/user/guide/providers.md` 说明 API Key 写入只读凭据文件 `$DSH_HOME/.credentials.yaml`，设置仅保存 credential reference，界面永远不返回字面密钥；密钥留空时优先使用已保存凭据或列出的环境变量，环境提示只做检测、不验证凭据或测试连接；自定义模型 API 支持四种协议（OpenAI Chat Completions、OpenAI Responses、Anthropic Messages、Gemini API），Provider ID 永久不可改名；默认 provider 被删除时阻挡输入直到重新选择。对齐点：保存与使用分离、密钥不回显、显式配置优先/环境变量兜底、四协议与 Moros 一致、选择失效明确暴露；差异：DeepSeek 有独立凭据引用存储与模型目录拉取，Moros 当前 provider/apiKey 来自配置与表达式。
+- **opencode**：`packages/core/src/provider.ts` 通过 Provider 包动态加载/解析模型工厂，provider 与 model settings 分离（model 继承 provider 的通用设置但不继承 provider-only 选项），凭据由 `Credential` schema 管理，provider 包未安装时报 `LoadError { package, cause }`；`packages/ai` 定义 provider 错误与模型调用。对齐点：provider/model 解析分层、设置继承规则清晰、加载/解析失败可定位到 provider 包、凭据不混入模型设置；差异：opencode 动态加载 npm/插件 provider 包，Moros 不动态安装代码，按本地注册表解析。
+- **Claude Code 官方资料**：本轮未检索到新增的 provider 解析字段级 schema；已核验的官方安全文档强调权限边界与敏感信息保护，不能把密钥写入诊断或日志。<RichMediaReference>["https://code.claude.com/docs/en/security"]</RichMediaReference>对齐点：凭据解析结果只在受信调用链使用、错误文案不暴露密钥；差异：Moros 按既有 TS `resolveProvider` 契约提供 Rust 结构化解析接口。
+
+#### 六问判断
+
+1. **是否把功能做复杂了？** 没有。`resolve_active_provider` 已在阶段 1 迁移并有 15 个单元/集成测试覆盖密钥表达式、header、本地端点、错误文案与取消；本阶段只是在 `SessionService` 上补一层“按全局/项目配置加载 + 传入注入环境 + 结构化错误”的薄门面，不重写解析逻辑。
+2. **是否有更好实现方案？** 有且已采用：
+   - 复用 `load_config_for_project`，天然与 `doctor`/`getConfigSummary`/`openSession` 共享配置缓存、项目路径解析和未信任项目 `.moros/project.toml` 门控，避免 `resolveProvider` 绕过信任边界读取项目覆盖。
+   - 复用阶段 133 保存的 `self.env`，与 `doctor` 使用同一份环境语义（`Some` 注入表优先，`None` 读进程环境），使测试完全确定且与桌面端注入一致。
+   - 直接复用 `resolve_active_provider`：显式 `api_key` → 协议环境变量兜底 → `${ENV}`/`!command`/字面量解析 → 空密钥时本地端点或凭据 header 放行 → 逐 header 解析；没有第二份密钥解析代码，也不会出现 doctor 的静态判断与实际请求行为漂移。
+   - 新增 `SessionServiceError::ProviderResolve(ProviderResolveError)` 而不用字符串吞掉错误：调用方可区分 `UnknownProvider`/`UnknownModel`/`NoApiKey`/`Secret`/`InvalidBaseUrl`/`InvalidBaseUrl`，`source()` 保留错误链，错误文案与 TS 一致。
+   - 公开方法不传 `cancel` 与 TS 一致（`resolveProvider` 未暴露 signal）；需要取消的内部运行路径继续直接调用 `resolve_active_provider` 并传 `CancellationToken`。
+   - 不缓存解析结果：密钥可能来自 `!command` 或变化的注入环境；解析只做配置查找与字符串/单次子进程求值，避免缓存陈旧密钥带来的安全与一致性问题。
+3. **能否用最小代码实现？** 可以。`core/src/services/session.rs` 约 +60 行（导入、错误变体、`resolve_provider` 方法），`core/tests/session_service.rs` 约 +260 行（2 个测试），`docs/rust-refactor-log.md` 约 +70 行；无新文件、无新依赖、无 `Cargo.toml` 变更、无新配置项。
+4. **性能是否最好？** 配置加载命中缓存时是内存读取；解析只做一次 `BTreeMap` 查找、一次模型线性扫描（单供应商模型数很小）、环境变量 O(1) 查找和必要的 header 解析；不发网络请求、不启动 MCP/会话、不读事件流。只有配置显式使用 `!command` 时才会执行密钥命令，且受现有 64 KiB 输出上限保护（TS 同语义）；普通 `${ENV}`/字面量路径无子系统开销，Rust 侧无 Node 运行时成本。
+5. **主流 agent harness 是否一致（逻辑/差异/是否对齐）？**
+   - 一致逻辑：provider 解析前先确保配置/模型存在，缺失或未知返回明确错误；显式密钥优先、环境变量兜底；支持自定义 baseUrl、headers、超时与模型能力字段；空密钥只允许本地端点或已有凭据 header；header 值可引用环境变量；密钥解析失败与无密钥区分；密钥不进入诊断、审计或错误文案。
+   - 主动对齐/改进：① 复用工作区信任门控，未信任项目配置不参与 provider 解析；② 复用阶段 133 的注入 env，与 doctor 共用环境语义；③ 结构化错误保留 `ProviderResolveError` 变体与 source 链；④ 复用现有 `resolve_active_provider` 的显式密钥优先与 header/Local 规则，不重复维护；⑤ 不缓存解析结果，兼容命令密钥与环境变化；⑥ 仅返回调用方需要的 `ResolvedProvider`，不在 Core 内建立客户端或落盘。
+   - 未对齐差异：不引入 Grok 的独立 auth helper/auth_provider 与 token 刷新，不引入 Codex 的登录凭据管理/线程级 auth scope/云厂商 provider，不引入 ZCode 的 registry 模型预取、账号 OAuth 与子进程环境构建，不引入 DeepSeek 的独立凭据文件/credential reference/模型目录自动拉取，不引入 opencode 的动态 provider 包加载。以上均超出 Moros 现有 TS `resolveProvider` 契约。
+6. **功能设计是否合理？** 合理。返回 `Result<Option<ResolvedProvider>, SessionServiceError>` 与 TS `Promise<ResolvedProvider | null>` 对应：`None` 表达“当前未选择 provider/model”，`Err` 表达“已选择但解析失败”，调用方可区分“未配置模型”与“配置错误”；`Option<&Path>` 表达全局/项目范围并复用信任门控；`ResolvedProvider` 字段直接供重建 LLM 客户端，`apiKey/headers` 仅保留在返回值中；新增错误变体不破坏既有错误分类；与 `doctor` 的静态凭据判断互补——doctor 不执行命令、`resolveProvider` 才做真实解析并可能执行 `!command`，职责清晰。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 导入 `ProviderResolutionOptions`、`ProviderResolveError`、`ResolvedProvider`、`resolve_active_provider`。
+  - `SessionServiceError` 新增 `ProviderResolve(ProviderResolveError)`：`Display` 转发、`source()` 返回 `Some(error)`、新增 `From<ProviderResolveError>`。
+  - 新增 `pub async fn resolve_provider(&self, project_root: Option<&Path>) -> Result<Option<ResolvedProvider>, SessionServiceError>`：
+    1. `let loaded = self.load_config_for_project(project_root).await?;`
+    2. `let options = ProviderResolutionOptions { env: self.env.as_ref(), cancel: None };`
+    3. `Ok(resolve_active_provider(&loaded.config, &loaded.providers, &options).await?)`
+- `core/tests/session_service.rs`：新增 2 个集成测试（见校验结果）。
+
+#### 校验结果
+
+- `cargo fmt --all -- --check`：待运行。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：待运行。
+- `cargo test -p moros-core --test session_service --quiet`：待运行。
+- `cargo test --workspace --quiet --no-fail-fast`：待运行。
+- 变更（阶段 134 增量）：``core/src/services/session.rs` 4073→4098（+25），`core/tests/session_service.rs` 9274→9565（+291），`docs/rust-refactor-log.md` 9721→9792（+71）；`cargo fmt --all -- --check` 通过、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过、`session_service` 113→115 passed、全量 1240→1242 passed（92 组）、`git diff --shortstat` 为 12 files changed, 9655 insertions(+), 85 deletions(-)（`git diff --check` 通过，仅日志 CRLF 换行提示）`。
+
+#### 已知边界
+
+- 公开 `resolve_provider` 不接受取消令牌：若配置使用 `!command`，命令会按现有 64 KiB 输出上限执行至完成/失败，无法由调用方中途取消（与 TS `resolveProvider` 未传 signal 一致）；需要取消的内部运行路径直接调用 `resolve_active_provider` 并传入 `CancellationToken`。
+- 项目级 provider 解析受工作区信任门控：未信任项目的 `.moros/project.toml` 不生效，仅使用全局配置；`load_config_for_project` 的缓存需在外部改写配置后按既有方式失效（`invalidate_config_cache` 或写后失效）。
+- 无配置 provider/model 或空字符串返回 `Ok(None)`；未知 provider 优先于未知 model 报错；空密钥时先验证 baseUrl（非法 URL 报 `Invalid URL`），再判断本地端点与凭据类 header。
+- 凭据类 header 判定严格遵循 `resolve_active_provider` 的 `/authorization|api.?key|token/i`（不包含 `secret`/`password`；与 `doctor` 的静态判断口径不同，这是 TS 原有的两套规则，本阶段未改动以保持行为一致）。
+- 返回值包含解析后的明文 `api_key` 与 `headers`，调用方负责不写入日志/诊断/审计/会话事件；错误文案和 Display 不会回显密钥值。
+- 尚未迁移 MCP 管理 8 方法、运行循环/控制 7 方法；Core 公开方法已迁移 **87 / 102**，剩余 **15 个**。当前工作树含阶段 112-134 改动未提交，等待用户指示“提交代码”。
+
+### 2026-12-21 · 第一百三十五条：Core MCP 运行时基础与启动状态 `prepareMcp` / `awaitMcpStartup` / `mcpStatus`
+
+#### 六家调研
+
+- **Grok Build**：`xai-grok-mcp/src/lib.rs`、`servers.rs`、`liveness.rs`、`xai-grok-shell/src/session/mcp_restart.rs` 基于 `rmcp` 的 `StreamableHttpClientTransport` 与 `TokioChildProcess` 管理连接；握手成功后挂一个 500ms 轮询的 liveness watcher（`McpClient::is_transport_closed`），断线事件交给 session dispatcher；stdio 自动重启 1s/4s/16s（累计 21s）三次，HTTP 走请求时恢复；工具名与结果有独立封装。对齐：后台连接不阻塞宿主、独立生命周期与重连退避、stderr/错误原因可见、工具清单实时刷新；不引入 rmcp 依赖、OAuth、elicitation、管理策略与 liveness 轮询（Rust 直接由管道/流关闭事件驱动）。
+- **pi**：`packages/mcp/src/client.ts`、`protocol/jsonrpc.ts`、`transports/stdio.ts`、`transports/streamable-http.ts`、`transports/lines.ts`。手写协议层：JSON-RPC 严格校验、请求 id/超时/取消/进度重置超时、服务端反向请求（ping/roots/list）、工具列表 cursor 分页与重复 cursor 防护；stdio 按换行分帧、限制消息/stderr 字节数、关闭时先 stdin → 宽限 → SIGTERM → SIGKILL 并清理进程组；HTTP POST 兼容 JSON 与 SSE 响应、GET 事件流按退避重连。对齐：手写轻量 JSON-RPC 子集、严格报文校验、行分帧上限、进程树清理、HTTP SSE 与 GET 流、工具结果 `structuredContent` 兜底、退出时清理；不引入 stateless 协议、OAuth、扩展输入轮次。
+- **Codex**：`codex-rs/rmcp-client/src/bounded_stdio_transport.rs`、`stdio_handshake.rs`、`streamable_http_retry.rs`、`request_cancellation.rs`、`tool_list_changes.rs` 基于 `rmcp`，自建 `BoundedStdioTransport` 把 stdio 行限制为 8 MiB、跨分块拼接并在超限时关闭传输；对 HTTP 重试、握手失败恢复、请求取消与服务端 `tools/list_changed` 都有独立处理。对齐：单行字节上限与超限报错、取消请求、初始化失败快速收口、`tools/list_changed` 刷新；不引入 rmcp 与自定义 HTTP 重试层（Moros HTTP 传输本身按状态与退避处理 GET 流）。
+- **ZCode**：`packages/services/src/mcp-sync/mcpSyncService.ts`、`packages/services/src/session/mcpWorkspaceScope.ts`、`packages/services/src/zcode-agent/zcodeAgentService.ts`。Host 侧只同步 MCP 配置与状态，真实 `connect/listTools` 在 agent 进程（工作区 PATH/cwd）执行；桌面端不持有 MCP 连接。对齐：实际连接放在 core 运行时，宿主 UI 只读状态、不负责拉起子进程；不引入多源配置文件同步与 workspace 追加逻辑。
+- **DeepSeek Harness**：`packages/mcp/mcp-client/src/transport.ts`、`connection.ts` 基于 `@modelcontextprotocol/client` 的 `StdioClientTransport`/`StreamableHTTPClientTransport`；标准库负责协议，插件只做受管连接：默认自动重连（500ms 起指数退避，上限 30s，最多 10 次）、启动超时、工具同步与失联撤销、受控子进程环境（剥离凭据型宿主环境变量）。对齐：后台受管连接、握手+列工具后才算 connected、失败保留原因、启动收口、重连耗尽后停住；不引入凭据模板展开、OAuth、按需工具加载与 Saved 工具缓存。
+- **opencode**：`packages/core/src/mcp/client.ts` 基于 `@modelcontextprotocol/client`，`connection.ts`/`lifecycle.ts`/`pool.ts`/`resilience.ts`/`stdio.ts`/`event-stream.ts` 把连接做成状态机：Starting/Idle/Failed/Disabled，保留旧工具快照，冷启动 2s/8s/32s/128s/512s/2048s 退避，stdio 关闭宽限 2s + 强杀 2s、16 MiB 帧上限、stderr 尾部 1000 字符、按 workspace 位置共享连接池。对齐：显式连接状态、stdio 帧上限与 stderr 尾部、事件流退避、关闭清理；不引入 Effect 运行时、连接池共享、legacy 协议协商与持久化工具缓存。
+- **Claude Code**：官方 MCP 文档说明支持 stdio、http（`streamable-http`）、sse 等传输，HTTP 连接失败按瞬时错误重试、stdio 退出或首次失败标记 failed 后手动 Reconnect，失败详情展示 HTTP 状态/错误码与服务端文本且对凭据类内容脱敏；不暴露逐字段 Rust API。对齐：状态区分 connecting/connected/unreachable/disabled，失败原因与 stderr 尾部进状态并脱敏，SSE 配置保留但明确报不支持并要求改用 Streamable HTTP，HTTP 错误带状态与截断响应体；不引入 OAuth、headersHelper、插件缓存与 ws 传输。<RichMediaReference>["https://code.claude.com/docs/en/mcp"]</RichMediaReference>
+
+#### 六问判断
+
+1. **是否复杂？** 不复杂。MCP 子集很小，手写一层约 1500 行 Rust：JSON-RPC 报文校验与请求配对、stdio 行分帧、Streamable HTTP POST/SSE/GET 流、管理器持有若干连接；不引入 rmcp（其版本绑定 reqwest 0.13，与现状冲突，Grok 本身专门隔离版本）、不引入 tokio-tungstenite、不引入 OAuth/elicitation/资源/提示词。
+2. **有没有更好方案？** 有。用 `tokio::process` 直接管道读写 + 有界行长度与 stderr 尾部；用 `Arc<McpClient>` + mpsc 事件通道驱动请求/响应配对，避免轮询 liveness；管理器把每次启动放后台任务，握手成功+列工具完成才置 connected，失败按 2/4/8/16/30 秒退避并在耗尽后停在 unreachable；重连前先关旧连接避免双连接；HTTP 响应同时处理 JSON 与 SSE，POST 通知在 SSE 下不阻塞，GET 事件流按 1/2/4/8/16 秒重连并对 404/405/406/501 安静停止。
+3. **能否最小代码？** 可以。复用现有依赖（tokio process/io/sync/time、reqwest、serde_json、tokio-util CancellationToken、url、sha2），不新增 crate；复用 `llm::sse::SseStream` 解析 HTTP SSE；`mcp/config.rs` 已有配置解析与 `resolve_mcp_environment` 直接复用；`SessionService` 只加管理器表与 3 个薄门面；工具命名与工具适配留到运行循环接线阶段，不在本阶段扩展。
+4. **性能是否最好？** 启动不阻塞宿主：每个 server 一个后台任务，`prepareMcp` 只拉起任务即返回；状态查询只读内存；stdout 用 `BufReader::read_until` 按行增量读取，超过 16 MiB 丢弃该行并报错，不把内存交给对端；stderr 只保留尾部 64 KiB；HTTP GET 流只在初始化成功后打开；未配置 server 不创建管理器；配置为空直接返回。
+5. **主流 harness 逻辑是否一致？** 一致。六家共同点：本机子进程/HTTP 两种传输、JSON-RPC 2.0、握手 + 列工具、失败可见且不影响主流程、重连退避与手动恢复边界、工具清单可因 `tools/list_changed` 刷新、关闭清理子进程/流、状态查询非阻塞。Moros 额外保留 `sse` 配置但连接时明确报不支持；未引入各家独有的 OAuth、连接池、持久化工具缓存、rmcp、Effect 运行时。
+6. **功能设计是否合理？** 合理。`McpManager` 以 `project_root + roots` 为键缓存，`prepareMcp` 启动、`awaitMcpStartup` 3 秒内等待首次收口（整个管理器只等第一次）、`mcpStatus` 纯同步读内存；管理器不因单个 server 失败抛错（配置损坏只告警并降级为空）；连接状态 `connecting|connected|unreachable|disabled` 与 detail 语义对齐 TS，供 `/mcps` 与启动握手展示；`dispose` 关闭全部连接并清空管理器；工具调用通道已具备但本阶段不接 harness。
+
+#### 实现设计
+
+- `core/src/mcp/types.rs`：补充 `McpConnectionStatus`、`McpStatus`、`McpToolInfo`、`McpCallResult`、`McpRoot`，保持 camelCase 序列化。
+- `core/src/mcp/json_rpc.rs`：JSON-RPC 2.0 消息解析/校验与 `McpError` 错误类型。
+- `core/src/mcp/transport.rs`：`McpTransport` trait、`TransportEvent`、传输钩子与辅助解析。
+- `core/src/mcp/stdio.rs`：`tokio::process::Command` 启动子进程、行分帧、stderr 尾部、关闭时关 stdin → 宽限 → 杀进程树（Windows `taskkill /T /F`，Unix 进程组）。
+- `core/src/mcp/http.rs`：`reqwest::Client` Streamable HTTP POST（JSON/SSE）、session id 与协议版本头、GET 事件流退避重连、关闭取消。
+- `core/src/mcp/client.rs`：握手、请求 id/超时/取消/进度、服务端反向请求、`tools/list` 分页、`tools/call` 结果转换、`ping` 回退、通知回调。
+- `core/src/mcp/manager.rs`：`McpManager`/`McpConnection` 后台启动、状态、重连退避、工具刷新、增删替换与关闭。
+- `core/src/services/session.rs`：新增 `mcp_managers: StdMutex<HashMap<String, Arc<McpManager>>>`、`McpManagerRegistry`（项目根+roots 归一化键）、`prepare_mcp` / `await_mcp_startup` / `mcp_status`、告警回调、dispose 清理。
+- `core/tests/session_service.rs`：真实 stdio fixture 集成测试覆盖 prepare/await/status/disabled/启动失败 stderr/配置损坏降级/dispose 清理/未准备返回空。
+
+#### 实现与测试
+
+- 新增 `core/src/mcp/json_rpc.rs`（291 行）：JSON-RPC 2.0 请求/通知/响应严格解析与错误码；`McpError` 八类变体（RPC、连接关闭、超时、取消、HTTP 状态与截断片段、协议错误、传输错误）及统一 Display。
+- 新增 `core/src/mcp/transport.rs`（49 行）：`McpTransport` trait（start/setProtocolVersion/send/close）、`TransportFuture`、`TransportEvent`（Message/Error/Closed），不绑定具体传输。
+- 新增 `core/src/mcp/stdio.rs`（475 行）：`tokio::process` 启动子进程；stdout 增量有界分帧（默认 16 MiB，超限丢弃该行并报错，EOF 残留非空行报不完整报文）；stderr 回调给管理器脱敏截尾；关闭按 stdin 关闭 → 500ms 宽限 → 杀进程树（Windows `CREATE_NO_WINDOW` + `taskkill /T /F`；Unix `process_group(0)` + `kill` 进程组）→ 等待退出，重复关闭幂等；支持 `inherit_env=false` 时只传解析后的环境。
+- 新增 `core/src/mcp/http.rs`（756 行）：Streamable HTTP POST（JSON 与 SSE 两种响应，SSE 复用了 `llm::sse::SseStream`）；捕获并回传 `mcp-session-id`，initialize 成功后带 `mcp-protocol-version`；自定义 headers 覆盖默认头；通知类请求遇 SSE 后台消费不阻塞；非成功状态读取最多 4 KiB、截断 500 字符作为 body；初始化后可选 GET 事件流，按 1/2/4/8/16 秒退避重连，404/405/406/501 安静停止；关闭取消令牌并终止 GET 任务。
+- 新增 `core/src/mcp/client.rs`（1348 行，含测试）：握手协商版本（`2025-11-25` 起支持四版）；单飞请求 id、超时、取消、`notifications/cancelled`、进度通知重置超时；服务端反向请求 `ping`、`roots/list` 与 methodNotFound 响应；`tools/list` cursor 分页（重复 cursor、非字符串 cursor、100 页上限报错，缺省 inputSchema 补 object/properties）；`tools/call` 结果格式化（text/image/resource/resource_link/未知块、structuredContent 兜底、空结果与错误兜底）；`ping` 失败退回 `list_tools`；连接关闭失效全部在途请求。
+- 新增 `core/src/mcp/manager.rs`（1256 行，含测试）：`McpManager` 按项目持有连接；`start` 后台启动、`await_startup` 3 秒限时收口且只等第一次、`status` 纯内存快照、`add_server`/`remove_server`/`replace_server`、`reconnect`、`health_check`、`call_tool`、`close`；单个连接状态 connecting/connected/unreachable/disabled，握手+列工具成功才 connected；失败保留脱敏原因与 stderr 尾部；断线或失败按 2/4/8/16/30 秒退避重连，耗尽停在 unreachable 并提示从 `/mcps` 手动重连；`notifications/tools/list_changed` 实时刷新工具；并发 start 用 epoch 合并为同一次尝试；SSE 配置明确报不支持不拉起子进程；密钥/授权文本脱敏改为先处理 Bearer 再处理键值（修正 TS 中 `Authorization: Bearer ...` 只遮住 Bearer 留下 token 的问题）。
+- 修改 `core/src/mcp/types.rs`（45→103 行）：新增 `McpConnectionStatus`、`McpStatus`、`McpToolInfo`、`McpCallResult`、`McpRoot`，camelCase 序列化与 TS 对齐。
+- 修改 `core/src/mcp/mod.rs`（11→22 行）：导出新模块与客户端/管理器/错误/状态类型。
+- 修改 `core/src/services/session.rs`（4098→4223 行）：新增 `on_warning`、`mcp_managers`、`mcp_prepare` 字段；`prepare_mcp`、`await_mcp_startup`、`mcp_status` 三个门面；`ensure_mcp_manager` 按「规范化主根 + 去重工作区根」键缓存管理器，只从用户级配置读取 `mcp_servers`，配置为空不创建，配置损坏经 `on_warning` 上报 `Cannot load MCP configuration: ...` 并降级为空；`dispose` 并发关闭全部管理器并清空表；`LeaseCoordinator::is_disposed` 供 disposed 门控；新增 `mcp_manager_key`。
+- 修改 `core/tests/session_service.rs`（9565→9735 行）：新增 `prepare_mcp_starts_stdio_server_reports_status_and_dispose_closes`、`mcp_status_reports_disabled_failed_startup_and_unsupported_sse`、`prepare_mcp_without_config_is_noop_and_broken_config_warns`；使用 `core/tests/fixtures/mcp-stdio-server.mjs`（144 行，复制自原测试夹具）真实拉起 Node 子进程。
+- 未新增依赖、未修改 `Cargo.toml`。
+
+#### 新增测试（16 个）
+
+- 单元测试（13）：`json_rpc` 2 个（报文解析、畸形拒绝）；`client` 6 个（握手/分页/schema 默认值、非法列表与重复 cursor、反向请求+进度不超时+通知、超时与取消发送 cancelled、关闭失效在途请求、结果格式化与 base64 长度）；`http` 1 个（本地 TCP 测试服务器验证 POST JSON、SSE 响应、session id 与协议版本头传递、自定义头、GET 405 停止、HTTP 500 错误体）；`manager` 4 个（断线重连后工具清单更新与调用、启动失败耗尽重试后手动重连恢复、SSE 不拉起子进程、脱敏）。
+- 集成测试（3）：stdio 真实启动连接与状态 6 tool(s)/dispose 清理；禁用/启动失败 stderr/SSE 不支持三态共存；空配置无操作与损坏配置告警降级。
+
+#### 校验结果（2026-12-21）
+
+- `cargo fmt --all -- --check`：通过
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过
+- `cargo test -p moros-core --test session_service --quiet`：115→118 passed，0 failed
+- `cargo test --workspace --quiet --no-fail-fast`：1242→1258 passed，0 failed，92 组
+- `git diff --shortstat`：14 files changed, 10045 insertions(+), 82 deletions(-)（不含未跟踪的 6 个新 Rust 文件 4175 行与测试夹具 144 行）
+- 行数：`core/src/services/session.rs` 4098→4223（+125），`core/tests/session_service.rs` 9565→9735（+170），`core/src/mcp/types.rs` 45→103，`core/src/mcp/mod.rs` 11→22
+
+#### 边界与后续
+
+- 本阶段只接线了 `prepareMcp` / `awaitMcpStartup` / `mcpStatus`；管理器内部已具备 reconnect/healthCheck/add/remove/replace/call 能力，`reconnectMcp`、`healthCheckMcp`、`upsertMcpServer`、`removeMcpServer`、`reloadMcp` 的 `SessionService` 门面与配置写入在后续阶段接入。
+- 远端工具尚未适配为 harness `Tool`，`McpManager::tool_infos` 与 `call_tool` 已就绪，待运行循环阶段接入工具表。
+- 不引入 OAuth、stateless 模式、elicitation、动态 roots/list_changed、资源/提示词读取；`sse` 配置保留但连接时明确报不支持。
+- 没有安装进程级退出钩子：非 `dispose` 的进程异常退出无法保证清理孙进程，正常路径依赖 `SessionService::dispose` → `McpManager::close` → 各连接 stop。
+- Core 进度：已迁移 87→90 / 102，剩余 12 个（MCP 门面 5 个 + 运行循环/控制 7 个）。
+
+### 2026-12-22 · 第一百三十六条：Core MCP 手动重连与健康检查 `reconnectMcp` / `healthCheckMcp`
+
+#### 六家调研
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/mcp_restart.rs`、`mcp_dispatcher.rs`、`crates/codegen/xai-grok-mcp/src/lib.rs`。断线/握手失败由 dispatcher 统一转入自动恢复：stdio 按 1s/4s/16s 最多三次，HTTP 先立即尝试再按 1/4/16/30/30/30/30s 重试；恢复任务用 `in_flight_restart` 原子占位防止并发重连，配置删除/关闭时跳过并标记 `shutting_down`，耗尽后停 `unavailable` 并注销工具；dispatcher 会剥离旧连接迟到的关闭事件，避免误伤新连接；`Empty` 态只能走显式 Refresh，不自动重启；状态按 `Ready`/`Unavailable`/`Disabled` 推送。对齐：手动重连先清理旧定时器与重试计数、先关旧连接再重建；健康检查失败标记不可用并按既有退避排期；旧连接回调通过 generation 判定忽略；并发启动共用一次尝试。不引入 liveness 轮询、HTTP 七段重试和工具注销通知。
+- **pi**：`packages/mcp/src/client.ts` 提供 `ping()`（控制超时）；`transports/streamable-http.ts` 的 GET 事件流按 1s 起步、上限 30s、最多 5 次重连，连接稳定超过一段时间算健康并重置计数；包内没有 manager/健康状态层，重连和状态由宿主决定。对齐：client 层 `ping` 优先、失败回退 `tools/list`；SessionService 提供统一的手动重连与逐行健康结果；不引入事件流 `Last-Event-ID` 恢复与独立健康接口。
+- **Codex**：`codex-rs/rmcp-client/src/rmcp_client.rs`、`stdio_handshake.rs`、`streamable_http_retry.rs`。HTTP 会话过期/失效恢复用 `session_recovery_lock: Semaphore(1)` 串行化并重放握手，握手有超时与 `RecoveryHandshakeGuard` 清理；传输重试在请求路径内完成；没有用户可调用的健康检查命令。对齐：单飞锁保证并发重连只执行一次、重连前关闭旧传输、旧代事件不污染新连接；不引入 OAuth 刷新、会话过期自动重放和 RMCP 依赖。
+- **ZCode**：`docs/ui-mcp-status-refresh-issue.md`、`apps/zcode-cli/packages/bootstrap/src/zcode-protocol/mcp.ts`、`session-facade.ts`、`packages/adapters/src/mcp/index.ts`、`pool.ts`。显式 connect/revalidate 时对 connected 连接发 `client.ping()`（5s 上限）；transport 失败判死并翻 `disconnected`，JSON-RPC 错误（包括未实现 ping）判活；disconnected/failed 在同一个 entry 上原地重连，保持连接身份；并发刷新共用一次 `revalidating`；只读 status 轮询不 ping；配置未配置时明确报 `MCP server is not configured: name`。对齐：健康检查用 `ping` 且失败回退列工具、失败后标 unreachable 并排期、手动重连保持同一连接对象、并发刷新去重、状态读取无副作用；不引入进程级连接池、OAuth 共享与 UI 轮询。
+- **DeepSeek Harness**：`packages/mcp/mcp-client/src/connection.ts`、`probe.ts`、`mcp-manager/src/index.ts`。连接按 500ms 起指数退避、上限 30s、最多 10 次重连，状态包含 `connecting/connected/reconnecting/waiting-authorization/failed` 以及 `attempt`、`maxAttempts`、`nextRetryAtMs`、`lastError`；提供不影响在线实例的一次性 `probe`（10s 预算、连接+列工具+关闭）；manager 的 `restart(name)` 串行地卸掉旧实例并挂新实例，未知名称报错。对齐：重连/健康检查返回可直接展示的文本、失败原因脱敏、状态含重试次数、未知 server 报错、并发调用串行；不引入独立 probe 命令、OAuth、凭据刷新和清理结果对象。
+- **opencode**：`packages/core/src/mcp/index.ts`、`connection.ts`、`lifecycle.ts`。`MCP.connect(server)` 在每 server 锁内 `requireServer` 后执行 `restart(entry)`，`disconnect` 停止连接并置 Disabled；不存在 server 抛 `NotFoundError`；请求路径仅在需要时按退避 `revive`；后台重试不阻塞启动，手动重连会等待；`lifecycle.offline` 输出状态与失败详情。对齐：未知名称明确报错、手动重连立即尝试并重置重试预算、并发重连共用单连接锁、健康检查失败转 offline 状态；不引入 Effect 锁表、OAuth 重新认证与连接池。
+- **Claude Code**：官方 MCP 文档「Automatic reconnection / Retry failed servers yourself」说明：远端 server 中途断开先按 1s 起步指数退避最多五次，失败标记 failed 后从 `/mcp` 手动 Reconnect，支持 `/mcp reconnect all`；stdio 首次失败不自动重试，手动 Reconnect；失败详情展示 HTTP 状态/错误码与服务端文本并脱敏，不展示展开后的 URL。对齐：健康检查失败把连接标记 unreachable 并按既有退避继续重试，手动重连清定时器后立即重建并返回结果说明，失败原因已脱敏，未知 server 明确报错；不引入 OAuth 登录态、发现缓存和插件重载语义。<RichMediaReference>["https://code.claude.com/docs/en/mcp"]</RichMediaReference>
+
+#### 六问判断
+
+1. **是否复杂？** 不复杂。`McpManager` 与 `McpConnection` 在阶段 135 已完整实现 `reconnect`、`health_check`、状态机与重试退避，本阶段只补 `SessionService` 两个薄门面、错误类型和测试，不新增第二套生命周期逻辑。
+2. **有没有更好方案？** 直接委托管理器：`reconnect_mcp` 先确保管理器存在并启动，再调用 `manager.reconnect(name)`；`health_check_mcp` 先确保并启动，再调用 `manager.health_check()`。不缓存返回值、不额外加锁，连接对象身份保持不变；`disposed` 时重连明确返回 `Disposed`，比 TS 复用「未配置任何 MCP server」文案更准确；无配置或配置损坏仍返回 `No MCP servers are configured` 并让损坏配置路径继续触发告警。
+3. **能否最小代码？** 可以。`SessionServiceError` 新增 `Mcp(String)` 透传管理器文案；`session.rs` 只新增 `reconnect_mcp`、`health_check_mcp` 两个方法；管理器不改生产代码，只补健康检查失败路径的单元测试；集成测试复用已有真实 stdio 夹具。
+4. **性能是否最好？** 两个门面均为异步委托，不轮询、不复制列表；`health_check` 对每个连接并发 spawn 后按原顺序收集，慢连接不串行拖累其他连接；`reconnect` 只重建目标连接，其他 server 不受影响；`disposed`/无配置路径不创建管理器也不拉起子进程；已连接时 `manager.start()` 幂等直接返回。
+5. **主流 harness 逻辑是否一致？** 一致。六家共性为：手动重连是显式、立即的新尝试并清掉旧退避；健康检查只探测当前连接，失败标记不可用并回到退避；未知 server 明确报错；禁用 server 不启动并返回禁用状态；无配置返回空/无操作；失败详情脱敏可展示。Rust 实现与之一致，且并发重连由 `start_lock` + `start_epoch` 合并、失败详情脱敏。
+6. **功能设计是否合理？** 合理。`reconnect_mcp -> Result<String, SessionServiceError>` 对齐 TUI/desktop 的「重连成功/失败结果说明」展示；`health_check_mcp -> Vec<String>` 每个 server 一行，顺序与配置一致，兼容禁用/未连接/已移除状态；`disposed` 时重连报 `Core is disposed`、健康检查返回空数组，符合控制操作与只读探测的不同语义；配置损坏经 `on_warning` 告警后降级为空。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：`SessionServiceError` 增加 `Mcp(String)`（`Display` 原样输出，`source()` 为 `None`）；新增 `pub async fn reconnect_mcp(&self, project_root, name: &str, roots) -> Result<String, SessionServiceError>` 与 `pub async fn health_check_mcp(&self, project_root, roots) -> Vec<String>`；复用 `ensure_mcp_manager`、`manager.start()`、`manager.reconnect(name)`、`manager.health_check()`。
+- `core/tests/session_service.rs`：新增真实 stdio 集成测试覆盖健康检查 ok、手动重连成功文案、未知 server 报错、无配置报错、禁用 server 文案、dispose 后语义。
+- `core/src/mcp/manager.rs`：新增健康检查失败单元测试（ping 与 tools/list 均失败 -> `fixture: failed (...)`、状态转 unreachable 并进入重试）。
+- `docs/rust-refactor-log.md`：进度表新增阶段 136 行，记录调研、六问、实现、测试与校验。
+
+#### 实现与测试
+
+- `core/src/services/session.rs`（4223→4262 行，+39）：
+  - `SessionServiceError` 新增 `Mcp(String)`：`Display` 原样输出，`source()` 返回 `None`。
+  - 新增 `pub async fn reconnect_mcp(&self, project_root: impl AsRef<Path>, name: &str, roots: Option<&[PathBuf]>) -> Result<String, SessionServiceError>`：已释放返回 `Disposed`；`ensure_mcp_manager` 为空（无配置或配置损坏告警后降级）返回 `Mcp("No MCP servers are configured")`；否则先 `manager.start()`，再调用 `manager.reconnect(name)` 并把 `McpError` 文案映射为 `SessionServiceError::Mcp`。
+  - 新增 `pub async fn health_check_mcp(&self, project_root: impl AsRef<Path>, roots: Option<&[PathBuf]>) -> Vec<String>`：管理器不存在（无配置/配置损坏/已释放）返回空数组；否则 `manager.start()` 后返回 `manager.health_check().await`，每个 server 一行且顺序与连接列表一致。
+- `core/src/mcp/manager.rs`（1256→1321 行，+65）：生产代码未改，仅新增单元测试 `health_check_failure_marks_unreachable_and_schedules_retry`。
+- `core/tests/session_service.rs`（9735→9862 行，+127）：新增 2 个真实 Node stdio 集成测试（见下）。
+- `docs/rust-refactor-log.md`：本阶段日志与进度表更新。
+- 未新增依赖、未修改 `Cargo.toml`。
+
+#### 新增测试（3 个）
+
+- `core/src/mcp/manager.rs` 单元测试 1 个：`health_check_failure_marks_unreachable_and_schedules_retry`：健康时返回 `fixture: ok`；将 ping 与 tools/list 同时置为 RPC 错误后返回 `fixture: failed (fixture offline)`，状态转 `unreachable` 且 detail 含 `(retrying: attempt 1/2)`，最后 `close` 清理。
+- `core/tests/session_service.rs` 集成测试 2 个：
+  - `reconnect_mcp_and_health_check_report_results_and_errors`：真实 stdio 启动后健康检查 `["fixture: ok"]`；手动重连返回 `Reconnected fixture: 6 tool(s)` 且状态仍 connected/6 tool(s)；未知名称返回 `SessionServiceError::Mcp` 文案 `Unknown MCP server: missing`；`dispose` 后健康检查返回空数组、重连返回 `Core is disposed`。
+  - `mcp_reconnect_and_health_check_handle_missing_disabled_and_broken_config`：无配置时健康检查空数组、重连报 `No MCP servers are configured`；禁用 server 健康结果 `disabled: disabled`、重连文案 `disabled is disabled in config.toml`；配置损坏时新项目路径重连报无配置、健康检查空数组并经 `on_warning` 上报 `Cannot load MCP configuration:`（reconnect 与 health_check 各触发一次，共 2 条）。
+- 管理器单测从 13→14 个通过；`session_service` MCP 过滤 5→7 个通过（全文件 118→120 passed）。
+
+#### 校验结果（2026-12-22）
+
+- `cargo fmt --all -- --check`：通过
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过
+- `cargo test -p moros-core --lib mcp:: --quiet`：13→14 passed，0 failed
+- `cargo test -p moros-core --test session_service mcp_ --quiet`：7 passed，0 failed（全文件 118→120 passed）
+- `cargo test --workspace --quiet --no-fail-fast`：首轮 3 个既有 `review` 时序用例在并行负载下失败（7 passed/3 failed），单独运行 `cargo test -p moros-core --test review` 10 passed/0 failed；复跑全量 **1258→1261 passed，0 failed，92 组**
+- `git diff --shortstat`：14 files changed, 10276 insertions(+), 82 deletions(-)（不含未跟踪的 6 个新 Rust MCP 文件 4175 行与测试夹具 144 行）
+- 行数：`core/src/services/session.rs` 4223→4262（+39），`core/src/mcp/manager.rs` 1256→1321（+65），`core/tests/session_service.rs` 9735→9862（+127）
+
+#### 边界与后续
+
+- `reconnect_mcp` 复用已缓存管理器的配置快照；外部改写 `config.toml` 后不会影响已创建连接，需后续 `reloadMcp` 显式失效重建；测试中配置损坏路径用新项目根验证。
+- `reconnect_mcp` 在 `dispose` 后返回 `Core is disposed`，这是相较 TS（返回 `No MCP servers are configured`）的有意修正；`health_check_mcp` 在 `dispose` 后返回空数组。
+- 配置损坏且尚未创建管理器时，每次 `ensure_mcp_manager` 都会触发一次 `on_warning`，因此连续调用 `reconnect_mcp` 与 `health_check_mcp` 会产生两条同类告警（与 TS `ensureMcpManager` 每次重新装载并告警一致）。
+- 现有管理器健康检查失败详情、重连文案、禁用文案均沿用阶段 135 实现；本阶段未修改生产逻辑。
+- Core 进度：已迁移 90→**92 / 102**，剩余 **10 个**（MCP 配置写回 3 个：`upsertMcpServer`、`removeMcpServer`、`reloadMcp`；运行循环/控制 7 个）。
+- 当前最新提交仍为 `ccb745c`；阶段 112–136 改动尚未提交，等待用户指示“提交代码”。
+
+### 2026-12-22 · 第一百三十七条：Core MCP 配置写回与重载 `upsertMcpServer` / `removeMcpServer` / `reloadMcp`
+
+#### 六家调研
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/extensions/mcp.rs`：配置差异、传输关闭、握手失败和 `list-changed` 都触发目录更新；配置变化后旧 pool pass 被 generation 淘汰，`finish_pool_init` 只在 generation 仍当前时安装客户端，被取代的客户端直接丢弃；`mcp/servers_updated` 推送最新目录，`mcp/list` 可显式刷新。对齐：写盘成功后才失效运行时，旧管理器先清理再建新实例，避免旧配置的异步启动结果覆盖新状态；校验失败不碰配置与运行时。不引入本地/插件多来源目录发现与 OAuth setup。
+- **pi**：`packages/coding-agent/src/extensions/mcp/config.ts` 的 `updateMcpServerConfig`、`addMcpServerConfig`、`removeMcpServerConfig` 读改写 `mcp.json`，保留其他字段与缩进；`registerMcpServer`/`unregisterMcpServer` 可运行时增删，注册同名覆盖旧条目、注销立即断开并让工具不可达；配置名优先于扩展注册；`/mcp` 与 `pi mcp add|remove` 走同一配置入口。对齐：upsert 覆盖同名条目、remove 删除条目、移除后工具不可达、写入保留其他配置；不引入扩展注册覆盖表与 `mcp.json` 项目级信任合并。
+- **Codex**：`codex-rs/app-server/src/config_manager_service.rs`：所有用户配置修改集中在 ConfigManager，`batch_write`/`apply_edits` 先校验合并后的层与覆盖规则，再原子写用户配置；支持 `expected_version` 乐观并发冲突检测，拒绝非用户层写入与其他层的覆盖冲突；写成功后由配置更新流程通知重载。对齐：草稿先校验再写、写操作串行、临时文件原子替换、失败不改变现有运行时、成功后失效配置缓存；不引入 `expected_version` 版本号协议与多层覆盖冲突校验（Moros 只有用户级 MCP 表且写入接口按行保留注释）。
+- **ZCode**：`packages/services/src/mcp-sync/mcpSyncService.ts` 的 `saveMcpToUserDirectory` 读取现有 server map，在内存中 upsert/delete 后 `writeTextAtomic` 整表写回；启用状态走单独字段写回并清理旧版 enable 字段；宿主只同步配置与状态，真实连接由 agent 进程按新配置建立。对齐：保留未修改 server、原子写回、校验后写、运行时即时可见；不引入多目录配置同步、旧字段迁移与远端路径重写。
+- **DeepSeek Harness**：`packages/mcp/mcp-manager/README.md` 与 `src/index.ts`：Settings 通过带 revision 校验的 ConfigEditor 持久化，配置提交后 manager 对账：新增启用项挂载、删除项卸载、`enabled: false` 仅卸载保留条目、字段变化只重建该实例、未变化兄弟实例继续运行；非法条目在写入时拒绝，不会落盘。`restart` 在 manager 队列内卸载旧实例再挂新实例。对齐：校验通过才写、写失败不改变现有连接、增改删只影响目标 server（兄弟连接保持存活）、卸载等待旧连接清理；不引入 revision 冲突、凭据模板与父配置继承层。
+- **opencode**：`packages/core/src/mcp/index.ts`：`reconcile` 在 `reconcileLock` 内按配置差量对账：配置深度相等直接跳过（仅身份定义变化重新注册），变化的 server 走 `replaceServer`，删除走 `removeServer`，新增走 `replaceServer`，每项在各自 server 锁内执行；`state.reload` 触发一次对账；初始连接保持异步，慢 server 不阻塞启动。对齐：差量更新、未变化连接不重启、单 server 锁串行替换/移除、写后重建不阻塞其他 server；不引入配置 `transform` 中间件、身份凭据重注册与 OAuth。
+- **Claude Code**：官方 MCP 文档说明 `claude mcp add/remove` 写回对应 scope 配置（local/user 到 `~/.claude.json`，project 到 `.mcp.json`），`/mcp` 查看状态；刷新/替换会话 MCP server 列表时，未变化的 server 保留现有连接，只对变化项连接/断开，配置错误会在列表与 `/mcp` 告警且不打印敏感值。对齐：增删写回配置并即时更新连接、未变化兄弟实例保留连接、重载整体替换、错误可见且不泄露密钥；不引入多 scope 优先级、项目审批与 OAuth。<RichMediaReference>["https://code.claude.com/docs/en/mcp"]</RichMediaReference>
+
+#### 六问判断
+
+1. **是否复杂？** 不复杂。`core/src/config/writer.rs` 已有按行保留注释的 `update_global_mcp_servers` 与完整测试，`core/src/mcp/config.rs` 已有 `validate_mcp_server_draft`，`McpManager` 已有 `replace_server`/`remove_server`；本阶段只把它们接到 `SessionService`，新增约 70 行生产代码。
+2. **有没有更好方案？** 采用「写盘 → 清配置缓存 → 目标管理器增量替换/移除；重载时整体失效重建」：
+   - `upsertMcpServer` 在已有缓存管理器时调用 `replace_server`，只关闭并重建同名连接，其他兄弟连接保持存活；缓存中无管理器时按新配置 `ensure + start`，覆盖「尚未 prepare 就首次添加」的场景。
+   - `removeMcpServer` 对已有管理器调用 `remove_server`；删掉最后一个 server 时移除缓存并关闭管理器，避免留下空管理器导致后续 `reconnectMcp` 报「未知 server」而非「未配置」；缓存无管理器时仍按配置 `ensure + start`，与 TS 行为一致。
+   - `reloadMcp` 无法预知外部手改 diff，走整体失效：从缓存摘除旧管理器并关闭，再按当前配置重建启动。
+   - 校验先于写盘；写盘复用 `with_settings_write` 与 `McpServersPatch`；写盘成功后统一 `invalidate_config_cache`，失败时原连接与配置都不受影响。
+3. **能否最小代码？** 可以。`SessionService` 新增 3 个公开方法和 1 个私有 `invalidate_mcp`；复用已有 writer、validator 与管理器能力，不改 `config/writer.rs`、`mcp/config.rs`、`mcp/manager.rs` 生产代码，不新增依赖。
+4. **性能是否最好？** 配置编辑属低频操作。增量路径只停目标 server 的连接（含进程树清理），未变化 server 不重连、不重启；删最后一个 server 才关闭管理器；`reloadMcp` 仅在外部任意修改时整体重建；写操作串行避免并发读改写丢更新；缓存失效只清内存配置表，不重建其他项目根管理器。
+5. **主流 harness 逻辑是否一致？** 一致。六家共性：先校验再落盘、写失败不改变现有运行态、写入保留未编辑配置、增改删只影响目标项（DeepSeek/opencode/Claude 明确保留未变化连接）、重载按新配置重新对账、未知/禁用/空配置有明确降级。Rust 实现按这一逻辑推进，并保留与 TS 一致的 `reloadMcp` 整体重建。
+6. **功能设计是否合理？** 合理。`upsert_mcp_server -> Result<McpServerConfig, SessionServiceError>` 返回规范化配置（含推断的 `type` 与默认值），校验失败映射为 `SessionServiceError::Mcp(文案)`；`remove_mcp_server` 删除整段表且幂等；`reload_mcp` 读取外部手改后的配置，配置损坏时告警并降级为空；三者 disposed 后都返回 `Core is disposed` 且不写盘。保存的配置只进用户级 `~/.moros/config.toml`，不改项目配置，避免项目级注入本地命令。
+
+#### 实现设计
+
+- `core/src/services/session.rs`：
+  - 新增 `pub async fn upsert_mcp_server(&self, project_root, name: &str, draft: &McpServerDraft, roots) -> Result<McpServerConfig, SessionServiceError>`：disposed 检查 → `validate_mcp_server_draft` → `with_settings_write` 调 `update_global_mcp_servers(McpServersPatch { set: [(name, draft.clone())], remove: [] })` → `invalidate_config_cache()` → 若已有缓存管理器则 `replace_server(config).await`，否则 `ensure_mcp_manager` + `start()` → 返回规范化配置。
+  - 新增 `pub async fn remove_mcp_server(&self, project_root, name: &str, roots) -> Result<(), SessionServiceError>`：disposed 检查 → 串行写回 `McpServersPatch { remove: [name] }` → 清配置缓存 → 若已有缓存管理器则 `remove_server(name).await`，若连接清空则从缓存摘除并 `close().await`；若无缓存管理器则按剩余配置 `ensure + start`。
+  - 新增 `pub async fn reload_mcp(&self, project_root, roots) -> Result<(), SessionServiceError>`：disposed 检查 → `invalidate_mcp(project_root, roots).await`（清配置缓存、在 `mcp_prepare` 锁内摘除对应 key 的管理器、关闭旧管理器）→ `ensure_mcp_manager` + `start()`。
+- `core/tests/session_service.rs`：新增真实 Node stdio 集成测试覆盖写入保留原 server 与新 server、增量更新保留兄弟连接、删除 server/删除最后一个、非法 draft 不改配置与运行态、`reload_mcp` 读取外部手改配置与损坏配置告警、disposed 行为。
+- `docs/rust-refactor-log.md`：记录阶段 137 调研、六问、实现、测试与校验。
+
+#### 实现与测试
+
+- `core/src/services/session.rs`（4262→4392 行，+130）：
+  - 引入 `McpServersPatch`、`update_global_mcp_servers`、`McpServerConfig`、`McpServerDraft`、`validate_mcp_server_draft`；抽出私有 `mcp_manager_scope(project_root, roots) -> (PathBuf, Vec<PathBuf>, String)`，统一 `resolve_project_path + unique_workspace_roots + mcp_manager_key` 口径，`ensure_mcp_manager` 复用。
+  - `upsert_mcp_server`：disposed 检查 → `validate_mcp_server_draft(name, draft)` 校验并规范化 → `with_settings_write` 串行调用 `update_global_mcp_servers(McpServersPatch { set: [(name, draft.clone())], remove: [] }, home_dir)` → `invalidate_config_cache()` → 计算缓存键：命中已有管理器走 `manager.replace_server(config).await`（只停并替换同名连接，兄弟连接继续运行，新增连接自动后台启动）；未命中走 `ensure_mcp_manager` + `manager.start()`（首次添加且尚未 prepare 时创建并启动全部配置连接）→ 返回规范化 `McpServerConfig`。
+  - `remove_mcp_server`：disposed 检查 → `with_settings_write` 串行写回 `McpServersPatch { set: [], remove: [name] }` → `invalidate_config_cache()` → 命中已有管理器时 `manager.remove_server(name).await`，移除后连接列表为空则经 `mcp_prepare` 锁二次核对 `Arc::ptr_eq` 后摘除缓存并 `close().await`；未命中缓存管理器时按删除后的配置 `ensure_mcp_manager + start()` → 返回 `Ok(())`（不存在的名称幂等）。
+  - `reload_mcp`：disposed 检查 → `invalidate_mcp`（在 `mcp_prepare` 锁内 `invalidate_config_cache()` 并摘除对应 key 的管理器，出锁后 `manager.close().await`）→ `ensure_mcp_manager + start()` → 返回 `Ok(())`。
+  - 配置损坏时 `ensure_mcp_manager` 捕获错误、经 `on_warning` 上报 `Cannot load MCP configuration: ...` 并降级为空；未修改 `config/writer.rs`、`mcp/config.rs`、`mcp/manager.rs` 生产代码与 `Cargo.toml`。
+- `core/tests/session_service.rs`（9862→10198 行，+336）：新增 `stdio_mcp_draft` 辅助函数与 6 个真实 Node stdio 集成测试（见下）。
+
+#### 新增测试（6 个）
+
+- `upsert_mcp_server_writes_config_and_keeps_sibling_connected`：已连接 `fixture` 时新增 `second`；断言返回配置名称/类型/命令/参数正确，`config.toml` 同时保留 `fixture` 与 `second` 两段；upsert 返回后 `fixture` 仍为 `Connected / 6 tool(s)`（未被重启），状态顺序 `["fixture", "second"]`；`await_mcp_startup` 后两者均 `Connected / 6 tool(s)`。
+- `upsert_mcp_server_creates_manager_when_not_prepared`：尚未 `prepare_mcp` 时配置已有 `fixture`；upsert `second` 后清缓存重新创建管理器，按新配置启动 `fixture` 与 `second`，启动收口后全部连接成功。
+- `remove_mcp_server_deletes_table_and_keeps_remaining_connection`：删除 `second` 后配置与状态均移除 `second`，`fixture` 保持原 `Connected / 6 tool(s)` 未被重启；删除不存在的 `missing` 幂等且不影响连接；删除最后一个 `fixture` 后状态为空、配置无该段、后续 `reconnect_mcp` 报 `No MCP servers are configured`。
+- `remove_mcp_server_without_prepared_manager_starts_remaining_servers`：尚未 prepare、配置有 `fixture` 与 `second` 时删除 `second`；无缓存管理器分支按剩余配置创建并启动 `fixture`，随后删除 `fixture` 清空状态。
+- `upsert_mcp_server_rejects_invalid_draft_without_side_effects`：同时提供 `command` 与 `url` 返回 `Mcp("cannot set both command and url")`；非法名称 `bad name` 返回 `server 名称只能包含字母、数字、- 和 _`；`config.toml` 字节级未变、`fixture` 仍 `Connected`。
+- `reload_mcp_rereads_manual_config_warns_on_broken_and_rejects_disposed`：外部把配置改为 `manual` 后 reload 前状态仍为 `fixture`，reload 后状态变 `manual` 且启动收口后 `Connected`；再改为损坏配置，reload 后状态为空并经 `on_warning` 上报 1 条 `Cannot load MCP configuration:`；`dispose` 后 upsert/remove/reload 均返回 `Core is disposed` 且配置文件未被修改。
+- 集成过滤 `mcp_` 从 7→13 passed，仍为 0 failed；单元测试 `mcp::` 保持 14 passed（本阶段未改管理器生产代码与单元测试）。
+
+#### 校验结果（2026-12-22）
+
+- `cargo fmt --all -- --check`：通过
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过
+- `cargo test -p moros-core --test session_service mcp_ --quiet`：**13 passed**，0 failed（全文件 120→126 passed）
+- `cargo test --workspace --quiet --no-fail-fast`：**1261→1267 passed，0 failed，92 组**（一次通过，未触发 review 时序波动）
+- `git diff --shortstat`：14 files changed, 10814 insertions(+), 81 deletions(-)（不含未跟踪的 6 个新 Rust MCP 文件 4175 行与测试夹具 144 行）
+- 行数：`core/src/services/session.rs` 4262→4392（+130），`core/tests/session_service.rs` 9862→10198（+336），`docs/rust-refactor-log.md` 当前 10002 行
+
+#### 边界与后续
+
+- 配置表只写用户级 `~/.moros/config.toml` 的 `mcp_servers`，不写项目配置、不合并多来源、不做版本号冲突检测；写盘复用现有原子写与按行保留注释实现。
+- `upsertMcpServer` / `removeMcpServer` 只增量更新当前项目根 + roots 对应的缓存管理器；其他项目根若已有缓存管理器，仍持有旧快照，需要调用其 `reloadMcp` 才会刷新（与 TS 行为一致；配置缓存本身全局清空，之后新建的管理器都会读取新配置）。
+- `upsert_mcp_server` 在已有管理器上走 `replace_server`，即使草稿与旧配置完全相同也会重启该连接；`remove_mcp_server` 删除配置文件里不存在的名称仍会原子重写一次配置，且在无缓存管理器时可能按剩余配置启动连接（与 writer/TS 行为一致）。
+- `reload_mcp` 始终整体关闭并重建目标项目管理器，不保留未变化连接；增量保留只用于 `upsert_mcp_server` / `remove_mcp_server`。
+- Core 进度：已迁移 92→**95 / 102**，剩余 **7 个**，MCP 门面已全部迁移完成：`upsertMcpServer`、`removeMcpServer`、`reloadMcp`、`prepareMcp`、`awaitMcpStartup`、`mcpStatus`、`reconnectMcp`、`healthCheckMcp`。剩余全部为运行循环/控制：`enqueueSessionInput`、`runSession`、`pauseSession`、`resumeSession`、`abortSession`、`compactSession`、`reviewSession`。
+- 当前最新提交仍为 `ccb745c`；阶段 112–137 改动尚未提交，等待用户指示“提交代码”。
+
+### 2026-12-22 · 第一百三十八条：loop 上下文重放与图片预算（`message-replay` + `image-budget`）
+
+运行循环剩余 7 个 Core 方法都依赖尚未迁移的 `loop/` 运行时；先把其中无 I/O 状态机的上下文重放与图片预算落地，作为 `AgentLoop` 与 `compactSession` 的共用基础。
+
+#### 六家调研
+
+- **Grok Build**：`crates/codegen/xai-chat-state/src/image_budget.rs`、`xai-grok-shell/src/session/helpers/prepared_compaction_history.rs`、`session/storage/mod.rs`。Grok 对请求历史按序列化后字节数做图片预算：超过高水位触发、一次性回收到低水位，避免每轮重复破坏 KV 前缀；老图替换成明确告知“图片已移出、不要凭记忆描述”的占位，工具结果图片被裁剪时在结果文本追加说明；压缩前只应用一次预算；会话 JSONL 存储负责 replay 重建。对齐：最近优先保留、旧图稳定占位、预算只看大小与元数据、压缩与运行时共用一份重放逻辑；不引入字节级 hysteresis、50MB 代理上限和工具结果数组特殊说明。
+- **pi**：`packages/agent/src/agent-loop.ts`、`packages/coding-agent/src/core/compaction/compaction.ts`、`session-manager.ts`。pi 通过 `buildSessionProjection` / `sessionEntryToContextMessages` 把 append-only 会话树投影成模型上下文，压缩后生成 compaction entry 并以摘要 + 保留的近期消息重建；agent loop 在下一轮请求前轮询 steering，压缩等长准备期间到达的输入不会丢。对齐：事件流是上下文唯一来源、摘要与未摘要尾部按序重建、压缩后保留工具配对与 steer 注入点；不引入会话树分支投影与后台 steer 轮询。
+- **Codex**：`codex-rs/core/src/session/retained_context.rs`、`context_manager`、rollout 恢复路径。Codex 把用户输入、助手消息、工具输出按接收/流开始/确认顺序保留，rollout 持久化后重建上下文；压缩摘要替换旧窗口时仍保留需要跨压缩存活的上下文片段，工具结果受截断策略约束。对齐：事件流顺序决定消息顺序、工具调用与结果必须成对、压缩折叠以区间末事件定位且保留后续消息；不引入 Codex 的 rollout envelope、retained-context 多层保留与后台持久化屏障。
+- **ZCode**：`apps/zcode-cli/packages/core/src/compact/prompt.ts`、`packages/desktop/test/e2e/conversation-session/context/conversation-session-context-window-cold-resume.test.ts`。ZCode 压缩提示词要求保留安全约束、全部用户消息、当前工作、待办与文件变更；冷启动恢复端到端用例验证上下文窗口压缩后继续会话。对齐：摘要折叠进重放结果、原始事件流不动、恢复与新请求使用同一份消息序列；不引入其长摘要提示词与冷启动 UI 测试层。
+- **DeepSeek Harness**：`packages/core/agent-loop/README.md`、`packages/context/agent-instructions/README.md`、`packages/attachment/attachment-local/README.md`。每个 inbox 变更都写入规范化事件，投影注册表同步折叠事件，重放与继续会话走同一事件日志；注入的指令作为普通 sourced user 消息可重放、压缩、恢复；图片经准入与规范化保存后，历史与后续回合（含重启）都能重新出现。对齐：append-only 事件是模型可见状态的唯一真相、压缩与恢复共享重放、图片元数据长期保存而 Base64 只在预算内按需加载；不引入 inbox splice 投影与附件规范化流水线。
+- **opencode**：`packages/core/src/session/compaction.ts`、`history.ts`、`runner/to-llm-message.ts`。压缩摘要写明被覆盖消息，并引用保留原样发送的近期尾部 `keepID`；历史重建时由摘要 + 保留尾部生成上下文，原生压缩则直接替换窗口；图片按 token 估算参与预算；压缩在后台预计算、到期切换。对齐：摘要折叠后使用区间末 seq、保留尾部与后续消息、重放结果与请求发送结构一致；不引入 `keepID` 引用重建、后台预计算摘要与 provider 原生压缩窗口。
+- **Claude Code**：官方会话文档说明恢复会话时恢复消息、工具调用与结果；若会话被压缩过，继续使用最后一次压缩的摘要、该次压缩未摘要的消息以及之后新增的全部消息；transcript 以 JSONL 持久化。对齐：原始事件保留、重放折叠摘要 + 未折叠尾部 + 新增消息、工具调用结果成对保留；不引入 transcript 元数据格式、分支/重命名/权限恢复与多 scope 会话管理。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+#### 六问判断
+
+1. **是否复杂？** 不复杂。对应 TS `message-replay.ts`(222 行) + `image-budget.ts`(103 行)，纯数据转换与一个注入的图片加载回调，没有状态机、没有网络与磁盘 I/O；Rust 侧新增约 480 行含注释。
+2. **有没有更好方案？** 用 Rust 强类型直接消费 `EventRecord` / `CanonicalMessage`，工具调用直接复用已有 `CanonicalToolCall`（`ToolInvocation` 作为别名），避免 TS 的 `Record<string, unknown>` 与手工 `parseToolCalls` 动态收窄；pending 调用用 `Vec` 保持模型调用顺序，工具结果按完成顺序记录、flush 时按调用顺序输出；图片保留计划只看事件里的 `bytes` 元数据，预算外图片不解码、不读附件；未裁剪时返回等价新数组而不是深拷贝修改。
+3. **能否最小代码？** 可以。仅新增 `core/src/loop/{mod,image_budget,message_replay}.rs` 并在 `lib.rs` 以 `#[path = "loop/mod.rs"] pub mod agent_loop` 暴露（`loop` 是 Rust 关键字，磁盘目录仍按计划叫 `loop/`）；复用 `llm/image_limits.rs` 的预算常量、Base64 长度与稳定占位；不新增依赖。
+4. **性能是否最好？** 重放为一次事件遍历 + 每个工具调用一次 flush，工具结果按调用顺序插入避免二次排序；图片保留计划 O(图片数) 且不触碰附件；裁剪只克隆发生变化的用户消息；摘要折叠只在存在 `compaction.done` 时按区间过滤，常见无压缩路径无额外拷贝；`parse_tool_calls` 只克隆合法调用参数，坏条目直接跳过。
+5. **主流 harness 逻辑是否一致？** 一致。六家共性：事件/transcript 日志重建模型上下文、压缩摘要替代旧区间而保留未摘要尾部及之后消息、工具调用与结果成对且按模型调用顺序回放、图片按最近优先预算保留或显式占位、缺失图片加载器要有明确错误。Rust 实现按此逻辑落地；`PendingCall.corr`/`item_id` 保留供 AgentLoop 与 Responses 协议继续使用。
+6. **功能设计是否合理？** 合理。`ReplayedContext` 同时包含 `messages`、与消息一一对应的 `seqs`、`turns`、`pending_calls`、`last_seq`、`consecutive_failures`，覆盖 AgentLoop 恢复与 `compactSession` 两个调用方；`replay_messages` 与 `replay_messages_with_limit` 共用同一实现；`load_image` 为 `Arc<dyn Fn(&UserInputImage) -> LoadImageFuture>` 注入，避免把附件存储耦合进 loop；错误统一 `Result<_, String>` 与 `ContextCompactor` 一致。
+
+#### 实现设计
+
+- 新增 `core/src/loop/image_budget.rs`：`ImageBudget { max_bytes: Option<usize>, max_images: Option<usize> }`；`apply_image_budget(&[CanonicalMessage], ImageBudget) -> Vec<CanonicalMessage>` 从最新消息反向遍历，第一张图恒保留，一旦超限后续旧图全部替换为 `image_omitted_placeholder`；`plan_image_retention(&[usize], ImageBudget) -> Vec<bool>` 使用同一策略但只吃字节数元数据。
+- 新增 `core/src/loop/message_replay.rs`：
+  - `ToolInvocation = CanonicalToolCall`；`PendingCall { corr: String, invocation: ToolInvocation }`；`ReplayedContext { messages, seqs, turns: u64, pending_calls, last_seq: u64, consecutive_failures: usize }`。
+  - `LoadImageFuture = Pin<Box<dyn Future<Output = Result<String, String>> + Send>>`；`LoadImageFn = Arc<dyn Fn(&UserInputImage) -> LoadImageFuture + Send + Sync>`。
+  - `create_user_message(text, images, load_image, keep_image)`：无图返回纯文本 `User`；有图时非空文本作为首段，预算外图片输出占位文本，预算内调用加载器（缺失报 `Image attachment loader is not configured`）。
+  - `parse_tool_calls(&[JsonValue]) -> Vec<CanonicalToolCall>`：跳过非对象、缺 `id`/`name` 字符串、`arguments` 非对象的条目，`itemId` 非空字符串才保留。
+  - `replay_messages(records, load_image)` 与 `replay_messages_with_limit(records, load_image, max_consecutive_failures)`：先扫描全部 `user.input` / `tool.result` 图片计算保留集合；按序处理事件，`user.input`/`llm.response` 前 flush 已完成的工具结果；`tool.result` 找对应 pending 调用延迟到模型调用顺序输出，孤儿结果立即累计成败；`breakpoint.paused(reason=circuit-break)` flush 后把连续失败数置为上限；最后 flush 并按 `compaction.done` 逐条折叠区间为 `Earlier conversation summary:\n{trim}`，seq 取区间末 `to_seq`；返回 `last_seq` 为最后事件 seq（空流为 0）。
+- 修改 `core/src/lib.rs` 与新增 `core/src/loop/mod.rs` 导出上述类型与函数。
+- 新增 `core/tests/loop_image_budget.rs`、`core/tests/loop_message_replay.rs` 移植 TS 对应测试并补工具结果顺序/孤儿失败/缺加载器/摘要二次折叠/连续失败计数用例。
+
+#### 实现结果（已完成）
+
+- 新增 `core/src/loop/mod.rs`（11 行）、`core/src/loop/image_budget.rs`（92 行）、`core/src/loop/message_replay.rs`（390 行），生产代码共 493 行；`core/src/lib.rs` 增加 `#[path = "loop/mod.rs"] pub mod agent_loop;` 导出。
+- 公开能力：`ImageBudget`、`plan_image_retention`、`apply_image_budget`；`ToolInvocation`、`LoadImageFuture`、`LoadImageFn`、`PendingCall`、`ReplayedContext`、`DEFAULT_MAX_CONSECUTIVE_FAILURES`、`replay_messages`、`replay_messages_with_limit`、`create_user_message`、`parse_tool_calls`。
+- 关键行为：重放一次扫描事件流，图片保留计划只读 `bytes` 元数据，预算外图片不调用加载器并输出稳定占位；并行工具结果在 `user.input` / `llm.response` / `breakpoint.paused(circuit-break)` 与流结束时按模型调用顺序 flush，重复 tool_call id 原位替换保持 Map 语义；孤儿工具结果即时更新连续失败计数；`compaction.done` 基于当前折叠后的 seq 区间逐条折叠，摘要消息使用区间末 `to_seq` 且 `summary.trim()`；缺失图片加载器返回精确错误 `Image attachment loader is not configured`。
+- 新增测试：`core/tests/loop_image_budget.rs`（193 行，11 个用例，覆盖 TS `image-budget.test.ts` 全部 11 项）；`core/tests/loop_message_replay.rs`（453 行，14 个用例，覆盖 TS `message-replay.test.ts` 全部 6 项并补二次压缩/未命中区间/工具结果顺序/工具结果图片/缺加载器/熔断/孤儿失败/坏 toolCalls 解析/无图文本用例）。
+- 校验：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test loop_image_budget --test loop_message_replay --quiet` 11 + 14 passed；`cargo test --workspace --quiet --no-fail-fast` **1292 passed / 0 failed / 94 组**（较阶段 137 增加 25 个测试、2 组）。
+- 边界：本阶段只迁移无状态的重放与预算纯函数，尚未迁移 `AgentLoop` 状态机、事件落盘、工具执行、审批、压缩触发与 `runSession` 等 Core 运行循环方法；Core 公开方法仍为 **95/102**（剩余 7 个运行循环/控制方法）。图片占位沿用 TS 现有英文占位文案，不引入 Grok 的字节级高低水位、Codex 的 retained-context/rollout 层、opencode 的后台预计算摘要与原生压缩窗口。阶段 112–138 改动仍未提交。
+
+### 2026-12-22 · 第一百三十九条：`AgentLoop` 运行循环状态机
+
+对应原 `packages/core/src/loop/agent-loop.ts`（690 行）。在阶段 138 的重放/图片预算之上实现完整单次运行状态机，作为 `runSession` 与 `compactSession`/`reviewSession` 的核心；本阶段仍不迁移 `SessionService` 七个控制方法。
+
+#### 六家调研
+
+- **Grok Build**：`xai-grok-shell/src/session/acp_session_impl/run_loop.rs`、`cancel.rs`、`interjection.rs`、`tool_dispatch.rs`。会话 actor 以命令驱动，取消按 turn epoch 收敛并清理在途工具/子代理，interjection 队列承载运行中追加输入，工具派发区分并行安全与独占屏障；取消保留已交付流前缀并补终态。对齐：单飞运行、检查点与中止、运行中队列只在请求边界消费、安全工具分批并发并按模型调用顺序结算；不引入 actor 命令协议、turn epoch 后台清理、interjection 回退与 idle timer。
+- **pi**：`packages/agent/src/agent-loop.ts`。外层循环在每轮结束后拾取 steering/follow-up 消息，内层在工具批次完成后继续请求；取消信号贯穿模型流与工具执行并保留已生成部分消息。对齐：运行中输入写入队列并在当前请求、工具批次和压缩结束后注入，工具批次结束前不提前拼接输入；不引入 follow-up 队列、上下文转换 hook 与事件 sink 枚举。
+- **Codex**：`codex-rs/core/src/tasks/regular.rs`、`tasks/compact.rs`。常规任务把取消令牌传入准备与采样阶段，准备阶段在取消时直接收尾，steer 会在同一 turn 内继续采样；任务类型独立承载常规/压缩/审查。对齐：取消令牌贯穿模型与工具、步数上限与恢复解耦、压缩作为运行循环内前置步骤；不引入任务注册/生命周期层、MCP 预热与独立 compact task。
+- **DeepSeek Harness**：`packages/core/agent-loop/README.md`、`src/agent.ts`。inbox 变更写入可重放事件，轮边界领取下一步输入，步间只领取 next-step 输入；完整原始工具批次交给执行器并保持模型顺序结果与独占屏障；取消保留已交付流前缀，未派发调用补 `ABORTED_BEFORE_DISPATCH` 结果对；长任务准备期间下一轮输入仍可入队。对齐：运行中入队条件、工具结果模型顺序、取消时部分响应 `stopReason=aborted` 与未执行调用取消结果、压缩后不重复摘要；不引入持久化 inbox splice 投影、多段系统提示重建与请求头摘要。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/methods/turn-loop.ts`、`turn-loop-state.ts`、`turn-tool-visibility.ts`。turn 循环每轮先检查 abort 信号，正常新输入才做一轮准备，工具批次后把运行中排队的 runtime 命令/结果汇入下一请求；todo 提醒只作为运行时系统提醒注入，不改写历史消息。对齐：检查点中止、工具批次后统一注入、todo 停滞提醒走 system 通道且不落事件流；不引入上下文附件采集、token 预算提醒、快速回填降级与 Stop hook 续跑。
+- **opencode**：`packages/core/src/session/runner/index.ts`、`runner/step.ts`、`session/inbox.ts`。step/run 边界按 steer/control/input 资格从 inbox 取值；工具调用逐个持有 cancel 句柄，用户停止先触发协作取消再中断，最终仍把中断落成工具结果；步骤结果显式区分完成、重试、压缩、媒体裁剪、输出上限等状态。对齐：工具批次完成后才消费输入、取消令牌下发到每个工具并统一补结果、模型失败不伪装完成；不引入 Effect 运行时、协作取消超时协议、重试/上下文溢出自动恢复与 provider 原生压缩分支。
+- **Claude Code**：官方会话文档说明恢复会话时恢复消息、工具调用与结果，压缩后使用最后摘要 + 未摘要消息 + 后续新增消息。对齐：运行前由 `replay_messages_with_limit` 恢复上下文与未完成调用，本次新输入前先补取消结果再追加用户消息，压缩结果在本回合后续请求继续生效。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference> 不引入 transcript 元数据、分支/权限恢复。
+
+#### 六问判断
+
+1. **是否复杂？** 状态机本身有固有复杂度（TS 690 行），但已拆掉重放与图片预算两块纯函数后，本次只剩“请求—工具—入队/压缩/提醒”单循环与少量控制面；Rust 新增单文件约 750 行，无新依赖。
+2. **有没有更好方案？** 用 Rust 强类型 `LoopLlm` / `LoopCompactor` / `LoopToolExecutor` trait 代替 TS 的类型断言和 mock 注入，测试可精确控制门控与取消；上下文运行态只保存在 `run` 栈上，控制面（运行标志、入队、暂停、中止令牌）单独短锁保护，不在 await 期间持锁；工具并行用 `tokio::spawn` + JoinHandle 顺序 await，无需线程或共享可变结果；事件订阅只捕获本批次 `corr` 的 `tool.result` seq，避免重复落盘；删除 TS 中未使用的 `now` 选项。
+3. **能否最小代码？** 可以。只新增 `core/src/loop/agent_loop.rs` 并在 `loop/mod.rs` 导出；复用阶段 138 的 `ReplayedContext`、`create_user_message`、`apply_image_budget`、`parse_tool_calls`，复用现有 `LlmClient`、`ContextCompactor`、`EventStore`、`CancellationToken` 与 `uuid`，不改 `Cargo.toml`；控制方法 `pause`/`resume`/`abort`/`enqueue_input` 都走同一份控制状态。
+4. **性能是否最好？** 每个请求只在构建消息时复制一次消息列表；流式文本回调只向单个 `Streamed` 缓冲追加增量；后台任务通知用 `notice_seq` 增量扫描事件快照，已消费/已删除条目从有序 `Vec` 更新；安全工具只在同批次内并发，非安全调用走独占屏障；压缩只在存在 compactor 时调用，空 inbox/无 todo 时零开销；控制锁只在检查点/入队/状态翻转时短暂获取。
+5. **主流 harness 逻辑是否一致？** 一致：六家共性为单次运行互斥、事件作为持久化真相、请求前检查取消、并行安全工具分批并保证结果按模型顺序、取消保留已流前缀并给未执行调用补结果、运行中输入只在边界注入、模型失败显式记录、压缩与恢复共用上下文重建。Rust 实现按这些主干逻辑落地；没有引入各家的平台级增强（持久化 inbox splices、协作取消协议、自动重试/溢出恢复、provider 原生压缩、actor 命令队列）。
+6. **功能设计是否合理？** 合理。`AgentLoop` 通过 `&self` + 内部控制状态支持运行中并发调用 `enqueue_input`/`pause`/`resume`/`abort`；`run` 单飞并无论错误都在结束时释放运行标志；`max_turns` 只计本次运行（历史 `turns` 仍从重放恢复用于结果与事件），避免恢复后被历史步数卡住；`breakpoint=false` 时 pause/resume 返回 false；`restore` 在替换输入前强制不允许未完成工具调用，避免模型上下文出现孤立调用。
+
+#### 实现设计
+
+- 新增 `core/src/loop/agent_loop.rs`：
+  - 抽象：`LoopLlm::complete(request, CompleteOptions)`；`LoopCompactor::compact(messages, context_window, signal, seqs)`；`LoopToolExecutor::execute(invocation, corr, signal) -> Result<ToolOutcome, String>`、`is_concurrency_safe(invocation)`（默认 false）；`ToolOutcome { content, is_error, paused, images }`。均为 boxed `Send` future；提供 `LlmClient`、`ContextCompactor` 的实现。
+  - 回调/类型：`StoreImagesFuture`/`StoreImagesFn`、`LoopErrorInfo { message, status, error_type }`、`AgentLoopInput { id, text, images }`、`LoopResult { messages, turns, paused, error, error_info }`、`TodoReminderOptions { interval_steps, max_chars }`。
+  - `LoopOptions::new(llm, request, tools, events, context_window, max_turns)` 默认 `breakpoint=true`、`max_consecutive_failures=5`、`max_parallel_tool_calls=4`、`todo_reminder=None`，其余回调/压缩器/图片存储/loading/ID 生成器由公开字段按需设置。
+  - 控制面 `ControlState`：`running` 单飞、`accepting_inputs`、`request_in_flight`、`request_starting`、`run_turns`、`inbox`、`paused`、当前 `CancellationToken` 与 `AbortReason`；`enqueue_input` 在非接收、请求启动中、已中止、或 `run_turns + request_in_flight >= max_turns`（max>0）时拒绝。
+  - `run` 生命周期：单飞检查 → 重置中止令牌/运行计数/清空 inbox → 可替换恢复（截断到目标 user.input 之前、重放、未完成调用拒绝、最新 todo 恢复）→ 非替换时先补 `Tool call was cancelled before execution.` 拒绝旧 pending 调用并对新输入创建消息/写 `user.input` → 循环：暂停检查点 → 步数上限（补 `Tool call was cancelled: turn limit reached.`、写 `turn-limit` 断点、返回 paused）→ 执行 pending 工具 → 注入 inbox → 应用图片预算 → 压缩并回写消息/seq → 有新 inbox 则继续下一轮准备 → todo 提醒 → 后台任务/子代理通知 → 拼系统消息 → 写 `llm.request`、流式调用模型（onText/onReasoning/onRetry 转发且累积到中止缓冲）、成功写 `llm.response` 并入上下文/登记工具调用，失败非中止写 `error` 返回 error/error_info → 无工具调用且 inbox 空则关闭接收并结束 → 收尾处理中止：补 `Tool call was cancelled.`、写部分 `llm.response(stopReason=aborted)`（若已有文本/推理）与 `run.aborted(reason)`，并释放运行标志/清空 inbox。
+  - 工具调度：每次从 pending 头部取第一个调用；若并发安全则继续取最多 `max_parallel_tool_calls` 个连续安全调用组成批次；批次订阅 `tool.result` 事件 seq；无取消时 `tokio::spawn` 并行执行（Err 转 `is_error=true` 结果），按批次顺序等待后逐条 `record_tool_result` 并按结果顺序更新连续失败数；成功执行 `todo` 则重置 todo 状态与步数计数；任一 `paused` 或中止则返回 paused；达到连续失败上限写一次 `breakpoint.paused(circuit-break)` 返回 paused。`record_tool_result` 无事件 seq 时自行落 `tool.result(corr, elapsed_ms=0)`，把 Tool 消息插入最近 assistant 调用列表中的位置并同步 seq；带图片时生成 `Tool {tool} returned {n} image(s).` 用户消息。
+  - 任务通知：按事件顺序增量扫描 `background-task.finished`、`subagent.finished`（有 taskId）与 `llm.response.consumed_task_ids`，维护有序 `(id, text)` 列表；提示格式保持 `Background task {id}: {status} (exit {code}).` 与 `Subagent {id}: {status}.\n{preview(200)}`；`stop_reason=error` 时不消费本批通知。
+  - todo 停滞提醒：成功 todo 调用解析 `todos`（跳过 completed/failed/cancelled），`steps_since_todo >= interval_steps` 且列表非空时生成固定 `<system-reminder>` 文案（默认最多 4096 字符，超长截断加 `…`），只拼进本次系统消息不落事件；todo 调用重置状态。
+  - 暂停/中止：`pause()` 在 `breakpoint=true` 时置暂停并返回 true；检查点写 `breakpoint.paused(user)` 后等待恢复/中止，恢复后清暂停并写 `breakpoint.resumed(user)`；`abort(reason)` 设置原因（None→external）并取消令牌、唤醒暂停等待；`AbortReason` 复用 events 枚举。
+- 修改 `core/src/loop/mod.rs` 导出新类型。
+- 新增 `core/tests/loop_agent.rs` 端口 TS `agent-loop.test.ts` 行为并补暂停/恢复、断点关闭、替换输入/未完成调用拒绝等用例。
+
+#### 实现结果（已完成）
+
+- 新增 `core/src/loop/agent_loop.rs`（1333 行），`core/src/loop/mod.rs` 导出 `AgentLoop`、`AgentLoopInput`、`LoopLlm`、`LoopCompactor`、`LoopToolExecutor`、`LoopOptions`、`LoopResult`、`LoopErrorInfo`、`ToolOutcome`、`TodoReminderOptions` 等类型与方法；修改 `core/src/loop/message_replay.rs` 的 `create_user_message` 参数 `keep_image` 为 `Option<&(dyn Fn(&UserInputImage) -> bool + Send + Sync)>`，使 `AgentLoop::run` future 满足 `Send`（可被 `tokio::spawn` 并发驱动），不改变阶段 138 行为。
+- 公开能力：`AgentLoop::new(options)`、`run(text, images, replaces_input_seq)`、`enqueue_input(input)`、`pause()`、`resume()`、`abort(reason)`；`LoopOptions::new(...)` 默认 `breakpoint=true`、`max_consecutive_failures=5`、`max_parallel_tool_calls=4`、`todo_reminder=None`；`LoopLlm`/`ContextCompactor`/`ToolExecutor` 抽象与 `LlmClient`/`ContextCompactor` 适配实现；`ToolInvocation`、`ToolOutcome`、`LoopErrorInfo`、`LoopResult` 等返回结构。
+- 关键行为：`run` 单飞并 finally 释放运行态；启动清理令牌/计数/inbox；替换输入仅在目标前恢复历史、校验目标输入且禁止未完成工具调用；非替换先补取消旧 pending 调用；检查点暂停写 `breakpoint.paused/resumed`；步数上限补取消结果+写 `turn-limit` 断点；安全工具按连续批次最多 4 个并行、非安全工具独占屏障，结果按模型调用顺序插入最近 assistant 的 toolCalls 位置并按批次 corr 订阅 `tool.result` seq；连续失败达上限写一次 `breakpoint.paused(circuit-break)`；运行中输入只在工具批次/请求边界注入并支持 store_images/load_image；图片预算与 compactor 非强制压缩回写 `messages`/`seqs`；todo 成功重置提醒状态、停滞按步数注入固定 system-reminder 不落事件；后台任务/子代理通知按增量事件扫描且模型失败不消费；模型失败写 `error` 并返回 `error`/`error_info`；中止保留已流文本并补取消结果、写部分 `llm.response(stopReason=aborted)` 与 `run.aborted(reason)`。
+- 新增测试 `core/tests/loop_agent.rs`（1611 行，24 个用例）：覆盖后台通知失败不消费与新通知等待下一轮、只读并行与模型顺序+重放+compactor seq、恢复部分并行响应、混合工具独占屏障 7 种循环、异常与熔断一次、并行中止补 8 结果并写一次 `run.aborted`、模型失败、用户/会话/缺省原因中止、中止部分响应、步数上限与下次运行、请求中入队+单飞拒绝、压缩中入队、工具批次结束前等待入队、运行中图片存储加载、满步数拒绝入队、压缩回写不重复、todo 提醒 3 例、暂停/恢复、断点关闭、替换输入校验、未完成调用拒绝。
+- 校验：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test loop_agent --quiet` **24 passed / 0 failed**；`cargo test --workspace --quiet --no-fail-fast` **1316 passed / 0 failed / 0 ignored / 95 组**。
+- 边界：沿用 TS 的多工具带图片时 loop 图片用户消息追加到 `messages` 末尾的行为（与 `replay_messages` 按模型调用顺序落点可能不同，已在阶段 139 设计日志注明，本阶段不改为避免引入额外语义）；未迁移 `SessionService` 的 `runSession`/`compactSession`/`reviewSession`/`enqueueSessionInput`/`pauseSession`/`resumeSession`/`abortSession` 七个控制方法；Core 公开方法仍为 **95/102**。阶段 112–139 改动仍未提交。
+
+---
+
+## 2026-12-22 · 阶段 140：`services/session` 运行时解析与手动压缩 `compactSession`
+
+**对应原实现**：`packages/core/src/core.ts` 的 `compactSession`、`#resolveRuntime`、`#modelRequest`、`#resolveAuxProvider`、`#summaryRequest`、`#compactionEventSink`。
+
+**调研来源**
+
+- **Grok Build**：`crates/codegen/xai-chat-state/src/compaction_mode.rs`（压缩模式 `Summary`/`Transcript`/`Segments` 与摘要后恢复原文提示）、`crates/codegen/xai-pager/src/app/agent.rs`（手动 `/compact` 复用取消/状态路径，运行中的压缩与流式回合共用提示）、`crates/codegen/xai-chat-state/src/actor/mutations.rs`（压缩改写历史时记录 `compaction_occurred` 并重置 reseed 状态）。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts` 的 `compact(customInstructions?)`（先中止当前运行，`compaction_start(reason: manual)`，小会话/刚压缩过直接报错，扩展 hook 可取消或提供结果，最后统一走 `_runDefaultCompaction`）、`packages/coding-agent/src/core/compaction/compaction.ts`（有效切点、保留近期原文、序列化旧消息后单次摘要请求，摘要请求关闭 prompt cache 写入）、`packages/coding-agent/docs/compaction.md`（手动 `/compact` 与自动压缩共用摘要格式和持久化条目；摘要失败/取消不追加压缩条目）。
+- **Codex**：`codex-rs/core/src/compact.rs` 的 `run_compact_task`（`CompactionTrigger::Manual`、`CompactionReason::UserRequested`、`StandaloneTurn`）与 `codex-rs/core/src/tasks/compact.rs` 的 `CompactTask`（作为独立 `TaskKind::Compact` 会话任务串行执行，继承会话上下文并生成压缩替换历史）；`codex-rs/core/src/compact_token_budget.rs` / `compact_remote_v2.rs` 区分本地/远程/原生压缩实现。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/methods/compact.ts` 的 `executeManualCompact`（`beginActiveTurn(..., "compact", false)` 独立活动回合、写 `turn.started` 标记 model-only、调用 `compactActiveConversation` 并写 `turn.complete`，取消按普通 Stop 处理队列）与 `compact-active.ts`（手动/自动共用压缩实现，按 trigger/phase 区分、三次尝试上限、持久化边界摘要）；`compact-summary-model-request.ts` 负责独立摘要模型请求与错误码透传。
+- **DeepSeek Harness**：`packages/compaction/compaction-basic/src/summarizer.ts`（`summarizeWithLlm`：摘要目标优先配置的 `summarizationProvider/summarizationModel`，否则沿用最近一次请求的 provider/model；保留对话前缀与工具 schema 以复用 KV 缓存，缺少目标是明确错误）、`packages/compaction/compaction-basic/src/index.ts`（`BasicCompactionEngine` 单例推进、拒绝并发压缩、手动压缩独立事务）、`packages/compaction/compaction/src/checkpoint.ts`（手动压缩记录 sourceCommandId 与 durable checkpoint）。
+- **opencode**：`packages/core/src/session/compaction.ts`（`SessionCompaction.compact({ reason: "manual" })`、内建 `compaction` agent、摘要输出超长时的多级截断、后台预计算摘要与失败计数）、`packages/core/src/session/runner/llm.ts`（手动 `/compact` inbox 项先持久化并发布 `Compaction.Started(reason: manual)`，完成追加压缩标记，失败/中断发布 `Compaction.Failed` 并保留错误，恢复时结算上次进程遗留的未完成压缩）。
+- **Claude Code**：官方会话文档说明恢复/压缩时使用摘要加上未摘要消息和后续新增消息重建上下文。摘要请求作为独立模型调用，不携带工具。 <RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 不过度复杂。手动压缩本质是“解析运行时 → 重放有效会话 → 以会话模型或辅助压缩模型生成摘要 → 追加 `compaction.done` 并返回统计”，不需要引入各家完整的压缩任务队列、后台预计算、远程原生压缩或 hook 系统。
+2. **有没有更好方案？** 有，且已落地：把供应商模型解析、请求模板构造、辅助模型回退、事件 sink 与摘要生成器拆成最小私有 helper，复用阶段 137 的 `resolve_active_provider`、阶段 138 的 `replay_messages`、阶段 139 的 `ContextCompactor`，不在服务里复制压缩算法；同时把该运行时解析留给后续 `runSession` 复用。
+3. **能否最小代码？** 可以。只改 `core/src/services/session.rs` 与对应集成测试，不改 `Cargo.toml`；摘要请求直接复用 `LlmClient` 与 `ModelRequest`，事件写入用现有 `EventStore::append` 闭包实现 `CompactionEventSink`，图片读取复用 `AttachmentStore::get` 与 `encode_base64`。
+4. **性能是否最好？** 合理：只读取一次会话事件流，重放与压缩各扫描一遍；摘要请求不带工具 schema，避免无谓 token；辅助模型解析失败只告警并回退主模型；压缩器本身按 `force=true` 只做一次摘要调用，无后台任务、无额外缓存。
+5. **主流 harness 逻辑是否一致？** 主干一致：六家都把手动压缩当作与普通会话回合互斥的维护操作；以当前有效上下文（已处理输入替换/上次压缩摘要）为输入；摘要请求是独立的不带工具模型调用；配置了专用摘要模型则用专用模型，否则沿用当前模型；摘要结果落持久化事件，下一次请求基于摘要 + 保留的近期消息重建；取消/失败不产生已提交的压缩结果。
+6. **功能设计是否合理？** 合理。`compactSession` 通过已有 `with_session_run` 与普通运行/管理操作互斥，并沿用租约保护；返回 `compacted` 与 token/覆盖范围统计，不把内部消息列表暴露给调用方；强制压缩不依赖自动压缩阈值；`CompactionEventSink` 失败或取消透传为错误，摘要失败按已有压缩器策略降级并保留 `degraded` 标记。
+
+#### 实现设计
+
+- 在 `core/src/services/session.rs` 增加私有运行时结构 `SessionRuntime`：`config`、`active: ResolvedProvider`、`llm: LlmClient`、`request: ModelRequest`（空消息模板）、`compactor: ContextCompactor`，以及 `project_root`。
+- `resolve_runtime(&self, session, signal)`：按会话项目根加载配置；读取会话模型覆盖，覆盖模型未注册时清除该会话的模型与推理强度覆盖（与 TS `#resolveRuntime` 一致），合并推理强度/审批档位；调用 `resolve_active_provider`，缺少可用 provider/model 返回 `SessionServiceError::Runtime`；构造 `LlmClientOptions`（重试上限取配置、env 注入）；生成主请求模板（manual 代理折叠、client identity headers、超时、流空闲超时、maxTokens、reasoningEffort）；解析 `compactModel`（`parse_model_ref` + 注册表，解析/请求失败调用 `on_warning` 并回退主运行时）；摘要模型请求 `tools=None` 且不带会话工具。
+- 摘要生成器 `LlmSummaryGenerator` 实现 `SummaryGenerator`：把旧消息 `serde_json` 序列化后放入单条 user 消息，system 固定为项目上下文摘要指令，调用 `LlmClient::complete` 并透传 `signal`；事件 sink 闭包调用 `EventStore::append(NewEvent::new(event))`。
+- `compact_session(&self, session, signal)`：在 `with_session_run` 内解析运行时、用 `AttachmentStore` 构造 `LoadImageFn` 读取历史图片、`read_conversation_events` 读取有效事件流、`replay_messages` 重放、`ContextCompactor::compact(..., force=true)` 强制压缩，返回 `CompactSessionResult { compacted, covered, tokens_before, tokens_after, from_seq, to_seq, summary_chars, degraded }`。
+- 新增 `SessionServiceError::Runtime(String)` 承载无可用模型、重放/压缩/附件读取等运行错误。
+
+
+#### 实现结果（已完成）
+
+- 生产实现仅改 `core/src/services/session.rs`（当前 4678 行）：新增 `SessionServiceError::Runtime(String)`、公开 `CompactSessionResult`（camelCase 序列化为 `compacted` / `covered` / `tokensBefore` / `tokensAfter` / `fromSeq` / `toSeq` / `summaryChars` / `degraded`）、私有 `SessionRuntime` 与 `LlmSummaryGenerator`（实现 `SummaryGenerator`）、`approval_policy_from_mode`、`model_request`、`SessionService::resolve_runtime`、`SessionService::compact_session`。
+- 运行时解析复用阶段 137 的 `resolve_active_provider`、阶段 138 的 `replay_messages`、阶段 139 的 `ContextCompactor`；按会话项目根加载配置并把会话模型/推理强度/审批覆盖合并到副本配置；会话模型覆盖失效时清除该会话的 models/efforts 覆盖；`compact_model` 解析失败或未注册时通过 `on_warning` 告警并回退主模型；`contextWindow` 非正或无可用模型返回明确 `Runtime` 错误。
+- `compact_session` 在 `with_session_run` 内执行，读取会话事件、用 `AttachmentStore` + `encode_base64` 加载图片、重放有效历史并以 `force=true` 调用压缩器；事件 sink 直接写 `EventStore::append`；取消信号透传至摘要请求；摘要失败保留已有压缩器降级行为并写 `Error`（kind=`compaction`、recoverable）+ `CompactionDone`。
+- 与设计文本的偏差：`SessionRuntime` 只保留 `active` 与 `compactor`，主配置与 `LlmClient` 仅在解析期使用，摘要模型请求由 `LlmSummaryGenerator` 持有；`stream_idle_timeout_sec` 配置为 `f64`，按现行 `ModelRequest` 口径取非负后截断转 `u64`；摘要失败事件中的 `message` 为供应商错误正文（如 `summary rejected`），不含 HTTP 状态码。
+- 新增测试：`core/tests/session_service.rs` 末尾追加 7 个 `compact_session_*` 用例，覆盖活动模型 + 图片重放 + 事件持久化、专用压缩模型、压缩模型不可用时告警回退、摘要失败降级、预取消保留历史并释放运行租约、会话模型与推理强度覆盖、无模型/非正 `contextWindow`/会话忙校验；测试夹具补充 `override-model`。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_service compact_session --quiet` 7 passed；全工作区 `cargo test --workspace --quiet --no-fail-fast` 1323 passed / 0 failed / 0 ignored / 95 组（较阶段 139 基线 1316 增加 7）。
+- Core 公开方法进度：96/102；剩余 `enqueueSessionInput`、`runSession`、`pauseSession`、`resumeSession`、`abortSession`、`reviewSession`。阶段 112–140 仍未提交。
+
+## 2026-12-22 · 第一百四十一条：`services/session` 会话运行主流程 `runSession`
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/acp_session_impl/run_loop.rs` 的 `run_session` 以单一会话循环串行处理 `SessionCommand`（提示、取消、队列增删/重排/清空、回合结束钩子）；`prompt_queue.rs` 区分新输入排队与 `send_now`（取消当前回合再立即处理）；`cancel.rs` 取消当前 epoch、子代理与任务并等待屏障；`turn.rs` / `session_setup.rs` 在回合前完成系统提示、技能与工具初始化。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts` 的 `prompt()` 先执行输入准备/扩展钩子；若正在流式运行则把输入排入 steer/followUp 队列并返回，否则校验模型与认证后启动唯一运行；`abort()` 中止当前运行；系统提示与工具在运行前组装。
+- **Codex**：`codex-rs/core/src/session/turn.rs` 的 `run_turn` 在单个回合上下文内处理用户输入、steer 预抢占采样/重试、自动压缩与模型采样；`codex-rs/core/src/tasks/regular.rs` 用 `CancellationToken` 驱动常规回合任务并支持取消；`codex-rs/core/src/agent/control.rs` 通过统一操作入口分发用户输入、转向与中断。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/methods/prompt-admission.ts` 的 `admitPrompt` 在已有活动回合/排队工作时把新提示排队或 steer 到活动回合，空闲时建立 `ActiveTurnStartReservation` 后提交命令行；`methods/turn.ts` 的 `executeTurn` 创建回合级 abort scope，装配工具与系统上下文并在回合内运行循环。
+- **DeepSeek Harness**：`packages/core/agent-loop/src/agent.ts` 的 `ReactLoopAgent` 以 `send(message, target, wakeup)` 向 `next-turn` / `next-step` 收件箱投递输入，`cancel(cause)` 清空未消费队列并中止当前循环；`inbox.ts` 把排队、认领、取消与投影统一在一个可持久化收件箱模型里；`packages/core/agent-loop/src/runtime-context.ts` 负责每轮运行时上下文。
+- **opencode**：`packages/core/src/session/run-coordinator.ts` 为每个会话键维护唯一执行 fiber（busy period），空闲启动、忙碌时入队/唤醒、`interrupt` 中断活动执行并等待清理；`packages/core/src/session/prompt.ts` 的 `prepare` / `materialize` 把用户提示写入收件箱并唤醒；`runner/index.ts` 与 `runner/llm.ts` 驱动模型/工具循环。
+- **Claude Code**：官方会话文档说明一次会话交互按消息序列持久化，模型上下文由系统提示、项目指令、工具定义与历史消息组成；运行中的输入在下一可用回合进入上下文。 <RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 不应复杂。`runSession` 是“解析运行时 → 存储输入图片 → 组装工具与系统提示词 → 建立管线与循环 → 执行钩子与唯一运行 → 清理注册”的编排入口，不在会话服务里重写模型循环、工具并发或压缩逻辑；这些已由 `AgentLoop`、`ToolPipeline` 承担。
+2. **有没有更好方案？** 有，且已落地：复用阶段 140 的 `resolve_runtime`、`AgentLoop`、`ToolPipeline`、工具与提示词模块；只补最小适配器（MCP `Tool` 包装、运行期工具执行器到 `LoopToolExecutor`、运行循环注册表）和必要接线。
+3. **能否最小代码？** 可以。仅改 `services/session.rs` 与测试；`runSession` 不新建 crate、不改依赖，系统提示直接调用 `build_system_message`，事件/压缩/附件均复用现有接口。
+4. **性能是否最好？** 合理：单次运行只在启动时构建一次工具表与系统提示；工具执行走已有管线（审批、沙箱、并行安全判断、输出溢出）；不在主路径引入额外轮询或重复事件读取；会话级工具/管线注册用短临界区复用。
+5. **主流 harness 逻辑是否一致？** 主干一致：六家都以会话为串行边界，一次只运行一个主循环；运行前组装系统提示、工具、技能与工作区上下文；用户输入经持久化后进入模型循环；运行中可入队转向/下一回合；取消以 token 透传并让清理收敛；回合结束后执行 Stop 钩子/记忆/标题等收尾。Moros 的 TS 已把其中收尾调度放在 Core，本阶段先迁移同步主干与循环注册，子代理任务工具与异步收尾按边界记录。
+6. **功能设计是否合理？** 合理。`run_session` 返回 `LoopResult`，结果与统计来自循环本身；先校验图片模型能力并持久化附件，再进入运行，失败不会留下半提交输入；`UserPromptSubmit` 拒绝直接中止且不创建循环；`Stop` 钩子拒绝只告警不吞结果；循环在退出时无论成功/失败/取消都从注册表摘除，避免后续控制方法拿到过期句柄。
+
+#### 实现设计
+
+- 扩展 `SessionRuntime` 为 `project_root`、`config`、`active`、`llm`、`request`、`compactor`；抽取 `resolve_session_runtime` 供 `compact_session` 与 `run_session` 共用。
+- 新增公开 `RunSessionOptions`（signal、images、replaces_input_seq、on_input_committed、on_text、on_warning、on_reasoning、on_retry、subagent、internal_workspace、on_subagent 等，均带 Default）与 `SessionService::run_session(&self, session, text, options) -> Result<LoopResult, SessionServiceError>`。
+- `run_session` 在 `with_session_run` 内执行：先处理 `replaces_input_seq` 的预取消短路；执行 `UserPromptSubmit` 钩子（拒绝转 `Runtime`）；解析运行时；校验活动模型支持图片后按单张/总字节限制校验并写入 `AttachmentStore`，生成 `UserInputImage`；组装本地工具（内置工具 + 可选记忆工具 + 已注入的后台/子代理任务工具 + 技能工具 + 计划/规格工具 + 按需 `ask_user` + MCP 包装工具）；用 `ToolPipeline` 构造审查命令、放行作用域、溢出目录与审批/用户输入回调；加载工作区指令、记忆索引、技能清单与计划/规格叠加层，构建系统提示；把 `UserPromptSubmit` 的 additionalContext 拼到系统提示末尾。
+- 组装 `LoopOptions`：模型请求带工具 schema，`store_images`、上下文窗口、最大步数、并行工具数、压缩器、UserPromptSubmit 等回调接到调用方；创建 `AgentLoop` 并登记到 `session_loops` / `session_pipelines`；运行后移除登记并执行 `Stop` 钩子（拒绝仅告警）与事件刷盘告警。
+- 适配器：`PipelineToolExecutor` 实现 `LoopToolExecutor`（按工具名并发安全判断、调用 `ToolPipeline::run`、把结果/错误/暂停/图片映射回 `ToolOutcome`）；`McpToolAdapter` 实现 `Tool`（`mcp__<server>__<tool>` 命名、`[MCP server]` 描述、Shell/High 资源风险、调用 `McpManager::call_tool`）。
+- 在 `SessionService` 增加 `session_loops`、`session_pipelines` 注册表及所需审批/用户输入回调字段、LSP 注册表；`set_session_approval` 同步推送活动管线策略。
+- 阶段边界：`task` 子代理工具依赖 `#runSubagent` 尚未迁移，本阶段不装配该工具；派生标题与记忆抽取的异步后台调度留待后续运行收尾阶段；`review_session` 的审查命令构造复用本阶段管线接线。
+
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：仅修改 `core/src/services/session.rs`（当前 5681 行）；新增 `core/tests/session_run.rs`（661 行，5 个集成测试）；更新本日志进度表与本节。
+- 公开能力：新增 `RunSessionOptions`（signal、images、replaces_input_seq、on_input_committed、on_text、on_warning、on_reasoning、on_retry、subagent、internal_workspace、on_subagent、on_tool_output、on_input_consumed，带 `Default`）、`SubagentProgress`、`RunSubagentProgressCallback`，以及 `SessionService::run_session(&mut Session, &str, RunSessionOptions) -> Result<LoopResult, SessionServiceError>`。
+- 运行时与注册表：`SessionRuntime` 扩展为 `project_root`、`config`、`providers`、`active`、`llm`、`request`、`compactor`，手动压缩与会话运行共用 `resolve_runtime`；`SessionService` 新增 `session_loops`、`session_pipelines`、`request_approval`、`request_user_input` 与 `LspManagerRegistry` 字段，`SessionServiceOptions` 增加 `request_approval`/`request_user_input`（均带默认值，不破坏既有构造）；`dispose` 关闭 LSP 管理器并清空循环/管线注册表；`set_session_approval` 在活动管线上同步推送 `set_policy`。
+- 主流程：`run_session` 预检查 `replaces_input_seq` 已取消；在 `with_session_run` 内执行 `UserPromptSubmit` 钩子（拒绝直接 `Runtime(reason)`，不写输入/不建循环；`additional_context` 拼接到系统提示末尾）；解析运行时，校验活动模型 `input` 是否支持图片；按 `MAX_IMAGES_PER_REQUEST`、`MAX_IMAGE_BYTES_PER_REQUEST` 与规范 Base64 校验后写入 `AttachmentStore` 并生成 `UserInputImage`；装配内置工具（含 LSP 管理器与代理参数）、记忆工具（仅主代理且记忆启用）、后台/子代理任务工具（仅主代理且服务注入了管理器）、技能工具（仅技能非空）、计划/Spec 工具、按宿主回调装配 `ask_user`，子代理过滤 `ask_user` 且跳过 MCP；MCP 工具经 `ensure_mcp_manager` → `start` → `await_startup` → `tool_infos` 包装为 `McpToolAdapter`；系统提示由 `build_system_message` 生成（工具摘要、MCP 摘要、技能、记忆索引、工作区目录/内部工作区省略、指令约束、计划/Spec 叠加层）；`RunPipelineToolExecutor` 把循环工具调用送入 `ToolPipeline::run` 并映射 `ToolOutcome`；`LoopOptions` 接入系统提示、压缩器、工具 schema、上下文窗口、最大步数、并行工具数、checkpoint 策略、回调、todo 提醒、图片存取与 `ToolOutputCallback`；`AgentLoop` 运行期间登记注册表并用 `LoopRegistrationGuard` 按指针相等清理，取消监听通过子任务取消 `AgentLoop::abort(External)`；运行后执行 `Stop` 钩子（拒绝仅告警，取最后助手文本作为 `final_text`）并 `flush_durable`（失败仅告警）。
+- 辅助实现：`mcp_tool_name`（仅保留 ASCII 字母数字/下划线）、`format_mcp_progress`、`McpToolAdapter`（资源 Shell、风险 `High`/`mcp-tool`，透传调用参数/信号/进度回调）、`store_images_for_session`、`decode_base64_lenient`、`last_assistant_text`、`is_trust_gated`（按根判断项目指令信任门控）、`create_review_command`（仅 auto 档装配；`review_model` 解析/不可用或失败告警并退回 `None`，显式配置且与主模型相同告警；请求 `max_tokens=512`、`reasoning_effort=off`）、`create_run_pipeline`（放行作用域共享、溢出目录 `<temp>/moros-spill`、会话目录附件、审批/用户输入回调、`PolicyOverlay`、管线钩子）。
+- 与设计文本 / TS 的偏差（均有意）：
+  1. `SessionRuntime` 额外保存 `providers`（用于运行期审查模型解析），`resolve_runtime` 名称保持未改，避免无意义重命名。
+  2. 系统提示中的本地工具摘要使用“子代理过滤 `ask_user` 后”的实际工具面；TS 原实现传入未过滤 `localTools`，会出现提示列了 `ask_user` 但工具 schema 不含它的不一致，本实现按“提示与工具面一致”修正。
+  3. 记忆索引只在记忆启用、模式非 off、且会话项目已信任、且非子代理时读取；读取失败告警并降级为空列表，不阻塞本轮（TS 记忆列表实现等价容忍无索引）。
+  4. `Stop` 钩子拒绝与刷盘失败告警优先使用本次 `RunSessionOptions.on_warning`，否则回退服务级 `on_warning`；TS `Stop`/刷盘只调服务级告警，这里保持设计文本的按次覆盖语义。
+  5. 审查命令仅在 `ApprovalMode::Auto` 时构造（对齐 TS `createPipeline` 只在 auto 解析，避免 ask/yolo 每次运行多做一次供应商解析）。
+  6. `on_subagent` 类型与回调字段已公开保留，但本阶段 `task` 子代理尚未迁移，实际不会触发；`UserPromptSubmit` 的 `cwd` 使用 `std::env::current_dir().ok()`，`project_root` 使用会话元数据原值（与 TS `process.cwd()`/`session.meta.projectRoot` 一致）。
+  7. 取消监听在 `AgentLoop::run` 前启动；对 `replaces_input_seq` 的预取消在进入租约前显式短路（与 TS `throwIfAborted` 对齐），运行中取消由监听子任务调用 `abort` 并写 `run.aborted`。
+- 阶段边界（保持不变）：`task` 子代理工具依赖 `#runSubagent` 尚未迁移，本阶段不装配该工具；派生标题与记忆抽取的异步后台调度留待后续运行收尾阶段；`review_session` 的审查命令构造复用本阶段 `create_review_command` 与 `run_session` 管线接线。`enqueue_session_input`、`pause_session`、`resume_session`、`abort_session` 将直接复用 `session_loops` 注册表；`review_session` 复用运行管线。
+- 新增测试（`core/tests/session_run.rs`，5 个全过）：`run_session_assembles_tools_prompt_runs_loop_and_cleans_registry`（假 SSE 模型完成一轮：系统提示/工作区根/工具 schema/禁用 `ask_user`/请求头/回调/事件/第二轮复用历史验证注册表清理）；`run_session_image_validation_and_storage_align_with_ts_contract`（不支持图片模型报错且不写事件、非规范 Base64、超过 8 张、合法图片存附件并在请求中呈 data URI、事件附件字节数）；`run_session_replaces_input_and_honors_cancellation`（替换既有输入后请求历史仅含新文本且为 2 条消息；慢响应下取消写 `run.aborted` 且可继续下一轮）；`run_session_prompt_hook_denies_before_events_and_stop_hook_denies_only_warns`（UserPromptSubmit 拒绝不产生输入事件；Stop 拒绝仅告警且返回正常结果）；`run_session_assembles_ask_user_only_when_host_supplies_callback_and_not_for_subagent`（有回调主会话工具含 `ask_user`；子代理过滤 `ask_user` 且内部工作区系统提示不暴露项目路径）。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` 5 passed；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1328 passed / 0 failed / 0 ignored / 96 组**（较阶段 140 基线 1323 增加 5）。
+- Core 公开方法进度：**97/102**；剩余 `enqueueSessionInput`、`pauseSession`、`resumeSession`、`abortSession`、`reviewSession`。阶段 112–141 仍未提交。
+
+## 2026-12-22 · 第一百四十二条：`services/session` 运行中输入入队 `enqueueSessionInput`
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/acp_session_impl/prompt_queue.rs` 维护会话输入队列与 `send_now` 优先插入，运行中提示可通过队列投递到当前/下一回合；`run_loop.rs` 的 `run_session` 串行消费 `SessionCommand` 与队列，保持单会话单循环。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts` 的 `prompt()` 在流式运行中要求 `streamingBehavior: "steer" | "followUp"`，`_queuePrompt` 按模式调用 `_queueSteer`（转向当前运行）或 `_queueFollowUp`（等待后续），空闲时才直接启动新运行；入队前执行输入扩展与图片规范化。
+- **Codex**：`codex-rs/core/src/session/input_queue.rs` 用 `enqueue_and_notify` 把输入放入有界队列并通知 worker，区分 steer 与 follow-up 活动，多个待处理输入时 steer 优先，未消费输入可延续到下一回合。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/methods/prompt-admission.ts` 的 `admitPrompt` 检查 busy 边界：活动或排队工作存在时走 `steerTurn` 或 `enqueueDeferredInput` 写入 runtime command FIFO，空闲时才建立 `ActiveTurnStartReservation` 启动新回合。
+- **DeepSeek Harness**：`packages/core/agent-loop/src/inbox.ts` 定义 `next-turn` / `next-step` 两个收件箱并校验消息 ID 不重复；`packages/core/agent-loop/src/agent.ts` 的 `ReactLoopAgent.send(message, target, wakeup)` 投递到指定收件箱并唤醒，下一轮/下一步认领消费，`cancel(cause)` 清空未消费输入并中止循环。
+- **opencode**：`packages/core/src/session/run-coordinator.ts` 用每会话唯一执行 fiber 与 doorbell 管理 busy period；运行中调用方入队/唤醒，由活动执行在回合边界 drain，`interrupt` 中止并等待清理；`session/prompt.ts` 的 `materialize` 负责把提示写入收件箱。
+- **Claude Code**：官方会话文档说明用户输入在会话消息序列中持久化，运行中的新输入在下一可用回合进入上下文。 <RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 不复杂。`enqueueSessionInput` 只是服务门面到活动 `AgentLoop` 的透传：按 `sessionId` 查注册表，找到则委托 `AgentLoop::enqueue_input`，否则返回 `false`；队列状态与准入判定已经由 `AgentLoop` 持有。
+2. **有没有更好方案？** 有，且已采用：不在 `SessionService` 再建第二套队列，也不复制 `acceptingInputs` / `requestStarting` / `aborted` / `maxTurns` 判定；直接复用阶段 139 的 `AgentLoop::enqueue_input`，避免服务层与循环层状态双写不一致。
+3. **能否最小代码？** 可以。仅在 `services/session.rs` 导入 `AgentLoopInput` 并新增一个同步方法（短锁查找 + 克隆 `Arc` 后释放锁再调用），不改 `Cargo.toml`、不改事件模型、不新增依赖。
+4. **性能是否最好？** 合理：`HashMap` 按会话 ID O(1) 查表，服务锁只在查找/克隆 `Arc` 时短暂持有，不在持锁期间调用循环锁或 await；入队本身只做一次 `VecDeque::push_back`，不做磁盘 IO、不读事件、不复制图片字节（图片在循环消费输入时再经 `store_images` 持久化，与 TS 一致）。
+5. **主流 harness 逻辑是否一致？** 一致：六家都在活动运行期间提供输入队列/收件箱，入队是同步准入并返回是否接受（或抛错/返回 receipt），真正消费发生在回合/步骤边界，无活动运行时不会凭空启动运行。Moros 的 `bool` 返回值对应 TS `enqueueSessionInput` 的 `boolean` 契约：无活动循环、循环不接收输入、请求正在启动、已取消或达到最大回合数时返回 `false`。差异是 Moros 暂不区分 steer/followUp 或 next-turn/next-step 多队列，当前 `AgentLoop` 单 FIFO 在下一回合前统一 drain，属于已迁移循环阶段确定的简化语义，本阶段不扩大范围。
+6. **功能设计是否合理？** 合理：入队是正常控制路径，用 `false` 表达“当前不可接收”比抛异常更贴合 TS 门面；服务只做路由不修改事件，避免在输入实际被循环接受前产生半提交记录；锁顺序单向（先服务注册表、释放后再取循环内部控制锁），无死锁风险；运行结束后注册表清理，随后调用自然返回 `false`。
+
+#### 实现设计
+
+- 在 `core/src/services/session.rs` 的 `crate::agent_loop` 导入中加入 `AgentLoopInput`。
+- 新增公开同步方法 `SessionService::enqueue_session_input(&self, session_id: &str, input: AgentLoopInput) -> bool`：在 `self.session_loops` 短临界区中按 `session_id` 取出 `Arc<AgentLoop>`（不存在返回 `false`），释放注册表锁后调用 `AgentLoop::enqueue_input(input)` 并返回其结果。
+- 不新增服务级字段或对外类型，复用已公开的 `AgentLoopInput { id, text, images }`；不在此处校验图片或写附件，保持与 TS `enqueueSessionInput` 完全一致的职责边界（消费时由循环 `append_inbox` 调用 `store_images` 持久化）。
+- 阶段边界：只迁移 `enqueueSessionInput`；`pauseSession`、`resumeSession`、`abortSession` 将直接复用本阶段查找注册表的方式，`reviewSession` 后续单独迁移。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：仅修改 `core/src/services/session.rs`（当前 5692 行）；在 `core/tests/session_run.rs` 追加 1 个集成测试（当前 768 行）；更新本日志进度表与本节。
+- 公开能力：新增 `SessionService::enqueue_session_input(&self, session_id: &str, input: AgentLoopInput) -> bool`；直接复用 `moros_core::agent_loop::AgentLoopInput`（`id`、`text`、`images`），未新增重复 DTO。
+- 实现行为：在 `session_loops` 短临界区中按 `session_id` 查找并克隆 `Arc<AgentLoop>`，立即释放注册表锁后再调用 `AgentLoop::enqueue_input(input)`；会话不存在/无活动循环/循环不处于接收状态/请求正在启动/已取消/达到最大回合数时返回 `false`；入队不写事件、不校验或持久化图片，由循环在下一回合前 `append_inbox` 统一消费并调用 `store_images` 持久化（与 TS `enqueueInput` 契约一致）。
+- 与设计文本偏差：无；方法签名、锁顺序与职责边界均按设计落地。
+- 新增测试：`enqueue_session_input_routes_to_active_loop_and_rejects_when_idle`——空闲与未知会话返回 `false`；首轮请求挂起时向活动循环入队 `follow up` 返回 `true`；假 SSE 服务依次返回两轮响应，验证第二次模型请求携带 `follow up` 与前一轮 `first answer`、最终结果为 `second answer`、事件流仅写入一条 `follow up` 的 `user.input`；运行结束后再入队返回 `false`。测试夹具新增 `serve_http_sequence` 支持同一监听端口顺序返回多轮 SSE 并同步首轮请求到达信号，规避竞态。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` 6 passed；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1329 passed / 0 failed / 0 ignored / 96 组**（较阶段 141 基线 1328 增加 1）。
+- Core 公开方法进度：**98/102**；剩余 `pauseSession`、`resumeSession`、`abortSession`、`reviewSession`。阶段 112–142 仍未提交。
+
+## 2026-12-22 · 第一百四十三条：`services/session` 会话暂停 `pauseSession`
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/goal_tracker.rs` 只在 Goal 状态机提供 `pause`/`resume`（仅 `Active` 可转 paused，记录 `GoalPaused`/`GoalResumed` 事件），针对长期目标而非单次模型/工具循环；`acp_session_impl/cancel.rs` 对活动回合做中断与子代理交接，没有会话级暂停检查点。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts` 提供 `abort()` 中止模型运行/重试/压缩/分支摘要，没有 `pause`/`resume` 门控；流式输入用 `steer`/`followUp` 调整运行，而非冻结循环。
+- **Codex**：`codex-rs/core/src/session/handlers.rs` 的 `interrupt` 通过 `sess.interrupt_task(active_turn)` 中止当前回合；`elicitation` 中的 pause 状态只用于挂起等待用户审批的工具调用，不是用户可调用的会话暂停；协议控制仍是中断/停止。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/methods/target.ts` 的 `pauseActiveTargetForCancellation` 只在用户取消回合时把活动 Goal target 状态更新为 `paused`，显式 `/goal resume` 才重新激活；循环执行本身通过取消/中断结束，没有通用暂停门。
+- **DeepSeek Harness**：`packages/core/agent-loop/src/agent.ts` 的 `ReactLoopAgent` 提供 `send`/`followup`/`steer`/`cancel`，其中 `cancel` 清空收件箱并中止当前 phase；没有暂停 Loop 的 API，`resume` 属于会话持久化恢复。
+- **opencode**：`packages/core/src/session/execution.ts` 的执行协调器提供 `interrupt`（打断活动执行，可带 `resume` 重新唤醒）与 `awaitIdle`，没有可逆的暂停闸门；`resume` 表示启动/接续执行 fiber，而非从暂停点继续。
+- **Claude Code**：官方会话文档说明会话持续落盘、可通过 `--continue`/`--resume` 恢复会话，并可恢复/连接到仍在运行的后台会话；文档描述的是会话恢复与后台运行连接，没有单独的用户暂停检查点语义。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 不复杂。暂停能力已完整实现在阶段 139 的 `AgentLoop::pause()`，服务门面只需查找活动循环并转发，错误分支仅两类（无活动循环、策略关闭断点）。
+2. **有没有更好方案？** 不新增服务级暂停表，不复制策略计算或循环状态；直接复用注册表 + `Arc<AgentLoop>::pause()` 与循环内的 `checkpoint` 暂停闸门。错误语义采用 `Result<(), SessionServiceError>`，新增可复用的 `SessionControl(String)` 错误变体承载运行控制失败，比压成 `bool` 更能保留 TS 的两类错误文案，也便于后续 `resumeSession` 复用。
+3. **能否最小代码？** 可以。新增一个错误变体及 `Display`/`source` 归属、一个同步方法；不改 `Cargo.toml`、事件模型和循环实现。实际暂停事件仍由循环在检查点按既有逻辑写入 `breakpoint.paused`。
+4. **性能是否最好？** 合理：`HashMap` O(1) 查找，短临界区持锁克隆 `Arc` 后立即释放，再调用循环的无锁外短临界区 `pause()`；只设置一个布尔值，无 await、无磁盘 IO、无事件写入，检查点阻塞使用 `Notify` 而非轮询。
+5. **主流 harness 逻辑是否一致？** 六家中大多数没有“用户暂停循环”这一概念，统一以中断/取消结束回合；Grok 与 ZCode 的暂停仅针对长期 Goal 状态，Codex 的暂停属于审批等待，DeepSeek/opencode 的 `resume` 是恢复执行或持久化会话。Moros 的 `pauseSession` 是其 Creator 策略的断点检查点特性（仅在活动循环当前模型/工具步骤结束后暂停，可恢复），与主流“不中断当前步骤、下一边界生效”的控制思路一致，但恢复语义在 Moros 内由 `breakpoint.resumed` 事件表达；本阶段只迁移暂停入口，不引入 Goal 暂停或持久化暂停状态，避免偏离 TS 现有契约。
+6. **功能设计是否合理？** 合理：暂停是策略允许时的可逆控制操作，关闭断点应显式报错而非静默成功；无活动循环报错与 TS `#requireLoop` 一致。服务层只负责路由，不提前写 `breakpoint.paused`，事件由循环在真正到达检查点时落盘，避免“请求暂停但循环已结束”留下伪状态；锁顺序仍为先服务注册表锁、释放后取循环控制锁，无死锁风险。
+
+#### 实现设计
+
+- 在 `SessionServiceError` 新增 `SessionControl(String)` 变体（`Display` 输出消息、`source` 返回 `None`），表示会话运行控制失败。
+- 新增公开同步方法 `SessionService::pause_session(&self, session_id: &str) -> Result<(), SessionServiceError>`：在 `session_loops` 短临界区中查找并克隆活动 `Arc<AgentLoop>`；找不到时返回 `SessionControl(format!("Session {session_id} has no active loop"))`；找到后释放注册表锁并调用 `AgentLoop::pause()`，返回 `false` 时返回 `SessionControl("Breakpoints are disabled by the active policy".to_owned())`，否则返回 `Ok(())`。
+- 不修改 `AgentLoop`；暂停状态在下一个检查点生效并写入 `breakpoint.paused`（`reason = user`），恢复在后续 `resumeSession` 阶段接入。
+- 阶段边界：只迁移 `pauseSession`；`resumeSession`、`abortSession`、`reviewSession` 留待后续阶段。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：修改 `core/src/services/session.rs`（当前 5717 行）：`SessionServiceError` 新增 `SessionControl(String)` 变体并补齐 `Display` 与 `source` 分支；新增 `SessionService::pause_session(&self, session_id: &str) -> Result<(), SessionServiceError>`。修改 `core/tests/session_run.rs`（当前 948 行）：新增 `tool_call_sse` 辅助与 2 个集成测试；更新本日志进度表与本节。
+- 公开能力：`pause_session` 通过活动循环注册表查找 `Arc<AgentLoop>`，无活动循环返回 `SessionControl("Session {session_id} has no active loop")`，策略关闭断点（`AgentLoop::pause()` 返回 `false`）返回 `SessionControl("Breakpoints are disabled by the active policy")`，成功请求暂停返回 `Ok(())`。
+- 实现行为：服务层仅做 O(1) 注册表路由并释放注册表锁后调用循环 `pause()`；不提前写事件，循环在下一个检查点写入 `breakpoint.paused`（`reason = user`）并阻塞等待；取消/中止会解除暂停等待并走原有 `run.aborted` 收尾，运行结束清理注册表后再次调用返回无活动循环错误。`SessionServiceError::SessionControl` 可直接复用于后续 `resume_session`。
+- 与设计文本偏差：无。
+- 新增测试：
+  - `pause_session_rejects_idle_missing_and_breakpoint_disabled_loops`：空闲会话与未知会话返回无活动循环错误文案；Standard 模式（策略关闭断点）活动循环在请求挂起时调用返回“Breakpoints are disabled by the active policy”；运行正常完成且事件流不出现 `breakpoint.paused` / `breakpoint.resumed`。
+  - `pause_session_stops_active_loop_at_next_checkpoint`：默认 Creator 会话首轮请求挂起时 `pause_session` 返回 `Ok(())`；首轮返回 `todo` 工具调用后循环在模型步骤结束的下一检查点写入 `BreakpointPaused(User)` 并停住，HTTP 服务只收到 1 次请求；外部取消解除暂停等待并写入 `RunAborted(External)`，未写入 `BreakpointResumed`；结束后再次暂停返回无活动循环错误。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` **8 passed**；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1331 passed / 0 failed / 0 ignored / 96 组**（较阶段 142 基线 1329 增加 2）。
+- Core 公开方法进度：**99/102**；剩余 `resumeSession`、`abortSession`、`reviewSession`。阶段 112–143 仍未提交。
+
+## 2026-12-22 · 第一百四十四条：`services/session` 会话恢复 `resumeSession`
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/acp_session_impl/goal.rs` 的 `resume_goal` 对应 `/goal resume`，把 Goal 状态机从暂停态恢复为 `Active` 并重置自动暂停计数（`goal_tracker.rs` 的 `resume` 返回是否应用并记录 `GoalResumed`），针对长期目标而非当前模型/工具循环的暂停闸门。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts` 没有 `pause`/`resume` 运行闸门；`abort()` 结束运行、重试、压缩与分支摘要，“resume”相关注释只指重新打开持久化会话或恢复模型/思考档位。
+- **Codex**：`codex-rs/core/src/thread_manager.rs` 的 `resume_thread_with_history` 从已持久化 rollout 历史启动新线程（`spawn_thread`），属于线程/会话重开；进行中的回合用 `interrupt` 中止后不能原地续跑，需要新回合。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/methods/target.ts` 的 `activatePausedTargetAfterResume` 明确冷恢复不会自动把 `paused` 的 Goal target 改回 `active`，必须显式 `/goal resume`；运行循环本身没有冻结/恢复闸门。
+- **DeepSeek Harness**：`packages/core/agent-loop/src/index.ts` 的 `resume` 从配置的会话持久化服务加载已拥有身份的 Agent，先取得写所有权、打开 `SessionData` 并恢复会话数据，返回新的 Agent 句柄，不是解除活动 Loop 的暂停。
+- **opencode**：`packages/core/src/session/execution.ts` 的 `resume` 用于启动或加入会话执行 fiber、接续重启前被中断的回合；停止活动执行走 `interrupt`，没有暂停后恢复的检查点状态。
+- **Claude Code**：官方会话文档中 `--continue`/`--resume` 用于重新打开已持久化会话，`/resume` 切换会话或附加到仍在运行的后台会话，没有内存中暂停检查点的恢复命令。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 不复杂。唤醒逻辑已完整实现在阶段 139 的 `AgentLoop::resume()`：清除 `paused` 并 `notify_one()` 唤醒检查点的 `Notify`；服务层只做路由与错误映射。
+2. **有没有更好方案？** 与 `pause_session` 保持同一入口与错误模型，直接委托 `AgentLoop::resume()`；不新增服务级状态，不复制暂停状态判断。未暂停时调用 `resume()` 仍会清除标记并返回 `true`（对无等待者的 `Notify` 为空操作），与 TS `AgentLoop.resume()` 行为一致；策略关闭断点时返回 `false` 并映射为同一策略错误。
+3. **能否最小代码？** 可以。只新增一个同步公开方法，复用 `SessionServiceError::SessionControl`；不改 `Cargo.toml`、事件模型、策略与循环实现。
+4. **性能是否最好？** 合理：`HashMap` O(1) 查找，服务注册表短临界区克隆 `Arc` 后立即释放；循环内短临界区只改一个布尔值并调用 `Notify::notify_one()`，无 await、无磁盘 IO、无事件写入，等待方在下一次调度即被唤醒。
+5. **主流 harness 逻辑是否一致？** 主流项目里的 `resume` 主要表示“重新打开持久化会话/重新启动执行 fiber”（Codex、DeepSeek、opencode、Claude）或“恢复长期 Goal 状态”（Grok、ZCode），没有用户级暂停循环闸门的恢复 API。Moros 的 `resumeSession` 是其 Creator 策略断点机制的可逆另一半，与主流“显式恢复被暂停状态并继续执行”的控制语义一致；不引入会话重载或 Goal 恢复行为，保持 TS 现有契约。
+6. **功能设计是否合理？** 合理：无活动循环与策略关闭断点显式报错，文案与 `pauseSession` 对齐；只清除暂停并唤醒循环，`breakpoint.resumed` 由循环在被唤醒后写入，避免“已恢复但循环其实已取消/结束”留下伪状态；与 `pauseSession` 共享单向锁顺序，无死锁风险。
+
+#### 实现设计
+
+- 新增公开同步方法 `SessionService::resume_session(&self, session_id: &str) -> Result<(), SessionServiceError>`：在 `session_loops` 短临界区查找并克隆 `Arc<AgentLoop>`；找不到返回 `SessionControl("Session {session_id} has no active loop")`；释放注册表锁后调用 `AgentLoop::resume()`，返回 `false` 时返回 `SessionControl("Breakpoints are disabled by the active policy".to_owned())`，否则返回 `Ok(())`。
+- 不修改 `AgentLoop`；暂停中的循环被唤醒后在检查点写入 `breakpoint.resumed`（`reason = user`）并继续下一模型请求；取消/中止仍可解除等待，不产生 `breakpoint.resumed`。
+- 阶段边界：只迁移 `resumeSession`；`abortSession`、`reviewSession` 留待后续阶段。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：仅修改 `core/src/services/session.rs`（当前 5738 行），新增 `SessionService::resume_session(&self, session_id: &str) -> Result<(), SessionServiceError>`；修改 `core/tests/session_run.rs`（当前 1107 行），新增 2 个集成测试；更新本日志进度表与本节。
+- 公开能力：`resume_session` 通过活动循环注册表查找 `Arc<AgentLoop>`，无活动循环返回 `SessionControl("Session {session_id} has no active loop")`，策略关闭断点（`AgentLoop::resume()` 返回 `false`）返回 `SessionControl("Breakpoints are disabled by the active policy")`，成功唤醒返回 `Ok(())`。
+- 实现行为：服务层只做 O(1) 注册表路由并释放注册表锁后调用 `AgentLoop::resume()`；循环清除 `paused` 并通过 `Notify::notify_one()` 唤醒检查点，被唤醒后写入 `breakpoint.resumed`（`reason = user`）并继续执行待处理工具与下一模型请求；未暂停时调用同样成功（与 TS 一致）；取消/中止不写入 `breakpoint.resumed`；运行结束清理注册表后再次调用返回无活动循环错误。
+- 与设计文本偏差：无。
+- 新增测试：
+  - `resume_session_rejects_idle_missing_and_breakpoint_disabled_loops`：空闲与未知会话返回无活动循环错误文案；Standard 模式（策略关闭断点）活动循环请求挂起时返回“Breakpoints are disabled by the active policy”；运行正常完成且无 `breakpoint.paused` / `breakpoint.resumed` 事件。
+  - `resume_session_wakes_paused_loop_and_continues_model_request`：Creator 会话首轮请求挂起时 `pause_session` 成功，首轮返回 `todo` 工具调用后循环在检查点写入 `BreakpointPaused(User)`；调用 `resume_session` 返回 `Ok(())` 后循环写入 `BreakpointResumed(User)`，执行 `todo` 工具并向模型发出第二次请求，最终回复为 `after resume`；事件顺序为 `paused` → `resumed`；结束后再次恢复返回无活动循环错误。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` **10 passed**（连续 30 次重复运行均通过）；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1333 passed / 0 failed / 0 ignored / 96 组**（较阶段 143 基线 1331 增加 2，连续 4 次全量复跑均通过）。
+- Core 公开方法进度：**100/102**；剩余 `abortSession`、`reviewSession`。阶段 112–144 仍未提交。
+
+## 2026-12-22 · 第一百四十五条：`services/session` 会话中止 `abortSession`
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/acp_session_impl/cancel.rs` 的取消流程通过 `cancel_active_sampling_requests` 取消在飞模型请求，并以 `TurnAbortReason::Interrupted` 发送回合中止通知，最终以 `StopReason::Cancelled` 收尾；中止是活动回合的即时停止路径，不是暂停。
+- **pi**：`packages/coding-agent/src/core/agent-session.ts` 的 `abort()` 设置运行中止请求、逐个中止重试/压缩/分支摘要/后台 Bash 与 Agent 自身（`this.agent.abort()`），并 `await waitForIdle()`；开始阶段收到中止会在 `before_agent_start` 后立即停止，避免竞态。
+- **Codex**：`codex-rs/core/src/session/handlers.rs` 的 `interrupt` 调用 `sess.interrupt_task(active_turn)` 中止当前活动回合并产生 `TurnAborted` 事件；审批等待、工具执行等挂起点都通过任务取消令牌收尾。
+- **ZCode**：`apps/zcode-cli/packages/core/src/runtime/methods/turn.ts` 捕获 `TurnCancelled` 后写入中断标记、调用 `pauseActiveTargetForCancellation` 把活动 Goal target 标记为 `paused`，并把待处理引导退回队列；`runtime-command-queue.ts` 的 `active.controller.abort(...)` 负责中止在飞执行。
+- **DeepSeek Harness**：`packages/core/agent-loop/src/agent.ts` 的 `ReactLoopAgent.cancel(cause, options)` 清理收件箱（`keepInbox` 可保留）并调用 `phase.abort.abort(cause)` 中止当前活动信号；所有 loop 自有信号由 `cancel()` 统一触发。
+- **opencode**：`packages/core/src/session/execution.ts` 的 `interrupt(sessionID, options)` 停止当前进程拥有的活动执行，清空门铃并返回是否真正中断了活动执行，清理异步收敛；`resume` 只是启动或接续执行，不保留暂停检查点。
+- **Claude Code**：官方会话文档提供 `claude stop <id>` 停止仍在运行的后台会话；恢复会话与停止后台会话是分开的入口，没有 `abort(reason)` 类型化原因参数语义。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 不复杂。中止状态机、取消令牌通知、暂停等待唤醒、部分流式响应落盘与 `run.aborted` 事件已在阶段 139 的 `AgentLoop::abort()` / `record_abort()` 实现；服务门面只需路由并透传原因。
+2. **有没有更好方案？** 直接复用注册表 + `AgentLoop::abort()`，不新增服务级取消表或第二套令牌。签名采用 Rust 类型化的 `Option<AbortReason>`：`None` 按 TS `abortReason(undefined)` 归一为 `External`，`Some(User|Session|External)` 直接透传；调用方（Tauri/TS 桥）负责把字符串归一为枚举，避免核心 API 接受任意 `unknown` 后丢失类型。无活动循环沿用 `SessionServiceError::SessionControl(format!("Session {session_id} has no active loop"))`，中止不受断点策略限制。
+3. **能否最小代码？** 可以。只新增一个同步公开方法，复用现有 `SessionControl` 错误变体与 `AbortReason`，不改 `Cargo.toml`、事件模型、循环实现或错误枚举。
+4. **性能是否最好？** 合理：`HashMap` O(1) 查找，短临界区克隆 `Arc` 后释放；`AgentLoop::abort` 短临界区复制取消令牌后释放锁，调用 `CancellationToken::cancel()` 与 `Notify::notify_one()`，无 await、无磁盘 IO、无事件写入；在飞 HTTP 请求/工具通过信号协作取消，暂停等待直接唤醒。
+5. **主流 harness 逻辑是否一致？** 一致：六家都把中止/中断/取消作为活动执行的标准控制入口，行为是立即取消当前模型请求/工具并异步收敛；Grok、Codex、ZCode 会保留/生成中止标记，pi 与 DeepSeek 清队列并取消子任务，opencode 返回是否中断活动执行。Moros 的 `abortSession` 对齐 TS：无活动循环抛错，有活动循环则同步接受并最终写入 `run.aborted`；`User`/`Session`/`External` 三分类是 Moros 事件层细节，`None` 回退 `External`，不改变主流行为语义。
+6. **功能设计是否合理？** 合理：服务只负责路由与原因透传，不在服务层直接写 `run.aborted`，由循环统一收尾，保证部分流式 `llm.response`（`stopReason=aborted`）先落盘、随后 `run.aborted`，避免事件顺序错乱；暂停中的循环可被中止并解除 `Notify` 等待，不产生 `breakpoint.resumed`；策略关闭断点也不影响中止；锁顺序单向且调用不在持锁期间进行。
+
+#### 实现设计
+
+- 新增公开同步方法 `SessionService::abort_session(&self, session_id: &str, reason: Option<AbortReason>) -> Result<(), SessionServiceError>`：在 `session_loops` 短临界区查找并克隆活动 `Arc<AgentLoop>`；找不到返回 `SessionControl("Session {session_id} has no active loop")`；释放注册表锁后调用 `agent_loop.abort(reason)` 并返回 `Ok(())`。
+- `None` 由 `AgentLoop::abort` 映射为 `AbortReason::External`，`Some(User)` / `Some(Session)` / `Some(External)` 原样写入 `run.aborted`；覆盖模型请求中、工具执行中与暂停等待中的中止。
+- 不修改 `AgentLoop` 与事件模型；阶段边界：只迁移 `abortSession`；`reviewSession` 留待后续阶段。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：仅修改 `core/src/services/session.rs`（当前 5759 行），新增 `SessionService::abort_session(&self, session_id: &str, reason: Option<AbortReason>) -> Result<(), SessionServiceError>`；修改 `core/tests/session_run.rs`（当前 1273 行），新增 2 个集成测试；更新本日志进度表与本节。
+- 公开能力：`abort_session` 通过活动循环注册表查找 `Arc<AgentLoop>`，无活动循环返回 `SessionControl("Session {session_id} has no active loop")`；找到后释放注册表锁并调用 `AgentLoop::abort(reason)` 返回 `Ok(())`，不受断点策略限制；`None` 归一为 `AbortReason::External`，`Some(User|Session|External)` 原样透传。
+- 实现行为：服务层只做 O(1) 注册表路由与原因透传，不写事件；循环通过 `CancellationToken::cancel()` + `Notify::notify_one()` 取消在飞模型请求/工具并唤醒暂停等待，统一落盘部分流式 `llm.response`（`stopReason=aborted`）与 `run.aborted`；暂停中的循环被中止时不产生 `breakpoint.resumed`；运行结束清理注册表后再次调用返回无活动循环错误。
+- 与设计文本偏差：无。
+- 新增测试：
+  - `abort_session_rejects_idle_missing_and_aborts_request_with_default_reason`：空闲会话与未知会话返回无活动循环错误文案；Standard 模式（策略关闭断点）活动循环请求挂起时 `abort_session(None)` 返回 `Ok(())`，运行及时结束且没有助手文本，HTTP 服务仅收到 1 次请求，事件流恰好一条 `RunAborted(External)` 且无 breakpoint 事件；结束后再次中止返回无活动循环错误。
+  - `abort_session_unblocks_paused_loop_with_user_reason`：Creator 会话暂停在检查点后调用 `abort_session(Some(User))` 返回 `Ok(())`，暂停等待立即解除、运行及时结束，事件流恰好一条 `RunAborted(User)` 且无 `BreakpointResumed`，HTTP 服务仅收到 1 次请求；结束后再次中止返回无活动循环错误。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` **12 passed**；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1335 passed / 0 failed / 0 ignored / 96 组**（较阶段 144 基线 1333 增加 2）。
+- Core 公开方法进度：**101/102**；仅剩 `reviewSession`。阶段 112–145 仍未提交。
+
+## 2026-12-22 · 第一百四十六条：`services/session` 只读审查 `reviewSession`
+
+**六家调研**
+
+- **Grok Build**：代码审查通过 bundled `review` skill、`reviewer` 角色/persona 与 `workflows/review.rhai` / `review-pr.rhai` 等组合完成，属于角色、技能与工作流编排；`extensions/review.rs` 的 `x.ai/review/comment` 只记录行内 review 评论事件，不是审查运行入口。
+- **pi**：没有独立的 `reviewSession` 核心 API；CLI 示例以 `pi --tools read,grep,find,ls -p "Review the code in src/"` 组合只读工具白名单与审查提示词完成只读审查，不在核心层创建临时会话。
+- **Codex**：协议有显式 `Op::Review { review_request }`，`codex-rs/core/src/session/handlers.rs::review` 解析 `ReviewTarget`（未提交变更、基准分支、指定提交等）并 `spawn_review_thread`；审查线程使用 `prompts/templates/review/rubric.md` 的审查指南，强调仅报告可定位、可行动的真实缺陷与严重级别。
+- **ZCode**：核心 runtime 没有独立审查方法；通过 `.zcode/commands/review.md` 自定义 `/review` 命令，或 `superpowers-plugin/skills/requesting-code-review` 技能向 `code-reviewer`/`general-purpose` 子代理提供精确上下文做审查，避免把主会话历史带入审查。
+- **DeepSeek Harness**：核心 `agent-loop` 没有审查 API；审查以 `.agents/skills/review/SKILL.md` 技能和客户端 `ui-deliverables` 的 review tab 呈现，属于技能与界面层能力，不是一次性核心会话调用。
+- **opencode**：`packages/core/src/plugin/command.ts` 注册 `/review` 命令，把 `plugin/command/review.txt` 模板（未提交变更、commit、分支、PR 四类范围）追加到当前会话的 `ctx.session.prompt` 中执行；复用当前会话上下文，不创建临时标准会话。
+- **Claude Code**：官方会话文档描述持久化会话、恢复与后台会话连接，没有单独的只读 `reviewSession` 核心 API 契约；Moros 的“创建一次性 Standard 会话 -> 运行审查提示词 -> 删除会话”是其自身组合方式。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 不复杂。全部能力由现有 `create_session` + `run_session` + 事件存储关闭/删除组合完成，核心层只做“指令拼接、结果提取、清理”三段编排，不引入新管线、新事件或新工具。
+2. **有没有更好方案？** 直接组合现有服务入口，不复制循环/工具/审批逻辑，也不为审查另建临时内存会话模型。审查指令沿用 TS 的 `REVIEW_INSTRUCTION` 常量并作为公开常量导出，保持“harness 级文本只有一个出处”；结果类型用强类型 `ReviewSessionOptions` / `ReviewSessionResult` / `ReviewStopReason` 表达 TS 内联结构，`ReviewStopReason` 用 `snake_case` 序列化对齐 `"done" | "steps" | "aborted"`。错误沿用 `SessionServiceError::Runtime`（审查执行的 `result.error` 与“未生成报告”都属于审查运行失败，调用方只展示文案）。
+3. **能否最小代码？** 可以。新增 `REVIEW_INSTRUCTION` 常量、两个轻量结构体与一个枚举、一个 `review_session` 方法；不改 `Cargo.toml`、循环、管线、事件模型或错误枚举。
+4. **性能是否最好？** 合理：只创建一次临时会话并复用一个模型请求循环，无额外内存索引或定时器；读取临时会话仅用于运行期写入与最后清理。相比 TS 的 `resolve(projectRoot)`，Rust 侧由 `SessionManager::create` 统一规范化项目根；清理时先关闭事件句柄再删目录，避免 Windows 文件句柄占用导致目录残留；清理失败与 TS 一样静默忽略，不覆盖主结果/错误。
+5. **主流 harness 逻辑是否一致？** 主流对代码审查有三种形态：Codex 提供显式 `Op::Review` 审查线程并按目标解析提示词；opencode 用 `/review` 命令在当前会话注入审查模板；Grok/ZCode/DeepSeek 把审查留给 skill/角色/子代理编排；pi 用只读工具白名单 + 提示词。Moros 的 `reviewSession` 是 Core 对“一次性只读审查会话”的便捷封装：固定 Standard 模式隔离主会话、固定审查指令与范围、返回报告/回合数/结束原因，符合主流把审查任务与主开发会话隔离或明确限定的做法，同时不引入 Codex 的多目标解析或 skill 编排，保持 TS 契约边界。
+6. **功能设计是否合理？** 合理：每次审查使用独立 Standard 会话（策略关闭断点且偏向只读工具），标题固定 `Code review`，结束后无论成功、失败或取消都清理审批作用域、关闭事件句柄并删除临时会话；`prompt.trim()` 为空时使用默认审查范围，非空时去掉首尾空白后拼接 `Review scope`；错误优先级与 TS 一致：`result.error` 先报错，已中止则不因空报告报错，未中止且报告去空白为空时报 `The review produced no report`；`aborted` 由调用方取消令牌判定优先映射 `Aborted`，否则 `paused` 映射 `Steps`，其余 `Done`；回调 `on_text`/`on_retry`/`internal_workspace` 直接透传，调用方取消令牌不创建额外代理。
+
+#### 实现设计
+
+- 新增公开常量 `REVIEW_INSTRUCTION`（逐字对齐 TS `system-prompt.ts`），默认审查范围文本 `Review the current workspace for correctness, security, and maintainability issues.`。
+- 新增公开类型：
+  - `ReviewSessionOptions { signal: Option<CancellationToken>, on_text: Option<LoopTextCallback>, on_retry: Option<LoopVoidCallback>, internal_workspace: bool }`，实现 `Clone + Default`。
+  - `ReviewStopReason { Done, Steps, Aborted }`，`#[serde(rename_all = "snake_case")]`，实现 `Debug + Clone + Copy + PartialEq + Eq + Serialize + Deserialize`。
+  - `ReviewSessionResult { report: String, turns: u64, stop_reason: ReviewStopReason }`，实现 `Debug + Clone + PartialEq`。
+- 新增公开方法 `SessionService::review_session(&self, project_root: impl AsRef<Path>, prompt: &str, options: ReviewSessionOptions) -> Result<ReviewSessionResult, SessionServiceError>`：
+  1. 以 `Mode::Standard`、标题 `Code review` 创建临时会话；
+  2. 生成审查指令并调用 `run_session`（透传 signal/on_text/on_retry/internal_workspace）；
+  3. 提取最后一条助手文本为 `report`；按 `result.error` -> 未中止空报告 -> 结束原因 的顺序判定结果；
+  4. 无论结果如何，调用 `forget_approved_scopes`、`session.events().close().await`、尽力 `sessions.delete(&session_id).await` 清理临时会话与目录。
+- 阶段边界：只迁移 `reviewSession`；至此 Core 计划内公开方法全部完成（102/102），后续再处理未迁移边界项（如 `task` 子代理等）与新阶段规划。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：仅修改 `core/src/services/session.rs`（当前 5866 行）：新增公开常量 `REVIEW_INSTRUCTION`、私有默认范围常量、公开类型 `ReviewSessionOptions` / `ReviewStopReason` / `ReviewSessionResult`，新增 `SessionService::review_session(&self, project_root: impl AsRef<Path>, prompt: &str, options: ReviewSessionOptions) -> Result<ReviewSessionResult, SessionServiceError>`；修改 `core/tests/session_run.rs`（当前 1466 行）：新增 `serve_http_once_gated` 辅助与 3 个集成测试；更新本日志进度表与本节。
+- 公开能力：`review_session` 以 `Mode::Standard`、标题 `Code review` 创建临时会话，按 `prompt.trim()` 为空使用默认审查范围或拼接 `Review scope` 生成指令，调用 `run_session` 透传 `signal`/`on_text`/`on_retry`/`internal_workspace`，返回 `ReviewSessionResult { report, turns, stop_reason }`；`ReviewStopReason` 序列化为 `done`/`steps`/`aborted`。
+- 实现行为：错误优先级对齐 TS：`result.error` 优先映射 `SessionServiceError::Runtime`，调用方取消则跳过空报告校验，未取消且报告去空白为空时返回 `Runtime("The review produced no report")`；结束原因依次判断调用方取消 -> `Aborted`，否则 `result.paused` -> `Steps`，否则 `Done`；无论成功/失败/取消，都清理审批作用域、关闭事件句柄并尽力删除临时会话目录（删除失败静默，与 TS `.catch(() => undefined)` 一致）。
+- 与设计文本偏差：无。
+- 新增测试：
+  - `review_session_uses_one_shot_standard_session_and_cleans_up`：请求挂起时列表中仅有一个临时会话，标题 `Code review`、模式 `Standard`；释放响应后返回报告 `Review report`、`turns = 1`、`stop_reason = Done`，`on_text` 收到完整报告；请求体最后一条 user 消息含 `REVIEW_INSTRUCTION` 与截取后的 `Review scope:\ncheck auth`；完成后 `list_sessions` 为空。
+  - `review_session_uses_default_scope_and_rejects_empty_report`：空白 prompt 使用默认审查范围并出现在请求体；模型返回空白报告时返回 `Runtime("The review produced no report")`；临时会话同样被删除。
+  - `review_session_reports_aborted_and_cleans_up_on_cancel`：请求挂起时取消调用方令牌，审查及时结束并返回 `stop_reason = Aborted`、空报告；临时会话被删除。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` **15 passed**；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1338 passed / 0 failed / 0 ignored / 96 组**（较阶段 145 基线 1335 增加 3）。
+- Core 公开方法进度：**102/102**（计划内公开方法全部迁移完成）；阶段 112–146 仍未提交。阶段 141 已知边界（`task` 子代理依赖 `#runSubagent`、派生标题与记忆抽取异步后台调度）仍在，后续阶段处理。

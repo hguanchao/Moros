@@ -26,7 +26,8 @@ pub use keys::{ConfigKeyConflict, normalize_config_keys};
 pub use loader::{ConfigLoaderError, ConfigLoaderOptions, LoadedConfig, load_config};
 pub use model_discovery::{
     DiscoverModelsError, DiscoverModelsRequest, DiscoverProviderModelsInput,
-    DiscoverProviderModelsOptions, DiscoveredModel, discover_provider_models,
+    DiscoverProviderModelsOptions, DiscoveredModel, TestModelRequest, TestModelResult,
+    discover_provider_models,
 };
 pub use model_ref::{ModelRef, parse_model_ref};
 pub use resolve_providers::{
