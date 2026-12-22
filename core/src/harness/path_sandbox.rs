@@ -368,7 +368,7 @@ async fn call_realpath(realpath: &RealpathFn, path: &str) -> Result<String, Path
     realpath(path.to_owned()).await
 }
 
-fn plain_canonical_path(path: &Path) -> String {
+pub(crate) fn plain_canonical_path(path: &Path) -> String {
     let mut text = path.to_string_lossy().into_owned();
     #[cfg(windows)]
     {

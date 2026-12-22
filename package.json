@@ -16,7 +16,7 @@
 		"desktop:package": "pnpm --filter @moros/desktop package",
 		"desktop:smoke": "pnpm --filter @moros/desktop smoke",
 		"typecheck": "tsc --noEmit",
-		"lint": "eslint packages",
+		"lint": "eslint packages desktop/src desktop/tests",
 		"format:check": "prettier --check .",
 		"test": "vitest run",
 		"check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm desktop:build"

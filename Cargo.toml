@@ -26,6 +26,11 @@ flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 process_alive = "0.2"
 getrandom = "0.4"
 tempfile = "3"
+notify = "8"
+pinyin = { version = "0.11", default-features = false, features = ["plain"] }
+base64 = "0.22"
+tauri = "2.13"
+tauri-build = "2.8"
 
 # 开发构建：依赖开优化（编译快、运行也快），但不给依赖产完整 debug 信息，缩短编译与链接时间。
 [profile.dev]

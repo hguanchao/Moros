@@ -6,7 +6,7 @@ import tseslint from "typescript-eslint";
  *
  * 定位：类型与格式已经由 `tsc --noEmit` + Prettier 把关，这里只补它们覆盖不到的
  * 逻辑类问题——条件宽松比较、可变常量、未使用变量、显式 any、console 残留。
- * 不引入 type-checked 规则集：那需要为三个包各自开 project，代价大于收益。
+ * 不引入 type-checked 规则集：那需要为各包单独开 project，代价大于收益。
  */
 export default tseslint.config(
 	{
@@ -23,7 +23,7 @@ export default tseslint.config(
 	js.configs.recommended,
 	...tseslint.configs.recommended,
 	{
-		files: ["packages/**/*.{ts,tsx}"],
+		files: ["packages/**/*.{ts,tsx}", "desktop/src/**/*.{ts,tsx}", "desktop/tests/**/*.{ts,tsx}"],
 		rules: {
 			// 类型检查已能发现大部分未使用符号，这里只兜住 type-only 之外的残留
 			"@typescript-eslint/no-unused-vars": [

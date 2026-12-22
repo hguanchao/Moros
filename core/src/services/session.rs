@@ -13,7 +13,7 @@
 //! （管理写操作忙检查、删除清理与关闭）、会话运行/管理互斥状态机与 `with_session_run`。
 //! 其余管理操作在后续阶段接入。
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue, json};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
-use tokio::task::JoinSet;
+use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
 use crate::agent_loop::{
@@ -60,8 +60,9 @@ use crate::diff::{
     summarize_change_stats,
 };
 use crate::events::{
-    AbortReason, Event, EventRecord, FileChangeOp, ImageMediaType, Mode, PlanApprovedPayload,
-    SubagentFinishedPayload, SubagentStartedPayload, SubagentStatus, UserInputImage,
+    AbortReason, BackgroundTaskFinishedPayload, BackgroundTaskStartedPayload, Event, EventRecord,
+    FileChangeOp, ImageMediaType, Mode, PlanApprovedPayload, SubagentFinishedPayload,
+    SubagentStartedPayload, SubagentStatus, UserInputImage,
 };
 use crate::harness::{
     ApprovalMode, CheckpointRestore, CommandReviewer, CommandReviewerOptions, HookEventName,
@@ -87,7 +88,9 @@ use crate::mcp::{
     McpManager, McpManagerOptions, McpRequestOptions, McpServerConfig, McpServerDraft,
     McpServerType, McpStatus, validate_mcp_server_draft,
 };
-use crate::memory::{FileMemoryStore, MemoryStore};
+use crate::memory::{
+    FileMemoryStore, MemoryStore, MemoryType, MemoryUpdateInput, MemoryWriteInput,
+};
 use crate::plans::{
     latest_plan_submission, plan_file_stem, plan_implementation_prompt, plan_relative_path,
     write_plan_document,
@@ -101,14 +104,15 @@ use crate::session::project_dir::resolve_project_path;
 use crate::session::session_export::event_type;
 use crate::session::{
     AttachmentStore, AttachmentStoreError, ConversationEventsPage, CreateSessionOptions,
-    DEFAULT_HEARTBEAT_MS, DEFAULT_STALE_MS, EventPageOptions, EventReadOptions, EventStoreError,
-    EventSubscription, FileSnapshotStore, ForkResult, HeartbeatErrorCallback, ImageFileError,
-    ImageUrlError, NewEvent, ProcessAliveChecker, Session, SessionExportFormat, SessionExportMeta,
-    SessionExportResult, SessionImageInput, SessionLease, SessionLeaseClock, SessionLeaseError,
-    SessionLeaseOptions, SessionManager, SessionManagerError, SessionMeta, SnapshotFile,
-    SnapshotPhase, SnapshotRecord, SnapshotStore, SnapshotStoreOptions, encode_base64,
-    normalize_project_root, normalize_workspace_roots, prepare_image_buffer, prepare_image_file,
-    prepare_image_url as fetch_image_url, render_session_export,
+    DEFAULT_HEARTBEAT_MS, DEFAULT_SESSION_TITLE, DEFAULT_STALE_MS, EventPageOptions,
+    EventReadOptions, EventStoreError, EventSubscription, FileSnapshotStore, ForkResult,
+    HeartbeatErrorCallback, ImageFileError, ImageUrlError, NewEvent, ProcessAliveChecker, Session,
+    SessionExportFormat, SessionExportMeta, SessionExportResult, SessionImageInput, SessionLease,
+    SessionLeaseClock, SessionLeaseError, SessionLeaseOptions, SessionManager, SessionManagerError,
+    SessionMeta, SnapshotFile, SnapshotPhase, SnapshotRecord, SnapshotStore, SnapshotStoreOptions,
+    encode_base64, normalize_project_root, normalize_workspace_roots, prepare_image_buffer,
+    prepare_image_file, prepare_image_url as fetch_image_url, render_session_export,
+    resolve_session_title,
 };
 use crate::skills::{
     ListSkillsOptions, SkillDocument, SkillDraft, SkillSummary, create_user_skill,
@@ -124,8 +128,9 @@ use crate::specs::{
 use crate::support::atomic_file::atomic_write_file;
 use crate::support::version::VERSION;
 use crate::tools::builtins::{
-    AskUserTool, BackgroundTaskManager, BackgroundTaskOptions, LspManager as ToolLspManager,
-    PlanTool, RequestUserInput, SkillTool, SpecTool, SubagentRunResult, SubagentTaskFinished,
+    AskUserTool, BackgroundTaskFinished, BackgroundTaskManager, BackgroundTaskManagerOptions,
+    BackgroundTaskOptions, BackgroundTaskStarted, LspManager as ToolLspManager, PlanTool,
+    RequestUserInput, SkillTool, SpecTool, SubagentRunResult, SubagentTaskFinished,
     SubagentTaskManager, SubagentTaskManagerOptions, SubagentTaskStarted, SubagentTaskStatus,
     TaskRunner, create_background_task_tools, create_memory_tools, create_subagent_task_tools,
 };
@@ -384,8 +389,8 @@ pub struct SessionServiceOptions {
     pub lease_stale_ms: Option<u64>,
     /// 租约 stale 判定使用的进程存活检查；缺省使用 `process_alive`。
     pub lease_process_alive: Option<ProcessAliveChecker>,
-    /// 可选的会话后台 Shell 任务管理器；注入后管理写操作遇运行中任务拒绝，
-    /// 删除/空清理成功时调用 `forget_session`，`dispose` 时关闭管理器。
+    /// 可选的会话后台 Shell 任务管理器；缺省由 Core 自动创建并接入 started/finished 事件与租约回调，
+    /// 注入后管理写操作遇运行中任务拒绝，删除/空清理成功时调用 `forget_session`，`dispose` 时关闭管理器。
     pub background_tasks: Option<Arc<BackgroundTaskManager>>,
     /// 可选的会话后台子代理任务管理器；缺省由 Core 自动创建并接入子代理运行回调，
     /// 行为同 `background_tasks`。
@@ -2025,6 +2030,49 @@ struct RunPipelineInput<'a> {
 type SessionApprovedScopes = Arc<StdMutex<HashSet<String>>>;
 type SessionApprovedScopeMap = Arc<StdMutex<HashMap<String, SessionApprovedScopes>>>;
 
+/// 单会话标题派生任务队列：一个 worker 按入队顺序串行消费，避免并发抢锁乱序。
+struct TitleQueueState {
+    running: bool,
+    jobs: VecDeque<TitleJob>,
+}
+
+struct TitleJob {
+    session: Session,
+    text: String,
+}
+
+struct MemoryExtractionInput {
+    session: Session,
+    llm: LlmClient,
+    request: ModelRequest,
+    trusted: bool,
+    enabled: bool,
+    window_messages: u64,
+    explicit: bool,
+}
+
+/// 记忆抽取在所有退出路径（含 panic 展开）删除项目活跃标记。
+struct MemoryActiveGuard {
+    active: Arc<StdMutex<HashSet<String>>>,
+    project_root: String,
+}
+
+impl Drop for MemoryActiveGuard {
+    fn drop(&mut self) {
+        lock_unpoisoned(&self.active).remove(&self.project_root);
+    }
+}
+
+const MEMORY_EXTRACTION_PROMPT: &str = "Extract durable memories from the conversation. Return only a JSON array of objects with title, type, summary, body. Types: user, feedback, project, reference. Skip secrets, raw commands, tool logs, and facts derivable from code. Return [] when nothing is worth keeping.";
+
+static MEMORY_FENCE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^```(?:json)?\s*\n?|\n?```\s*$").expect("valid fence regex"));
+
+/// 对齐 TS `/记住|remember/i` 的显式记忆触发判断。
+fn memory_explicit_request(text: &str) -> bool {
+    text.contains("记住") || text.to_ascii_lowercase().contains("remember")
+}
+
 /// Core 会话服务门面：持有 `SessionManager` 并提供会话访问/浏览、事件读取与租约协调。
 ///
 /// 共享状态字段均为 `Arc` 包裹，克隆得到的是共享同一批状态与锁的轻量服务句柄；
@@ -2046,6 +2094,9 @@ pub struct SessionService {
     approved_scopes: SessionApprovedScopeMap,
     background_tasks: Option<Arc<BackgroundTaskManager>>,
     subagent_tasks: Option<Arc<SubagentTaskManager>>,
+    title_tasks: Arc<StdMutex<HashMap<String, TitleQueueState>>>,
+    memory_active: Arc<StdMutex<HashSet<String>>>,
+    memory_tasks: Arc<StdMutex<Vec<JoinHandle<()>>>>,
     home_dir: PathBuf,
     /// 诊断与供应商解析使用的注入环境；`None` 时读进程环境。
     env: Option<HashMap<String, String>>,
@@ -2062,6 +2113,105 @@ pub struct SessionService {
     mcp_managers: Arc<StdMutex<HashMap<String, Arc<McpManager>>>>,
     /// 串行化 MCP 管理器的首次创建，避免并发 prepare 重复拉起子进程。
     mcp_prepare: Arc<AsyncMutex<()>>,
+}
+
+/// 构造默认后台 Shell 管理器：回调在保留会话租约的前提下追加 started/finished 事件，
+/// 写入失败回滚 started 的租约引用，finished 始终释放引用；管理器回调持有清空
+/// `background_tasks` / `subagent_tasks` 的克隆句柄，避免 Arc 环。
+fn build_default_background_manager(
+    service: SessionService,
+    on_warning: Option<ServiceWarningCallback>,
+) -> BackgroundTaskManager {
+    let started_service = service.clone();
+    let on_started = Arc::new(
+        move |started: BackgroundTaskStarted| -> ToolFuture<'static, Result<(), String>> {
+            let service = started_service.clone();
+            Box::pin(async move {
+                let session = service
+                    .leases
+                    .session(&started.session_id)
+                    .filter(|_| !service.leases.is_failed(&started.session_id))
+                    .ok_or_else(|| "Session lease is unavailable".to_owned())?;
+                service
+                    .leases
+                    .retain_lease_use(&started.session_id)
+                    .map_err(|_| "Session lease is unavailable".to_owned())?;
+                let outcome = session
+                    .append(NewEvent::new(Event::BackgroundTaskStarted {
+                        payload: BackgroundTaskStartedPayload {
+                            task_id: started.id.clone(),
+                        },
+                    }))
+                    .await
+                    .map(|_| ())
+                    .map_err(|error| error.to_string());
+                if outcome.is_err() {
+                    service.leases.release_lease_use(&started.session_id).await;
+                }
+                outcome
+            })
+        },
+    );
+
+    let finished_service = service;
+    let on_finished = Arc::new(
+        move |finished: BackgroundTaskFinished| -> ToolFuture<'static, Result<(), String>> {
+            let service = finished_service.clone();
+            Box::pin(async move {
+                let outcome = async {
+                    let session = service
+                        .leases
+                        .session(&finished.session_id)
+                        .filter(|_| !service.leases.is_failed(&finished.session_id))
+                        .ok_or_else(|| "Session lease heartbeat failed".to_owned())?;
+                    let status = match finished.status {
+                        crate::tools::builtins::BackgroundTaskStatus::Exited
+                        | crate::tools::builtins::BackgroundTaskStatus::Running => {
+                            crate::events::BackgroundTaskStatus::Exited
+                        }
+                        crate::tools::builtins::BackgroundTaskStatus::Stopped => {
+                            crate::events::BackgroundTaskStatus::Stopped
+                        }
+                        crate::tools::builtins::BackgroundTaskStatus::Timeout => {
+                            crate::events::BackgroundTaskStatus::Timeout
+                        }
+                    };
+                    session
+                        .append(NewEvent::new(Event::BackgroundTaskFinished {
+                            payload: BackgroundTaskFinishedPayload {
+                                task_id: finished.id.clone(),
+                                status,
+                                exit_code: finished.exit_code,
+                            },
+                        }))
+                        .await
+                        .map_err(|error| error.to_string())?;
+                    if !lock_unpoisoned(&service.session_loops).contains_key(&finished.session_id) {
+                        session
+                            .events()
+                            .flush_durable()
+                            .await
+                            .map_err(|error| error.to_string())?;
+                    }
+                    Ok(())
+                }
+                .await;
+                service.leases.release_lease_use(&finished.session_id).await;
+                outcome
+            })
+        },
+    );
+
+    let mut options = BackgroundTaskManagerOptions {
+        now: None,
+        on_started: Some(on_started),
+        on_finished: Some(on_finished),
+        on_warning: None,
+    };
+    if let Some(on_warning) = on_warning {
+        options.on_warning = Some(Arc::new(move |message| on_warning(&message)));
+    }
+    BackgroundTaskManager::new(options)
 }
 
 /// 构造默认后台子代理管理器：运行、开始与结束回调共用同一服务句柄
@@ -2277,6 +2427,9 @@ impl SessionService {
             approved_scopes: Arc::new(StdMutex::new(HashMap::new())),
             background_tasks,
             subagent_tasks,
+            title_tasks: Arc::new(StdMutex::new(HashMap::new())),
+            memory_active: Arc::new(StdMutex::new(HashSet::new())),
+            memory_tasks: Arc::new(StdMutex::new(Vec::new())),
             home_dir,
             env,
             loaded_configs: Arc::new(StdMutex::new(HashMap::new())),
@@ -2287,6 +2440,12 @@ impl SessionService {
             mcp_managers: Arc::new(StdMutex::new(HashMap::new())),
             mcp_prepare: Arc::new(AsyncMutex::new(())),
         };
+        if service.background_tasks.is_none() {
+            service.background_tasks = Some(Arc::new(build_default_background_manager(
+                service.callback_handle(),
+                service.on_warning.clone(),
+            )));
+        }
         if service.subagent_tasks.is_none() {
             service.subagent_tasks = Some(Arc::new(build_default_subagent_manager(
                 service.callback_handle(),
@@ -2296,8 +2455,8 @@ impl SessionService {
         service
     }
 
-    /// 构造后台子代理回调使用的服务句柄：共享全部运行状态，但清空 `subagent_tasks`
-    /// 字段，避免管理器回调与服务字段之间形成 `Arc` 循环引用。
+    /// 构造管理器回调使用的服务句柄：共享全部运行状态，但清空 `background_tasks`
+    /// 与 `subagent_tasks` 字段，避免管理器回调与服务字段之间形成 `Arc` 循环引用。
     fn callback_handle(&self) -> Self {
         Self {
             sessions: self.sessions.clone(),
@@ -2313,8 +2472,11 @@ impl SessionService {
             activity: Arc::clone(&self.activity),
             overlays: Arc::clone(&self.overlays),
             approved_scopes: Arc::clone(&self.approved_scopes),
-            background_tasks: self.background_tasks.clone(),
+            background_tasks: None,
             subagent_tasks: None,
+            title_tasks: Arc::clone(&self.title_tasks),
+            memory_active: Arc::clone(&self.memory_active),
+            memory_tasks: Arc::clone(&self.memory_tasks),
             home_dir: self.home_dir.clone(),
             env: self.env.clone(),
             loaded_configs: Arc::clone(&self.loaded_configs),
@@ -2877,7 +3039,7 @@ impl SessionService {
             let instruction = format!("{REVIEW_INSTRUCTION}\n\nReview scope:\n{scope}");
             let signal = options.signal.clone();
             let result = self
-                .run_session(
+                .run_session_internal(
                     &mut session,
                     &instruction,
                     RunSessionOptions {
@@ -2887,6 +3049,7 @@ impl SessionService {
                         internal_workspace: options.internal_workspace,
                         ..Default::default()
                     },
+                    false,
                 )
                 .await?;
             let report = last_assistant_text(&result.messages);
@@ -2929,6 +3092,17 @@ impl SessionService {
         text: &str,
         options: RunSessionOptions,
     ) -> Result<LoopResult, SessionServiceError> {
+        self.run_session_internal(session, text, options, true)
+            .await
+    }
+
+    async fn run_session_internal(
+        &self,
+        session: &mut Session,
+        text: &str,
+        options: RunSessionOptions,
+        background_enabled: bool,
+    ) -> Result<LoopResult, SessionServiceError> {
         if options.replaces_input_seq.is_some()
             && options
                 .signal
@@ -2938,7 +3112,8 @@ impl SessionService {
             return Err(SessionServiceError::Runtime("Operation aborted".to_owned()));
         }
         self.with_session_run(session, async |current| {
-            self.run_session_with_hooks(current, text, options).await
+            self.run_session_with_hooks(current, text, options, background_enabled)
+                .await
         })
         .await
     }
@@ -2948,6 +3123,7 @@ impl SessionService {
         session: &mut Session,
         text: &str,
         options: RunSessionOptions,
+        background_enabled: bool,
     ) -> Result<LoopResult, SessionServiceError> {
         let meta = session.meta().clone();
         let prompt_hook = self
@@ -2979,7 +3155,13 @@ impl SessionService {
         let hook_context = (!prompt_hook.additional_context.is_empty())
             .then(|| prompt_hook.additional_context.clone());
         let result = self
-            .run_session_unlocked(session, text, options.clone(), hook_context)
+            .run_session_unlocked(
+                session,
+                text,
+                options.clone(),
+                hook_context,
+                background_enabled,
+            )
             .await?;
         let stop_hook = self
             .run_hooks(
@@ -3012,12 +3194,298 @@ impl SessionService {
         Ok(result)
     }
 
+    /// 将一次标题派生任务追加到会话 FIFO 队列；首个任务启动单 worker 串行消费。
+    fn schedule_derived_title(&self, session: Session, text: String) {
+        if self.leases.is_disposed() {
+            return;
+        }
+        let session_id = session.meta().id.clone();
+        let spawn = {
+            let mut queues = lock_unpoisoned(&self.title_tasks);
+            if self.leases.is_disposed() {
+                return;
+            }
+            let queue = queues
+                .entry(session_id.clone())
+                .or_insert_with(|| TitleQueueState {
+                    running: false,
+                    jobs: VecDeque::new(),
+                });
+            queue.jobs.push_back(TitleJob { session, text });
+            if queue.running {
+                false
+            } else {
+                queue.running = true;
+                true
+            }
+        };
+        if spawn {
+            let service = self.clone();
+            tokio::spawn(async move {
+                service.run_title_queue(&session_id).await;
+            });
+        }
+    }
+
+    async fn run_title_queue(&self, session_id: &str) {
+        loop {
+            let job = {
+                let mut queues = lock_unpoisoned(&self.title_tasks);
+                if self.leases.is_disposed() {
+                    queues.remove(session_id);
+                    return;
+                }
+                let Some(queue) = queues.get_mut(session_id) else {
+                    return;
+                };
+                match queue.jobs.pop_front() {
+                    Some(job) => Some(job),
+                    None => {
+                        queues.remove(session_id);
+                        None
+                    }
+                }
+            };
+            let Some(job) = job else {
+                return;
+            };
+            let session = job.session;
+            if let Err(error) = self.run_derived_title(&session, &job.text).await
+                && let Some(on_warning) = &self.on_warning
+            {
+                on_warning(&format!("Session title derivation failed: {error}"));
+            }
+        }
+    }
+
+    async fn run_derived_title(
+        &self,
+        session: &Session,
+        text: &str,
+    ) -> Result<(), SessionServiceError> {
+        if !self.sessions.is_auto_titleable(session).await {
+            return Ok(());
+        }
+        let title = resolve_session_title(DEFAULT_SESSION_TITLE, Some(text));
+        if self.leases.is_disposed() {
+            return Ok(());
+        }
+        let mut handle = session.clone();
+        let result = self
+            .with_session_lease(&mut handle, false, async |current| {
+                if !self.sessions.is_auto_titleable(current).await {
+                    return Ok(());
+                }
+                self.sessions.rename(current, &title).await?;
+                Ok(())
+            })
+            .await;
+        if result.is_err() && self.leases.is_disposed() {
+            return Ok(());
+        }
+        result
+    }
+
+    /// 调度一次非阻塞记忆抽取；按项目根去重并在 `memory_tasks` 中登记，dispose 时统一等待。
+    fn schedule_memory_extraction(&self, input: MemoryExtractionInput) {
+        if !input.enabled || !input.trusted {
+            return;
+        }
+        let project_root = resolve_project_path(Path::new(&input.session.meta().project_root))
+            .to_string_lossy()
+            .into_owned();
+        let mut tasks = lock_unpoisoned(&self.memory_tasks);
+        if self.leases.is_disposed() {
+            return;
+        }
+        {
+            let mut active = lock_unpoisoned(&self.memory_active);
+            if !active.insert(project_root.clone()) {
+                return;
+            }
+        }
+        tasks.retain(|handle| !handle.is_finished());
+        let service = self.clone();
+        let handle = tokio::spawn(async move {
+            let _guard = MemoryActiveGuard {
+                active: Arc::clone(&service.memory_active),
+                project_root: project_root.clone(),
+            };
+            if let Err(error) = service
+                .extract_memory(
+                    &input.session,
+                    &input.llm,
+                    &input.request,
+                    &project_root,
+                    input.window_messages,
+                    input.explicit,
+                )
+                .await
+                && let Some(on_warning) = &service.on_warning
+            {
+                on_warning(&format!("Memory extraction failed: {error}"));
+            }
+        });
+        tasks.push(handle);
+    }
+
+    async fn wait_memory_tasks(&self) {
+        loop {
+            let handles = {
+                let mut tasks = lock_unpoisoned(&self.memory_tasks);
+                std::mem::take(&mut *tasks)
+            };
+            if handles.is_empty() {
+                return;
+            }
+            for handle in handles {
+                let _ = handle.await;
+            }
+        }
+    }
+
+    async fn extract_memory(
+        &self,
+        session: &Session,
+        llm: &LlmClient,
+        request: &ModelRequest,
+        project_root: &str,
+        window_messages: u64,
+        explicit: bool,
+    ) -> Result<(), String> {
+        let store = FileMemoryStore::new(self.home_dir.clone());
+        let events = session
+            .events()
+            .load()
+            .await
+            .map_err(|error| error.to_string())?;
+        let current_last = events.last().map(|record| record.seq).unwrap_or(0);
+        let last_seq = store.get_last_seq(project_root).await?;
+        if last_seq == 0 && !explicit {
+            store.set_last_seq(project_root, current_last).await?;
+            return Ok(());
+        }
+        let window: Vec<&EventRecord> = events
+            .iter()
+            .filter(|record| record.seq > last_seq)
+            .collect();
+        let user_count = window
+            .iter()
+            .filter(|record| matches!(record.event, Event::UserInput { .. }))
+            .count();
+        if !explicit && (user_count as u64) < window_messages {
+            return Ok(());
+        }
+        let recent_start = window.len().saturating_sub(40);
+        let mut lines = Vec::new();
+        for record in &window[recent_start..] {
+            match &record.event {
+                Event::UserInput { payload } => lines.push(format!("User: {}", payload.text)),
+                Event::LlmResponse { payload } => {
+                    lines.push(format!("Assistant: {}", truncate_utf16(&payload.text, 500)));
+                }
+                _ => {}
+            }
+        }
+        let transcript = lines.join("\n");
+        if transcript.is_empty() {
+            return Ok(());
+        }
+
+        let mut memory_request = request.clone();
+        memory_request.max_tokens = 1024;
+        memory_request.reasoning_effort = Some(ReasoningEffort::Off);
+        memory_request.tools = None;
+        memory_request.messages = vec![
+            CanonicalMessage::System {
+                content: MEMORY_EXTRACTION_PROMPT.to_owned(),
+            },
+            CanonicalMessage::User {
+                content: UserContent::Text(transcript),
+            },
+        ];
+        let response = llm
+            .complete(&memory_request, CompleteOptions::default())
+            .await
+            .map_err(|error| error.to_string())?;
+        let stripped = MEMORY_FENCE_RE.replace_all(&response.text, "");
+        let raw = stripped.trim();
+        let parsed: JsonValue = if raw.is_empty() {
+            json!([])
+        } else {
+            serde_json::from_str(raw).map_err(|error| error.to_string())?
+        };
+        let Some(items) = parsed.as_array() else {
+            return Ok(());
+        };
+        let mut existing = store.list(project_root).await?;
+        for item in items.iter().take(8) {
+            let Some(object) = item.as_object() else {
+                continue;
+            };
+            let Some(title_raw) = object.get("title").and_then(JsonValue::as_str) else {
+                continue;
+            };
+            let Some(summary_raw) = object.get("summary").and_then(JsonValue::as_str) else {
+                continue;
+            };
+            let Some(body_raw) = object.get("body").and_then(JsonValue::as_str) else {
+                continue;
+            };
+            let title = truncate_utf16(title_raw, 120);
+            let summary = truncate_utf16(summary_raw, 240);
+            let body = truncate_utf16(body_raw, 8192);
+            if title.is_empty() || summary.is_empty() || body.is_empty() {
+                continue;
+            }
+            let memory_type = object
+                .get("type")
+                .and_then(JsonValue::as_str)
+                .and_then(MemoryType::from_name)
+                .unwrap_or(MemoryType::Project);
+            if let Some(index) = existing.iter().position(|entry| entry.title == title) {
+                let updated = store
+                    .update(
+                        project_root,
+                        &existing[index].id,
+                        MemoryUpdateInput {
+                            memory_type: Some(memory_type),
+                            title: None,
+                            summary: Some(summary),
+                            body: Some(body),
+                            related: None,
+                        },
+                    )
+                    .await?;
+                existing[index] = updated;
+            } else {
+                let written = store
+                    .write(
+                        project_root,
+                        MemoryWriteInput {
+                            id: None,
+                            memory_type,
+                            title,
+                            summary,
+                            body,
+                            related: None,
+                        },
+                    )
+                    .await?;
+                existing.push(written);
+            }
+        }
+        store.set_last_seq(project_root, current_last).await?;
+        Ok(())
+    }
+
     async fn run_session_unlocked(
         &self,
         session: &Session,
         text: &str,
         options: RunSessionOptions,
         hook_context: Option<String>,
+        background_enabled: bool,
     ) -> Result<LoopResult, SessionServiceError> {
         let session_id = session.meta().id.clone();
         if lock_unpoisoned(&self.session_loops).contains_key(&session_id) {
@@ -3337,9 +3805,16 @@ impl SessionService {
             max_chars: Some(4096),
         });
         let committed_callback = options.on_input_committed.clone();
+        let title_service = self.clone();
+        let title_session = session.clone();
+        let title_text = text.to_owned();
+        let title_enabled = background_enabled && !options.subagent && !title_text.is_empty();
         loop_options.on_input_committed = Some(Arc::new(move || {
             if let Some(callback) = &committed_callback {
                 callback();
+            }
+            if title_enabled {
+                title_service.schedule_derived_title(title_session.clone(), title_text.clone());
             }
         }));
         let store_directory = session.directory().to_path_buf();
@@ -3394,6 +3869,17 @@ impl SessionService {
         if let Some((stop, handle)) = listener {
             stop.cancel();
             let _ = handle.await;
+        }
+        if background_enabled && outcome.is_ok() && !options.subagent {
+            self.schedule_memory_extraction(MemoryExtractionInput {
+                session: session.clone(),
+                llm: runtime.llm.clone(),
+                request: runtime.request.clone(),
+                trusted: trusted_project,
+                enabled: memory_enabled && config.memory.mode == MemoryMode::Incremental,
+                window_messages: config.memory.window_messages,
+                explicit: memory_explicit_request(text),
+            });
         }
         drop(guard);
         if let Err(error) = session.events().flush_durable().await
@@ -3756,6 +4242,7 @@ impl SessionService {
         if !self.leases.mark_disposed() {
             return;
         }
+        self.wait_memory_tasks().await;
         if let Some(manager) = &self.background_tasks {
             manager.dispose().await;
         }

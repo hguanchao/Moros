@@ -8,9 +8,11 @@ use std::time::{Duration, Instant};
 
 use moros_core::agent_loop::AgentLoopInput;
 use moros_core::events::{
-    AbortReason, BreakpointReason, Event, ImageMediaType, Mode, SubagentStatus, UserInputPayload,
+    AbortReason, BackgroundTaskStatus, BreakpointReason, Event, ImageMediaType, Mode,
+    SubagentStatus, UserInputPayload,
 };
 use moros_core::llm::{CanonicalMessage, UserContent};
+use moros_core::memory::{FileMemoryStore, MemoryType};
 use moros_core::services::session::{
     REVIEW_INSTRUCTION, ReviewSessionOptions, ReviewStopReason, RunSessionOptions,
     ServiceWarningCallback, SessionService, SessionServiceError, SessionServiceOptions,
@@ -1454,6 +1456,14 @@ async fn review_session_uses_one_shot_standard_session_and_cleans_up() {
             .await
             .is_empty()
     );
+    let store = FileMemoryStore::new(home.clone());
+    assert_eq!(
+        store
+            .get_last_seq(&project.to_string_lossy())
+            .await
+            .unwrap(),
+        0
+    );
     service.dispose().await;
 }
 
@@ -1802,4 +1812,355 @@ async fn background_subagent_start_retains_lease_and_writes_events() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].id, session_id);
     service.dispose().await;
+}
+
+#[tokio::test]
+async fn derived_title_renames_untitled_session_and_manual_title_wins() {
+    let temp = tempdir().unwrap();
+    let home = temp.path().join("home");
+    let data = temp.path().join("data");
+    let project = temp.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let (base_url, handle) = serve_http_sequence(
+        vec![
+            (Duration::ZERO, summary_sse("first done")),
+            (Duration::ZERO, summary_sse("second done")),
+        ],
+        None,
+    );
+    write_run_fixture(&home, &base_url, "main-model");
+    let warnings: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&warnings);
+    let service = make_service(
+        &data,
+        &home,
+        SessionServiceOptions {
+            on_warning: Some(Arc::new(move |message: &str| {
+                sink.lock().unwrap().push(message.to_owned());
+            })),
+            ..Default::default()
+        },
+    );
+    let mut session = service
+        .create_session(
+            &project,
+            CreateSessionOptions {
+                id: Some("auto-title".to_owned()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(session.meta().title, "New session");
+    let result = service
+        .run_session(
+            &mut session,
+            "Fix login flow\nmore details",
+            RunSessionOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(last_assistant_text(&result.messages), Some("first done"));
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut opened = loop {
+        let candidate = service.open_session("auto-title").await.unwrap();
+        let events = candidate.events().load().await.unwrap();
+        if events.iter().any(|record| {
+            matches!(
+                &record.event,
+                Event::SessionRenamed { payload } if payload.title == "Fix login flow"
+            )
+        }) {
+            break candidate;
+        }
+        assert!(Instant::now() < deadline, "derived title timeout");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    let events = opened.events().load().await.unwrap();
+    let renamed: Vec<String> = events
+        .iter()
+        .filter_map(|record| match &record.event {
+            Event::SessionRenamed { payload } => Some(payload.title.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(renamed, vec!["Fix login flow".to_owned()]);
+
+    service
+        .rename_session(&mut opened, "Manual title")
+        .await
+        .unwrap();
+    let second = service
+        .run_session(
+            &mut opened,
+            "Second topic that must not replace manual title",
+            RunSessionOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(last_assistant_text(&second.messages), Some("second done"));
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        service.list_sessions(Some(project.as_path())).await[0].title,
+        "Manual title"
+    );
+    service.dispose().await;
+    let reopened = service.open_session("auto-title").await.unwrap();
+    assert_eq!(reopened.meta().title, "Manual title");
+    let events = reopened.events().load().await.unwrap();
+    let renamed: Vec<String> = events
+        .iter()
+        .filter_map(|record| match &record.event {
+            Event::SessionRenamed { payload } => Some(payload.title.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        renamed,
+        vec!["Fix login flow".to_owned(), "Manual title".to_owned()]
+    );
+    assert!(warnings.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn explicit_memory_extraction_runs_in_background_and_updates_store() {
+    let temp = tempdir().unwrap();
+    let home = temp.path().join("home");
+    let data = temp.path().join("data");
+    let project = temp.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let memory_json = r#"```json
+[{"title":"Prefers Rust","type":"user","summary":"Prefers Rust","body":"User prefers Rust."}]
+```"#;
+    let (base_url, handle) = serve_http_sequence(
+        vec![
+            (Duration::ZERO, summary_sse("Got it")),
+            (Duration::ZERO, summary_sse(memory_json)),
+        ],
+        None,
+    );
+    write_run_fixture(&home, &base_url, "main-model");
+    let warnings: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&warnings);
+    let service = make_service(
+        &data,
+        &home,
+        SessionServiceOptions {
+            on_warning: Some(Arc::new(move |message: &str| {
+                sink.lock().unwrap().push(message.to_owned());
+            })),
+            ..Default::default()
+        },
+    );
+    let mut session = service
+        .create_session(&project, create_options("memory-auto"))
+        .await
+        .unwrap();
+    let result = service
+        .run_session(
+            &mut session,
+            "Please remember that I prefer Rust.",
+            RunSessionOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(last_assistant_text(&result.messages), Some("Got it"));
+
+    let requests = tokio::time::timeout(
+        Duration::from_secs(5),
+        tokio::task::spawn_blocking(move || handle.join().unwrap()),
+    )
+    .await
+    .expect("memory extraction request timeout")
+    .unwrap();
+    assert_eq!(requests.len(), 2);
+    let extraction = request_body(&requests[1]);
+    assert_eq!(extraction["max_tokens"], 1024);
+    let messages = extraction["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert!(
+        messages[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("Extract durable memories")
+    );
+    let transcript = messages[1]["content"].as_str().unwrap();
+    assert!(transcript.contains("User: Please remember that I prefer Rust."));
+    assert!(transcript.contains("Assistant: Got it"));
+
+    service.dispose().await;
+    let project_root = session.meta().project_root.clone();
+    let store = FileMemoryStore::new(home.clone());
+    let memories = store.list(&project_root).await.unwrap();
+    assert_eq!(memories.len(), 1);
+    assert_eq!(memories[0].title, "Prefers Rust");
+    assert_eq!(memories[0].memory_type, MemoryType::User);
+    assert_eq!(memories[0].summary, "Prefers Rust");
+    assert_eq!(memories[0].body, "User prefers Rust.");
+    let events = session.events().load().await.unwrap();
+    assert_eq!(
+        store.get_last_seq(&project_root).await.unwrap(),
+        events.last().unwrap().seq
+    );
+    assert!(warnings.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn default_background_manager_writes_events_and_retains_deferred_lease() {
+    let temp = tempdir().unwrap();
+    let home = temp.path().join("home");
+    let data = temp.path().join("data");
+    let project = temp.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let command = if cfg!(windows) {
+        "Start-Sleep -Milliseconds 1800; Write-Output done"
+    } else {
+        "sleep 1.8; echo done"
+    };
+    let (base_url, handle) = serve_http_sequence(
+        vec![
+            (
+                Duration::ZERO,
+                tool_call_sse(
+                    "tc-bg",
+                    "background_start",
+                    serde_json::json!({ "command": command }),
+                ),
+            ),
+            (Duration::ZERO, summary_sse("parent done")),
+        ],
+        None,
+    );
+    write_run_fixture(&home, &base_url, "main-model");
+    let service = make_service(&data, &home, SessionServiceOptions::default());
+    let mut session = service
+        .create_session(&project, create_options("background-default"))
+        .await
+        .unwrap();
+    let session_id = session.meta().id.clone();
+    service
+        .acquire_session_lease(&session, false)
+        .await
+        .unwrap();
+    let result = service
+        .run_session(
+            &mut session,
+            "start background shell",
+            RunSessionOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(last_assistant_text(&result.messages), Some("parent done"));
+    service.release_session_lease(&session_id).await;
+    assert!(
+        service.has_session_lease(&session_id),
+        "background shell should keep parent lease alive"
+    );
+
+    let requests = handle.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    let tools = tool_names(&request_body(&requests[0]));
+    for expected in [
+        "background_start",
+        "background_list",
+        "background_logs",
+        "background_stop",
+        "subagent_start",
+    ] {
+        assert!(
+            tools.contains(&expected.to_owned()),
+            "missing tool {expected}"
+        );
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let finished = loop {
+        let events = session.events().load().await.unwrap();
+        if let Some(payload) = events.iter().find_map(|record| match &record.event {
+            Event::BackgroundTaskFinished { payload } => Some(payload.clone()),
+            _ => None,
+        }) {
+            break payload;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "background-task.finished event timeout"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    while service.has_session_lease(&session_id) {
+        assert!(Instant::now() < deadline, "deferred lease release timeout");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    let events = session.events().load().await.unwrap();
+    let started: Vec<_> = events
+        .iter()
+        .filter_map(|record| match &record.event {
+            Event::BackgroundTaskStarted { payload } => Some((record.seq, payload)),
+            _ => None,
+        })
+        .collect();
+    let finished_events: Vec<_> = events
+        .iter()
+        .filter_map(|record| match &record.event {
+            Event::BackgroundTaskFinished { payload } => Some((record.seq, payload)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(started.len(), 1);
+    assert_eq!(finished_events.len(), 1);
+    assert!(started[0].0 < finished_events[0].0);
+    assert_eq!(started[0].1.task_id, finished.task_id);
+    assert_eq!(finished.status, BackgroundTaskStatus::Exited);
+    assert_eq!(finished.exit_code, 0);
+
+    let reopened = service.open_session(&session_id).await.unwrap();
+    let durable = reopened.events().load().await.unwrap();
+    assert_eq!(
+        durable
+            .iter()
+            .filter(|record| matches!(record.event, Event::BackgroundTaskFinished { .. }))
+            .count(),
+        1
+    );
+    service.dispose().await;
+}
+
+#[tokio::test]
+async fn non_explicit_memory_turn_only_aligns_cursor_without_model_call() {
+    let temp = tempdir().unwrap();
+    let home = temp.path().join("home");
+    let data = temp.path().join("data");
+    let project = temp.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    let (base_url, handle) = serve_http_once(&summary_sse("done"));
+    write_run_fixture(&home, &base_url, "main-model");
+    let service = make_service(&data, &home, SessionServiceOptions::default());
+    let mut session = service
+        .create_session(&project, create_options("memory-cursor"))
+        .await
+        .unwrap();
+    let result = service
+        .run_session(&mut session, "hello there", RunSessionOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(last_assistant_text(&result.messages), Some("done"));
+    let requests = handle.join().unwrap();
+    assert!(
+        !request_body(&requests)["messages"]
+            .to_string()
+            .contains("Extract durable memories")
+    );
+    service.dispose().await;
+    let project_root = session.meta().project_root.clone();
+    let store = FileMemoryStore::new(home.clone());
+    let events = session.events().load().await.unwrap();
+    assert_eq!(
+        store.get_last_seq(&project_root).await.unwrap(),
+        events.last().unwrap().seq
+    );
+    assert!(store.list(&project_root).await.unwrap().is_empty());
 }

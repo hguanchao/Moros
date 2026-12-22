@@ -5,3 +5,5 @@ docs/reference/
 out/
 dist-desktop/
 pnpm-lock.yaml
+desktop/out/
+desktop/src-tauri/gen/

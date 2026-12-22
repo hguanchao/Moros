@@ -16,7 +16,7 @@ importers:
         version: link:packages/core
       '@moros/desktop':
         specifier: workspace:*
-        version: link:packages/desktop
+        version: link:desktop
       '@moros/terminal':
         specifier: workspace:*
         version: link:packages/terminal
@@ -39,38 +39,7 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/debug@4.1.13)(@types/node@22.20.5)(jiti@2.7.0)(jsdom@31.0.1(@noble/hashes@1.8.0))(supports-color@7.2.0)
 
-  packages/core:
-    dependencies:
-      '@joplin/turndown-plugin-gfm':
-        specifier: ^1.0.71
-        version: 1.0.71
-      '@mixmark-io/domino':
-        specifier: ^2.2.0
-        version: 2.2.0
-      cross-spawn:
-        specifier: ^7.0.6
-        version: 7.0.6
-      micromatch:
-        specifier: ^4.0.8
-        version: 4.0.8
-      smol-toml:
-        specifier: ^1.4.2
-        version: 1.9.1
-      turndown:
-        specifier: ^7.2.5
-        version: 7.2.5
-      undici:
-        specifier: ^6.21.3
-        version: 6.29.1
-      zod:
-        specifier: ^4.1.12
-        version: 4.6.7
-    devDependencies:
-      '@types/turndown':
-        specifier: ^5.0.6
-        version: 5.0.6
-
-  packages/desktop:
+  desktop:
     dependencies:
       '@fontsource/noto-sans-sc':
         specifier: ^5.3.1
@@ -86,7 +55,10 @@ importers:
         version: 2.2.0
       '@moros/core':
         specifier: workspace:*
-        version: link:../core
+        version: link:../packages/core
+      '@tauri-apps/api':
+        specifier: 2.13.0
+        version: 2.13.0
       dompurify:
         specifier: ^3.4.18
         version: 3.4.18
@@ -154,6 +126,37 @@ importers:
       vite:
         specifier: 7.2.2
         version: 7.2.2(@types/node@22.20.5)(jiti@2.7.0)
+
+  packages/core:
+    dependencies:
+      '@joplin/turndown-plugin-gfm':
+        specifier: ^1.0.71
+        version: 1.0.71
+      '@mixmark-io/domino':
+        specifier: ^2.2.0
+        version: 2.2.0
+      cross-spawn:
+        specifier: ^7.0.6
+        version: 7.0.6
+      micromatch:
+        specifier: ^4.0.8
+        version: 4.0.8
+      smol-toml:
+        specifier: ^1.4.2
+        version: 1.9.1
+      turndown:
+        specifier: ^7.2.5
+        version: 7.2.5
+      undici:
+        specifier: ^6.21.3
+        version: 6.29.1
+      zod:
+        specifier: ^4.1.12
+        version: 4.6.7
+    devDependencies:
+      '@types/turndown':
+        specifier: ^5.0.6
+        version: 5.0.6
 
   packages/terminal:
     dependencies:
@@ -1123,6 +1126,9 @@ packages:
     resolution: {integrity: sha512-4BAffykYOgO+5nzBWYwE3W90sBgLJoUPRWWcL8wlyiM8IB8ipJz3UMJ9KXQd1RKQXpKp8Tutn80HZtWsu2u76w==}
     engines: {node: '>=10'}
 
+  '@tauri-apps/api@2.13.0':
+    resolution: {integrity: sha512-O0uLpOZcFxbHMtkSv8sE6WNTuoUu4pOHtKQn0R6GPAFNJaOgaFa+LrR3emw1jRWA9ebVC8PZUS3Q2p881yFNrA==}
+
   '@testing-library/dom@10.4.2':
     resolution: {integrity: sha512-yzr2S9HyAIdhz2/6qHgbs665Q7PKVcDF05vsOlHPxG1mo36gKVesdYVeDLnXgfjJ03CrKRk08knc6+E/9m8v2Q==}
     engines: {node: '>=18'}
@@ -1755,6 +1761,7 @@ packages:
   eslint@9.39.4:
     resolution: {integrity: sha512-XoMjdBOwe/esVgEvLmNsD3IRHkm7fbKIUGvrleloJXUZgDHig2IPWNniv+GwjyJXzuNqVjlr5+4yVUZjycJwfQ==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    deprecated: This version is no longer supported. Please see https://eslint.org/version-support for other options.
     hasBin: true
     peerDependencies:
       jiti: '*'
@@ -3812,6 +3819,8 @@ snapshots:
   '@szmarczak/http-timer@4.0.6':
     dependencies:
       defer-to-connect: 2.0.1
+
+  '@tauri-apps/api@2.13.0': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:

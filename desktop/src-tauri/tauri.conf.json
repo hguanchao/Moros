@@ -1,0 +1,32 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"productName": "Moros Harness",
+	"version": "0.1.0",
+	"identifier": "com.moros.harness",
+	"build": {
+		"frontendDist": "../out/renderer"
+	},
+	"app": {
+		"windows": [
+			{
+				"label": "main",
+				"title": "Moros Harness",
+				"width": 1280,
+				"height": 820,
+				"minWidth": 860,
+				"minHeight": 560,
+				"center": true,
+				"decorations": false,
+				"backgroundColor": [32, 32, 32, 255]
+			}
+		],
+		"security": {
+			"csp": null
+		}
+	},
+	"bundle": {
+		"active": false,
+		"targets": "all",
+		"icon": ["icons/icon.png", "icons/icon.ico"]
+	}
+}

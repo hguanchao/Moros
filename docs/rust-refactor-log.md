@@ -165,6 +165,18 @@
 | 阶段 3 · `services/session`（Core 会话中止 `abortSession`：按会话查找活动 `AgentLoop` 并中止当前模型/工具/暂停执行，透传 user/session/external 原因，无活动循环报错） | 已完成 | 见下方 2026-12-22 第一百四十五条 |
 | 阶段 3 · `services/session`（Core 只读审查 `reviewSession`：一次性 Standard 模式会话运行审查指令，汇总报告/回合数/结束原因，失败或取消后关闭并删除临时会话） | 已完成 | 见下方 2026-12-22 第一百四十六条 |
 | 阶段 3 · `services/session`（Core 子代理运行 `runSubagent`：一次性子会话执行 `task` 工具、父会话 `subagent.*` 事件、进度订阅与清理，并默认接线后台子代理管理器及租约保留） | 已完成 | 见下方 2026-12-22 第一百四十七条 |
+| 阶段 3 · `services/session`（Core 派生标题与记忆抽取后台调度：首条输入提交后按会话串行派生标题并 CAS 写回、增量记忆抽取后台去重/游标/LLM 解析写回、dispose 等待在途任务，并默认接线后台 Shell 管理器事件与租约保留） | 已完成 | 见下方 2026-12-22 第一百四十八条 |
+| 阶段 3 · `workspace`（Core 收尾：工作区 `files` / `watch` 迁移，目录列表沙箱与忽略规则、文本/字节读取与二进制探测、工作区根校验、基于 `notify` 的递归监听与防抖合并） | 已完成 | 见下方 2026-12-22 第一百四十九条 |
+| 阶段 4 · Tauri 桌面宿主基础（`RpcError` 错误信封、`AppState`、workspace 列表/文本/二进制命令与文件变更事件推送） | 已完成 | 见下方 2026-12-22 第一百五十条 |
+| 阶段 4 · 桌面 TS 工程迁入 `desktop/`（`packages/desktop` 整包落位，Electron 构建/测试与 Tauri `frontendDist` 对齐） | 已完成 | 见下方 2026-12-22 第一百五十一条 |
+| 阶段 4 · Tauri 宿主启动入口（`lib::run()` / `configure` Builder、`setup` 注入 `AppState`、Tauri 事件 `moros:push` 推送 sink、`main.rs` 入口） | 已完成 | 见下方 2026-12-22 第一百五十二条 |
+| 阶段 4 · Tauri 主窗口与基础桥接（窗口配置、capabilities、窗口控制命令、`bridge/tauri.ts` 的 workspace/window/onPush 子集与 `window.moros` 安装） | 已完成 | 见下方 2026-12-22 第一百五十三条 |
+| 阶段 4 · 桌面宿主状态与 `appState`（`DesktopStore`、稳定任务根、最小 tasks `ProjectSnapshot`、`app_state` 命令与 bridge 映射） | 已完成 | 见下方 2026-12-22 第一百五十四条 |
+| 阶段 4 · 只读设置域 `settingsGet`（宿主复用 Core `read_settings`、`settings_get` 命令、bridge 映射与脱敏快照契约） | 已完成 | 见下方 2026-12-22 第一百五十五条 |
+| 阶段 4 · 只读会话列表 `sessionsList`（`WorkspaceTarget` 解析、Core `list_sessions_page` 复用、`sessions_list` 命令与 bridge 映射） | 已完成 | 见下方 2026-12-22 第一百五十六条 |
+| 阶段 4 · 只读归档会话列表 `archivedSessionsList`（跨项目归档查询、Core `list_archived_sessions_page` 复用、`archived_sessions_list` 命令与 bridge 映射） | 已完成 | 见下方 2026-12-22 第一百五十七条 |
+| 阶段 4 · 归档会话恢复 `archivedSessionRestore`（完整 ID 校验、Core `restore_archived_session` 复用、`archived_session_restore` 命令与 bridge 映射） | 已完成 | 见下方 2026-12-22 第一百五十八条 |
+| 阶段 4 · Tauri 会话推送 `sessions-changed` / `session-updated`（`PushMessage` 扩展、`AppHost` 持有推送通道、归档恢复后推送并通知主窗口刷新） | 已完成 | 见下方 2026-12-22 第一百五十九条 |
 
 ---
 
@@ -10449,3 +10461,672 @@
   - `background_subagent_start_retains_lease_and_writes_events`：主会话通过 `subagent_start` 启动后台子代理，子请求被闸门阻塞；验证父会话只写入一条带 `taskId` 的 `subagent.started` 且尚无 finished；父会话显式 `release_session_lease` 后租约仍保留；释放子请求后收到唯一一条 `subagent.finished`（`status = Exited`、`task_id/tool_call_id` 等于任务 ID、`ok = true`、`steps = 1`、`total_tokens = 7`、preview 含 `[subagent] steps: 1 · tokens: 7` 前缀与子回答）；租约随后真正释放、临时子会话被删除、子请求工具列表不含 `task`/`subagent_start`/`ask_user`。
 - 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` **17 passed**（连续 10 次重复运行均通过）；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1340 passed / 0 failed / 0 ignored / 96 组**（较阶段 146 基线 1338 增加 2）。
 - Core 公开方法进度：**102/102**（计划内公开方法全部迁移完成，本阶段补齐 `task` 子代理与后台子代理管理器默认接线）；阶段 112–147 仍未提交。阶段 141 已知边界中派生标题与记忆抽取异步后台调度仍在，后续阶段处理。
+
+## 2026-12-22 · 第一百四十八条：`services/session` 派生标题、记忆抽取后台调度与后台 Shell 管理器默认接线
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/session/acp_session_impl/title_refresh.rs` 在成功回合后以 `spawn_local` 做 best-effort 标题刷新，同一时间最多一个刷新且设 45 秒模型超时，并用 generation 令牌防止过期结果落盘；手动 `/rename` 会中止在途刷新并冻结自动标题，子代理不参与标题刷新。`background_tasks.rs` 对后台任务快照枚举加 2 秒预算，超时跳过本次广播而非用空列表覆盖。
+- **pi**：`packages/coding-agent` 核心不内置自动标题或持久记忆抽取，工具/扩展通过事件钩子和工具自管副作用；说明标题与记忆抽取属于辅助后台任务，不应阻塞或污染主运行循环。扩展子代理用独立进程并在 finally 清理临时目录。
+- **Codex**：`codex-rs/tui/src/app/thread_title.rs` 异步生成线程标题，不阻塞 UI 循环；每个待生成线程记录 `CancellationToken`，手动改名取消挂起请求，只取最近 8 条消息做有界输入。`codex-rs/core/src/context/memory.rs` 将记忆指令与抽取证据作为有界上下文片段（约 8.9KB 截断），与主循环上下文隔离。
+- **ZCode**：`apps/zcode-cli/packages/core/src/memory/extraction.ts` 的 `createMemoryExtractionScheduler` 用单运行循环 + `latestPending` 合并待处理快照，`drain()` 等待在途、`shutdown()` 中止在途和待处理；检测到本轮已有直接记忆写入或没有可用用户文本时跳过并推进游标，失败不推进游标以便重试。`title-generation-sidecar.ts` 异步生成标题有 60 秒超时、独立冻结模型选择，并明确标题任务不回答用户请求。
+- **DeepSeek Harness**：`packages/session/session-title/src/index.ts` 是日志驱动标题服务：确定性 fallback 与可选异步 provider 分离，每个会话维护 pending/active 与 `AbortController`；用户显式改名会 supersede 自动生成并 pin 标题，后续自动生成不再覆盖；服务 dispose 中止 active、清理 pending 并 `drain(inFlight)`。
+- **opencode**：`packages/core/src/session/title.ts` 用 `inFlight` 记录每个会话在途生成，并监听 `Renamed` 事件把在途任务标记 stale，保证较新的标题胜出；输入与上下文均做长度限制。`packages/core/src/session/background.ts` 的 `outstanding` 会递归统计会话及后代持有的后台 shell/subagent/image 任务，停止子代理时连带停止其拥有的后台 shell。
+- **Claude Code**：官方会话文档描述持久化会话、恢复与连接运行中的会话；标题与记忆抽取属于宿主/会话辅助能力，没有核心方法签名可直接对照。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 中等，但不需要新子系统。派生标题只是首条输入首行截断后的幂等改名；记忆抽取只是读取事件游标、判断阈值、调用一次模型并解析 JSON 写回；后台 Shell 管理器、事件 schema、租约引用计数都已经存在，本阶段只补默认接线与回调。
+2. **有没有更好方案？** 有三点比机械照搬更稳：第一，标题队列用 per-session FIFO 队列 + 单 worker drain，避免直接 `tokio::spawn` 抢 Tokio 互斥锁导致后发输入先执行、覆盖先发标题的竞态；第二，记忆抽取在任务队列锁内复查 disposed 后入队并登记 `JoinHandle`，消除多线程下 dispose 与 schedule 的竞态，且不阻塞 `run_session` 返回（对齐 TS fire-and-forget），同时 dispose 确定等待在途任务；第三，对随后会被删除的一次性 `subagent` 与 `review_session` 临时会话跳过标题/记忆后台调度（TS 未跳过，但临时会话结果已回传或报告已返回，再抽取/改名属于对将删除目录的无用工作，还会污染项目记忆游标）；写回记忆时同步更新本地 `existing` 列表，避免同批重复标题触发二次 `write` 报“已存在”导致整轮游标不推进。
+3. **能否最小代码？** 可以只改 `core/src/services/session.rs`：新增标题队列/记忆活跃集与任务表字段、少量私有方法（调度、抽取、默认后台管理器构造）和 `run_session_unlocked` 两处接线；`SessionServiceOptions` 文档同步说明默认后台管理器；不改 `Cargo.toml`、事件 schema、工具协议、配置格式和公开方法签名；测试集中补到 `core/tests/session_run.rs`。
+4. **性能是否最好？** 合理：标题派生不调用模型，只取首行 60 码位并做一次改名；同一会话标题队列串行且通常首条输入后即写回，后续任务检查到非 auto-titleable 直接退出；记忆抽取仅在显式“记住/remember”或窗口内 `user.input` 达阈值时发一次 1024 token 辅助请求，读取事件流一次、只取最近 40 条消息、按项目活跃集合去重，无轮询与重复扫描；后台 Shell 回调只追加一条事件与一次租约引用计数操作，无额外锁竞争；dispose 只等待在途任务，不阻塞正常回合返回。
+5. **主流 harness 逻辑是否一致？** 一致：Grok/Codex/DeepSeek/opencode 都把自动标题作为 best-effort 异步 side-call，手动改名优先且不覆盖用户标题；ZCode/DeepSeek/Codex 都把记忆抽取做成受游标/去重/关闭约束的后台任务，失败不推进游标，关闭时中止或等待在途；opencode/Grok 的后台任务生命周期与会话/子代理归属一致。Moros TS 的标题策略是确定性首行截断（不调模型），与 DeepSeek 的确定性 fallback 思路一致；记忆抽取保留 TS 的增量窗口、显式触发与 JSON schema 契约；仅新增“跳过一次性子代理会话”的合理修正，不引入可续聊/跨重启恢复等超范围能力。
+6. **功能设计是否合理？** 合理：标题写入前做两次 `is_auto_titleable` 复查（租约外快速跳过、租约内刷新快照后 CAS），用户手动改名后不会被自动标题覆盖；标题任务失败经服务 `on_warning` 输出 `Session title derivation failed: ...` 不影响回合；记忆抽取按项目根去重、按配置 `enabled && mode == incremental` 与项目信任门控决定是否运行，首次非显式回合只把游标对齐当前末尾（对齐 TS 避免首轮就额外调用模型），无可用 transcript 时不动游标；LLM 输出去代码围栏、最多取 8 条、字段按 UTF-16 截断 120/240/8192 且非空才写入，类型非法回退 `project`，同标题更新既有条目；失败告警 `Memory extraction failed: ...` 且不推进游标；dispose 先标记 disposed、等待记忆任务、再关闭管理器并等待租约使用归零。默认后台 Shell 管理器与默认子代理管理器一样接入 started/finished 事件、无活动循环时 `flush_durable` 和租约引用保留/释放，管理回调使用清空两个管理器字段的克隆句柄打断 Arc 环。
+
+#### 实现设计
+
+- `SessionService` 新增字段：`title_tasks: Arc<StdMutex<HashMap<String, TitleQueueState>>>`（每会话 FIFO 队列 + 单 worker）、`memory_active: Arc<StdMutex<HashSet<String>>>`（按项目根去重）、`memory_tasks: Arc<StdMutex<Vec<JoinHandle<()>>>>`（在途记忆任务表）；`callback_handle` 同时清空 `background_tasks` 与 `subagent_tasks`，供两个默认管理器回调使用。
+- 派生标题：`run_session_unlocked` 的 `on_input_committed` 在调用用户回调后，对 `background_enabled && !subagent` 且非空 `text` 调用 `schedule_derived_title(session.clone(), text)`；队列 worker 逐个执行 `run_derived_title`：先查 `is_auto_titleable`，用 `resolve_session_title(DEFAULT_SESSION_TITLE, Some(text))` 派生标题，已 dispose 则退出，否则 `with_session_lease` 中刷新快照后再次 `is_auto_titleable` 并 `sessions.rename`；错误经 `on_warning` 报 `Session title derivation failed: {error}`。
+- 记忆抽取：`run_session_unlocked` 在 `agent_loop.run` 返回 `Ok` 后、清理循环注册前调用 `schedule_memory_extraction`（`background_enabled && !subagent`，公开 `run_session` 传 `true`，`review_session` 走私有入口传 `false`）；输入包含会话句柄、`runtime.llm`、`runtime.request` 模板、`trusted_project`、`memory_enabled && mode == Incremental`、`window_messages` 与 `/记住|remember/i` 等价的显式标记（`text.contains("记住") || text.to_ascii_lowercase().contains("remember")`）。调度在 `memory_tasks` 锁内检查 disposed/enabled/trusted 与项目活跃集合后插入并 `tokio::spawn` 任务，任务用 Drop guard 清理活跃集合，失败经 `on_warning` 报 `Memory extraction failed: {error}`。
+- `extract_memory`：读取全部事件并取 `current_last`；读 `FileMemoryStore::get_last_seq(project_root)`，若 `last_seq == 0 && !explicit` 则写回 `current_last` 并返回；过滤 `seq > last_seq` 得到 window，统计 `Event::UserInput` 数，非显式且小于 `window_messages` 返回；取 window 最后 40 条拼接 `User: ...` 与 `Assistant: <500 UTF-16>` 行；transcript 为空直接返回且不推进游标；克隆请求模板并把 `max_tokens` 设 1024、`reasoning_effort` 设 `Off`、`tools` 置空，消息为固定记忆抽取系统提示词与 transcript；解析响应文本（移除首尾 ```json 代码围栏、trim、空串视作 `[]`），非数组直接返回；最多处理 8 项，要求 title/summary/body 均为字符串且 UTF-16 截断 120/240/8192 后非空，type 非法回退 `project`；先 `list` 现有条目，按精确标题匹配则 `update`（仅 type/summary/body）否则 `write` 并把新条目加入本地列表；全部成功后将游标设为 `current_last`。
+- `dispose`：`mark_disposed` 后先调用新增的 `wait_memory_tasks` 逐批取出并等待全部在途记忆任务（确保 disposed 后不再入队），再按既有顺序关闭后台/子代理管理器、MCP/LSP、清理循环并等待租约使用归零。
+- 默认后台 Shell 管理器：新增 `build_default_background_manager`，回调复用与默认子代理管理器相同的租约语义——`on_started` 校验租约句柄与心跳失败标记、`retain_lease_use` 后追加 `background-task.started { taskId }`（写失败释放引用并返回错误）；`on_finished` 无论成败最终释放引用，心跳失败返回 `"Session lease heartbeat failed"`，否则追加 `background-task.finished { taskId, status, exitCode }`（工具层状态映射到事件 schema 的 Exited/Stopped/Timeout），无活动循环时 `flush_durable`。`SessionService::with_options` 在选项未注入时自动创建该管理器（与默认子代理管理器同样先清空字段避免 Arc 环）。
+- 阶段边界：完成派生标题、记忆抽取后台调度与后台 Shell 管理器默认接线；不改公开方法签名、事件 schema、配置 schema、循环核心与工具协议。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：修改 `core/src/services/session.rs`（当前 6860 行）：`SessionService` 新增 `title_tasks` / `memory_active` / `memory_tasks` 字段，新增 `TitleQueueState`、`TitleJob`、`MemoryExtractionInput`、`MemoryActiveGuard`、`MEMORY_EXTRACTION_PROMPT`、`MEMORY_FENCE_RE` 与 `memory_explicit_request`；新增 `build_default_background_manager`，`callback_handle` 同时清空 `background_tasks` 与 `subagent_tasks`；新增 `schedule_derived_title` / `run_title_queue` / `run_derived_title` / `schedule_memory_extraction` / `wait_memory_tasks` / `extract_memory`；新增私有 `run_session_internal(..., background_enabled)` 使 `review_session` 临时会话关闭标题/记忆后台调度；`on_input_committed` 与 `agent_loop.run` 成功后接入两个调度；`dispose` 在 `mark_disposed` 后等待记忆任务。更新 `SessionServiceOptions::background_tasks` 文档说明缺省自动创建。修改 `core/tests/session_run.rs`（当前 2166 行）：新增 4 个集成测试并在既有 `review_session` 测试补充记忆游标不推进断言；更新本日志进度表与本节。
+- 公开能力：公开方法签名不变（Core 计划内公开方法仍 102/102）；`SessionServiceOptions::background_tasks` 未注入时自动创建接入 started/finished 事件、租约引用与 `flush_durable` 的默认后台 Shell 管理器，父会话工具面自动包含 `background_start/list/logs/send/stop`，子代理会话仍不包含；公开 `run_session` 的首条非空普通输入会触发派生标题与记忆抽取后台调度；`dispose` 会等待在途记忆抽取（不等待已跳过或已完成的标题队列）。
+- 关键实现行为：
+  - 派生标题：非 `subagent` 且非一次性 `review_session` 的普通运行在 `on_input_committed` 中入队；每会话一个 FIFO 队列完全串行消费，首条输入通常立即写入，后续任务 `is_auto_titleable` 返回 false 后快速退出；租约外与租约内各复查一次 `is_auto_titleable`，`resolve_session_title(DEFAULT_SESSION_TITLE, Some(text))` 生成标题后 `sessions.rename` 写入 `session.renamed` 与状态投影；手动改名后 `is_auto_titleable` 为 false，自动标题不会覆盖；写入失败或异常经服务 `on_warning` 报 `Session title derivation failed: ...`，dispose 与任务抢跑的边界错误静默忽略。
+  - 记忆抽取：`enabled = memory_enabled && mode == Incremental` 与 `trusted_project` 同时满足才调度；在 `memory_tasks` 锁内复查 disposed 后以项目根为键登记活跃集并 spawn（不阻塞 `run_session` 返回）；`extract_memory` 读取事件流一次，`last_seq == 0 && !explicit` 只把游标对齐 `current_last`（不发模型请求）；否则过滤 `seq > last_seq`，非显式需窗口内 `Event::UserInput` 数达到 `window_messages`；取 window 最后 40 条拼 `User:` / `Assistant:`（助手文本按 UTF-16 截 500），无 transcript 时返回且不推进游标；请求克隆模板并设置 `max_tokens = 1024`、`reasoning_effort = Off`、`tools = None`、固定系统提示词 + transcript；响应去除 ```json 围栏后解析 JSON 数组（空串视为空数组，非数组直接返回），最多取 8 项，title/summary/body 按 UTF-16 截 120/240/8192 且非空才写入，type 非法回退 `project`；同标题更新已有条目、否则写入并同步加入本地 `existing` 列表，全部成功后游标设为 `current_last`；失败经 `on_warning` 报 `Memory extraction failed: ...` 且不推进游标；Drop guard 保证任何退出路径清理活跃项目标记。
+  - 后台 Shell 默认管理器：`on_started` 校验租约会话与心跳失败标记，`retain_lease_use` 后追加 `background-task.started { taskId }`，写入失败释放引用并返回错误；`on_finished` 无论结果都释放引用，心跳失败返回 `"Session lease heartbeat failed"`，工具层状态映射事件 schema 状态（Running/Exited → Exited、Stopped → Stopped、Timeout → Timeout），追加 `background-task.finished { taskId, status, exitCode }`，无活动循环时 `flush_durable`；默认管理器和默认子代理管理器均由 `callback_handle` 构造，避免 Arc 环。
+- 与设计文本偏差：无行为偏差；实现中把“跳过一次性子代理会话”扩展为同时跳过 `review_session` 临时会话（通过私有 `run_session_internal` 的 `background_enabled = false`），并修正了 `run_derived_title` 在 dispose 竞态下可能误报标题失败告警的问题；设计日志相关段落已同步。
+- 新增测试：
+  - `derived_title_renames_untitled_session_and_manual_title_wins`：默认 `New session` 首条多行输入提交后写入唯一 `session.renamed`（标题 `Fix login flow`）；手动改名 `Manual title` 后第二轮输入不再追加自动改名事件，状态保持手动标题且无告警。
+  - `explicit_memory_extraction_runs_in_background_and_updates_store`：输入包含 `remember` 触发第二次模型请求（`max_tokens = 1024`、系统提示词 + `User:`/`Assistant:` transcript），带 ```json 围栏响应写入 `Prefers Rust` 记忆（`MemoryType::User`），游标推进到事件流末尾，无告警。
+  - `default_background_manager_writes_events_and_retains_deferred_lease`：默认管理器装配 `background_start` 等工具，执行 1.8 秒延时 shell；显式释放父会话租约后被保留引用阻止，直到任务结束写入唯一 `background-task.started` → `background-task.finished`（`Exited`、`exit_code = 0`）并释放租约，重新打开会话可从磁盘读到 finished 事件。
+  - `non_explicit_memory_turn_only_aligns_cursor_without_model_call`：非显式首轮只有一次对话请求、无抽取请求，游标对齐事件末尾且无记忆写入。
+  - 既有 `review_session_uses_one_shot_standard_session_and_cleans_up` 增补断言：审查临时会话不推进项目记忆游标（保持 0）。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test session_run --quiet` **21 passed**（连续 10 次重复运行 0 失败）；`cargo test -p moros-core --test session_service --quiet` **133 passed**；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1344 passed / 0 failed / 0 ignored / 96 组**（较阶段 147 基线 1340 增加 4）。
+- Core 状态：阶段 141 遗留的三项已知边界（子代理运行 `runSubagent`、派生标题/记忆抽取异步后台调度、后台 Shell 任务管理器默认接线）均已清零；Core 计划内公开方法进度 **102/102**；本阶段改动尚未提交。
+
+## 2026-12-22 · 第一百四十九条：`workspace` 文件列表、读取与递归监听（Core 收尾缺口）
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-workspace/src/fs_notify.rs` 用共享 OS watcher（按 canonical root 复用）驱动 `WorkspaceEvent::FsChanged`，以 settle window 合并变更批，单帧限制 1024 个路径；初始化失败只告警并退出，不阻塞工作区服务；目录/路径均先 canonicalize 再限制在 root 内。
+- **pi**：`packages/env/daemon/src/watch.rs` 使用 `notify::{RecommendedWatcher, RecursiveMode}`，原生监听只触发防抖重扫（50ms），并对不可靠文件系统提供轮询回退、目录数预算；`packages/env/daemon/src/list.rs` 用 `ignore::WalkBuilder` 统一忽略规则。说明监听与目录遍历应是薄层工具，忽略/预算由统一规则执行。
+- **Codex**：`codex-rs/app-server/src/fs_watch.rs` 通过 `codex_file_watcher` 的共享防抖接收器（200ms）按连接/订阅管理 watch/unwatch，watcher 初始化失败降级 noop；`codex-rs/exec-server/src/server/missing_watch.rs` 使用 `notify::recommended_watcher` 非递归监听父目录等待缺失目标出现。
+- **ZCode**：`packages/services/src/data-sync/directoryContent.ts` 用 `readdir({ withFileTypes: true })` + `lstat` 递归列目录，符号链接只标记 `symlink` 不跟随，文件大小取 lstat，路径统一 POSIX `/` 并排序，供数据同步签名与导出共用。
+- **DeepSeek Harness**：`packages/api/workspace-files/src/changes.ts` 的 `WorkspaceChangeFeed` 按目标创建 watch generation，初始化完成才发 `ready`，关闭/取消时释放 watcher，越出 `workspaceRoot` 抛 `workspace-file/outside-workspace`；`descent.ts` 统一工作区路径下降判断。
+- **opencode**：`packages/core/src/filesystem/watcher.ts` 优先使用原生 `@parcel/watcher`（Windows/windows、macOS/fs-events、Linux/inotify），支持 directory ignore 列表与目录身份识别，原生绑定不可用时回退 `node:fs.watch`；`file-watch.ts` 对同一位置限制最多 256 条关注。
+- **Claude Code**：官方文档聚焦会话与 MCP，未公开工作区文件树/监听内部实现；工作区文件列表与监听属于桌面宿主能力，不强行对照。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 不复杂，但确实漏迁：`packages/core/src/workspace/files.ts` 与 `watch.ts` 在第七十三条 path-sandbox 时明确留待后续，Core 其他模块均已迁完。`files` 是 4 个纯函数（列表、文本读取、字节读取、根校验）+ 1 个路径规范化；`watch` 只是每根一个递归 watcher + 去重防抖 + 忽略过滤 + 可关闭句柄，不需要引入独立服务或事件总线。
+2. **有没有更好方案？** 有两点比机械照搬更稳：第一，监听改用 Rust 生态的 `notify`（跨平台原生后端），不再依赖 Node 20+ 的 Linux recursive 支持；后台线程统一收事件、按固定防抖窗口（首事件起算，不滑动重置，与 TS `setTimeout` 只在 timer 未设时创建一致）合并，用 `HashSet + Vec` 保留首次出现顺序并限制单批 500 条；第二，目录排序用 `pinyin`（零传递依赖）实现接近 `localeCompare("zh-CN")` 的轻量比较（目录优先、按字符桶：标点 < 数字 < 汉字拼音 < 拉丁字母、拉丁大小写不敏感且小写优先），避免为中文排序引入重量级 ICU4X 数据依赖（完整 ICU 会带入多 crate 与数 MB 数据）。
+3. **能否最小代码？** 可以：新增 `core/src/workspace/{mod,files,watch}.rs` 三个文件，`lib.rs` 声明模块；`Cargo.toml` 增加 `notify = "8"` 与 `pinyin = "0.11"`，`core/Cargo.toml` 引用 workspace 依赖；`path_sandbox.rs` 仅把既有 `plain_canonical_path` 提升为 `pub(crate)` 供根校验复用；不改桌面端、会话逻辑、配置 schema 与公开方法签名。测试集中到 `core/tests/workspace_files.rs` 与 `workspace_watch.rs`。
+4. **性能是否最好？** 合理：目录列表一次 `read_dir` 单层扫描，忽略目录在读取前剪枝，符号链接不跟随；单文件读取先 `stat`，再只读最多 8 KiB 探测 NUL，文本最多读 `min(size, maxBytes)`（默认 1 MiB），不会把超大文件整文件读入；二进制直接返回 `text: null` 不误解析；监听只有事件触发才入 pending，忽略路径直接丢弃，防抖窗口内只保留去重集合，批次最多 500 条，空闲时线程阻塞在 channel 上零轮询。
+5. **主流 harness 逻辑是否一致？** 一致：Grok/Codex/pi/opencode 都把“原生 watcher + 防抖合并 + 单批上限 + 初始化失败降级/告警 + 可显式关闭”作为工作区监听的共同形态；Grok/DeepSeek/ZCode 都在沙箱/root 内做路径约束、符号链接只标记不展开、忽略目录统一处理。Moros TS 的规则（`.git/.moros/node_modules/dist` 忽略、隐藏项开关、单批 500、120ms 防抖、默认 2000 项/1 MiB 上限）与主流薄层监听一致，本阶段保持该契约不变；额外对齐 Grok/Codex 的初始化失败不抛出、通过 `onError` 报告并返回 no-op 句柄。
+6. **功能设计是否合理？** 合理：工作区文件能力必须留在 Rust core 而不是桌面端重复实现，桌面 FilesPage/IPC 只消费结果；读取前过 `resolve_sandbox_path`/`unqualify_workspace_path`，多根路径保持 `root:N/` 资格前缀；二进制与截断降级为结构化结果而不是抛错；`max_entries` 在收集前检查，修正 TS 只在文件分支末尾 break 导致目录多时可能超限/`0` 仍返回文件的小边界；`WorkspaceEntry`/`ReadTextFileResult` 按契约使用 camelCase 序列化、可选字段缺省不输出，便于阶段 4 Tauri 命令直接桥接。
+
+#### 实现设计
+
+- `core/src/workspace/files.rs`：
+  - 常量与 TS 对齐：`IGNORED_DIRECTORIES = [".git", ".moros", "node_modules", "dist"]`、`DEFAULT_MAX_ENTRIES = 2000`、`DEFAULT_MAX_BYTES = 1 MiB`、`BINARY_PROBE_BYTES = 8 KiB`；`to_posix_path` 把 `\` 全替换为 `/`。
+  - 公开类型：`WorkspaceError { message }`（Display/Error，`From<io::Error>`/`From<PathSandboxError>`）；`WorkspaceEntryKind { File, Directory, Symlink }`（serde lowercase）；`WorkspaceEntry { name, path, kind, bytes: Option<u64>, mtime_ms: Option<f64> }`（camelCase，None 不序列化）；`ListDirectoryOptions { include_hidden: bool(默认 true), max_entries: Option<usize> }`；`ReadTextFileResult { path, bytes, mtime_ms, text: Option<String>, binary, truncated }`；`ReadTextFileOptions { max_bytes: Option<u64> }`；`ReadFileBytesResult { path, bytes, data: Vec<u8>, truncated }`。
+  - `list_directory(roots, relative_dir, options)`：`unqualify_workspace_path(roots, relative_dir 空则 ".")` → `resolve_sandbox_path` → `tokio::fs::read_dir`；按隐藏项开关过滤；仅目录检查忽略集；`qualify_workspace_path(roots, join(absolute, name))` 计算项路径；symlink 直接记录不 stat；目录直接记录；普通文件 stat（失败不写 bytes/mtime）；每项收集前检查 `max_entries`；排序目录优先，其余按轻量 zh-CN 名称比较器。
+  - `read_text_file(roots, relative_path, options)`：沙箱解析后委托 `read_text_file_at(absolute, display_path, options)`；`read_text_file_at` stat 非文件报 `{display_path} is not a file`，探测前 8 KiB 是否含 NUL（含则 `text: None, binary: true, truncated: false`），否则读取 `min(size, max_bytes)` 字节（默认 1 MiB）并按 UTF-8 lossy 解码，`truncated = size > read_bytes`；`mtime_ms` 由 `modified()` 相对 UNIX_EPOCH 的秒数×1000 得到，缺失回退 0。
+  - `read_file_bytes(roots, relative_path, options)`：沙箱解析 → stat 非文件报 `{relative_path} is not a file` → 最多读 `min(size, max_bytes)` 原始字节；`assert_workspace_root(project_root)` stat 非目录报 `"Workspace root is not a directory"`，返回规范化的 `plain_canonical_path(canonicalize)` 字符串。
+- `core/src/workspace/watch.rs`：
+  - 常量 `DEFAULT_DEBOUNCE_MS = 120`、`MAX_BATCH = 500`；`WorkspaceWatchOptions { debounce_ms: Option<u64>, on_error: Option<WorkspaceWatchErrorCallback> }`（默认 120ms）；`WorkspaceWatch` 用 `Arc<Inner>` 实现幂等 `close(&self)` 与 `Drop` 自动关闭；`watch_workspace(roots, listener, options) -> WorkspaceWatch` 始终返回句柄。
+  - 每个根创建一个 `notify::RecommendedWatcher` 并 `watch(root, RecursiveMode::Recursive)`；watcher 回调发送 `WatchMessage::Event { root, event }`，关闭发送 `WatchMessage::Close`。初始化任一 watcher/root 失败时释放已建 watcher，调用 `on_error` 并返回 no-op 句柄。
+  - 后台线程维护 `HashSet<String> + Vec<String>` pending 与 `deadline`：事件路径为空时以资格化后的 root 入队；否则逐路径 `qualify_workspace_path`，任一段命中忽略集则丢弃，否则首次出现入队；首个有效事件设置 `deadline = now + debounce`，到期取出全部 pending、截取前 500 条作为一个批次调用 listener，然后清空；watcher 错误非关闭状态下经 `on_error` 上报；收到 Close 或关闭后停止处理并释放 watcher。
+- `core/src/workspace/mod.rs` 导出 files/watch 公开项；`core/src/lib.rs` 增加 `pub mod workspace;`；`path_sandbox.rs` 的 `plain_canonical_path` 提升为 `pub(crate)`。
+- 阶段边界：只完成 `workspace` 的 `files` 与 `watch` 迁移，不改桌面端契约文件、不改会话/工具调用方；阶段完成后 Core 收尾检查完成。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：新增 `core/src/workspace/mod.rs`（14 行）、`core/src/workspace/files.rs`（411 行）、`core/src/workspace/watch.rs`（271 行）；修改 `core/src/lib.rs` 增加 `pub mod workspace`，`core/src/harness/path_sandbox.rs` 将 `plain_canonical_path` 提升为 `pub(crate)`；修改根 `Cargo.toml` 与 `core/Cargo.toml` 增加 `notify = "8"`（锁定 8.2.2）与 `pinyin = "0.11"`（仅 `plain` 特性，锁定 0.11.0），`Cargo.lock` 新增 12 个包（含目标平台条件依赖）；新增测试 `core/tests/workspace_files.rs`（245 行）与 `core/tests/workspace_watch.rs`（90 行）。更新本日志进度表与本节。
+- 公开能力：新增 `moros_core::workspace` 模块，公开 `to_posix_path`、`list_directory`、`read_text_file`、`read_text_file_at`、`read_file_bytes`、`assert_workspace_root`、`watch_workspace`，以及 `IGNORED_DIRECTORIES`、`DEFAULT_DEBOUNCE_MS`、`MAX_BATCH`、`WorkspaceError`、`WorkspaceEntry`、`WorkspaceEntryKind`、`ListDirectoryOptions`、`ReadTextFileOptions`、`ReadTextFileResult`、`ReadFileBytesResult`、`WorkspaceWatchOptions`、`WorkspaceWatchErrorCallback`、`WorkspaceWatch`；既有公开方法签名不变。
+- 关键实现行为：
+  - 目录列表：`relative_dir` 为空按 `"."` 处理，先 `unqualify_workspace_path` + `resolve_sandbox_path`，再 `read_dir` 单层扫描；`include_hidden=false` 跳过点开头项；`.git/.moros/node_modules/dist` 仅对目录剪枝；symlink 只标记不展开；文件 stat 失败时省略 `bytes/mtimeMs`；每个条目收集前检查 `maxEntries`（默认 2000）；结果目录优先，其余名称按轻量中文排序（标点符号 < 数字 < 汉字拼音 < 拉丁字母，拉丁大小写不敏感且小写优先，`pinyin` 零传递依赖）；`WorkspaceEntry` 序列化 camelCase 且 `bytes/mtimeMs` 为 None 时不输出。
+  - 文件读取：`read_text_file` 经沙箱解析后委托 `read_text_file_at`；先 stat 并拒绝非文件（`"{path} is not a file"`），前 8 KiB 含 NUL 返回 `text: null, binary: true, truncated: false`；否则读取 `min(size, maxBytes)`（默认 1 MiB）并按 UTF-8 lossy 解码，`truncated = size > readBytes`；`read_file_bytes` 返回原始字节与截断标记；`mtime_ms` 由 modified 相对 UNIX_EPOCH 毫秒计算，异常回退 0；`assert_workspace_root` stat 非目录报 `"Workspace root is not a directory"` 并返回去 Windows verbatim 前缀的 canonical 路径。
+  - 递归监听：每个根创建 `notify::RecommendedWatcher` 递归监听，事件通过 channel 交给后台线程；首事件起算固定防抖窗口（默认 120ms，不因后续事件后移），`HashSet + Vec` 去重并保留首次出现顺序，到期取前 500 条回调 listener 后清空全部 pending；路径资格化后任一段命中忽略集丢弃；事件无路径时按资格化 root 入队；watcher 初始化或线程创建失败时释放已建 watcher、调用 `onError` 并返回 no-op 句柄；`WorkspaceWatch::close` 幂等且 `Drop` 自动关闭，关闭后不再投递事件。
+- 与设计文本偏差：无行为偏差；实现中在 `watch` 增加了 `closed` 原子标志保证 `close` 与到期 flush 并发时不会在关闭后投递；`PendingPaths` 增加纯逻辑单元测试覆盖去重、顺序、上限与清空语义；`list_directory` 按“收集前检查上限”修正 TS 只在文件分支末尾 break 的边界（见六问第 6 条）。
+- 新增测试：
+  - `list_directory_filters_ignores_sorts_and_limits`：验证目录优先、隐藏项开关、四个忽略目录剪枝、中文拼音与拉丁大小写排序（`src`、`.env`、`阿.txt`、`报告.md`、`波.txt`、`alpha.txt`、`README.md`）、POSIX 路径、文件大小/mtime 与 `maxEntries` 截断。
+  - `read_text_file_detects_binary_and_truncates`：文本解码与字节数、NUL 二进制降级、`maxBytes` 截断、`read_text_file_at` 显示路径、非文件报错、`read_file_bytes` 截断与报错。
+  - `multi_root_qualifies_and_resolves_paths`：多根 `root:2/` 列目录与读取路径资格前缀、未知根报错。
+  - `assert_workspace_root_canonicalizes_and_rejects_files`：canonical 路径去 verbatim 前缀、文件根拒绝、越界 `../` 拒绝、`to_posix_path` 反斜杠转换。
+  - `list_directory_marks_symlinks_without_following`（仅 Unix）：符号链接只标记 symlink 且不递归展开。
+  - `watch_workspace_debounces_ignores_and_closes`：连续写入合并回调、`.git` 路径被过滤、再次修改产生新批次、重复 `close` 幂等且关闭后不再投递。
+  - `watch_workspace_reports_initialization_error_and_returns_noop_handle`：不存在的根触发一次 `onError` 且 close 安全。
+  - 单元测试 `pending_paths_keeps_first_order_and_caps_batch`：去重保留首次顺序、批次上限与清空后可重新加入。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-core --test workspace_files --test workspace_watch --quiet` 通过（Windows 4 + 2 passed；`workspace_watch` 按退出码连续重复 10 次 0 失败）；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1351 passed / 0 failed / 0 ignored / 98 组**（较阶段 148 基线 1344 增加 7 个 Windows 测试；Linux/macOS 另有 1 个 symlink 测试）。首次全量运行时 `llm_client::uses_default_three_retries_and_resolves_backoff` 偶发 Windows `WouldBlock(10035)`，单独重复 3 次及再次全量运行均通过，与本阶段改动无关。
+- Core 状态：阶段 149 补齐计划 §4 目标目录中的 `core/src/workspace/{files,watch}.rs` 与 `workspace` 模块导出；对比 `packages/core/src` 与 `core/src` 已无未迁移源码文件（TS 的 `index.ts`/barrel 导出对应各模块 `mod.rs`）；阶段 148 与阶段 149 改动均尚未提交。
+
+## 2026-12-22 · 第一百五十条：Tauri 桌面宿主基础（`RpcError` 信封、`AppState`、workspace 命令与文件变更事件）
+
+**六家调研**
+
+- **Grok Build**：本地仓库是 Rust CLI/TUI + crate workspace（`crates/codegen/xai-grok-workspace/src/fs_notify.rs` 负责工作区文件监听），没有 Tauri/Electron 桌面宿主。其可借鉴点是工作区文件能力留在 Rust 侧统一实现，界面层只消费结果，不在前端重复目录/监听逻辑。
+- **pi**：`apps/p2` 是 Node HTTP/SSE 宿主（`src/hosts/server.ts`），`apps/p4` 是服务端 API，不含 Tauri 桌面壳；宿主把状态与服务集中在进程内，前端通过稳定协议调用。说明桌面壳应只是薄适配层，领域逻辑不进入 UI 壳。
+- **Codex**：`codex-rs/app-server-protocol` 定义类型化客户端请求/服务端通知，`JSONRPCError { code, message }` 是统一错误信封，传输层与协议层分离（app-server 负责 JSON-RPC 分发，UI/客户端只发请求并订阅通知）。对齐点：每个宿主命令返回结构化结果或结构化错误，不把内部异常原样抛给渲染层；宿主推送使用独立通知类型。
+- **ZCode**：Electron 主进程 `packages/desktop/src/main/ipc.ts` 及配套 IPC 模块用 `ipcMain.handle` 注册，先校验发送方与 zod 参数，再把业务异常转成 `RpcResult`（`{ ok: true, value } | { ok: false, error: { message, code? } }`），推送通过 `webContents.send`；`packages/shared/src/channels.ts` 集中管理通道名与 workspace 请求类型。对齐点：命令边界做轻量参数校验，错误码稳定（如 `invalid-request`），业务错误走统一信封而不是裸异常。
+- **DeepSeek Harness**：`apps/desktop-host` 与 Electron 主进程分离，桌面宿主拥有自己的生命周期/认证/退出检查；`packages/api/workspace-controller` 与 `workspace-files` 暴露远端服务，客户端以 `rpcError`（`code` + `message`）区分业务失败，工作区文件服务在 Host 内按工作区根做约束与变更通知（`changes.ts` 的 `WorkspaceChangeFeed`）。对齐点：工作区根与文件监听归属宿主状态，前端只读调用与接收变更；宿主替换工作区时关闭旧资源。
+- **opencode**：`packages/desktop` 是自有 Rust 桌面工程（不是 Tauri，含多个 `crates/`、`apps/desktop`）；`crates/rune-drive/src/protocol.rs` 用统一 JSON-RPC 结构返回结果或 `{ code, message }` 错误，插件/服务接口由生成的 spec 约束。对齐点：即使壳层实现不同，Rust 宿主仍以薄传输层 + 结构化错误 + 类型化服务为共同做法。
+- **Claude Code**：官方文档只公开会话与 MCP 等产品能力（<RichMediaReference>["https://code.claude.com/docs/en/sessions", "https://code.claude.com/docs/en/mcp"]</RichMediaReference>），没有公开桌面宿主 IPC 源码；不强行对照。
+- **Tauri 2 参照（OpenIDEA）**：`src-tauri/src/lib.rs` 把 `src-tauri` 限制为 glue：`Builder::default().manage(state)` 注入共享状态，插件按需注册，命令通过 `invoke_handler` 挂载，业务逻辑全部留在核心 crate；`src-tauri/Cargo.toml` 用 `tauri = "2.13"`、`tauri-build = "2.8"`，命令参数/结果用 serde 类型，前端通过事件接收推送。Tauri 命令返回 `Result<T, E>` 时 `E` 必须可序列化；`State<T>` 取 `manage` 的状态；异步命令在异步运行时执行，不阻塞主线程。
+
+**六问判断**
+
+1. **是否复杂？** 不复杂。本阶段只做阶段 4 的第一个垂直切片：宿主错误信封 + 事件类型 + 可注入的 `AppState` + workspace 域 `WorkspaceHost` + 3 个 Tauri 命令（`workspace_list` / `workspace_read` / `workspace_read_binary`）。不搬窗口、不建 SessionService、不迁 `core-host.ts`、不引入插件生态，避免把 Tauri 宿主一次性写成一个巨型 `lib.rs`。
+2. **有没有更好方案？** 有，按“可脱离 Tauri 运行时测试的宿主层”组织：`host/workspace.rs` 自己持有当前 roots 与可替换的 `WorkspaceWatch`，命令只做参数转发；推送通过构造时注入的 `PushSink`（`Arc<dyn Fn(PushMessage) + Send + Sync>`），而不是在 host 里直接依赖 `AppHandle`。这样宿主测试不需要启动 WebView/Tauri runtime，下一阶段只需在 `setup` 把 `app.emit("moros:push", msg)` 作为 sink 注入。相较把逻辑直接写在 `#[tauri::command]` 里，watcher 生命周期与 roots 切换无法被单元测试，且将来 `project`/`workspace` 命令会重复。
+3. **能否最小代码？** 可以：`desktop/src-tauri` 只新增 `error.rs`、`events.rs`、`state.rs`、`host/{mod,workspace}.rs`、`commands/{mod,workspace}.rs`、`lib.rs` 与一个集成测试；依赖只增加 `tauri = "2.13"`（Rust 宿主命令/状态宏）与 `base64 = "0.22"`（二进制预览 dataUrl），核心文件列表/读取/监听全部复用阶段 149 的 `moros_core::workspace`，不改 core 代码。
+4. **性能是否最好？** 合理：命令全部是 async，目录列表/文件读取直接 await core 的异步文件 I/O，不占主线程；host 只在取 roots 和替换 watcher 时短暂持锁（`std::sync::Mutex`），I/O 与 base64 编码都在锁外；二进制预览沿用旧 IPC 的 2 MiB 上限，最多读 2 MiB 并只做一次标准 base64 编码；watcher 复用 `notify` 每根一个实例与 120ms 防抖，事件经注入 sink 一次推送，不轮询；`Arc` 仅用于 sink 克隆，命令调用无额外全局注册表。
+5. **主流 agent harness 是否一致？** 一致：ZCode / DeepSeek / Codex / opencode 都把“宿主拥有状态 + 入口校验 + 结构化错误 + 主动推送通知”作为桌面宿主边界；Tauri 参照 OpenIDEA 也只让 `src-tauri` 做 glue、状态用 `manage` 注入。差异与对齐：Electron 的 ZCode/Moros TS 直接返回 `RpcResult` 信封，而 Tauri 约定 `Result<T, RpcError>`（错误经 invoke reject 序列化为 `{ message, code? }`），下一阶段由 `desktop/src/bridge/tauri.ts` 把 reject 包回 `{ ok: false, error }`，TS 侧 `DesktopBridge` 签名与 `RpcResult` 契约不变；旧通道名 `moros:workspace-list` 等与 Tauri 命令名 `workspace_list` 的映射也统一放在 bridge，不让业务命名泄漏到渲染层。命令参数名按 Tauri 2 默认 camelCase 映射（Rust `include_hidden` ↔ JS `includeHidden`），与旧 bridge 调用一致。
+6. **功能设计是否合理？** 合理：workspace 是文件树/预览的高频只读路径，放最前面能先验证 Tauri 命令、参数校验、`RpcError`、事件推送四条基础链路。设计细节：① `set_roots` 先幂等关闭旧 watcher 再替换 roots 并启动新 watcher，初始化失败只记录告警并保留 no-op 句柄（与 TS `#startWatcher` 及阶段 149 的降级一致）；② 路径参数按旧 zod 约束做长度校验（列表 `<=4096` 允许空串；读取非空且 `<=4096`），失败返回 `code = "invalid-request"`；③ 工作区文件错误不强行映射错误码（与 TS `toRpcError` 对 `DesktopWorkspaceError` 之外的普通错误返回仅 `message` 一致），由前端 `describeUserError` 统一展示；④ `WorkspaceBinary` 的 MIME 映射、`bytes`/`truncated` 与 `dataUrl` 字段名完全保持旧契约（`data:{mime};base64,...`），TS 渲染层无需改；⑤ 本阶段只加最小 `tauri.conf.json`/`build.rs`/图标与 `commands::register_commands`，不创建窗口与 capabilities；`frontendDist` 暂指 `../packages/desktop/src` 供 tauri-build 校验，下一阶段前端包迁入 `desktop/` 后改指 `../dist` 并在 Builder/setup 挂载 `register_commands` 与 `app.emit` sink；风险边界：在窗口/capabilities 落地前没有可运行桌面进程，命令不会暴露；Tauri 的 origin/capability 校验将替代 Electron 的 `isTrustedSender`，届时随窗口配置一起验收。
+
+#### 实现设计
+
+- `desktop/src-tauri/Cargo.toml`：新增 `[lib] name = "moros_desktop_lib"`；依赖 `moros-core`（path）、`serde.workspace`、`serde_json.workspace`、`tokio.workspace`、`tauri = "2.13"`、`base64 = "0.22"`；build 依赖 `tauri-build = "2.8"`；dev 依赖 `tauri`（启用 `test` 特性）与 `tempfile.workspace`。根 `Cargo.toml` 的 `[workspace.dependencies]` 增加 `base64 = "0.22"`、`tauri = "2.13"`、`tauri-build = "2.8"`。`desktop/src-tauri/build.rs` 调用 `tauri_build::build()`；`tauri.conf.json` 先放最小配置（productName `Moros Harness`、identifier `com.moros.harness`、无窗口、`bundle.active=false`、`frontendDist` 暂指 `../packages/desktop/src`、空 icon 列表），并从 `packages/desktop/build/` 复制现有 `icon.ico`/`icon.png` 到 `icons/`（Windows 资源文件需要 `icons/icon.ico`）；`.gitignore` 忽略生成目录 `/gen/schemas`。
+- `error.rs`：`RpcError { message: String, code: Option<String> }`（`code` 为 None 时不序列化）；构造器 `new` / `coded` / `invalid_request`；实现 `Display`/`Error` 与 `From<WorkspaceError>`。
+- `events.rs`：`PUSH_EVENT = "moros:push"`；`PushSink = Arc<dyn Fn(PushMessage) + Send + Sync>`；`PushMessage` 用 `#[serde(tag = "type", rename_all = "kebab-case")]`，本阶段包含 `Workspace { paths: Vec<String> }`，序列化为 `{"type":"workspace","paths":[...]}`；后续通知按 TS `PushMessage` 联合继续添加变体。
+- `host/workspace.rs`：`MAX_PATH_UTF16_UNITS = 4096`、`READ_BINARY_MAX_BYTES = 2 * 1024 * 1024`；`WorkspaceBinary { path, bytes, mime, data_url, truncated }`（camelCase，字段对齐 `contract.ts`）；`WorkspaceHost` 由 `Mutex<WorkspaceState { roots, watcher }>` + `PushSink` 组成；方法 `new(push)`、`roots()`、`set_roots(Vec<String>)`、`list(path, include_hidden)`、`read_text(path)`、`read_binary(path)`；`mime_of(path)` 复刻 TS 映射（png/jpg/jpeg/webp/gif/svg/pdf，其余 `application/octet-stream`）。`set_roots` 替换时先 `watcher.close()`，roots 为空则不监听；`watch_workspace` 回调推送 `PushMessage::Workspace`，`on_error` 记录 `[moros] workspace watch error: ...` 到 stderr。
+- `state.rs`：`AppState { workspace: WorkspaceHost }`，`AppState::new(push)` 与 `workspace()`；后续 Session/窗口/项目状态继续作为字段加入，不从全局静态变量取。
+- `commands/workspace.rs`：3 个 `#[tauri::command]` async 命令——`workspace_list(state, path, include_hidden: Option<bool>)`、`workspace_read(state, path)`、`workspace_read_binary(state, path)`，返回 `Result<_, RpcError>`，内部仅转发 `state.workspace()`；`commands/mod.rs` 提供 `register_commands<R: tauri::Runtime>(builder: Builder<R>) -> Builder<R>`，用 `tauri::generate_handler!` 挂载三个命令。
+- `lib.rs`：导出 `commands`、`error`、`events`、`host`、`state`；`main.rs` 保持空入口，留给下一阶段接入 `lib::run()`、Builder 窗口与插件。
+- 测试：`desktop/src-tauri/tests/workspace_host.rs` 覆盖（1）列目录/文本读取/二进制 dataUrl 与截断；（2）路径校验 `invalid-request` 与越界/缺失错误；（3）通过 `tauri::test` mock runtime 经 `register_commands` 注册的 IPC 处理器调用 `workspace_list` / `workspace_read`，验证 `includeHidden` 参数映射、成功返回结构与错误信封；（4）替换 roots 后旧 watcher 停止、新 watcher 继续推送 workspace 事件；`events.rs` / `host/workspace.rs` 内单元测试覆盖事件序列化与 MIME 映射。
+- 阶段边界：只做宿主基础层、最小 Tauri build 配置与 workspace 命令/事件，不改 `packages/desktop` TS 源码，不创建窗口/插件/capabilities，不迁 SessionService 与其余 IPC 通道；本阶段完成后阶段 4 下一步做前端包迁入 `desktop/`、Tauri Builder + `setup` 注入 sink 与 TS bridge。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：新增 `desktop/src-tauri/build.rs`（3 行，`tauri_build::build()`）、`tauri.conf.json`（20 行，最小 Tauri 2 配置）、`.gitignore`（2 行，忽略 `/target/`、`/gen/schemas`）、`icons/icon.ico` 与 `icons/icon.png`（从 `packages/desktop/build/` 复制现有图标）；新增 `desktop/src-tauri/src/` 下 `lib.rs`（7 行）、`error.rs`（38 行）、`events.rs`（28 行）、`state.rs`（16 行）、`host/mod.rs`（2 行）、`host/workspace.rs`（154 行）、`commands/mod.rs`（10 行）、`commands/workspace.rs`（28 行）；新增集成测试 `desktop/src-tauri/tests/workspace_host.rs`（186 行）。修改 `desktop/src-tauri/Cargo.toml`（新增 `[lib] moros_desktop_lib`、`moros-core`/`base64`/`serde`/`serde_json`/`tauri`/`tokio`、`build-dependencies` 的 `tauri-build`、dev-dependencies 的 `tauri`+`test` 与 `tempfile`）与根 `Cargo.toml` 的 workspace 依赖；`Cargo.lock` 锁定 `tauri = 2.13.1`、`tauri-build = 2.8.1`、`base64 = 0.22.1`，并拉入 Tauri 2 及其跨平台条件依赖（`Cargo.lock` 约增加 2900 行）。未改动 `packages/desktop`、`core/` 源码与任何既有 TS 契约。
+- 公开能力：新增 `moros_desktop_lib::error::RpcError`（`{ message, code? }`，`new`/`coded`/`invalid_request` 与 `From<WorkspaceError>`）；`events::{PUSH_EVENT, PushSink, PushMessage}`（`PUSH_EVENT = "moros:push"`，`PushMessage::Workspace` 序列化为 `{"type":"workspace","paths":[...]}`）；`host::workspace::{WorkspaceHost, WorkspaceBinary}`；`state::AppState`；`commands::workspace::{workspace_list, workspace_read, workspace_read_binary}` 与 `commands::register_commands`。命令参数与旧 IPC 对齐：`workspace_list(path, includeHidden?)`、`workspace_read(path)`、`workspace_read_binary(path)`，返回值字段与 `contract.ts` 一致。
+- 关键实现行为：
+  - `WorkspaceHost` 用 `std::sync::Mutex<WorkspaceState { roots, watcher }>` 保护当前 roots 与监听句柄，`PushSink` 在构造时注入；`list`/`read_text`/`read_binary` 先取 roots 快照后释放锁，再 await `moros_core::workspace` 的异步列表/读取函数，锁不跨 I/O。`set_roots` 先关闭旧 watcher，再替换 roots；非空 roots 用 `watch_workspace`（默认 120ms 防抖、`notify` 递归监听）重建监听，文件夹变化回调转成 `PushMessage::Workspace`；初始化失败通过 stderr 记录 `[moros] workspace watch error: ...` 并保留 no-op 句柄；空 roots 只更新状态不监听。
+  - 路径参数校验：列表允许空串但限制 UTF-16 码元数 `<= 4096`；读取要求非空且 `<= 4096`，违反返回 `RpcError { code: Some("invalid-request"), message }`；其余工作区错误只带 `message`（不伪造 code），由前端 `describeUserError` 统一处理。
+  - 二进制读取：复用 `read_file_bytes` 并设置 `max_bytes = 2 MiB`；MIME 按旧 `mimeOf` 映射（png/jpg/jpeg/webp/gif/svg/pdf/其余 octet-stream）；`dataUrl = "data:{mime};base64,{STANDARD}"`，`bytes` 保留原始文件大小、`truncated` 表示是否截断；输出结构为 camelCase 的 `path/bytes/mime/dataUrl/truncated`。
+  - 命令层只有 3 个 `#[tauri::command]` async 薄包装，通过 `State<'_, AppState>` 访问 `WorkspaceHost`；`register_commands<R: tauri::Runtime>` 用 `tauri::generate_handler!` 挂载，兼容真实 `Wry` 与测试 `MockRuntime`。`main.rs` 保持空入口。
+- 与设计文本偏差：初版设计只加 `tauri` 依赖、不建 `tauri.conf.json`/`build.rs`；加入 Tauri mock runtime 的 IPC 测试后，Windows 测试进程在加载阶段报 `STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139)`，原因是未经过 `tauri-build` 生成 Windows manifest（缺少 Common Controls v6 依赖声明）导致 `tauri` 运行时链接的导入无法解析；随后补最小 `build.rs` + `tauri-build` + `tauri.conf.json`，并按 `tauri-build` 要求复制 `icons/icon.ico`/`icon.png`，测试恢复正常，并保留 mock IPC 测试。`tauri.conf.json` 的 `frontendDist` 暂时指向存在的 `../packages/desktop/src`（下一阶段迁入前端包后改 `../dist`），`bundle.active=false`、`windows=[]`、无 capabilities；`gen/schemas` 已忽略不纳入版本。
+- 新增测试：
+  - `workspace_host_lists_reads_text_and_binary`：隐藏项过滤、目录/文件列表、文本读取、PNG MIME/dataUrl 解码回原文、超 2 MiB 二进制 `truncated=true` 且只编码 2 MiB。
+  - `workspace_host_validates_paths_and_maps_errors`：读取空路径/超长路径、二进制读取空路径/超长路径、列表超长路径均返回 `invalid-request`；`../outside.txt` 与缺失文件返回无 code 的错误。
+  - `workspace_commands_are_registered_and_return_contract_shapes`：用 `tauri::test::mock_builder/mock_context` 构建 `MockRuntime` app，经 `register_commands` 注册的 IPC handler 调用 `workspace_list`（`includeHidden` 映射）、`workspace_read`，校验返回 JSON 字段及空路径错误信封 `{ message, code: "invalid-request" }`。
+  - `replacing_roots_rebinds_watcher_and_pushes_workspace_events`：新根首次写入推送 `workspace` 事件；替换 roots 后旧根写入不再推送、新根写入继续推送。
+  - 单元测试 `workspace_message_matches_desktop_contract`、`mime_of_matches_desktop_preview_types`：事件 JSON 与 MIME 映射。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（cargo 仅输出一次增量目录清理的 warning，无编译/lint 警告）；`cargo test -p moros-desktop --quiet --no-fail-fast` **2 单元 + 4 集成 passed**；`replacing_roots_rebinds_watcher_and_pushes_workspace_events` 按退出码连续重复 10 次 0 失败；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1357 passed / 0 failed / 0 ignored / 101 组**（较阶段 149 基线 1351 增加 6 个桌面宿主测试）。
+- 阶段状态：阶段 4 第一个垂直切片（宿主基础 + workspace 命令/事件 + 最小 Tauri build 配置）完成；Core 计划内公开方法仍 **102/102**，Core 代码本阶段未改。阶段 148、149、150 改动均尚未提交。下一步：把 `packages/desktop` 前端包迁入 `desktop/`（更新 `tauri.conf.json` 的 `frontendDist`），再建 `lib::run()`/Builder/`setup` 注入 `AppState` 与 `app.emit("moros:push", ...)`，并加 `desktop/src/bridge/tauri.ts` 把 Tauri invoke reject 包回 `RpcResult`。
+
+## 2026-12-22 · 第一百五十一条：桌面 TS 工程迁入 `desktop/`
+
+**六家调研**
+
+- **Grok Build**：仓库按 Rust crate 分层（`crates/` + `bin/`），应用入口与核心 crate 分离；没有独立 JS 桌面包，但坚持应用壳不承载核心逻辑。
+- **pi**：根 `package.json` 的 workspaces 同时包含 `packages/*` 与 `apps/*`，桌面/服务端宿主放在 `apps/`，库放在 `packages/`；应用包独立拥有自己的 `package.json` 与脚本。
+- **Codex**：`codex-rs` Cargo workspace 把核心 crate（`core`）、终端界面（`tui`）与客户端协议（`app-server` 等）按目录拆开，界面层和核心层边界清晰。
+- **ZCode**：`pnpm-workspace.yaml` 包含 `packages/*` 与 `apps/*`；`packages/desktop` 是独立的 `@zcode/desktop` workspace 包，拥有自己的 `package.json`、构建脚本与 `src/`、`test/`，与 `packages/core`/`server` 等库分开。
+- **DeepSeek Harness**：`pnpm-workspace.yaml` 同时声明 `packages/*/*` 与 `apps/*`；`apps/desktop`（Electron 壳）和 `apps/desktop-host` 独立于 `packages/` 下的领域库，应用壳与核心库分目录管理。
+- **opencode**：`packages/desktop` 是独立桌面应用包，内部再分 `apps/` 与多个 Rust `crates/`；没有把桌面壳混进核心库目录。
+- **Claude Code**：官方文档不公开仓库/构建布局，不强行对照。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+- **Tauri 2 参照（OpenIDEA / 计划 §4）**：Tauri 应用标准布局是前端工程根与 `src-tauri/` 同级；Moros 计划 §4 已固定 `desktop/` 为 TS 工程根、`desktop/src/` 为渲染层、`desktop/src-tauri/` 为 Rust 宿主。主流仓库的共同点是“应用壳独立成包，核心库独立目录，包内相对导入保持不变”。
+
+**六问判断**
+
+1. **是否复杂？** 中等偏机械：只搬目录与更新构建配置，不改任何 TS/Rust 业务代码。风险集中在根级 workspace 配置（pnpm/TypeScript/Vitest/ESLint/Prettier）与 `tauri.conf.json` 的 `frontendDist` 路径，必须一次性对齐，不能留下仍指向 `packages/desktop` 的悬空引用。
+2. **有没有更好方案？** 直接把 `packages/desktop` 整包平移到 `desktop/`，保留包名 `@moros/desktop`、保留包内相对导入与 `@moros/core` 引用、保留 Electron 的 `src/main` 与 `src/preload` 作为迁移期对照（计划 §4 要求）；根配置改为同时覆盖 `packages/**`（core/terminal）与 `desktop/src`、`desktop/tests`，避免把 `desktop/src-tauri` 或生成的 `gen/schemas` 纳入 JS 检查。`tauri.conf.json` 的 `frontendDist` 指向当前真实渲染产物 `../out/renderer`（Electron Vite 输出为 `out/renderer`，不是猜的 `dist`），等阶段 4 后续切 Tauri 前端构建时再统一。
+3. **能否最小代码？** 可以：不写任何 TS 源码改动，只移动目录 + 修改 `pnpm-workspace.yaml`、`package.json`（lint 范围）、`tsconfig.json`、`vitest.config.ts`、`eslint.config.js`、`.prettierignore`、`tauri.conf.json`、`README.md`；`pnpm install --offline` 从现有 store 重建 `desktop/node_modules` 并更新 `pnpm-lock.yaml` 的 importer 键。`packages/desktop` 的 `out/` 是构建产物，可直接搬走（git 忽略）；旧 `node_modules` 由 pnpm 重新链接后清理。
+4. **性能是否最好？** 运行时零影响；构建/测试解析路径不变，只是 workspace glob 多一个 `desktop` 目录；pnpm 离线安装只重建软链，不重新下载依赖；Vitest/TypeScript 仍是单次扫描同一批源文件。
+5. **主流 agent harness 逻辑是否一致？** 一致：ZCode、DeepSeek、pi、opencode 都把桌面应用壳作为独立 workspace 包放在 `apps/*` 或独立包目录，与核心库分目录；Tauri 参照 OpenIDEA 也把前端根与 `src-tauri/` 配对。本阶段把 `desktop/` 变成 `desktop/src` + `desktop/src-tauri` 的标准 Tauri 布局，同时保持 `@moros/core`、`@moros/terminal` 在 `packages/` 不动，符合计划 §4 的“迁移期新旧并存”。
+6. **功能设计是否合理？** 合理：这步是阶段 4 后续 Tauri Builder、桥接和 `tauri build` 的前置条件。保留 Electron 的 `main`/`preload` 与既有测试，能继续用旧实现做 oracle；只改配置不改逻辑，便于验证迁移无损。需注意的边界：`eslint` 规则要显式加 `desktop/src`/`desktop/tests`，否则迁出后会漏检；`tsconfig.json` 的 `highlight.js` 类型路径要同步；`.prettierignore` 要忽略 `desktop/src-tauri/gen/` 生成的 schema；`tauri.conf.json` 只更新 `frontendDist`，不引入窗口/插件/桥接。
+
+#### 实现设计
+
+- 移动：`packages/desktop` 下的 `build/`、`out/`、`scripts/`、`src/`、`tests/`、`electron-builder.yml`、`electron.vite.config.ts`、`index.html`、`package.json` 平移到 `desktop/`；`desktop/src-tauri/` 保持原位不动。
+- 配置：`pnpm-workspace.yaml` 的 `packages` 增加 `"desktop"`；根 `package.json` 的 `lint` 改为 `eslint packages desktop/src desktop/tests`；根 `tsconfig.json` 的 `include` 增加 `desktop/src/**/*.ts`、`desktop/src/**/*.tsx`，`paths.highlight.js` 改为 `./desktop/src/types/highlight.js.d.ts`；`vitest.config.ts` 的 `include` 增加 `desktop/tests/**/*.test.ts` 与 `.tsx`；`eslint.config.js` 的类型/规则 `files` 增加 `desktop/src/**/*.{ts,tsx}` 与 `desktop/tests/**/*.{ts,tsx}`；`.prettierignore` 增加 `desktop/src-tauri/gen/`（及显式 `desktop/out/` 兜底）；`desktop/src-tauri/tauri.conf.json` 的 `frontendDist` 改为 `../out/renderer`。
+- 依赖与清理：在根执行 `pnpm install --offline` 更新 `pnpm-lock.yaml` 的 importer 路径并重建 `desktop/node_modules`；确认新目录测试/构建通过后移除遗留的 `packages/desktop/node_modules` 与空目录。
+- 文档：更新 `README.md` 中桌面端产物路径与目录树（`desktop/` 作为顶层目录，`packages/` 保留 core/terminal）。
+- 阶段边界：只做桌面前端工程落位与配置对齐，不改 TS/Rust 业务逻辑、不删除 Electron 入口、不接 Tauri Builder/窗口/桥接；完成后阶段 4 下一步实现 Tauri `run()` 与前端 `bridge/tauri.ts`。
+
+#### 实现结果（完成记录）
+
+- 目录迁移：`packages/desktop` 下的 `build/`、`out/`、`scripts/`、`src/`、`tests/`、`electron-builder.yml`、`electron.vite.config.ts`、`index.html`、`package.json` 全部平移到 `desktop/`；`desktop/src-tauri/` 原位保留；旧 `packages/desktop`（仅剩 `node_modules/`）已删除；确认 `@moros/desktop` 测试与构建均从新路径运行。
+- 根配置改动：
+  - `pnpm-workspace.yaml` 增加 `"desktop"`；`pnpm-lock.yaml` 中根 importer 的 `@moros/desktop` 改为 `link:desktop`，原 `packages/desktop` importer 改名为 `desktop` 且 `@moros/core` 改 `link:../packages/core`。
+  - 根 `package.json` 的 `lint` 改为 `eslint packages desktop/src desktop/tests`；`vitest.config.ts` 增加 `desktop/tests/**/*.test.ts` 与 `.tsx`；`eslint.config.js` 规则 `files` 增加 `desktop/src/**/*.{ts,tsx}`、`desktop/tests/**/*.{ts,tsx}`。
+  - 根 `tsconfig.json` 的 `include` 增加 `desktop/src/**/*.ts`、`desktop/src/**/*.tsx`，`paths.highlight.js` 改为 `./desktop/src/types/highlight.js.d.ts`；由于迁出后根 `node_modules/vite` 不存在、导致 `types: ["vite/client"]` 报 `TS2688`，改为在 `desktop/src/types/vite-env.d.ts` 内写 `/// <reference types="vite/client" />`（从 `desktop/node_modules/vite` 解析）并从根 `types` 移除 `"vite/client"`，TS2688 消除。
+  - `.prettierignore` 增加 `desktop/out/`、`desktop/src-tauri/gen/`；`desktop/src-tauri/tauri.conf.json` 的 `frontendDist` 改为 `../out/renderer`；`README.md` 更新桌面产物路径与顶层目录树。
+  - 为了让新增的 `desktop` lint 范围通过，移除 `desktop/src/views/settings/ArchiveManagementPanel.tsx` 里未使用的局部变量 `const close = (): void => closeMenu();`（无行为变化），并对新增/改动的配置与文件执行 Prettier 格式化（`desktop/tsconfig.json` 未保留：阶段 151 仍沿用根 tsconfig 统一检查，后续切 Tauri 前端构建时再单独拆出）。
+- 依赖安装偏差：原设计写 `pnpm install --offline`，实际 `--offline` 因本地缺少包元数据缓存报 `ERR_PNPM_NO_OFFLINE_META`（示例 `@testing-library/react@^16.3.3`）；改用 `pnpm install --prefer-offline` 成功（下载元数据/补齐缓存，最终 `Already up to date`，27.5s），生成 `desktop/node_modules`（24 个顶层项）并更新 `pnpm-lock.yaml`；随后 `pnpm install --frozen-lockfile --prefer-offline` 通过（93ms），无需再改锁文件。
+- 校验结果：
+  - `pnpm install --frozen-lockfile --prefer-offline`：通过（lockfile 与 workspace 一致）。
+  - `pnpm lint`：通过（`packages`、`desktop/src`、`desktop/tests` 全部 0 error / 0 warning）。
+  - `pnpm exec vitest run desktop/tests`：**46 文件 / 505 tests passed**；`pnpm test` 全仓：**114 文件 / 1039 tests passed**。
+  - `pnpm desktop:build`：通过，输出 `desktop/out/main`、`desktop/out/preload`、`desktop/out/renderer`（renderer 2464 modules，`out/renderer/index.html` 存在，与 `tauri.conf.json` 的 `../out/renderer` 对齐）。
+  - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-desktop --quiet` **2 单元 + 4 集成 passed**；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1357 passed / 0 failed / 0 ignored / 101 组**（与阶段 150 基线持平，Core 本阶段未改）。
+  - `pnpm format:check`：仍因 10 个既有文件失败（`.github/workflows/rust.yml`、`core/src/config/model_catalog/snapshot.json`、`core/tests/fixtures/bootstrap/providers.json`、`core/tests/fixtures/session_export/{events.json,expected.html,expected.json,expected.md}`、`docs/rust-refactor-plan.md`、`docs/rust-refactor-log.md`、`packages/core/tests/memory-integration.test.ts`）；这些均非本阶段迁移引入，未做全仓格式化以避免无关大 diff。
+  - `pnpm typecheck`：本阶段 `TS2688 vite/client` 已消除，但仍报 23 个既有错误，全部位于迁移前的 TS 参考源码：`packages/core/src/harness/pipeline.ts`、`tools/builtins/{glob,grep}.ts` 缺 `micromatch` 声明；`lsp/client.ts`、`mcp/stdio-transport.ts` 缺 `cross-spawn` 声明；`tools/builtins/subagent-task.ts` 的 `START_SCHEMA`/任务类型与 `role` 用法不一致；`packages/terminal/tests/question-panel.test.ts` 严格空值与只读属性错误。这些错误在当前 `HEAD` 的参考 TS 中已存在且不在本阶段改动范围，未顺手改旧 TS 源码；桌面渲染层运行与构建由 vitest + electron-vite build 验证。
+- 阶段状态：阶段 151 完成。阶段 148、149、150、151 的改动均尚未提交。下一步：实现 `desktop/src-tauri/src/lib.rs` 的 `run()` / Tauri Builder（窗口、`setup` 注入 `AppState`、把 `app.emit("moros:push", ...)` 作为 `PushSink`、`commands::register_commands`）与 `desktop/src/bridge/tauri.ts`（invoke 结果转回 `RpcResult`），再逐步迁移其余 IPC 通道。
+
+## 2026-12-22 · 第一百五十二条：Tauri 宿主启动入口（Builder/setup/AppState 与推送 sink）
+
+**六家调研**
+
+- **Grok Build**：本地仓库是 Rust crate workspace + CLI/TUI 入口，没有 Tauri 桌面宿主；应用由 `fn main()` 入口 crate 启动，核心能力由独立 crate 提供，说明宿主入口只负责进程启动与能力装配。
+- **pi**：`apps/p2/src/hosts/server.ts` 以 Node HTTP server 作为进程内宿主，`http.listen(port, "127.0.0.1")` 启动后把服务集中在宿主进程，界面只通过稳定协议调用；思路同样是“薄入口 + 集中状态”。
+- **Codex**：`codex-rs` 为 Rust workspace，客户端/服务端协议在 `app-server-protocol` 等 crate 中分离；桌面壳不承载核心业务，入口负责协议传输与通知分发。
+- **ZCode**：Electron 主进程 `packages/desktop/src/main/index.ts` 用 `app.whenReady().then(...)` 作为启动入口，创建 `BrowserWindow` 后通过 `ipcMain.handle` 注册命令、`webContents.send` 推送；宿主启动时先建立状态再挂窗口/命令。
+- **DeepSeek Harness**：`apps/desktop/src/main.ts` 用 `if (ownsDesktopInstance) void app.whenReady().then(main).catch(...)` 统一启动流程，命令注册集中在 `ipcMain.handle`，推送通过窗口 `webContents.send`。
+- **opencode**：`packages/desktop` 是自有 Rust 桌面工程（非 Tauri，依赖 `winit`/`rune` 一类窗口与应用生命周期），仍由独立入口负责窗口事件循环，领域能力在独立 crate。
+- **Claude Code**：官方文档不公开桌面宿主入口实现，不强行对照。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+- **Tauri 2 参照（OpenIDEA `src-tauri/src/lib.rs`）**：`pub fn run()` 内用 `tauri::Builder::default()` 按顺序挂插件/命令/事件，`.setup(move |app| { ... app.manage(state); windows::create_main_window(app.handle())?; Ok(()) })` 完成状态注入与窗口创建，最后 `.build(context).expect(...).run(...)`；`src-tauri` 只做 glue，插件与状态装配集中在启动入口。
+
+**六问判断**
+
+1. **是否复杂？** 不复杂。当前只补齐 Tauri 运行入口这一条竖线：`lib::run()`、可复用的 `configure(builder)`（注册 `setup` 与命令）、`install_state`（创建 `PushSink` 并 `manage(AppState)`）、`main.rs` 调用 `run()`。本阶段不创建窗口、不加 capabilities/插件、不迁 `core-host`，避免把启动入口和窗口/桥接一次性做大。
+2. **有没有更好方案？** 有：把 `configure` 写成泛型 `configure<R: Runtime>(Builder<R>) -> Builder<R>`，真实 `Wry` 与测试 `MockRuntime` 共用同一装配逻辑；`install_state` 独立成函数（而不是把 sink 构造塞在闭包里），这样 mock 测试可直接验证 `AppState` 被注册、`workspace().set_roots` 触发的 watcher 事件通过 `app.emit(PUSH_EVENT, ...)` 送达 Rust 监听器，不需要启动 GUI/WebView。
+3. **能否最小代码？** 可以：只改 `desktop/src-tauri/src/lib.rs`、`main.rs`，新增一个集成测试文件；不新增依赖、不改 core、不改 TS、不改 `tauri.conf.json`/命令签名。
+4. **性能是否最好？** 合理：`PushSink` 只在 `setup` 构造一次，闭包持有 `AppHandle` 克隆并调用一次 `emit`；watcher 后台线程直接触发 sink，不走轮询；命令注册仍是一次 `generate_handler!` 静态分发；没有额外通道或全局单例。
+5. **主流 agent harness 是否一致？** 一致：主流项目都把“启动入口建立共享状态 → 注册命令/处理器 → 把事件推给界面”作为宿主启动三段式；OpenIDEA 的 Tauri 入口同样是 `Builder::default().setup(|app| app.manage(state)).invoke_handler(...).run(...)`。Moros 当前沿用 Electron 的 `moros:push` 单通道语义，由 Tauri 事件 `PUSH_EVENT` 承载，`PushMessage` JSON 形状不变，后续 TS bridge 只做订阅适配。
+6. **功能设计是否合理？** 合理：`run()` 是唯一进程入口；`configure` 让 mock 测试覆盖装配；`install_state` 用 `handle.emit(PUSH_EVENT, message)` 发送事件，错误仅写 stderr（与 watcher 初始化失败的降级风格一致，不让推送失败 panic 整个进程）；窗口/插件/capabilities 与 TS bridge 明确留到后续阶段。边界：`tauri.conf.json` 目前仍 `windows: []`，所以在下一阶段接窗口与 bridge 之前运行应用会没有可见窗口；这是分阶段推进的临时状态，不是最终形态。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/lib.rs`：
+  - `pub fn install_state<R: Runtime>(app: &mut App<R>)`：取 `let handle = app.handle().clone()`，构造 `PushSink = Arc::new(move |message| { if let Err(error) = handle.emit(PUSH_EVENT, message) { eprintln!("[moros] push failed: {error}"); } })`，调用 `app.manage(AppState::new(push))`。
+  - `pub fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R>`：先 `builder.setup(|app| { install_state(app); Ok(()) })`，再交给 `commands::register_commands`，保证真实运行与测试装配一致。
+  - `pub fn run()`：`configure(tauri::Builder::default()).run(tauri::generate_context!()).expect("error while running Moros desktop")`。
+  - 保留 `#![forbid(unsafe_code)]` 与现有模块导出。
+- `desktop/src-tauri/src/main.rs`：删除空 `main`，改为 `moros_desktop_lib::run();`，保留 `#![forbid(unsafe_code)]`。
+- 新增 `desktop/src-tauri/tests/app_bootstrap.rs`：
+  - `install_state_registers_app_state_and_pushes_events`：用 `tauri::test::mock_app()` 构建 mock 应用，调用 `install_state(&mut app)`，确认 `app.state::<AppState>()` 可取；用 `app.listen(PUSH_EVENT, ...)` 捕获事件；给 `WorkspaceHost` 设置临时根目录并写入文件，断言在超时内收到 `{ type: "workspace", paths: [...] }` 的 JSON 事件。
+  - `configure_builds_with_mock_runtime`：验证 `configure(tauri::test::mock_builder()).build(tauri::test::mock_context(tauri::test::noop_assets()))` 可构建（setup 在真实事件循环 `Ready` 时执行，mock `build` 只覆盖装配编译/Builder 可用性；`install_state` 行为由上一测试直接覆盖）。
+- 阶段边界：只做宿主启动入口与事件 sink；不改窗口配置、不接插件、不写 `desktop/src/bridge/tauri.ts`、不改 Rust 命令与 TS 渲染层。
+
+#### 实现结果（完成记录）
+
+- 生产代码改动：
+  - `desktop/src-tauri/src/lib.rs`（新增约 45 行）：新增 `install_state<R: Runtime>(app: &mut App<R>)`、`configure<R: Runtime>(builder: Builder<R>) -> Builder<R>`、`run()`；`install_state` 克隆 `AppHandle` 构造 `PushSink`，所有 `PushMessage` 经 `handle.emit(PUSH_EVENT, message)` 推送，发送失败只向 stderr 写 `[moros] push failed: ...` 不 panic；`app.manage(AppState::new(push))` 注入共享状态。`configure` 在 `setup` 中调用 `install_state(app)`，再通过 `commands::register_commands` 注册命令。`run()` 用 `tauri::Builder::default()` 调用 `configure` 后 `.run(tauri::generate_context!())`。
+  - `desktop/src-tauri/src/main.rs`（6 行）：删除空 `main`，改为调用 `moros_desktop_lib::run();`，保留 `#![forbid(unsafe_code)]`。
+- 公开能力：`moros_desktop_lib::{run, configure, install_state}`；既有的 `commands`、`error`、`events`、`host`、`state` 模块导出与命令签名不变；`core/` 与 TS 渲染层零改动。
+- 关键实现行为：真实 Tauri 运行时会在事件循环 `Ready` 阶段执行 `setup`，注入 `AppState`；`AppState` 内的 `WorkspaceHost` 通过注入的 `PushSink` 发出 `moros:push` 事件，负载仍为 `{"type":"workspace","paths":[...]}` 的 `PushMessage` 序列化 JSON。`tauri.conf.json` 仍保持 `windows: []`（本阶段不创建窗口，应用启动后暂无可见窗口，待下一阶段接窗口/capabilities 与 bridge）。
+- 与设计文本偏差：无行为偏差；实现中把状态初始化拆成公开的 `install_state` 以便 mock runtime 直接覆盖 setup 的核心逻辑（`configure` 的 `setup` 闭包只做转入 `install_state` + `Ok(())`），未改变运行时行为；未新增依赖。
+- 新增测试：`desktop/src-tauri/tests/app_bootstrap.rs`（2 个集成测试）：
+  - `install_state_registers_app_state_and_pushes_events`：`tauri::test::mock_app()` 调用 `install_state` 后 `AppState` 已注册；通过 `app.listen(PUSH_EVENT, ...)` 注册 Rust 监听器，给 `WorkspaceHost` 设置临时根目录后写入 `sample.txt`，断言 3 秒内收到反序列化为 `PushMessage::Workspace` 的事件且包含该路径（验证 setup 注入的 sink 真正走 Tauri `app.emit` 通路）。
+  - `configure_builds_with_mock_runtime`：验证 `configure(tauri::test::mock_builder()).build(mock_context(noop_assets()))` 可构建（mock Runtime 的 `build` 不执行事件循环 `Ready` 的 setup；setup 核心行为由上一测试直接覆盖）。
+- 校验结果：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-desktop --quiet` **2 单元 + 2 `app_bootstrap` + 4 `workspace_host` passed**；`app_bootstrap` 连续重复 10 次 0 失败；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1359 passed / 0 failed / 0 ignored / 102 组**（较阶段 151 的 1357/101 增加 2 个宿主启动测试）。本阶段未改 TS/前端，不需要重跑 pnpm 测试；此前阶段 151 的 `pnpm lint`、`pnpm test`（1039 passed）、`pnpm desktop:build` 结果仍适用。
+- 阶段状态：阶段 152 完成，Core 进度保持 **102/102**；阶段 148–152 改动均尚未提交。下一步：接入主窗口与 capabilities（`tauri.conf.json` / 窗口创建/安全配置）并新增 `desktop/src/bridge/tauri.ts`，把 `DesktopBridge` 的 `invoke` 包装成 Tauri 命令调用、订阅 `moros:push`，让渲染层可启动运行；之后再逐域迁移其余 IPC 通道。
+
+## 2026-12-22 · 第一百五十三条：Tauri 主窗口与基础桥接（窗口配置/capabilities/窗口命令/`bridge/tauri.ts`）
+
+**六家调研**
+
+- **Grok Build / Codex**：Rust CLI/TUI 或 app-server 架构，无 Tauri/Electron 桌面壳；窗口与前端桥接不属于它们的宿主范围，参考其“入口薄、协议信封稳定”的边界。
+- **pi**：`apps/p2` 以本机 HTTP server 为宿主，客户端通过统一协议调用；没有渲染进程 `window` 全局，但同样把宿主能力收口到一层薄适配。
+- **ZCode**：Electron 主进程 `createWindow` 用 `titleBarStyle: "hidden"` 隐藏原生标题栏，渲染层自绘标题栏；`preload` 通过 `contextBridge.exposeInMainWorld("moros", bridge)` 暴露 `DesktopBridge`，`ipcRenderer.invoke` 返回统一 `RpcResult`，主进程推送统一走 `webContents.send(PUSH_CHANNEL, message)`。
+- **DeepSeek Harness**：同样是 Electron preload 暴露 `window.moros` + 主进程 `ipcMain.handle`，窗口与 IPC 生命周期集中在 `apps/desktop/src/main.ts` 启动流程；渲染层不直接依赖 Electron API。
+- **opencode**：`packages/desktop` 为自有 Rust 桌面（非 Tauri），窗口事件循环和前端协议自建；说明桌面壳的核心仍是“原生窗口 + 一层稳定桥接”。
+- **Claude Code**：无公开桌面壳入口实现，不强行对照。<RichMediaReference>["https://code.claude.com/docs/en/sessions"]</RichMediaReference>
+- **Tauri 2 参照（官方 Window Customization / Capability 文档 + OpenIDEA `src-tauri`）**：Tauri 2 使用 `decorations: false` 自绘标题栏，拖拽必须给可拖拽元素加 `data-tauri-drag-region` 并在 capability 中授予 `core:window:allow-start-dragging`；capability 以 `windows` 列表限定窗口（主窗口需 `core:default` 才能调用事件等核心命令）；OpenIDEA 的 `src-tauri/src/commands` 将命令按模块拆分、窗口/事件由 Rust 宿主统一装配。<RichMediaReference>["https://tauri.app/learn/window-customization/"]</RichMediaReference>
+
+**六问判断**
+
+1. **是否复杂？** 不复杂：窗口配置直接在 `tauri.conf.json` 声明一个 `main` 窗口（`decorations: false`、最小 860×560、1280×820、居中、深色背景），capability 只授予 `main` 窗口 `core:default` + `core:window:allow-start-dragging`；新增 5 个窗口命令（minimize / toggle-maximize / close / state / set-theme）和 `bridge/tauri.ts` 的已迁移子集（workspace 三命令、窗口五命令、`onPush`）。未迁移的 `DesktopBridge` 方法统一返回明确的 `not-implemented` RpcResult，不一次性搬全部 IPC。
+2. **有没有更好方案？** 有：窗口命令写成泛型 `Window<R>`，真实 `Wry` 与 `MockRuntime` 都能通过 IPC 测试；bridge 用泛型 `invokeCommand<T>` 把 Tauri reject（`RpcError` 对象或字符串）统一转回 `RpcResult`，避免渲染层调用方处理两种错误形态；`window.moros` 仅在不存在时安装（Electron preload 已经暴露时跳过），迁移期 Electron 仍可作对照；标题栏仅给 `<header>` 加 `data-tauri-drag-region`，不重写标题栏组件。
+3. **能否最小代码？** 可以：新增 `commands/window.rs`、`capabilities/default.json`、`desktop/src/bridge/tauri.ts` 与测试；修改 `tauri.conf.json`、`commands/mod.rs`、`main.tsx`（两行）、`TitleBar.tsx`（一个属性）、`desktop/package.json` 增加 `@tauri-apps/api@2.13.0`；不改 core、不改现有命令签名与渲染业务。
+4. **性能是否最好？** 合理：bridge 每次调用只包一层 `Promise` + `try/catch`，无轮询、无额外消息总线；窗口控制直接调用 Tauri `Window` 原生方法；`onPush` 只注册一次 Tauri 事件监听并返回同步 unlisten（在 listen promise 未完成前取消会等其完成后立即卸载）；未迁移 API 直接短路返回错误，不发 IPC。
+5. **主流 agent harness 是否一致？** 一致：保留 ZCode/DeepSeek 验证过的 `window.moros: DesktopBridge` 形状与 `RpcResult` 信封，渲染层业务继续通过 `call()` 解包；Tauri 侧采用官方/OpenIDEA 的 capability 限定窗口 + 自绘标题栏拖拽区域 + 按域拆分命令模块；事件通道名仍为 `moros:push`，Rust `PushMessage` 序列化形状不变。
+6. **功能设计是否合理？** 合理且边界清晰：本阶段让 Tauri 主窗口真正创建并加载 `frontendDist`，标题栏最小化/最大化/关闭/状态/主题可工作，workspace 命令和 push 可经 bridge 调用；`appState` 等其余域尚未迁移时，bridge 明确返回 `not-implemented` 错误，首屏会显示加载失败提示而不是崩溃，后续逐个域迁移命令并替换 fallback。暂不处理窗口位置/尺寸持久化、单实例、菜单、主题推送与插件（dialog/clipboard/opener 等），留给后续窗口生命周期阶段。
+
+#### 实现设计
+
+- `desktop/src-tauri/tauri.conf.json`：`app.windows` 增加 `main` 窗口（`label: "main"`、`title: "Moros Harness"`、`width: 1280`、`height: 820`、`minWidth: 860`、`minHeight: 560`、`center: true`、`decorations: false`、`backgroundColor: [32, 32, 32, 255]`）。
+- `desktop/src-tauri/capabilities/default.json`：`identifier: "default"`、`windows: ["main"]`、`permissions: ["core:default", "core:window:allow-start-dragging"]`，`$schema` 指向 `../gen/schemas/desktop-schema.json`。
+- `desktop/src-tauri/src/commands/window.rs`：
+  - `WindowState { maximized, full_screen }`（`rename_all = "camelCase"`，与 TS `WindowState` 对齐）。
+  - `window_minimize<R: Runtime>(window: Window<R>) -> Result<(), RpcError>`、`window_toggle_maximize`（`is_maximized` 为真则 `unmaximize`，否则 `maximize`）、`window_close`、`window_state`、`window_set_theme(dark: bool)`（`set_theme(Some(Dark/Light))`）；Tauri 错误统一 `RpcError::new(error.to_string())`。
+  - `commands/mod.rs` 注册 5 个窗口命令。
+- `desktop/src/bridge/tauri.ts`：
+  - `invokeCommand<T>(command, args?) -> Promise<RpcResult<T>>`：成功 `{ ok: true, value }`；捕获 Tauri reject，`{ message, code? }` 对象转为同形 `RpcError`，字符串/其它转为 `{ message }`。
+  - 显式实现 workspace 三命令（`workspace_list` 的 `includeHidden` 为 `undefined` 时不下发该参数）与窗口五命令；`onPush(listener)` 用 `@tauri-apps/api/event` 的 `listen<PushMessage>(PUSH_CHANNEL, ...)`，返回同步 `() => void` unlisten（处理异步注册完成前取消）。
+  - 其余 `DesktopBridge` 方法用 Proxy 兜底：返回 `{ ok: false, error: { code: "not-implemented", message: "桌面命令尚未迁移：<method>" } }`；`then` 特殊属性返回 `undefined` 防止误判 thenable；导出 `createTauriBridge()`、`installTauriBridge()`，后者仅当 `window` 尚无 `moros` 时 `Object.defineProperty` 安装，兼容 Electron preload 对照。
+- `desktop/src/main.tsx`：入口调用 `installTauriBridge()` 后再 `createRoot`。
+- `desktop/src/components/TitleBar.tsx`：`<header className="titlebar" data-tauri-drag-region ...>`，由 Tauri 注入脚本处理按住拖拽；保留原有双击切换最大化逻辑。
+- `desktop/package.json`：`dependencies` 增加 `@tauri-apps/api: "2.13.0"`，与 Rust `tauri = 2.13` 配套。
+- 测试：
+  - Rust `desktop/src-tauri/tests/window_commands.rs`：MockRuntime 构建 `register_commands` + 窗口，IPC 调用 `window_state` 返回 `{maximized:false,fullScreen:false}`、`window_minimize`/`window_toggle_maximize`/`window_set_theme` 返回空成功、`window_close` 能正常返回或走 mock 关闭路径；确认窗口命令已注册且参数序列化契约正确。
+  - TS `desktop/tests/tauri-bridge.test.ts`：`vi.mock` `@tauri-apps/api/core` 与 `@tauri-apps/api/event`，覆盖 workspace/window 调用参数映射、成功与 `RpcError`/字符串 reject 转 `RpcResult`、`onPush` 订阅/回调/退订/提前退订、`not-implemented` 兜底不触发 invoke。
+- 阶段边界：不迁移 `appState` 等其余 IPC 命令，不实现窗口持久化/单实例/菜单/插件与 CSP 调整；改动只围绕“主窗口可开 + 基础桥接可用”。
+
+#### 实现结果（完成记录）
+
+- Rust 宿主与窗口配置：
+  - `desktop/src-tauri/tauri.conf.json`：`app.windows` 新增 `main` 窗口（`label: "main"`、`title: "Moros Harness"`、`1280×820`、`minWidth 860`、`minHeight 560`、`center: true`、`decorations: false`、`backgroundColor: [32, 32, 32, 255]`），其余配置不变。
+  - 新增 `desktop/src-tauri/capabilities/default.json`：仅匹配 `windows: ["main"]`，权限 `core:default` + `core:window:allow-start-dragging`；Tauri build 生成的 `gen/schemas/capabilities.json` 已包含该 `default` capability。
+  - 新增 `desktop/src-tauri/src/commands/window.rs`（约 70 行）：`WindowState { maximized, full_screen }`（camelCase 序列化）、`window_minimize`、`window_toggle_maximize`、`window_close`、`window_state`、`window_set_theme`，全部泛型 `Window<R>`，原生错误转 `RpcError::new(error.to_string())`；`commands/mod.rs` 注册这 5 个命令。
+  - 新增 `desktop/src-tauri/tests/window_commands.rs`（1 个集成测试）和 `window.rs` 内 1 个单元测试（`WindowState` JSON 形状 `{"maximized":…,"fullScreen":…}`）；MockRuntime IPC 验证 `window_state`/`window_minimize`/`window_toggle_maximize`/`window_set_theme`/`window_close` 均已注册并返回契约形状。
+- TypeScript 桥接与渲染入口：
+  - `desktop/package.json` 增加依赖 `"@tauri-apps/api": "2.13.0"`；`pnpm-lock.yaml` 更新（`pnpm install --prefer-offline` 安装，1 个包复用/下载）。
+  - 新增 `desktop/src/bridge/tauri.ts`（约 115 行）：
+    - `invokeCommand<T>`：成功返回 `{ ok: true, value }`，Tauri reject 的对象 `{message,code?}` 或字符串统一转 `{ ok: false, error: RpcError }`。
+    - 已实现：`workspaceList`/`workspaceRead`/`workspaceReadBinary`（分别调 `workspace_list`/`workspace_read`/`workspace_read_binary`，`includeHidden` 为 undefined 时不下发）、`windowMinimize`/`windowToggleMaximize`/`windowClose`/`windowState`/`windowSetTheme`（调同名 snake_case 命令，`dark` 参数）、`onPush`（`@tauri-apps/api/event` 的 `listen("moros:push", ...)`，同步返回幂等 unlisten，处理异步注册完成前取消）。
+    - 其余 `DesktopBridge` 方法由 Proxy 兜底：同步返回 `{ ok: false, error: { code: "not-implemented", message: "桌面命令尚未迁移：<method>" } }`，不触发 IPC；特殊属性 `then` 返回 `undefined` 避免被当 thenable。
+    - 导出 `createTauriBridge()` 与 `installTauriBridge()`：后者仅在 `window` 尚无 `"moros"` 时通过 `Object.defineProperty` 安装不可写全局，Electron preload 已暴露时自动跳过。
+  - `desktop/src/main.tsx` 在 `createRoot` 前调用 `installTauriBridge()`；`desktop/src/components/TitleBar.tsx` 给 `<header className="titlebar">` 增加 `data-tauri-drag-region`（其余标题栏逻辑不变）。
+  - 新增 `desktop/tests/tauri-bridge.test.ts`（7 个测试）：workspace 参数映射与缺省 `includeHidden`、文本/二进制命令、RpcError 对象与字符串 reject、5 个窗口命令映射、未迁移方法 `not-implemented` 且零 IPC、`onPush` 订阅/回调/幂等退订、listen 完成前提前退订立即卸载。
+- 真实启动验证：`cargo build -p moros-desktop` 后短暂启动 `debug/moros-desktop.exe` 6 秒，进程存活且 `Get-Process` 显示主窗口标题 `Moros Harness`（窗口句柄非 0），随后 `CloseMainWindow` 正常关闭；验证 Tauri 窗口配置、capabilities 与前端资源路径可用。当前 `appState` 等域尚未迁移，首屏会显示 bridge 返回的“桌面命令尚未迁移：appState”加载失败提示，不会白屏崩溃；窗口标题栏按钮/拖拽与 `onPush` 已具备。
+- 校验结果：
+  - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+  - `cargo test -p moros-desktop --quiet`：**3 单元 + 2 `app_bootstrap` + 1 `window_commands` + 4 `workspace_host` passed**；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1361 passed / 0 failed / 0 ignored / 103 组**（较阶段 152 的 1359/102 增 2 个测试）。
+  - `pnpm install --frozen-lockfile --prefer-offline` 通过；`pnpm lint` 通过。
+  - `pnpm exec vitest run desktop/tests/tauri-bridge.test.ts` **7 passed**；`pnpm test` 全仓 **115 文件 / 1046 passed**（较阶段 151 的 114/1039 增 1 文件 7 测试）。
+  - `pnpm desktop:build` 通过：main/preload/renderer 构建成功，renderer 2468 modules，`out/renderer/index.html` 与 `assets/index-*.js`/css 已更新（包含 `@tauri-apps/api` 桥接代码）。
+  - `pnpm typecheck`：无新增文件错误（`bridge/tauri.ts`、`tauri-bridge.test.ts`、`TitleBar.tsx`、`main.tsx` 均 0 error），仍只剩阶段 151 已记录的 19 个旧 `packages/core`/`packages/terminal` 基线错误（数量因 TS 输出统计略有变化，均为旧参考 TS 源码）；`pnpm format:check` 仍为既有 10 个文件告警，本阶段改动文件已格式化。
+- 阶段状态：阶段 153 完成，Core 进度保持 **102/102**；阶段 148–153 改动均尚未提交。下一步建议先迁 `appState` / 启动所需的最小宿主状态命令域（让首屏真正可初始化），再按领域逐个把 bridge fallback 替换成真实 Tauri 命令；窗口尺寸位置持久化、最大化状态推送、单实例、菜单、官方插件与 CSP 在后续窗口生命周期阶段补齐。
+
+## 2026-12-22 · 第一百五十四条：桌面宿主状态与 `appState`
+
+**六家调研**
+
+- **Grok Build / Codex**：Rust CLI/TUI 不维护桌面窗口状态；宿主配置走 `~/.moros`/用户目录，读取失败按默认值继续，不阻断启动；对应到桌面端是“窗口/最近项目是宿主本地状态，不是 Core 配置”。
+- **pi**：本机 server 模式同样没有窗口状态；会话与配置只持久化在用户目录，客户端启动只拿一份快照，不在渲染层拼宿主文件路径。
+- **ZCode / DeepSeek Harness**：Electron 主进程在 `userData` 下维护 `desktop-state.json`（最近项目、侧栏/面板宽度、置顶会话、窗口位置），渲染层启动只通过 `appState` 拿 `AppSnapshot`；状态文件损坏时字段级回退默认值，写入采用原子替换并清理 `.tmp` 残留；任务根固定在“文档目录/Moros”，只做内部任务归组并过滤出最近项目列表。
+- **opencode**：桌面端同样把启动状态收口在宿主层，前端只消费快照；不存在让渲染层直接读本地状态文件的路径。
+- **设计基线**：保留原 `AppSnapshot` / `ProjectSnapshot` 的 JSON 形状与字段缺省规则；Tauri 侧用 Rust 实现宿主状态与任务根，经 `app_state` 一次返回，渲染层业务不改。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：新增 `host/store.rs`（本地状态读取与字段级容错）、`host/app.rs`（任务根 + 最小 tasks 快照 + `initialize`）、`commands/app.rs`（`app_state` 命令），并扩展 `host/workspace.rs` 的 `create_task_workspace`；不搬会话运行、MCP 启动、窗口生命周期与全部状态写命令。
+2. **有没有更好方案？** 有：把 `DesktopStore` 当作纯数据加载器，只暴露不可变访问器；`AppHost` 持有 `SessionService` 复用 Core 的信任/模型/技能/配置读取，避免在宿主重写业务；任务根只创建并 canonicalize，不把任务根混入最近项目；错误集中在命令边界转 `RpcError`。
+3. **能否最小代码？** 可以：状态文件只解析 `appState` 需要的字段（最近项目、侧栏宽度、面板宽度、置顶会话、窗口字段留待后续写入），字段损坏各自回退；`ProjectSnapshot` 直接复用 `moros_core` 的 `WorkspaceTrustStatus`、`ModelCatalog`、`SkillSummary`、`McpStatus` 和配置枚举，只补薄映射结构。
+4. **性能是否最好？** 合理：启动只读一次小 JSON 文件并做一次任务根 `mkdir/canonicalize`；Core 读取信任/模型/技能/配置均为既有异步 API，无轮询、无重复进程；`app_state` 用同步命令内短锁取 store 数据后立即释放，不跨 await 持锁。
+5. **主流 agent harness 是否一致？** 一致：与 ZCode/DeepSeek 的 Electron 主进程“单一 `appState` 快照 + userData 持久化 + 稳定任务根”模式一致；Tauri 侧按官方路径解析器取 app data / documents / home 目录，并保留 `MOROS_DESKTOP_USER_DATA`、`MOROS_HOME` 环境变量兼容。
+6. **功能设计是否合理？** 合理：本阶段目标是让真实 Tauri 首屏不再卡在“桌面命令尚未迁移：appState”，并把启动状态域独立出来；不改变渲染层业务，不提前实现窗口持久化写入、单实例、菜单、插件和 CSP。
+
+#### 实现设计
+
+- `host/store.rs`：`DesktopStore` 从 `userData/desktop-state.json` 读取 `recentProjects`、`sidebarWidth`、`panelWidth`、`pinnedSessionIds`；JSON 损坏或单字段非法时按默认值/跳过非法项，宽度钳制到 200–480 / 260–560；打开时清理 `desktop-state.json.*.tmp` 残留（失败忽略）。
+- `host/workspace.rs`：新增 `create_task_workspace(documents_dir) -> Result<String, WorkspaceError>`：目录必须绝对路径，创建 `documentsDir/Moros` 并调用 Core `assert_workspace_root` 返回 canonical 根。
+- `host/app.rs`：
+  - `AppHostOptions { user_data_dir, documents_dir, home_dir }`；`AppHost::open` 解析 `MOROS_HOME` 覆盖，建 `home_dir/.moros` 下的 `SessionService`（`host_kind: "desktop"`），打开 store 并创建任务根。
+  - `AppHost::initialize() -> Result<AppSnapshot, RpcError>`：返回 `version = moros_core::support::version::VERSION`、`platform` 映射 `win32/darwin/linux/...`、`taskRoot`、过滤掉任务根的 `recentProjects`、`sidebarWidth`、`panelWidth`、`pinnedSessionIds`，以及 `project` 为 tasks 工作区的最小 `ProjectSnapshot`（`trust` 走 `get_workspace_trust`，失败回退需要确认；`models` 走 `list_models`，失败空目录；`skills` 走 `list_skills`，失败空数组；`mcp` 走 `mcp_status`；`config` 走 `get_config_summary` 失败省略；`warnings` 空）。
+  - 快照结构全部 `camelCase` 序列化，字段形状对齐 `desktop/src/shared/contract.ts` 的 `AppSnapshot` / `ProjectSnapshot` / `WorkspaceTarget` / `ProjectConfigView`。
+- `commands/app.rs`：新增 `#[tauri::command] async fn app_state(state: State<'_, AppState>) -> Result<AppSnapshot, RpcError>`；`state.rs` 的 `AppState` 保存 `Result<AppHost, RpcError>`，初始化失败时命令返回明确错误而不 panic；`lib.rs` 的 `install_state` 从 Tauri `PathResolver` 解析 `app_data_dir`/`document_dir`/`home_dir`（`MOROS_DESKTOP_USER_DATA` 覆盖 app data），打开 `AppHost` 并注入 `AppState`。
+- `bridge/tauri.ts`：显式实现 `appState()` 调 `app_state` 并返回 `RpcResult<AppSnapshot>`；不出现在本阶段的其余命令仍走 `not-implemented` fallback。
+- 测试：
+  - Rust 单元/集成：store 容错与清理残留、任务根创建与 canonical、`AppHost::initialize` 返回完整 tasks 快照（含真实临时 home 配置的最小字段）、`app_state` 通过 MockRuntime IPC 可调用且序列化形状正确；更新 `app_bootstrap` 兼容新的状态初始化。
+  - TS：`tauri-bridge.test.ts` 增加 `appState` 调 `app_state` 与错误透传用例。
+
+**实现结果（完成记录）**
+
+- 生产代码改动：
+  - `desktop/src-tauri/src/host/store.rs`（新增约 230 行）：`DesktopStore::open(user_data_dir)` 读取 `desktop-state.json`，解析 `recentProjects`、`pinnedSessionIds`、`sidebarWidth`、`panelWidth`；JSON 损坏、非法字段与最近项目数组校验失败时按 TS 契约回退默认值（宽度 200–480 / 260–560，置顶 ID 校验 `[A-Za-z0-9_-]{1,200}` 且最多 50 条）；打开时清理 `desktop-state.json.*.tmp` 残留并忽略清理失败。
+  - `desktop/src-tauri/src/host/workspace.rs`：新增 `create_task_workspace(documents_dir) -> Result<String, WorkspaceError>`，要求绝对路径，创建 `documentsDir/Moros` 并调用 Core `assert_workspace_root` 返回 canonical 根；错误文案与 TS `task-workspace-error` 对齐。
+  - `desktop/src-tauri/src/host/app.rs`（新增约 300 行）：`AppHost::open(AppHostOptions { user_data_dir, documents_dir, home_dir })` 创建任务根、打开 `DesktopStore`，并以 `MOROS_HOME` 优先的 home 构造 `SessionService`（`SessionManager::new(home/.moros)`、`host_kind: "desktop"`）；`initialize()` 返回 `AppSnapshot`（`version = moros_core::support::version::VERSION`、`platform` 映射 `win32/darwin/linux`、`taskRoot`、过滤掉任务根的 `recentProjects`、`sidebarWidth`、`panelWidth`、`pinnedSessionIds`、`project`）；tasks `ProjectSnapshot` 包含 `root/roots/name/target:{kind:"tasks"}/recentProjects/trust/config/models/skills/mcp/warnings`，其中 `trust` 调用 `get_workspace_trust`（失败回退 `{required:true, decision:null}`）、`models` 调用 `list_models`（失败空目录）、`skills` 调用 `list_skills`（失败空数组）、`mcp` 调用 `mcp_status`、`config` 调用 `get_config_summary`（失败省略），并调用 `prepare_mcp` 启动已配置 MCP 管理器（与 TS `#switchWorkspace` 一致）。
+  - `desktop/src-tauri/src/commands/app.rs`（新增约 12 行）与 `commands/mod.rs`：新增并注册 `app_state` 命令，返回 `Result<AppSnapshot, RpcError>`。
+  - `desktop/src-tauri/src/state.rs`：`AppState` 增加 `host: Result<AppHost, RpcError>`；保留 `AppState::new(push)` 供既有工作区测试使用，新增 `with_host` / `with_host_error` 与 `host()`（初始化失败返回明确 `RpcError`，不 panic）。
+  - `desktop/src-tauri/src/lib.rs`：`install_state` 通过 Tauri `PathResolver` 解析 `home_dir` / `app_data_dir` / `document_dir`（`MOROS_HOME`、`MOROS_DESKTOP_USER_DATA` 支持环境变量覆盖，`document_dir` 不可用时回退 `home/Documents`），用 `tauri::async_runtime::block_on(AppHost::open(...))` 注入宿主状态；路径或任务根初始化失败时以 `AppState::with_host_error` 记录并在 `app_state` 返回错误，应用不崩溃。
+  - `desktop/src/bridge/tauri.ts`：显式实现 `appState: () => invokeCommand("app_state")`；其余未迁命令仍走 `not-implemented` fallback。
+  - `desktop/src-tauri/src/host/mod.rs`：声明 `app`、`store` 模块。
+- 公开能力：`commands::app::app_state`；`host::app::{AppHost, AppHostOptions, AppSnapshot, ProjectSnapshot, ProjectConfigView, WorkspaceTarget, WorkspaceTrustView}`；`host::store::{DesktopStore, DesktopState, RecentProject}` 与宽度常量；`host::workspace::create_task_workspace`。Core 与渲染层业务零改动。
+- 关键行为与偏差：
+  - 首次真实启动由 Rust 宿主创建/校验 `Documents/Moros` 任务根，`app_state` 返回 tasks 工作区快照，不再返回“桌面命令尚未迁移：appState”；渲染层随后调用 `settingsGet`/会话列表等未迁命令仍由 bridge 返回 `not-implemented`，按既有逻辑被捕获为警告，不阻断首屏。
+  - 本阶段只实现 `DesktopStore` 读取与容错，不实现最近项目/窗口/宽度写入命令，窗口位置与最大化持久化仍留待窗口生命周期阶段（与阶段 153 日志边界一致）；`app_data_dir` 使用 Tauri 标识符目录（`com.moros.harness`），原 Electron `app.getPath("userData")` 路径不同，保留 `MOROS_DESKTOP_USER_DATA` 便于兼容与测试。
+  - `ProjectConfigView` 在配置摘要可读时始终返回（即使 provider/model 省略也保留 `reasoningEffort: "off"`、`approval: "ask"`），与 TS `toProjectConfigView` 字段形状一致；`trust.decision` 在无需信任时与 Core 一致返回 `true` 而非 `null`。
+  - 实现中未改 Core；`prepare_mcp` 在 `initialize` 中启动已配置 MCP 管理器但不等待启动收口，与 TS `#switchWorkspace` 的`prepareMcp` 调用一致。
+- 新增测试：
+  - `host/store.rs` 3 个单元测试：缺失/损坏状态回退默认值；合法状态加载且非法 panelWidth/pinned 独立回退；非法 recentProjects 重置整份状态并清理 `.tmp` 残留。
+  - `host/app.rs` 2 个单元测试：`WorkspaceTarget::Tasks` JSON 形状；`initialize()` 返回 tasks 快照、过滤任务根 recent、读取宽度/置顶、校验 `version/platform/taskRoot/name/trust/config/models/skills/mcp/warnings` 及 camelCase JSON 字段。
+  - `desktop/src-tauri/tests/app_commands.rs` 1 个集成测试：MockRuntime 经 IPC 调用 `app_state`，断言快照 JSON 形状（`project.target {kind:"tasks"}`、`trust.skillDirectories`、空模型/技能/MCP/警告）。
+  - `desktop/tests/tauri-bridge.test.ts` 新增 1 个测试（8 total）：`appState()` 调用 `app_state` 并返回快照；未迁移 fallback 测试改用 `openProjectDialog()`。
+- 真实启动验证：`cargo build -p moros-desktop` 后启动 `D:\Environment\Rust\moros-target\debug\moros-desktop.exe`，进程存活、主窗口标题 `Moros Harness`、窗口句柄非 0，`CloseMainWindow` 正常退出；另用临时 `MOROS_DESKTOP_USER_DATA` + stderr 重定向再次启动 6 秒，stderr 为空、窗口正常关闭，说明宿主路径解析与 `AppHost::open` 未报初始化错误。
+- 校验结果：
+  - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+  - `cargo test -p moros-desktop --quiet`：**8 单元 + 2 `app_bootstrap` + 1 `app_commands` + 1 `window_commands` + 4 `workspace_host` passed**；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1367 passed / 0 failed / 0 ignored / 104 组**（较阶段 153 的 1361/103 增加 6 个测试、1 个测试组）。
+  - `pnpm lint` 通过；`pnpm exec vitest run desktop/tests/tauri-bridge.test.ts` **8 passed**；`pnpm test` 全仓 **115 文件 / 1047 passed**（较阶段 153 的 1046 增 1 个测试）。
+  - `pnpm desktop:build` 通过（renderer 2468 modules，包含 `appState` 桥接代码）；修改的 `desktop/src/bridge/tauri.ts`、`desktop/tests/tauri-bridge.test.ts` 通过 Prettier 检查；`pnpm typecheck` 仍剩既有 19 个旧 `packages/core`/`packages/terminal` 基线错误，新增文件 0 error；`pnpm format:check` 仍为既有 10 个文件告警。
+- 阶段状态：阶段 154 完成，Core 进度保持 **102/102**；阶段 148–154 改动均尚未提交。下一步建议迁首屏紧随其后的只读设置域 `settingsGet`（`SettingsSnapshot` 由 Core `get_settings` 已具备），随后迁 `sessionsList`/`projectSnapshot` 等会话列表与工作区域，逐步替换 bridge fallback；窗口持久化、单实例、菜单、官方插件与 CSP 仍按原计划在窗口生命周期阶段补齐。
+
+## 2026-12-22 · 第一百五十五条：只读设置域 `settingsGet`
+
+**六家调研**
+
+- **Grok Build / Codex / pi**：设置统一由配置加载器读取 schema 默认值并生成脱敏视图，客户端拿到的是一份完整快照，不直接读配置文件；供应商密钥只在服务端/主进程内解析，展示层只拿掩码或环境变量/命令表达式。
+- **ZCode / DeepSeek Harness**：Electron 主进程通过 `settingsGet` 暴露只读设置快照，渲染层在应用启动和设置页刷新时各调用一次；宿主直接复用 Core 的 `getSettings`，错误经统一 `RpcResult` 返回，没有为只读读取增加推送事件。
+- **opencode**：客户端查询服务端配置与 provider 列表，密钥不离开服务端；快照包含配置、脱敏 provider、跳过诊断与路径，供设置页直接渲染。
+- **设计基线**：保持 `SettingsSnapshot` 的既有 JSON 形状：`{config, providers, skipped, configPath, providersPath}`；`settingsGet` 只读，不修改 `#languageChoice` 之外的宿主状态，也不新增推送消息。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：`AppHost` 已持有解析后的 `home_dir`，只需保存该字段并新增一个 `settings()` 方法调用 Core `read_settings`；Tauri 只新增一个薄命令 `settings_get`，bridge 增加一行映射。
+2. **有没有更好方案？** 有：直接复用 Core `read_settings(home_dir)`，不在桌面层重新读取 `config.toml` / `providers.json`，也不手工拼装 `SettingsSnapshot`；错误沿用原 IPC 语义：`SettingsError` 无稳定 code，统一以 `RpcError::new(error.to_string())` 返回，渲染层只显示 message。
+3. **能否最小代码？** 可以：`AppHost` 增加 `home_dir: PathBuf` 字段与 `settings()` 约 8 行；新增 `commands/settings.rs` 约 12 行并在 `commands/mod.rs` 注册；`bridge/tauri.ts` 增加 `settingsGet` 一行；测试补宿主默认快照/脱敏快照、IPC 命令与 bridge 映射。
+4. **性能是否最好？** 合理：只读一次设置时按 Core 既有加载路径读盘并生成脱敏快照，无额外缓存层与锁；`AppHost` 不跨 await 持锁；与 Electron 每次 `settings()` 实时读取全局配置一致，避免设置页读到旧值。
+5. **主流 agent harness 是否一致？** 一致：与 ZCode/DeepSeek 的只读设置快照模式一致，密钥在宿主侧脱敏后返回（Core `read_settings` 已实现 literal/env/command 和敏感 header 脱敏）；与 pi/opencode“设置读取走统一配置层”一致，不在渲染层读文件。
+6. **功能设计是否合理？** 合理：这是首屏 `App.tsx` 在 `appState` 之后紧接着调用的命令，迁移后首屏不再出现“settingsGet 未迁移”警告，设置页刷新也可以拿到真实配置；本阶段只迁 `settingsGet`，设置写入、供应商增删改、指令读写与 `settings` 推送事件继续走 fallback，留给后续设置域阶段。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：
+  - `AppHost` 保存 `home_dir: PathBuf`（`MOROS_HOME` 优先，与构建 `SessionService` 使用同一路径）。
+  - 新增 `pub async fn settings(&self) -> Result<SettingsSnapshot, RpcError>`：调用 `moros_core::config::read_settings(&self.home_dir).await`，错误转 `RpcError::new(error.to_string())`（无 code，对齐 TS `toRpcError` 对 `SettingsError` 的处理）。
+- `desktop/src-tauri/src/commands/settings.rs`（新增）：`#[tauri::command] pub async fn settings_get(state: State<'_, AppState>) -> Result<SettingsSnapshot, RpcError>`，直接返回 `state.host()?.settings().await`；在 `commands/mod.rs` 注册。
+- `desktop/src/bridge/tauri.ts`：`implemented` 增加 `settingsGet: () => invokeCommand("settings_get")`。
+- 测试：
+  - `host/app.rs`：`settings()` 在空 home 返回默认 `SettingsSnapshot`（含 `configPath/providersPath` 与默认 `ui` 字段）；种子 `providers.json` 验证 literal 密钥以 `source: "literal", display: "***"` 返回、敏感 header 被脱敏且路径正确。
+  - `desktop/src-tauri/tests/settings_commands.rs`：MockRuntime IPC 调 `settings_get`，断言 `config/providers/skipped/configPath/providersPath` 及 camelCase JSON 形状；同时验证 `AppHost` 注入后命令已注册。
+  - `desktop/tests/tauri-bridge.test.ts`：新增 `settingsGet()` 调 `settings_get` 用例。
+
+**实现结果（完成记录）**
+
+- 生产代码改动：
+  - `desktop/src-tauri/src/host/app.rs`：`AppHost` 新增 `home_dir: PathBuf` 字段（`MOROS_HOME` 优先，与 `SessionService` 使用同一路径）；新增 `pub async fn settings(&self) -> Result<SettingsSnapshot, RpcError>`，每次调用 Core `moros_core::config::read_settings(&self.home_dir)` 实时读盘并生成脱敏快照；`SettingsError` 无稳定 code，统一以 `RpcError::new(error.to_string())` 返回（对齐 TS `toRpcError`）。
+  - `desktop/src-tauri/src/commands/settings.rs`（新增约 12 行）：新增 `settings_get` 命令，经 `state.host()?.settings().await` 返回 `Result<SettingsSnapshot, RpcError>`；`commands/mod.rs` 声明并注册 `settings::settings_get`。
+  - `desktop/src/bridge/tauri.ts`：`implemented` 增加 `settingsGet: () => invokeCommand("settings_get")`；未迁移方法仍走 `not-implemented` fallback。
+- 公开能力：`commands::settings::settings_get`；`host::app::AppHost::settings()`；bridge `settingsGet()` 从 fallback 切换为真实 Tauri 命令。Core 与渲染层业务零改动。
+- 关键行为与偏差：
+  - `settingsGet` 返回完整 `SettingsSnapshot` JSON：`{config, providers, skipped, configPath, providersPath}`，字段形状直接复用 Core `SettingsSnapshot` / `ProviderView` / `SecretView`（camelCase，密钥 literal 显示 `***`，env/command 表达式原样，敏感 headers 脱敏）。
+  - 每次调用实时读盘，不新增宿主缓存或锁；与 Electron `DesktopHost.settings()` 每次调用 `core.getSettings()` 一致。
+  - 偏差说明：TS `settings()` 读取后会更新主进程的 `#languageChoice` 供原生对话框文案使用；Tauri 侧当前没有对话框语言状态，本阶段不引入该字段，等 dialog 域迁移时再接；只读阶段不实现设置写入、供应商增删改、指令读写与 `settings` 推送事件。
+  - 错误语义与 Electron 一致：配置/供应商读取失败以无 code 的 `RpcError` 返回，渲染层按 message 展示，不新增错误码分支。
+- 新增测试：
+  - `desktop/src-tauri/src/host/app.rs` 新增 2 个单元测试（app 模块共 4 个）：空 home 返回默认 `SettingsSnapshot`（默认 reasoningEffort/approval、ui fontSize/theme、configPath/providersPath 与顶层键集合）；种子 `providers.json` 返回 Core 脱敏结果（literal `display: "***"` / `source: "literal"`，`Authorization: "***"`，正常 header 保留）。
+  - `desktop/src-tauri/tests/settings_commands.rs`（1 个集成测试）：MockRuntime 经 IPC 调 `settings_get`，断言默认配置字段、`mcpServers: []`、`skipped`、路径与脱敏后的 provider 完整 JSON（含 `timeoutMs: 120000` 与 `apiKey: {display:"***", source:"literal"}`）。
+  - `desktop/tests/tauri-bridge.test.ts` 新增 1 个测试（9 total）：`settingsGet()` 调用 `settings_get` 并透传返回快照。
+- 真实启动验证：重新 `cargo build -p moros-desktop` 后以临时 `MOROS_DESKTOP_USER_DATA` 启动 `moros-desktop.exe` 6 秒，进程存活、主窗口标题 `Moros Harness`、窗口句柄非 0、stderr 为空、`CloseMainWindow` 正常关闭。
+- 校验结果：
+  - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+  - `cargo test -p moros-desktop --quiet`：**10 单元 + 2 `app_bootstrap` + 1 `app_commands` + 1 `settings_commands` + 1 `window_commands` + 4 `workspace_host` passed**；全工作区 `cargo test --workspace --quiet --no-fail-fast` **1370 passed / 0 failed / 0 ignored / 105 组**（较阶段 154 的 1367/104 增加 3 个测试、1 个测试组）。
+  - `pnpm lint` 通过；`pnpm exec vitest run desktop/tests/tauri-bridge.test.ts` **9 passed**；`pnpm test` 全仓 **115 文件 / 1048 passed**（较阶段 154 的 1047 增 1 个测试）。
+  - `pnpm desktop:build` 通过；修改的 `desktop/src/bridge/tauri.ts`、`desktop/tests/tauri-bridge.test.ts` 通过 Prettier 检查；`pnpm typecheck` 仍为既有 19 个旧 `packages/core`/`packages/terminal` 基线错误，新增/修改文件 0 error。
+- 阶段状态：阶段 155 完成，Core 进度保持 **102/102**；阶段 148–155 改动均尚未提交。下一步建议迁 `sessionsList`（会话列表分页，只读）或 `projectSnapshot` 刷新命令，让侧栏与首屏工作区真正从 Rust Core 取数；随后逐步替换设置写入与工作区切换命令，窗口持久化、单实例、菜单、官方插件与 CSP 仍留待窗口生命周期阶段。
+
+## 2026-12-22 · 第一百五十六条：只读会话列表 `sessionsList`
+
+**六家调研**
+
+- **Grok Build / Codex / pi**：会话列表由核心的会话索引/投影生成，按项目归属过滤，排序取“最后活动时间”，支持关键词、归档与游标分页；客户端只拿 `SessionMeta` 分页结果，不自行扫描会话目录。
+- **ZCode / DeepSeek Harness**：Electron 主进程 `sessionsList(query)` 先解析 `WorkspaceTarget`（`tasks` 指向内部任务根；`project` 调 `assertProjectDirectory` 校验目录且拒绝任务根），再调 Core `listSessionsPage(root, { query, includeArchived, cursor, limit })`，只返回 `{ items, nextCursor? }`；渲染层启动时对 tasks 与最近项目并行拉取，不依赖推送事件。
+- **opencode**：服务端会话列表接口按项目/目录归属与分页返回摘要元数据，不把事件流全文带进列表。
+- **设计基线**：Tauri 侧复用 Core `SessionService::list_sessions_page`，`SessionMeta` 直接序列化为原 TS 契约的 camelCase 字段（`projectRoot/workspaceRoot/roots/createdAt/updatedAt/mode/archived/forkedFrom`），不重造列表排序、过滤、归档或搜索逻辑。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：新增 `host/sessions.rs` 负责查询结构与目标解析，调用 Core 已有 `list_sessions_page`；新增 `commands/sessions.rs` 薄命令并注册；bridge 增加一行映射。不搬会话创建、激活、改名、归档、删除与推送。
+2. **有没有更好方案？** 有：直接复用 Core 已迁移并测试过的 `list_sessions_page`（含异步元数据读取、并发上限 8、head/tail 窗口、旁路状态、排序/搜索/游标分页与 limit clamp），桌面层只做 `WorkspaceTarget -> root` 解析；`WorkspaceTarget` 复用阶段 154 已定义的结构，不再建第二套类型。
+3. **能否最小代码？** 可以：`host/sessions.rs` 仅包含 `SessionListQuery`、`SessionPage`、目标解析、limit 校验与分页映射；`AppHost::list_sessions` 一行转发；错误码沿用 Electron：不可访问/任务根误选为 `invalid-project`，任务根不可访问为 `task-workspace-error`，limit 越界为 `invalid-request`。
+4. **性能是否最好？** 合理：每次列表只调用一次 Core 扫描（Core 对每个会话读 16KB 头部 + 8KB 尾部 + 状态侧车，8 路并发），不做全量事件流读取、不新增缓存或锁；渲染层对 tasks 和最近项目仍是并行请求，命令本身不持任何宿主锁。
+5. **主流 agent harness 是否一致？** 一致：与 ZCode/DeepSeek/opencode 的“宿主按工作区归属查询、核心分页返回摘要元数据”模式一致；`project` 目标按 Core `assert_workspace_root` 规范化并拒绝任务根，与 Electron `assertProjectDirectory` 一致；`includeArchived` 默认只返回未归档会话，搜索只匹配标题并忽略大小写，排序为最后活动时间倒序，与 Core 既有实现一致。
+6. **功能设计是否合理？** 合理：`sessionsList` 是渲染层 `refreshSessions()` 在 `appState` 后立即对 tasks 与最近项目并行调用的首屏必需命令；迁移后侧栏能显示真实会话列表且不再出现“sessionsList 未迁移”警告。本阶段只迁只读列表；`target` 缺省在 Electron 里表示“当前工作区”，Tauri 当前始终处于 tasks 工作区（与 `initialize()` 首屏一致），因此缺省解析为任务根；等后续工作区切换命令落地时再随当前工作区更新。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`（新增）：
+  - `SessionListQuery { target: Option<WorkspaceTarget>, query: Option<String>, include_archived: Option<bool>, cursor: Option<usize>, limit: Option<usize> }`，`camelCase` 反序列化。
+  - `SessionPage { items: Vec<SessionMeta>, next_cursor: Option<usize> }`，`camelCase` 序列化、`nextCursor` 缺省省略。
+  - `list_sessions(service: &SessionService, task_root: &str, query: SessionListQuery) -> Result<SessionPage, RpcError>`：
+    - 校验 `limit` 若提供必须在 `1..=100`，否则 `RpcError::invalid_request("期限...")`（具体文案英文/中文与现有命令一致，使用英文 `limit must be between 1 and 100` 便于统一）；`query` 若提供按 UTF-16 长度不超过 200，否则 `invalid-request`。
+    - 解析目标：
+      - 缺省或 `tasks`：`assert_workspace_root(task_root)` 并确认真实根与保存任务根一致；失败返回 `task-workspace-error`（`"The default tasks workspace is not accessible"`）。
+      - `project { root, .. }`：`assert_workspace_root(&root)`；失败返回 `invalid-project`（`"The project folder is not accessible"`）；规范化后等于任务根返回 `invalid-project`（`"The tasks workspace cannot be selected as a project"`）。
+    - 调 `service.list_sessions_page(Path::new(&root), SessionListPageOptions { cursor, limit, query, include_archived: query.include_archived.unwrap_or(false) }).await`，映射为 `SessionPage`。
+- `desktop/src-tauri/src/host/app.rs`：`AppHost::list_sessions(&self, query: SessionListQuery) -> Result<SessionPage, RpcError>` 一行转发 `host::sessions::list_sessions(&self.service, &self.task_root, query)`。
+- `desktop/src-tauri/src/commands/sessions.rs`（新增）：`#[tauri::command] pub async fn sessions_list(state: State<'_, AppState>, query: SessionListQuery) -> Result<SessionPage, RpcError>`；`commands/mod.rs` 注册 `sessions::sessions_list`；`state.rs` 无需改。
+- `desktop/src/bridge/tauri.ts`：`sessionsList: (query: SessionListQuery) => invokeCommand("sessions_list", { query })`；补 `SessionListQuery` 类型导入。
+- 测试：
+  - `host/sessions.rs` 单元/集成：用 `SessionManager` 在临时 home 播种 tasks 会话（含归档、搜索、分页），验证默认 tasks 目标、`includeArchived`、标题搜索、分页 `limit: 1` + `nextCursor`、归档隐藏；验证 `project` 目标按项目根隔离；验证不存在目录/任务根作为项目返回 `invalid-project`；验证 limit 0/101 与 query 超长返回 `invalid-request`。
+  - `tests/sessions_commands.rs`：MockRuntime IPC 调用 `sessions_list`，断言 `items` 的 `SessionMeta` camelCase 字段与 `nextCursor` 形状，以及缺省参数返回空列表。
+  - `desktop/tests/tauri-bridge.test.ts`：新增 `sessionsList(query)` 调用 `sessions_list` 且参数包装为 `{ query }` 的用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：只读会话列表 `sessionsList`（桌面宿主 `sessions_list` 命令）。
+- **新增文件**：
+  - `desktop/src-tauri/src/host/sessions.rs`：`SessionListQuery`、`SessionPage`、`list_sessions`、目标解析与参数校验，附 4 个单测。
+  - `desktop/src-tauri/src/commands/sessions.rs`：`sessions_list` 薄命令。
+  - `desktop/src-tauri/tests/sessions_commands.rs`：IPC 集成测试，播种 tasks 会话后验证 `items` / `nextCursor` 与缺省 target 搜索。
+- **修改文件**：
+  - `desktop/src-tauri/src/host/mod.rs` 声明 `sessions`；`host/app.rs` 新增 `AppHost::list_sessions`（一行转发 `host::sessions::list_sessions`）；`commands/mod.rs` 注册 `sessions::sessions_list`。
+  - `desktop/src/bridge/tauri.ts`：`sessionsList: (query: SessionListQuery) => invokeCommand("sessions_list", { query })`，补 `SessionListQuery` 类型导入。
+  - `desktop/tests/tauri-bridge.test.ts`：新增 `sessionsList` 透传查询对象用例（10 total）。
+- **公开能力与关键行为**：
+  - 入参按 TS `SessionListQuery` camelCase 接收：`target? / query? / includeArchived? / cursor? / limit?`；返回 `{ items: SessionMeta[], nextCursor?: number }`，`nextCursor` 缺省省略，`SessionMeta` 直接使用 Core camelCase 序列化（`mode` 为 `standard`/`creator`，可选字段缺省省略）。
+  - 校验与旧 IPC schema 对齐：`query` UTF-16 码元 ≤ 200，`limit` 1..=100，project `root` / `roots` 各 1..=4096 码元、`roots` 1..=16 项，越界返回 `invalid-request`；其他过滤、搜索（标题忽略大小写）、归档默认隐藏、倒序与游标分页完全复用 Core `SessionService::list_sessions_page`。
+  - 目标解析：`tasks` 或缺省时用 Core `assert_workspace_root` 校验任务根且规范化后必须仍等于保存的任务根，否则 `task-workspace-error`（`"The default tasks workspace is not accessible"`）；`project` 目标校验目录可访问并拒绝任务根，分别返回 `invalid-project`（`"The project folder is not accessible"` / `"The tasks workspace cannot be selected as a project"`）。
+  - 行为差异说明：Electron 的 `target` 缺省表示“当前工作区”；Tauri 当前 `AppHost` 始终处于 `initialize()` 的 tasks 工作区，因此缺省解析为任务根，与首屏当前工作区一致。后续引入工作区切换命令时，再把缺省目标随当前工作区根更新。
+  - 本阶段只迁只读列表，不涉及会话创建/激活/改名/归档/删除与推送；渲染层 `refreshSessions()` 的 `sessionsList` 调用已可命中 Tauri 命令。
+- **测试**：
+  - 桌面 crate：`14` 个单测（新增 `host::sessions` 4 个：归档/搜索/分页与序列化形状、project 隔离、目标错误码、越界参数错误码）+ `2` `app_bootstrap` + `1` `app_commands` + `1` `sessions_commands` + `1` `settings_commands` + `1` `window_commands` + `4` `workspace_host`。
+  - 全工作区 `cargo test --workspace`：**1375 passed / 0 failed / 0 ignored / 106 组**（前一阶段 1370/105，+5）。
+  - 全量 Vitest：**115 文件 / 1049 passed**（前一阶段 1048，+1）；`pnpm lint`、`pnpm desktop:build`、改动 TS 的 `prettier --check` 通过。
+- **校验**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅有 cargo 清理 incremental 目录的既有警告，exit 0）；真实 `sessionsList`/`sessions_list` 已覆盖 IPC 测试；真实 exe 6 秒存活检查：进程存活、标题 `Moros Harness`、hwnd 非 0、`CloseMainWindow` 正常退出、stderr/stdout 均为空。既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：迁移 `sessionsCreate`（按 `WorkspaceTarget` 在 tasks/项目下创建会话并返回 `SessionContext`），或先补 `archivedSessionsList` 只读归档列表；仍按单一功能先六家调研、六问判断后写“进行中”日志再实现。阶段 148–156 改动均尚未提交。
+
+## 2026-12-22 · 第一百五十七条：只读归档会话列表 `archivedSessionsList`
+
+**六家调研**
+
+- **Grok Build / Codex**：归档与会话主列表分离，Codex 有独立归档存储并让 `thread/list` 通过归档过滤查看归档会话；列表投影只返回会话摘要，不返回事件流。
+- **pi / opencode**：归档会话默认不进入活动列表；opencode 桌面侧特别保证活动列表查询带 `archived=false`，避免归档会话挤占活动会话名额，归档搜索/归档列表单独处理；pi 的迁移报告也会说明归档会话是否被排除。
+- **DeepSeek Harness / ZCode**：归档管理页通过侧栏过滤器进入，支持恢复/永久删除；Electron 宿主 `archivedSessionsList(query)` 不依赖当前工作区或租约，直接委托 Core `listArchivedSessionsPage(query)`，返回 `{ items, projects, nextCursor? }`。
+- **设计基线**：跨项目归档列表是独立只读投影，按标题搜索、按项目根过滤、按最后活动时间倒序（同时间按 ID 升序），`projects` 返回所有包含归档会话的项目根（不受搜索/项目过滤影响），分页与 limit clamp 复用 Core。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：`sessionsCreate` 牵涉任务子目录分配、工作区切换、租约、草稿选项、`SessionView` 构建、空会话回收与推送，不适合作为一个最小功能顺手做；本阶段先迁只读 `archivedSessionsList`，只扩展宿主会话模块、加一个薄命令和 bridge 映射。
+2. **有没有更好方案？** 有：直接调用 Core 已有 `SessionService::list_archived_sessions_page`（`ArchivedSessionsPageOptions { query, project_root, cursor, limit }`），不再写跨项目目录扫描、排序或过滤；Electron 使用 `#settingsCore()` 也是不依赖当前工作区/租约的只读查询，Tauri 的全局 `SessionService` 语义一致，因此不需要解析 `WorkspaceTarget`。
+3. **能否最小代码？** 可以：`host/sessions.rs` 增加 `ArchivedSessionsQuery`、`ArchivedSessionPage`、`list_archived_sessions` 与参数校验，复用已有 query/limit/path 校验常量；`AppHost` 一行转发；`commands/sessions.rs` 增加 10 行命令；bridge 增加一行。
+4. **性能是否最好？** 合理：与 Electron 相同，Core 对整个会话目录做一次元数据投影读取（每会话 head/tail 窗口 + 状态侧车），再内存过滤/排序/分页；没有读取事件流正文，不持锁，不额外复制 `SessionMeta`；归档管理页低频查询，不引入缓存或独立索引，避免过度设计。
+5. **主流 agent harness 是否一致？** 一致：归档会话与活动会话分离，活动列表默认隐藏归档（阶段 156 Core 已如此），归档列表只返回 `archived=true` 的会话，独立按项目/标题分页检索，符合 Codex/opencode/DeepSeek 的归档分离设计；`projects` 汇总所有含归档会话的项目根，便于前端填写项目筛选下拉。
+6. **功能设计是否合理？** 合理：渲染层设置页 `SettingsApp.tsx` 的归档管理通过 `archivedSessionsList({ limit: 50, cursor?, query?, projectRoot? })` 加载与“加载更多”，本阶段落地后该页只读列表不再走 `not-implemented`；恢复/永久删除留待后续独立功能，不混入只读列表阶段。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`：
+  - `ArchivedSessionsQuery { query: Option<String>, project_root: Option<String>, cursor: Option<usize>, limit: Option<usize> }`，`camelCase` 反序列化。
+  - `ArchivedSessionPage { items: Vec<SessionMeta>, projects: Vec<String>, next_cursor: Option<usize> }`，`camelCase` 序列化、`nextCursor` 缺省省略。
+  - `list_archived_sessions(service: &SessionService, query: ArchivedSessionsQuery) -> Result<ArchivedSessionPage, RpcError>`：校验 `query` 长度 ≤ 200 码元、`projectRoot` 存在时 1..=4096 码元、`limit` 存在时 1..=100，越界返回 `invalid-request`；调用 `service.list_archived_sessions_page(ArchivedSessionsPageOptions { query, project_root: project_root.map(PathBuf::from), cursor, limit }).await` 并原样映射三项字段。
+- `desktop/src-tauri/src/host/app.rs`：`AppHost::list_archived_sessions(&self, query: ArchivedSessionsQuery) -> Result<ArchivedSessionPage, RpcError>` 一行转发。
+- `desktop/src-tauri/src/commands/sessions.rs`：新增 `#[tauri::command] pub async fn archived_sessions_list(state, query: ArchivedSessionsQuery) -> Result<ArchivedSessionPage, RpcError>`；`commands/mod.rs` 注册 `sessions::archived_sessions_list`。
+- `desktop/src/bridge/tauri.ts`：`archivedSessionsList: (query: ArchivedSessionsQuery) => invokeCommand("archived_sessions_list", { query })`，补 `ArchivedSessionsQuery` 类型导入。
+- 测试：
+  - `host/sessions.rs` 新增单测：两个项目播种归档/未归档会话，覆盖默认仅返回归档、按标题大小写不敏感搜索、按 `projectRoot` 过滤、组合过滤、分页 `nextCursor`、`projects` 汇总与序列化形状；覆盖 query 超长 / projectRoot 空或超长 / limit 越界返回 `invalid-request`。
+  - `tests/sessions_commands.rs`：新增 IPC 测试，播种归档会话后调用 `archived_sessions_list`，断言 `items` / `projects` / `nextCursor` 及 `SessionMeta` 字段。
+  - `desktop/tests/tauri-bridge.test.ts`：新增 `archivedSessionsList` 参数透传用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：只读归档会话列表 `archivedSessionsList`（桌面宿主 `archived_sessions_list` 命令）。
+- **修改文件**：
+  - `desktop/src-tauri/src/host/sessions.rs`：新增 `ArchivedSessionsQuery`、`ArchivedSessionPage`、`list_archived_sessions`；抽出 `validate_query_text` / `validate_limit` 复用校验；新增 2 个单测。
+  - `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::list_archived_sessions` 一行转发。
+  - `desktop/src-tauri/src/commands/sessions.rs`：新增 `archived_sessions_list` 命令；`commands/mod.rs` 注册。
+  - `desktop/src-tauri/tests/sessions_commands.rs`：抽出通用 `invoke_command` 辅助并新增 `archived_sessions_list_command_returns_archived_page_through_ipc`（归档筛选、项目根过滤、`projects` 汇总、`SessionMeta` 与响应形状）。
+  - `desktop/src/bridge/tauri.ts`：新增 `archivedSessionsList: (query: ArchivedSessionsQuery) => invokeCommand("archived_sessions_list", { query })`，补类型导入；bridge 显式迁移 13/118。
+  - `desktop/tests/tauri-bridge.test.ts`：新增 `archivedSessionsList` 透传测试（11 total）。
+- **公开能力与关键行为**：
+  - 入参按 TS `ArchivedSessionsQuery` camelCase 接收：`query? / projectRoot? / cursor? / limit?`；返回 `{ items: SessionMeta[], projects: string[], nextCursor?: number }`，`nextCursor` 缺省省略。
+  - 校验与旧 IPC schema 对齐：`query` UTF-16 码元 ≤ 200，`projectRoot` 存在时 1–4096 码元，`limit` 存在时 1–100，越界返回 `invalid-request`。
+  - 查询不依赖当前工作区、目标解析或租约，直接复用 Core `SessionService::list_archived_sessions_page`：仅返回 `archived=true` 的会话，按标题忽略大小写包含搜索、按规范化 `projectRoot` 过滤、按最后活动时间倒序且同时间按 ID 升序、游标分页与 limit clamp；`projects` 汇总所有含归档会话的项目根（未受标题/项目过滤影响），与 Electron `#settingsCore().listArchivedSessionsPage(query)` 一致。
+  - 本阶段只迁只读归档列表，不包含 `archivedSessionRestore` / `archivedSessionDelete` 写入与推送。
+- **测试**：
+  - 桌面 crate：`16` 个单测（`host::sessions` 新增 2 个：跨项目归档过滤/搜索/分页与序列化形状、越界参数错误码）+ `2` `app_bootstrap` + `1` `app_commands` + `2` `sessions_commands` + `1` `settings_commands` + `1` `window_commands` + `4` `workspace_host`。
+  - 全工作区 `cargo test --workspace`：**1378 passed / 0 failed / 0 ignored / 106 组**（前一阶段 1375，+3）。
+  - 全量 Vitest：**115 文件 / 1050 passed**（前一阶段 1049，+1）；`pnpm lint`、`pnpm desktop:build`、改动 TS 的 `prettier --check` 通过。
+- **校验**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅既有 cargo incremental 清理警告）；真实 exe 6 秒存活检查：进程存活、标题 `Moros Harness`、hwnd 非 0、正常关闭、stderr/stdout 为空。既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：先补 `archivedSessionRestore`（归档恢复，对应归档管理页操作），或进入 `sessionsCreate`（核心会话创建链路，涉及任务目录分配/租约/草稿选项/`SessionView`/推送，需要单独完整设计）；仍按单一功能六家调研、六问判断后写“进行中”日志再实现。阶段 148–157 改动均尚未提交。
+
+## 2026-12-22 · 第一百五十八条：归档会话恢复 `archivedSessionRestore`
+
+**六家调研**
+
+- **Grok Build / Codex**：归档是可逆状态，归档/取消归档走会话元数据变更入口；Codex 归档目录可恢复回活动会话列表，恢复后会话重新出现在活动列表与最近活动排序中。
+- **pi / opencode**：归档状态与会话运行状态分离，恢复只解除归档标记，不启动新回合、不修改会话内容；活动列表重新包含恢复后的会话，归档列表不再显示。
+- **DeepSeek Harness / ZCode**：设置页归档列表提供“恢复”动作；Electron 宿主 `restoreArchivedSession(id)` 只接受完整会话 ID，经同会话串行管理队列与写租约刷新快照，确认仍处于归档状态后写入 `session.archived(false)`，成功后推送 `sessions-changed` / `session-updated` 并刷新视图（当前 Tauri 尚未迁会话推送）。
+- **设计基线**：桌面命令只做完整 ID 校验并调用 Core `SessionService::restore_archived_session`，由 Core 内部完成同会话管理锁、写租约、快照刷新、归档状态检查与事件追加。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：本阶段不做宿主会话缓存与推送，不搬 Electron 的 `#withSessionMutation` 内存状态机；Core 已实现等价的同会话管理队列、租约与归档状态检查，桌面层只需薄命令 + 错误码映射。
+2. **有没有更好方案？** 有：直接复用 Core `restore_archived_session(&id)`（无长期租约时轻量打开会话、取得租约、刷新快照、确认 `archived=true`、追加 `session.archived(false)`），比在桌面端重复实现租约与事件写入更可靠。
+3. **能否最小代码？** 可以：`host/sessions.rs` 增加 ID 校验、错误映射与 `restore_archived_session` 包装；`AppHost` 一行转发；`commands/sessions.rs` 增加薄命令；bridge 增加一行映射。
+4. **性能是否最好？** 合理：只做一次按 ID 定位与单个会话事件追加快照更新，无全目录扫描；单会话管理锁只在同会话操作间互斥，不阻塞其他会话或会话列表。
+5. **主流 agent harness 是否一致？** 一致：归档恢复只解除归档标记，不改会话内容与运行状态；返回成功时 `archived=false` 且重新进入活动列表、离开归档列表；对未归档会话再次恢复返回 `session-not-archived`，与 Electron `SessionNotArchivedError` 映射一致。
+6. **功能设计是否合理？** 合理：对应设置页归档管理列表的“恢复”按钮，是阶段 157 只读归档列表后的最小写入动作；本阶段不包含恢复后的推送通知（Tauri push 尚未迁 `sessions-changed`）与归档续租/视图订阅，UI 归档列表由设置页自身刷新，主窗口侧栏等后续统一推送阶段再接。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`：
+  - `validate_archived_session_id(id: &str) -> Result<(), RpcError>`：与旧 IPC `ArchivedSessionIdSchema` 对齐，长度 1–64、仅 `[A-Za-z0-9_-]`，不合法返回 `invalid-request`。
+  - `restore_archived_session(service: &SessionService, id: &str) -> Result<(), RpcError>`：校验 ID 后调用 `service.restore_archived_session(id).await`；成功忽略返回的 `Session` 句柄返回 `()`；错误映射：`SessionServiceError::SessionNotArchived` → `RpcError::coded("session-not-archived", "Session is not archived")`，`SessionServiceError::SessionBusy` → `RpcError::coded("session-busy", "Session is busy")`，其余 `RpcError::new(error.to_string())`。
+- `desktop/src-tauri/src/host/app.rs`：`AppHost::restore_archived_session(&self, id: &str) -> Result<(), RpcError>` 一行转发。
+- `desktop/src-tauri/src/commands/sessions.rs`：`#[tauri::command] pub async fn archived_session_restore(state, id: String) -> Result<(), RpcError>`；`commands/mod.rs` 注册。
+- `desktop/src/bridge/tauri.ts`：`archivedSessionRestore: (id: string) => invokeCommand<void>("archived_session_restore", { id })`。
+- 附带任务：桌面端所有可见 Logo 统一使用 **monogram（斜体 m）**；**Cat Logo 仅作为原始素材保留在 `desktop/build/cat/`，不在任何界面使用**；删除其他候选图标（`desktop/build/concepts/`、`desktop/build/monogram/` 目录不保留）。
+- 测试：
+  - `host/sessions.rs` 单测：播种归档会话 → 恢复成功 → 归档列表不再包含、活动列表包含；再次恢复返回 `session-not-archived`；恢复不存在 ID 返回通用错误；非法 ID（空、含斜杠、超 64 字符）返回 `invalid-request`。
+  - `tests/sessions_commands.rs` 新增 IPC 测试：调用 `archived_session_restore` 返回 `null`，随后 `archived_sessions_list` 为空、`sessions_list` 包含已恢复会话。
+  - `desktop/tests/tauri-bridge.test.ts` 新增 `archivedSessionRestore` 参数透传测试。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：归档会话恢复 `archivedSessionRestore`（桌面宿主 `archived_session_restore` 命令）。
+- **修改文件**：
+  - `desktop/src-tauri/src/host/sessions.rs`：新增 `validate_archived_session_id`、`restore_archived_session` 与错误码映射，新增 1 个单测。
+  - `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::restore_archived_session` 一行转发。
+  - `desktop/src-tauri/src/commands/sessions.rs`：新增 `archived_session_restore` 命令；`commands/mod.rs` 注册。
+  - `desktop/src-tauri/tests/sessions_commands.rs`：新增 `archived_session_restore_command_restores_session_through_ipc` 集成测试。
+  - `desktop/src/bridge/tauri.ts`：新增 `archivedSessionRestore: (id: string) => invokeCommand<void>("archived_session_restore", { id })`，bridge 显式迁移 14/118。
+  - `desktop/tests/tauri-bridge.test.ts`：新增 `archivedSessionRestore` 透传测试（12 total）。
+- **公开能力与关键行为**：
+  - `archivedSessionRestore(id)` 只接受完整会话 ID：与旧 IPC `ArchivedSessionIdSchema` 对齐（1–64 字符、仅 `[A-Za-z0-9_-]`），不合法返回 `invalid-request`。
+  - 调用 Core `SessionService::restore_archived_session(&id)`，由 Core 在同会话管理队列与写租约内刷新快照、确认仍处于归档状态后追加 `session.archived(false)` 事件并更新列表投影；成功后会话从归档列表消失并重新进入活动列表。
+  - 错误映射：`SessionNotArchived` → `session-not-archived`（`"Session is not archived"`，与 Electron 同错误码，文案沿用 Core 英文而非 TS 中文 `"会话已不在归档状态"`）；`SessionBusy` → `session-busy`（`"Session is busy"`）；其余错误原样透传 `message`。
+  - 本阶段未迁会话推送（`sessions-changed` / `session-updated`），设置页归档列表通过自身 reload 刷新；主窗口侧栏的跨窗口刷新留待 Tauri push 扩展阶段统一接入。
+- **附带任务（Logo 最终处理）**：期间曾误换 Solstice、后又一度把桌面图标还原为 Cat，均按用户最终口径纠正：**所有可见 Logo（exe、窗口、任务栏、应用内欢迎页品牌标识、Electron `build/icon.ico`/`icon.png`）统一使用 monogram（斜体 m）；Cat Logo 仅保留素材，不在界面使用**。现状：
+  - `desktop/build/icon.svg`（450 bytes）、`desktop/build/icon.png`（25,932 bytes，原始 monogram 512×512 透明 PNG）、`desktop/build/icon.ico`（7 帧 16/24/32/48/64/128/256，29,802 bytes）、`desktop/src-tauri/icons/icon.{png,ico}` 均为 monogram；`desktop/src-tauri/tauri.conf.json` 的 `bundle.icon` 显式指向 `icons/icon.png`、`icons/icon.ico`；欢迎页 CSS `mask: url("../../../build/icon.svg")` 也使用 monogram。
+  - `desktop/build/cat/icon.{svg,png,ico}` 仅保留 Cat Logo 原始素材，不参与构建/界面展示。
+  - `desktop/build/concepts/` 与 `desktop/build/monogram/` 已删除，仅保留 Cat（仅存档）与 monogram 两套 Logo。
+  - 验证：`pnpm desktop:build` 生成 CSS 内联 monogram SVG（`M4%20119`）且不再包含 Cat（`M5%2090`）；`cargo build -p moros-desktop` 成功后提取真实 exe 关联图标为 32×32 monogram 斜体 m（目视确认）。`build.rs` 已 touch 强制重编资源。
+- **测试**：
+  - 桌面 crate：`17` 个单测（`host::sessions` 新增 1 个：恢复成功/重复恢复/不存在/非法 ID）+ `2` `app_bootstrap` + `1` `app_commands` + `3` `sessions_commands` + `1` `settings_commands` + `1` `window_commands` + `4` `workspace_host`。
+  - 全工作区 `cargo test --workspace`：**1380 passed / 0 failed / 0 ignored / 106 组**（前一阶段 1378，+2）。
+  - 全量 Vitest：**115 文件 / 1051 passed**（前一阶段 1050，+1）；`pnpm lint`、`pnpm desktop:build`、改动 TS 的 `prettier --check` 通过。
+- **校验**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅既有 cargo incremental 清理警告）；真实 exe 6 秒存活检查：进程存活、标题 `Moros Harness`、hwnd 非 0、正常关闭、stderr/stdout 为空，exe 关联图标为最终保留的 Cat。既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：先扩展 Tauri 推送消息（至少 `sessions-changed` / `session-updated`），让恢复/归档等会话写操作能通知主窗口侧栏刷新；再迁 `archivedSessionDelete`（归档永久删除，涉及 store unpin 写入与当前会话回退）。仍按单一功能六家调研、六问判断后写“进行中”日志再实现。阶段 148–158 改动均尚未提交。
+
+## 2026-12-22 · 第一百五十九条：Tauri 会话推送 `sessions-changed` / `session-updated`
+
+**六家调研**
+
+- **Grok Build / Codex**：Codex app-server 在归档/恢复等线程元数据变更后向客户端发送通知（如 `thread/archived`），客户端据此刷新线程列表；会话摘要更新不会要求客户端重新拉取全量事件流。
+- **pi / opencode**：核心向外广播会话生命周期/元数据变更事件，客户端 store 收到事件后局部 upsert 会话摘要或触发列表刷新，避免每个写命令返回整页列表。
+- **DeepSeek Harness / ZCode**：Electron 宿主会话写操作成功后依次推送 `session-updated`（携带 `SessionMeta`）与 `sessions-changed`；渲染层 `applyPush` 对 `session-updated` 直接 upsert 摘要，对 `sessions-changed` 递增 `sessionsVersion` 触发 `refreshSessions()`（`App.tsx` 依赖 `sessionsVersion` 重新调用 `sessionsList`）。
+- **设计基线**：Tauri `PushMessage` 按 `#[serde(tag = "type", rename_all = "kebab-case")]` 序列化，现有只有 `workspace`；本阶段增加 `sessions-changed` 与 `session-updated`（复用 Core `SessionMeta` 的 camelCase 序列化），让归档恢复写入后通知主窗口侧栏自动刷新。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：只新增两种 `PushMessage` 变体、让 `AppHost` 持有 `PushSink`，并在 `restore_archived_session` 成功后按 Electron 顺序推送 `session-updated` + `sessions-changed`；不搬会话运行事件流、推送队列或重连机制。
+2. **有没有更好方案？** 有：复用 `AppHost` 已接入的 `PushSink`（由 `lib.rs install_state` 统一绑定 `moros:push`），`AppHost::open` 默认注入 noop 保持现有调用方与测试最小改动，新增 `AppHost::open_with_push` 供真实入口和推送测试注入；推送复用 Core `SessionMeta` 序列化，不另造推送 DTO。
+3. **能否最小代码？** 可以：`events.rs` 增加两个变体（去掉不需要的反序列化 derive），`app.rs` 增加 `push` 字段与 `open_with_push`/`push` 方法，`restore_archived_session` 返回恢复后的 `Session` 以取得最新 meta，`lib.rs` 把同一 `PushSink` 传给宿主；bridge/TS 无需改动（`onPush` 已透传所有消息）。
+4. **性能是否最好？** 合理：推送只是两次 Tauri 事件 emit，不额外读盘；`SessionMeta` 直接来自 Core 恢复句柄，克隆一次；渲染层收到 `session-updated` 局部 upsert、`sessions-changed` 仅触发已有会话列表刷新，避免主窗口轮询。
+5. **主流 agent harness 是否一致？** 一致：主流 harness 都在会话元数据变更后推送摘要/列表失效通知，让客户端同步侧栏；本阶段对齐 Electron 的成功后两条推送与事件顺序，`sessions-changed` 不带冗余负载，`session-updated` 携带完整 `SessionMeta` 与 TS `PushMessage` 契约字段一致。
+6. **功能设计是否合理？** 合理：阶段 158 的 `archivedSessionRestore` 已经在设置页刷新归档列表，但主窗口侧栏没有收到变更；补上这两条推送后，恢复会话会立刻回到主窗口活动列表且无需重启/手动刷新，是会话写操作推送的最小通用底座，后续 `archivedSessionDelete` 等可直接复用。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/events.rs`：`PushMessage` 改为仅 `Serialize`（不再 `Deserialize`），新增：
+  - `SessionsChanged` → `{"type":"sessions-changed"}`
+  - `SessionUpdated { meta: SessionMeta }` → `{"type":"session-updated","meta":{...}}`
+  - 单测覆盖三个变体的 JSON 形状（`workspace` / `sessions-changed` / `session-updated`）。
+- `desktop/src-tauri/src/host/app.rs`：
+  - `AppHost` 增加 `push: PushSink`；`AppHost::open(options)` 委派 `open_with_push(options, noop_push())`（保持现有测试与调用方行为）；新增 `pub async fn open_with_push(options, push)` 与 `fn push(&self, message)`。
+  - `host::sessions::restore_archived_session` 返回 `Result<Session, RpcError>`（仍校验 ID 与映射错误）；`AppHost::restore_archived_session` 成功后取 `session.meta().clone()`，先 `push(PushMessage::SessionUpdated { meta })`，再 `push(PushMessage::SessionsChanged)`，返回 `()`。
+- `desktop/src-tauri/src/lib.rs`：`install_state` 先构造统一 `push`，调用 `AppHost::open_with_push(options, push.clone())`，再 `AppState::with_host(push, host)`，保证工作区推送与会话推送走同一 `moros:push` 通道。
+- `desktop/src-tauri/tests/app_bootstrap.rs`：推送事件监听改按 `serde_json::Value` 断言字段，不依赖 `PushMessage: Deserialize`；新增宿主恢复后推送集成测试（`open_with_push` + 监听/收集 `PushMessage`，断言顺序与内容）。
+- 测试：`host/sessions.rs` 现有恢复测试保持通过；新增 `AppHost` 推送测试验证成功后顺序收到 `SessionUpdated`（`archived=false`、同 id/title）与 `SessionsChanged`，失败（重复恢复）不推送；`events.rs` 序列化单测。
+- 顺带清理桌面端 Logo：保留 Cat，删除 `desktop/build/concepts/` 与 `desktop/build/monogram/`，恢复 `desktop/build/icon.{svg,png,ico}` 与 `desktop/src-tauri/icons/icon.{png,ico}` 为 Cat 图标（由原 SVG 重新渲染 512 PNG 与多尺寸 ICO）。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：Tauri 宿主会话推送 `sessions-changed` / `session-updated`，并接通 `archivedSessionRestore` 后的推送，让主窗口侧栏在恢复归档会话后自动刷新。
+- **改动文件**：
+  - `desktop/src-tauri/src/events.rs`：`PushMessage` 改为只 `Serialize`，新增 `SessionsChanged`（unit）与 `SessionUpdated { meta: SessionMeta }`；保留 `Workspace { paths }`；新增 2 个序列化契约单测（`sessions-changed`、`session-updated` 的 camelCase meta/省略空字段）。
+  - `desktop/src-tauri/src/host/sessions.rs`：`restore_archived_session` 返回类型由 `Result<(), RpcError>` 改为 `Result<Session, RpcError>`，错误映射（`session-not-archived` / `session-busy` / 通用错误）不变；单测断言恢复句柄 `id` 与 `archived=false`。
+  - `desktop/src-tauri/src/host/app.rs`：`AppHost` 持有 `push: PushSink`；`AppHost::open(options)` 默认 noop 推送保持现有构造点不变，新增 `AppHost::open_with_push(options, push)` 与私有 `push(message)`；`AppHost::restore_archived_session` 成功后先推 `SessionUpdated { meta: session.meta().clone() }`、再推 `SessionsChanged`，失败不推送。新增单测 `restore_archived_session_pushes_meta_and_sessions_changed`（成功顺序、`archived=false`、重复恢复报 `session-not-archived` 且不追加推送）。
+  - `desktop/src-tauri/src/lib.rs`：`install_state` 用同一 `PushSink` 调用 `AppHost::open_with_push(options, push.clone())`，随后 `AppState::with_host(push, host)`，真实入口下会话推送与工作区推送共用 `moros:push` Tauri 事件。
+  - `desktop/src-tauri/tests/app_bootstrap.rs`：监听推送改按 `serde_json::Value` 断言 `type="workspace"` 和 `paths`，不依赖 `PushMessage: Deserialize`。
+  - `desktop/src-tauri/tests/workspace_host.rs`：辅助函数改为穷尽匹配 `PushMessage::Workspace`，其他变体返回 `None`。
+- **公开能力与行为**：`PushMessage` 新增 `{"type":"sessions-changed"}` 与 `{"type":"session-updated","meta":{...}}` 两种 JSON 消息，字段与 `desktop/src/shared/contract.ts` 现有 `PushMessage` 契约一致（渲染层 `applyPush` 已支持：`session-updated` 直接 upsert `SessionMeta`，`sessions-changed` 递增 `sessionsVersion` 触发 `App.tsx` 的 `refreshSessions()`）。`archived_session_restore` 命令成功后，真实 Tauri 窗口会依次收到两条 `moros:push` 事件；恢复的会话立即从归档列表回到主窗口活动列表，无需手动刷新或重启。Bridge 与渲染层 TS 本阶段无需改动（`onPush` 已原样透传所有消息）。
+- **差异与取舍**：与 Electron 宿主 `restoreArchivedSession` 的成功后推送顺序一致（先 `session-updated` 再 `sessions-changed`）；不推 `session-view` / 缓存清理，因为本阶段恢复操作不涉及当前活动会话视图切换，保持单功能最小范围。相比新增独立会话推送通道，复用现有 `PushSink` 和 `moros:push` 事件，避免多事件名和额外桥接层。
+- **测试与校验**：
+  - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅有既有 cargo incremental 目录清理提示）。
+  - `cargo test --workspace --quiet`：**1383 passed / 0 failed / 0 ignored / 106 组**（较上一阶段 1380 +3：events 序列化 +2、AppHost 推送 +1，全部通过）。
+  - 桌面 crate：20 个 lib 单测 + 2 `app_bootstrap` + 1 `app_commands` + 3 `sessions_commands` + 1 `settings_commands` + 1 `window_commands` + 4 `workspace_host` 全部通过。
+  - `pnpm lint` 通过；`pnpm exec vitest run --silent --reporter=dot`：**115 文件 / 1051 passed**。
+  - `pnpm desktop:build` 通过；`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空；exe 提取图标目视确认为 Cat Logo。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：`archivedSessionDelete`（归档永久删除）——需让桌面 `DesktopStore` 支持写入 `pinned_session_ids`（unpin 并落盘），Core 已有 `delete_archived_session` 可复用；成功后推送 `sessions-changed` 与 `session-pins`（需新增 `PushMessage::SessionPins { pinnedSessionIds }` 或在 `AppSnapshot`/推送契约中对齐 Electron），并处理当前会话被删除时的回退/清理；属于独立单功能，下一阶段先六家调研 + 六问后再动代码。

@@ -26,3 +26,4 @@ pub mod specs;
 pub mod support;
 pub mod tools;
 pub mod trust;
+pub mod workspace;

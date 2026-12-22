@@ -5,6 +5,25 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[lib]
+name = "moros_desktop_lib"
+path = "src/lib.rs"
+
 [[bin]]
 name = "moros-desktop"
 path = "src/main.rs"
+
+[dependencies]
+base64.workspace = true
+moros-core = { path = "../../core" }
+serde.workspace = true
+serde_json.workspace = true
+tauri.workspace = true
+tokio.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dev-dependencies]
+tauri = { workspace = true, features = ["test"] }
+tempfile.workspace = true

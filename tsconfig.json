@@ -16,10 +16,10 @@
 		"allowImportingTsExtensions": true,
 		"erasableSyntaxOnly": true,
 		"verbatimModuleSyntax": true,
-		"types": ["node", "vitest/globals", "vite/client"],
+		"types": ["node", "vitest/globals"],
 		"paths": {
-			"highlight.js": ["./packages/desktop/src/types/highlight.js.d.ts"]
+			"highlight.js": ["./desktop/src/types/highlight.js.d.ts"]
 		}
 	},
-	"include": ["packages/**/*.ts", "packages/**/*.tsx"]
+	"include": ["packages/**/*.ts", "packages/**/*.tsx", "desktop/src/**/*.ts", "desktop/src/**/*.tsx"]
 }

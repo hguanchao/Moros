@@ -36,9 +36,9 @@ pnpm dev -- doctor           # 本机配置与工具探测
 
 ```bash
 pnpm desktop:dev             # Electron + Vite 开发
-pnpm desktop:build           # 打包 main/preload/renderer 到 packages/desktop/out/
+pnpm desktop:build           # 打包 main/preload/renderer 到 desktop/out/
 pnpm desktop:smoke           # 构建后跑本地 mock 端到端冒烟
-pnpm desktop:package         # 生成当前平台安装包（packages/desktop/dist-desktop/）
+pnpm desktop:package         # 生成当前平台安装包（desktop/dist-desktop/）
 pnpm --filter @moros/core update-model-catalog  # 联网更新 models.dev 模型元数据快照
 ```
 
@@ -55,13 +55,13 @@ pnpm check                   # Prettier + TypeScript + Vitest + 桌面端构建
 pnpm workspace（多包仓库，每个包独立 `package.json`）：
 
 ```text
+desktop/       # @moros/desktop：Electron 主进程 / preload / React 渲染层 + src-tauri/（Tauri 宿主）
+               #   src/ 源码 + tests/ 测试 + build/（图标）、out/（构建产物）、
+               #   dist-desktop/（安装包）、scripts/（冒烟）
 packages/
   core/        # @moros/core：内核，会话、LLM、工具、Harness、配置、MCP
                #   src/ 源码 + tests/ 测试（含 mcp fixture）
   terminal/    # @moros/terminal：CLI 入口 + TUI 终端界面（src/ + tests/）
-  desktop/     # @moros/desktop：Electron 主进程 / preload / React 渲染层
-               #   src/ 源码 + tests/ 测试 + build/（图标）、out/（构建产物）、
-               #   dist-desktop/（安装包）、scripts/（冒烟）
 docs/          # 需求、MCP、桌面端文档
 ```
 
