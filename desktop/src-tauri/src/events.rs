@@ -15,6 +15,9 @@ pub enum PushMessage {
     Workspace { paths: Vec<String> },
     SessionsChanged,
     SessionUpdated { meta: SessionMeta },
+    SessionPins { ids: Vec<String> },
+    SidebarWidth { width: u32 },
+    PanelWidth { width: u32 },
 }
 
 #[cfg(test)]
@@ -41,6 +44,45 @@ mod tests {
     fn sessions_changed_message_matches_desktop_contract() {
         let value = serde_json::to_value(PushMessage::SessionsChanged).unwrap();
         assert_eq!(value, serde_json::json!({ "type": "sessions-changed" }));
+    }
+
+    #[test]
+    fn session_pins_message_matches_desktop_contract() {
+        let value = serde_json::to_value(PushMessage::SessionPins {
+            ids: vec!["s-1".to_owned(), "s-2".to_owned()],
+        })
+        .unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "type": "session-pins",
+                "ids": ["s-1", "s-2"],
+            })
+        );
+    }
+
+    #[test]
+    fn sidebar_width_message_matches_desktop_contract() {
+        let value = serde_json::to_value(PushMessage::SidebarWidth { width: 360 }).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "type": "sidebar-width",
+                "width": 360,
+            })
+        );
+    }
+
+    #[test]
+    fn panel_width_message_matches_desktop_contract() {
+        let value = serde_json::to_value(PushMessage::PanelWidth { width: 420 }).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "type": "panel-width",
+                "width": 420,
+            })
+        );
     }
 
     #[test]

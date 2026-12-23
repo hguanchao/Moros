@@ -177,6 +177,22 @@
 | 阶段 4 · 只读归档会话列表 `archivedSessionsList`（跨项目归档查询、Core `list_archived_sessions_page` 复用、`archived_sessions_list` 命令与 bridge 映射） | 已完成 | 见下方 2026-12-22 第一百五十七条 |
 | 阶段 4 · 归档会话恢复 `archivedSessionRestore`（完整 ID 校验、Core `restore_archived_session` 复用、`archived_session_restore` 命令与 bridge 映射） | 已完成 | 见下方 2026-12-22 第一百五十八条 |
 | 阶段 4 · Tauri 会话推送 `sessions-changed` / `session-updated`（`PushMessage` 扩展、`AppHost` 持有推送通道、归档恢复后推送并通知主窗口刷新） | 已完成 | 见下方 2026-12-22 第一百五十九条 |
+| 阶段 4 · 归档会话永久删除 `archivedSessionDelete`（ID 校验、Core `delete_archived_session` 复用、DesktopStore unpin 落盘、`sessions-changed` + `session-pins` 推送、命令与 bridge 接线） | 已完成 | 见下方 2026-12-22 第一百六十条 |
+| 阶段 4 · 会话置顶 `sessionPin`（完整 ID + 存在性校验、拒绝置顶归档会话、DesktopStore `set_pinned` 去重复/上限/原子落盘、`session-pins` 推送、命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百六十一条 |
+| 阶段 4 · 侧栏宽度持久化 `sidebarSetWidth`（数值取整/钳制 200–480、无变化跳过落盘、原子写入保留未知字段、`sidebar-width` 推送、命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百六十二条 |
+| 阶段 4 · 右侧面板宽度持久化 `panelSetWidth`（复用宽度钳制助手、范围 260–560、无变化跳过落盘、`panel-width` 推送、`panel_set_width` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百六十三条 |
+| 阶段 4 · 只读模型目录 `modelsList`（复用 Core `list_models` 脱敏投影、当前任务根配置合并、`models_list` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百六十四条 |
+| 阶段 4 · 只读配置摘要 `configSummary`（复用 Core `get_config_summary` 三层合并脱敏投影、当前任务根生效配置、`config_summary` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百六十五条 |
+| 阶段 4 · 只读技能列表 `skillsList`（复用 Core `list_skills` 用户级 + 可信项目级摘要扫描、排序/去重、`skills_list` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百六十六条 |
+| 阶段 4 · 只读 MCP 状态 `mcpStatus`（复用 Core `mcp_status` 已准备管理器快照、未准备返回空数组、`mcp_status` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百六十七条 |
+| 阶段 4 · 手动重连 MCP `mcpReconnect`（名称 1–200 字符校验、复用 Core `reconnect_mcp` 单服务器重连并返回结果说明、`mcp_reconnect` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百六十八条 |
+| 阶段 4 · MCP 健康检查 `mcpHealth`（复用 Core `health_check_mcp` 并发探测全部 server、每 server 一行结果、`mcp_health` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百六十九条 |
+| 阶段 4 · MCP 服务器新增/编辑 `mcpServerUpsert`（严格草稿 DTO 与表单字段校验、复用 Core `upsert_mcp_server` 写回配置并增量替换连接、`mcp_server_upsert` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十条 |
+| 阶段 4 · MCP 服务器删除 `mcpServerRemove`（名称边界校验、复用 Core `remove_mcp_server` 原子移除配置并断开目标连接/清理空管理器、`mcp_server_remove` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十一条 |
+| 阶段 4 · MCP 服务器详情 `mcpServerDetail`（名称边界校验、复用 Core `load_config` 查找已解析配置并用 `McpServerDetail` 映射表单字段、`mcp_server_detail` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十二条 |
+| 阶段 4 · MCP 配置重载 `mcpReload`（无参只读重配置、复用 Core `reload_mcp` 失效配置缓存并关闭旧管理器后按磁盘配置重建/启动、`mcp_reload` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十三条 |
+| 阶段 4 · 图片选择 `imagesPick`（原生文件对话框选图、Core `prepare_image` 校验并生成预览、`PreparedImage` 32 张/30 分钟缓存、`images_pick` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十四条 |
+| 阶段 4 · 任意文件选择 `filesPick`（原生文件对话框无过滤选单文件、图片复用 `prepareImage` 附件预览、其余文件登记路径白名单并返回 `{ kind: "file", path, name }`、`files_pick` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十五条 |
 
 ---
 
@@ -11127,6 +11143,820 @@
   - `cargo test --workspace --quiet`：**1383 passed / 0 failed / 0 ignored / 106 组**（较上一阶段 1380 +3：events 序列化 +2、AppHost 推送 +1，全部通过）。
   - 桌面 crate：20 个 lib 单测 + 2 `app_bootstrap` + 1 `app_commands` + 3 `sessions_commands` + 1 `settings_commands` + 1 `window_commands` + 4 `workspace_host` 全部通过。
   - `pnpm lint` 通过；`pnpm exec vitest run --silent --reporter=dot`：**115 文件 / 1051 passed**。
-  - `pnpm desktop:build` 通过；`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空；exe 提取图标目视确认为 Cat Logo。
+  - `pnpm desktop:build` 通过；`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空；exe 提取图标目视确认为最终 monogram 斜体 m（Cat 仅存档于 `desktop/build/cat/`）。
   - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
 - **下一步建议**：`archivedSessionDelete`（归档永久删除）——需让桌面 `DesktopStore` 支持写入 `pinned_session_ids`（unpin 并落盘），Core 已有 `delete_archived_session` 可复用；成功后推送 `sessions-changed` 与 `session-pins`（需新增 `PushMessage::SessionPins { pinnedSessionIds }` 或在 `AppSnapshot`/推送契约中对齐 Electron），并处理当前会话被删除时的回退/清理；属于独立单功能，下一阶段先六家调研 + 六问后再动代码。
+
+## 2026-12-22 · 第一百六十条：归档会话永久删除 `archivedSessionDelete`
+
+**六家调研**
+
+- **Codex**：本地 `codex-rs/app-server` 提供独立 `thread/delete` 请求并广播 `thread/deleted` 通知；删除后线程不再出现在 `thread/list`，客户端靠删除通知/列表刷新同步侧栏（`tests/suite/v2/thread_delete.rs`、`turn_start.rs`）。
+- **ZCode**：归档任务永久删除由 `permanentlyDeleteArchivedTask` 独立承接，要求已归档（未归档返回 `not-archived`），并输出任务列表变化事件；会话置顶由 `setSessionPinned` 管理，置顶/取消置顶会广播 `task_pinned` / `task_unpinned` 事件（`zcodeTaskServiceAdapter.ts`、`taskIndexRepo.ts`）。说明置顶是宿主侧状态，删除后需同步清理。
+- **DeepSeek Harness**：会话查询/SQLite 投影在收到持久化或 live 删除后调用 `_deleteSession` 从索引中移除条目，列表查询自动不再返回已删除会话；删除是显式 session 操作，不依赖列表残留过滤。
+- **Grok Build**：会话选择器 `DeleteSession` 先进入待确认状态，确认后调用删除动作并按删除结果刷新会话列表（`xai-grok-pager/src/app/actions.rs`）；删除属于显式会话动作，列表同步跟随后续刷新。
+- **pi / opencode**：本地参考中未发现与 Moros `pinnedSessionIds` 对等的桌面置顶清理逻辑；两者均把会话删除作为显式 session 操作，删除后通过事件/列表失效通知客户端更新，置顶等本地 UI 状态由各自客户端侧维护。
+- **设计基线**：产品行为以同仓库 Electron `DesktopHost.deleteArchivedSession` 为契约：校验完整会话 ID → Core `deleteArchivedSession(id)` → `DesktopStore.unpinSessions([id])`（失败只告警不阻断）→ 清理缓存/队列 → 推 `sessions-changed` + `session-pins`；若删除当前会话则回退到最新活动会话或 `session-cleared`。Tauri 宿主目前不持有"当前活动会话/订阅队列/缓存"状态（阶段 148–159 只建设了只读列表、存储、工作区与归档恢复），因此本阶段只落真实存在的部分，不虚构 B 线 current-session 回退。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：最小单功能是“Core 已有删除 + Store unpin 落盘 + 两条推送 + Tauri 命令 + bridge 映射”。不搬 Electron 的 `#sessions/#live/#queues/#dropSubscription/#withSessionMutation` 缓存管理（Tauri 宿主尚未持有这些状态）。
+2. **有没有更好方案？** 有：`DesktopStore` 只新增 `unpin_sessions` 最小写方法，采用与现有 `cleanup_temp_files` 对齐的临时文件 + rename 原子写，并保留 `desktop-state.json` 中未知字段（如 Electron 的 `window`/`maximized`），避免 Rust 写回时丢数据；`AppHost::delete_archived_session` 复用 Core `delete_archived_session` 返回的规范会话 ID（不在宿主重复解析前缀）；unpin 失败按 Electron 语义仅告警，不阻断删除结果与推送。
+3. **能否最小代码？** 可以：Core 已具备 `delete_archived_session`（含归档校验、同会话管理锁、租约释放与清理）；宿主仅加一层错误映射、store 一次 unpin、两条 `PushMessage`；命令与 bridge 各加一个显式方法（15/118）；不新增推送队列或缓存层。
+4. **性能是否最好？** 合理：删除是低频管理操作；只做一次 Core 删除、最多一次原子状态落盘、两次 Tauri 事件 emit；Store 的 pin 列表最多 50 项，`unpin_sessions` 为 O(n) 且无变化时跳过写盘（沿用 Electron `unpinSessions` 语义）。
+5. **主流 agent harness 是否一致？** 一致：显式永久删除请求/命令 + 仅允许删除归档会话 + 删除后通知客户端刷新列表/清理本地置顶状态，是 Codex/Grok Build/ZCode/DeepSeek Harness 与 Electron Moros 的共同模式；`session-pins` 为本地 UI 状态全量替换，符合渲染层 `applyPush` 现有 `case "session-pins"` 契约。
+6. **功能设计是否合理？** 合理：删除完成后归档列表经 `sessions-changed` 自动刷新，置顶列表经 `session-pins` 自动清理；不删除工作区文件；非归档/忙碌/非法 ID 不产生副作用与推送。与 Electron 的差异仅在 Tauri 当前无活动会话上下文，因此不做 `session-activated` / `session-cleared` 推送，待后续会话激活/运行态宿主迁移时再补齐当前会话清理链路。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/store.rs`：
+  - `DesktopStore` 保存 `path: PathBuf` 与原始 JSON 对象（保留未知字段）；`open` 记录路径并保留解析到的 JSON object 顶层字段。
+  - 新增 `pub fn unpin_sessions(&mut self, ids: &[String]) -> Result<(), String>`：过滤掉指定 ID；无变化直接返回；有变化先更新内存并原子落盘（临时文件 `desktop-state.json.<pid>.<nonce>.tmp` → rename → 失败清理临时文件），写盘失败返回错误但保持内存已更新（与 Electron `unpinSessions` 先改内存再 save 一致）；写回时仅覆盖已知字段 `recentProjects`/`pinnedSessionIds`/`sidebarWidth`/`panelWidth`，保留 `window`/`maximized` 等未知字段。
+  - 单测：unpin 落盘并保留未知字段、无变化不重写、重新打开后 pin 正确。
+- `desktop/src-tauri/src/events.rs`：新增 `PushMessage::SessionPins { ids: Vec<String> }`，序列化为 `{"type":"session-pins","ids":[...]}`；单测对齐 TS `PushMessage` 契约。
+- `desktop/src-tauri/src/host/sessions.rs`：新增 `delete_archived_session(service, id) -> Result<Session, RpcError>`，复用 `validate_archived_session_id`（1–64 字符 `[A-Za-z0-9_-]`），错误映射 `SessionNotArchived -> session-not-archived`、`SessionBusy -> session-busy`、其他通用错误。
+- `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::delete_archived_session(&self, id)`：调 Core 删除成功 → 用返回的 `session.meta().id` 调 store `unpin_sessions`（失败 `eprintln!` 告警不阻断）→ 推 `SessionsChanged` → 推 `SessionPins { ids: store.pinned_session_ids().to_vec() }`。
+- `desktop/src-tauri/src/commands/sessions.rs` + `commands/mod.rs`：新增 `archived_session_delete(state, id: String) -> Result<(), RpcError>` 并注册。
+- `desktop/src/bridge/tauri.ts`：显式方法增加 `archivedSessionDelete: (id) => invokeCommand<void>("archived_session_delete", { id })`（15/118）；TS 测试补透传用例。
+- 测试：Store 单测（unpin/保留未知字段/no-op）；events 契约单测；AppHost 单测（已归档+pinned 删除成功，推送顺序与 ids、文件落盘；重复删除/非归档失败不推送不改 pin）；命令集成测试（IPC 删除后归档列表为空、会话列表/目录不存在）；bridge Vitest 透传。
+- 不触碰 `sessionsCreate`/当前活动会话激活等未迁能力，保持单功能边界。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：归档会话永久删除 `archivedSessionDelete`（Tauri 宿主删除链路 + DesktopStore 置顶清理落盘 + `sessions-changed` / `session-pins` 推送 + Tauri 命令 + bridge 映射）。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/store.rs`：`DesktopStore` 记录状态文件路径与加载到的顶层 JSON 对象；新增 `unpin_sessions(&mut self, ids: &[String]) -> Result<(), String>`（无变化跳过落盘；有变化先更新内存再原子写临时文件 `desktop-state.json.<pid>.<nanos>.tmp` 并 rename，失败清理临时文件；写回时只覆盖 `recentProjects`/`pinnedSessionIds`/`sidebarWidth`/`panelWidth`，保留 `window`/`maximized` 等未知字段）；新增单测 `unpin_sessions_persists_and_preserves_unknown_fields`（unpin、重新打开、未知字段保留、无临时残留、无变化不重写）。
+  - `desktop/src-tauri/src/events.rs`：`PushMessage` 新增 `SessionPins { ids: Vec<String> }`，序列化为 `{"type":"session-pins","ids":[...]}`；新增契约单测。
+  - `desktop/src-tauri/src/host/sessions.rs`：新增 `delete_archived_session(service, id) -> Result<Session, RpcError>`，复用 `validate_archived_session_id`；抽出 `map_archived_session_error` 供恢复/删除共用（`session-not-archived` / `session-busy` / 通用错误）。
+  - `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::delete_archived_session(&self, id)`：Core 删除成功后用规范 `session.meta().id` 调 `DesktopStore::unpin_sessions`（失败 `eprintln!` 告警不阻断）→ 推 `SessionsChanged` → 推 `SessionPins { ids: store.pinned_session_ids().to_vec() }`；新增单测 `delete_archived_session_unpins_pushes_and_rejects_non_archived`（成功删除后推送顺序与 ids、状态文件落盘且保留 `window`、归档列表为空；删除活动会话返回 `session-not-archived` 且不推送、不改 pin）。
+  - `desktop/src-tauri/src/commands/sessions.rs` + `desktop/src-tauri/src/commands/mod.rs`：新增并注册 `archived_session_delete(state, id: String) -> Result<(), RpcError>`。
+  - `desktop/src-tauri/tests/sessions_commands.rs`：新增 `archived_session_delete_command_deletes_session_through_ipc`（IPC 调用返回 `null`、归档列表清空、`desktop-state.json` 的 pin 已移除）。
+  - `desktop/src/bridge/tauri.ts`：增加显式 `archivedSessionDelete: (id) => invokeCommand<void>("archived_session_delete", { id })`（15/118）。
+  - `desktop/tests/tauri-bridge.test.ts`：新增 `archivedSessionDelete` 透传测试（13 total）。
+- **公开能力与行为**：Tauri bridge 的 `window.moros.archivedSessionDelete(id)` 已可用；只接受 1–64 字符 `[A-Za-z0-9_-]` 完整会话 ID，非归档/忙碌/不存在返回对应错误；仅删除已归档会话语料并释放租约，不删除工作区文件；成功后清理 `desktop-state.json` 置顶项，按 Electron 顺序推送 `sessions-changed` 与 `session-pins`，主窗口会话列表与置顶列表自动刷新；设置页删除确认后自行重载归档列表。Core `delete_archived_session` 内部负责归档校验、同会话管理锁、事件句柄关闭、目录销毁与租约释放。
+- **差异与取舍**：与 Electron `deleteArchivedSession` 相比，未实现 `#current` / `session-activated` / `session-cleared` 当前会话回退与订阅/队列/缓存清理，原因是 Tauri 宿主尚未迁移当前活动会话、运行订阅、队列与缓存状态，不存在可清理对象；`session-pins` 字段直接沿用 TS 契约的 `ids`（而非 `pinnedSessionIds`），与渲染层 `case "session-pins"` 完全一致。`DesktopStore` 写回保留未知顶层字段，避免把 Electron 写入的窗口状态丢掉。
+- **测试与校验**：
+  - 桌面 crate：23 lib 单测（20 + events +1 + store +1 + app +1）+ 2 `app_bootstrap` + 1 `app_commands` + 4 `sessions_commands` + 1 `settings_commands` + 1 `window_commands` + 4 `workspace_host`，全部通过。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅既有 cargo incremental 目录清理提示）。
+  - `cargo test --workspace --quiet`：**1387 passed / 0 failed / 0 ignored / 106 组**（较上一阶段 1383 +4：store/events/app/command 各 +1）。
+  - `pnpm lint` 通过；Vitest：**115 文件 / 1052 passed**（+1 bridge 测试）；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：`sessionPin`（`session_pin`，设置/取消侧栏置顶）——Electron 契约 `sessionPin(id, pinned): Promise<readonly string[]>`；需要 `DesktopStore::set_pinned`（去重置顶、上限 50、原子落盘保留未知字段），用 Core 打开会话校验完整 ID，成功后推送 `session-pins` 并返回最新 id 列表；与 `archivedSessionDelete` 的 `unpin_sessions` 同属置顶存储但保持单功能推进，下一阶段先六家调研 + 六问再实现。
+- **提交状态**：阶段 148–159 及 Logo 最终状态已提交为 `a40b736 refactor(desktop): 接通 Tauri 桌面宿主与会话推送（阶段 148-159）`；本阶段（第一百六十条）改动尚未提交，等待用户指令。
+
+## 2026-12-23 · 第一百六十一条：会话置顶 `sessionPin`
+
+**六家调研**
+
+- **DeepSeek Harness**：`packages/workspace/workspace/src/index.ts` 维护注册表级 `pinnedSessionIds`（最近置顶在前）；`pinSession` 要求会话存在且**不能是已归档会话**（`WorkspaceArchivedSessionPinError`，置顶与归档互斥），已置顶 ID 幂等不重复；归档时同一次持久化写入会剔除对应 pin；未知会话抛 `WorkspaceUnknownSessionError`；客户端 `PinSession` 行按钮和会话菜单按 `pinnedSessionIds` 展示置顶/取消置顶。
+- **ZCode**：`setSessionPinned` 走 `mutateTask({ kind: "pin", pinned })` / `setTaskPinned`，置顶查询只返回 `pinned: true, archived: false` 的任务；置顶/取消置顶后广播 `task_pinned` / `task_unpinned` 并刷新任务列表。
+- **Codex**：`codex-rs/app-server` 的线程管理（`thread/list`、`thread/read`、archive/unarchive/delete）未提供独立 pin 接口；列表排序由客户端/服务端列表投影处理，变更靠通知刷新。
+- **Grok Build**：`xai-grok-pager` 的会话选择器提供删除确认等会话动作，未发现独立置顶模型；会话列表由本地会话索引刷新。
+- **pi / opencode**：本地参考中未发现与 Moros 桌面 `pinnedSessionIds` 对应的独立置顶模型；会话列表刷新走各自事件/列表投影，本地 UI 状态由客户端维护。
+- **设计基线**：行为契约沿用同仓库 Electron `DesktopHost.pinSession`：`sessionPin(id, pinned)` 返回更新后的 `string[]`、写入 `desktop-state.json`、推送 `session-pins`。同时独立判断吸收 DeepSeek Harness 更严格的约束：置顶必须指向存在且未归档的完整会话 ID（归档会话不可置顶，取消置顶允许），置顶顺序按最近操作时间排前、去重、上限 50（与 Electron `DesktopStore.setPinned` 一致）。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：最小单功能是 `DesktopStore::set_pinned` + 宿主完整 ID/存在性/归档校验 + 复用已有 `PushMessage::SessionPins` 推送 + 一条 Tauri 命令 + 一条 bridge 映射；不引入独立置顶表、不做跨工作区排序新字段、不搬活动会话上下文。
+2. **有没有更好方案？** 有：Electron `pinSession` 调 `openSession(id)` 会加载并校验完整事件流并恢复运行时；Tauri 宿主改用 `SessionService::resolve_session_id`（解析完整 ID/前缀）+ `open_session_for_mutation`（只读元数据、不加载事件流）校验精确完整 ID 与存在性，更轻量且错误文案保持 `"A full session ID is required"`；置顶/取消置顶复用 Stage 160 的原子落盘与未知字段保留逻辑，并对归档会话置顶直接拒绝（DeepSeek 语义），避免制造“归档仍置顶”的脏状态；写盘失败返回错误且不推送，避免前端误以为成功。
+3. **能否最小代码？** 可以：`DesktopStore` 仅加 `set_pinned(id, pinned) -> Result<Vec<String>, String>`（O(n)，n≤50，无变化不写盘）；`host/sessions.rs` 加一个轻量校验函数；`AppHost` 加 `pin_session` 完成校验→写 store→推 `session-pins`→返回 ids；命令与 bridge 各加一个显式方法（16/118），无需改渲染层（`Sidebar.tsx` 已调用 `sessionPin`，`applyPush` 已处理 `session-pins`）。
+4. **性能是否最好？** 合理：精确完整 ID 命中时 `resolve_session_id` 只做一次目录定位，前缀才扫描会话列表；`open_session_for_mutation` 只读 `session.json` 元数据，不读事件流/不恢复模型运行时；Store 最多 50 项线性过滤，按需原子落盘；推送仅一次 `session-pins` 全量列表（≤50 字符串），不触发全量会话重载。
+5. **主流 agent harness 是否一致？** 一致：置顶是宿主侧持久化的全局有序列表，最近置顶在前、去重、上限约束；置顶仅对存在且未归档会话生效，取消置顶幂等；变更后推送全量 pin 列表让侧栏即时更新。DeepSeek Harness 明确“置顶与归档互斥”，ZCode 只列未归档置顶任务，本阶段对齐该原则；错误文案和接口签名对齐 Moros Electron 契约。
+6. **功能设计是否合理？** 合理：用户点击侧栏会话菜单“置顶/取消置顶”即可生效并持久化，重启后 `app_state` 继续返回最新 `pinnedSessionIds`；非法前缀/不存在会话/试图置顶归档会话都会被拒绝且不改状态不推送；取消置顶对已不存在或已归档的旧 ID 仍可清理陈旧 pin。与 Electron 的唯一差异是对“置顶归档会话”更严格（直接拒绝），不改变正常活动会话行为。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/store.rs`：
+  - 新增 `pub fn set_pinned(&mut self, id: &str, pinned: bool) -> Result<Vec<String>, String>`：移除已有 id；`pinned=true` 时头插并截断到 `MAX_PINNED_SESSIONS`（50）；`pinned=false` 仅移除；结果与当前列表相同则跳过写盘；否则先更新内存再调用已有原子 `save`（失败返回错误，内存保持与 Electron 先改内存再落盘一致），返回最新列表。
+  - 单测：置顶顺序/重复置顶移前、取消置顶与取消不存在 ID、上限 50、重新打开持久化、保留未知 `window` 字段。
+- `desktop/src-tauri/src/host/sessions.rs`：
+  - 新增 `pub async fn session_for_pin(service: &SessionService, id: &str) -> Result<Session, RpcError>`：先 `resolve_session_id(id)`，若解析结果不等于输入 ID 则返回 `A full session ID is required`；再 `open_session_for_mutation(&resolved)` 轻量读取元数据；其他错误转通用 `RpcError`（不额外造错误码）。
+- `desktop/src-tauri/src/host/app.rs`：
+  - 新增 `pub async fn pin_session(&self, id: &str, pinned: bool) -> Result<Vec<String>, RpcError>`：`session_for_pin` 校验；`pinned && session.meta().archived` 返回 `RpcError::coded("session-archived", "Archived sessions cannot be pinned")`；锁定 store 调 `set_pinned`（写盘失败转通用错误且不推送）；成功后推 `PushMessage::SessionPins { ids: ids.clone() }` 并返回 ids。
+  - 单测：完整 ID 置顶/重复置顶/取消置顶返回列表与推送顺序、文件落盘；前缀/不存在/归档置顶报错且不推送不改状态；取消归档旧 pin 可成功。
+- `desktop/src-tauri/src/commands/sessions.rs` + `commands/mod.rs`：新增 `session_pin(state, id: String, pinned: bool) -> Result<Vec<String>, RpcError>` 并注册。
+- `desktop/src/bridge/tauri.ts`：新增显式 `sessionPin: (id, pinned) => invokeCommand<string[]>("session_pin", { id, pinned })`（16/118）；Vitest 补透传用例。
+- `desktop/src-tauri/tests/sessions_commands.rs`：新增 `session_pin_command_persists_pins_through_ipc`（IPC 返回置顶列表、取消置顶、状态文件同步）。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：会话置顶 `sessionPin`（完整会话 ID/存在性校验 + 归档会话置顶拒绝 + `DesktopStore::set_pinned` 顺序/去重/上限/原子落盘 + `session-pins` 推送 + Tauri 命令 + bridge 映射）。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/store.rs`：新增 `set_pinned(&mut self, id, pinned) -> Result<Vec<String>, String>`：过滤旧 id，置顶时头插并截断至 50，结果未变化不写盘，否则更新内存并复用原子 `save`（保留未知字段）；新增单测 `set_pinned_orders_dedupes_caps_and_persists`（置顶顺序、重复置顶移前、取消置顶/取消不存在 ID、55 次置顶截断为 50、重开持久化、保留 `window` 字段）。
+  - `desktop/src-tauri/src/host/sessions.rs`：新增 `session_for_pin(service, id) -> Result<Session, RpcError>`：`resolve_session_id` 解析唯一 ID，解析结果不等于输入 ID 时返回 `"A full session ID is required"`（与 Electron `openSession` 后比较 `meta.id !== id` 文案一致）；随后 `open_session_for_mutation` 轻量读取元数据（不加载事件流、不恢复运行时）；其他错误转通用 `RpcError`。
+  - `desktop/src-tauri/src/host/app.rs`：新增 `pin_session(&self, id, pinned) -> Result<Vec<String>, RpcError>`：校验会话；`pinned && archived` 返回 `RpcError::coded("session-archived", "Archived sessions cannot be pinned")`（对齐 DeepSeek Harness 置顶/归档互斥）；写 store 失败返回错误不推送；成功后推送 `PushMessage::SessionPins { ids }` 并返回 ids；新增单测 `pin_session_validates_full_id_rejects_archived_and_pushes`（唯一前缀拒绝并保持无推送、置顶顺序与重复置顶、取消置顶、消息列表、文件落盘、归档置顶报错、未知会话报错且不推送不改文件）。
+  - `desktop/src-tauri/src/commands/sessions.rs` + `desktop/src-tauri/src/commands/mod.rs`：新增并注册 `session_pin(state, id: String, pinned: bool) -> Result<Vec<String>, RpcError>`。
+  - `desktop/src-tauri/tests/sessions_commands.rs`：新增 `session_pin_command_persists_pins_through_ipc`（IPC 置顶返回 `["pin-cmd-1"]`、状态文件写入；取消置顶返回 `[]`、状态文件清空）。
+  - `desktop/src/bridge/tauri.ts`：增加显式 `sessionPin: (id, pinned) => invokeCommand<string[]>("session_pin", { id, pinned })`（16/118）。
+  - `desktop/tests/tauri-bridge.test.ts`：新增 `sessionPin` 透传测试（14 total）。
+- **公开能力与行为**：侧栏会话菜单“置顶/取消置顶”在 Tauri 窗口内可用；`window.moros.sessionPin(id, pinned)` 仅接受存在且完整的会话 ID，置顶/取消置顶返回最新置顶列表并推送 `session-pins`，渲染层 `applyPush` 立即更新 `pinnedSessionIds`；`desktop-state.json` 持久化、保留未知字段、最多 50 项、最近置顶排前；`pinned=true` 对归档会话返回 `session-archived` 错误且不修改状态，`pinned=false` 仍可清理陈旧置顶；写盘失败返回错误不推送。渲染层与 bridge 契约无需改 TS 界面代码（`Sidebar.tsx` 已在调用）。
+- **差异与取舍**：相比 Electron `pinSession` 用 `openSession(id)` 加载并校验完整事件流，这里改用 `resolve_session_id + open_session_for_mutation` 轻量读取元数据，减少磁盘读取与运行时恢复；新增“归档会话不可置顶”的更严格约束（来自 DeepSeek Harness，正常活动会话行为与 Electron 一致，仅 `pinned=true` 且 `meta.archived=true` 时拒绝）；重复置顶已有 ID 沿用 Electron `setPinned` 的“移到最前”顺序（DeepSeek 为幂等原位不动），并保持无变化时跳过写盘。
+- **测试与校验**：
+  - 桌面 crate：25 lib 单测 + 2 `app_bootstrap` + 1 `app_commands` + 5 `sessions_commands` + 1 `settings_commands` + 1 `window_commands` + 4 `workspace_host`，全部通过。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅既有 cargo incremental 目录清理提示）。
+  - `cargo test --workspace --quiet`：**1390 passed / 0 failed / 0 ignored / 106 组**（较上一阶段 1387 +3：store / app / command 各 +1）。
+  - `pnpm lint` 通过；Vitest：**115 文件 / 1053 passed**（+1 bridge 测试）；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：`sidebarSetWidth`（侧栏宽度持久化）——Electron 契约 `sidebarSetWidth(width): Promise<number>`；需在 `DesktopStore` 增加 `set_sidebar_width`（非法值返回当前值、范围钳制 200–480、与当前相同跳过落盘、保留未知字段），`AppHost::set_sidebar_width` 返回钳制后宽度并推送 `sidebar-width`，补 `sidebar_width` 命令与 bridge 映射；`panelSetWidth` 随后作为独立小阶段或同源下一条推进（保持单功能粒度）。下一阶段仍先六家调研 + 六问判断再实现。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–161 改动仍未提交，等待用户指令。
+
+## 2026-12-23 · 第一百六十二条：侧栏宽度持久化 `sidebarSetWidth`
+
+**六家调研**
+
+- **DeepSeek Harness**：`packages/client/ui-layout/src/client/stores.ts` 用 `LAYOUT_WIDTHS_STORAGE_KEY = 'dsh.layout.widths'` 持久化 `{ sidebar, rightbar }` 像素宽度；`restoreWidths` 对缺失/非有限值回退默认（侧栏默认 280），保存值经 `clampWidth` 取整并钳制到 264–420；`saveLayoutWidths` 仅在宽度实际变化时写入持久化存储（`sidebar` 或 `rightbar` 未变直接 return）；`setSidebar` 在每次变化时取整钳制，响应式收起不改写宽度偏好。
+- **opencode**：Rust 桌面 `packages/desktop/apps/desktop/src/plugin_host/native/sidebar.rs` 的 `PanelSidebar::load` 读取 `opencode.global.dat` 中的 `review-panel-v2.sidebarWidth`，用 `clamp(MIN_W, MAX_W)` 钳制，常量 `DEFAULT_W=240 / MIN_W=200 / MAX_W=480`（与 Moros 侧栏范围 200–480 一致）；`save` 写回 JSON，宽度变化走宿主侧状态持久化；`features/panels/src/width.rs` 负责按窗口可用宽度的响应式布局计算。
+- **pi**：`apps/p2/src/web/AppLayout.tsx` 通过 `useDragSize("pi-sidebar-width", "--sidebar-width")` 把侧栏宽度记在浏览器持久化存储（`localStorage`），拖拽时钳制在 220 到 `min(560, innerWidth * 50%)`；`SidePanel.tsx` 同样以 `p2-side-panel-width` 记忆右侧面板宽度；手机抽屉不采用桌面宽度偏好。
+- **Codex**：TUI 用持久化配置 `tui.sidebar_width_percent`（`codex-rs/config/src/types.rs`、`core/src/config/mod.rs`、`legacy_fields.rs`）以百分比记住侧栏宽度，因终端尺寸可变不持久化像素；没有桌面窗口侧栏 IPC。
+- **Grok Build**：`xai-grok-pager` 的 `panel_width` 等宽度均由当前终端 `area.width` 实时计算，本地参考未见持久化像素宽度设置，布局由可用宽度决定。
+- **ZCode**：`packages/desktop/test/e2e/ui-shell/panels/side-pane-tabs-responsive-interactions.test.ts` 验证侧栏/侧面板拖拽后宽度恢复；本地 `packages/desktop/src` 未检出与 Moros `sidebarSetWidth` 对应的独立宿主 IPC，宽度偏好属于渲染进程布局状态。
+- **Claude Code**：仅 CLI/TUI 官方文档，无桌面侧栏像素宽度持久化契约；本地无开源桌面实现可对照。
+- **设计基线**：沿用同仓库 Electron `DesktopHost.setSidebarWidth` / `DesktopStore.setSidebarWidth` 契约：`sidebarSetWidth(width): Promise<number>` 返回钳制后的实际宽度并推送 `{ type: "sidebar-width", width }`；非有限值返回当前值；取整后钳制到 200–480；与当前值相同跳过落盘；改变则写 `desktop-state.json`（保留未知字段），重启后 `app_state.sidebarWidth` 返回最新值。独立判断吸收 opencode/DeepSeek/pi 的共性：宿主只持久化“宽度偏好”，响应式收起与窗口自适应仍由渲染层处理，不写入持久化状态。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：最小单功能是 `DesktopStore::set_sidebar_width` + `PushMessage::SidebarWidth` + `AppHost::set_sidebar_width` + 一条 Tauri 命令 + 一条 bridge 映射；不需要新增独立布局引擎，不改渲染层（`SidebarResizeHandle` 已在松手时调用 `window.moros.sidebarSetWidth`，`state.tsx` 的 `applyPush` 已处理 `sidebar-width`）。
+2. **有没有更好方案？** 有两点更稳妥：命令参数用 `f64` 而不是 `u32/i32`，这样越界与负数由宿主钳制到 200–480（与 Electron `Math.round` + 钳制一致），不会在 Tauri 反序列化阶段直接拒绝；取整/范围钳制全部收敛在 `DesktopStore::set_sidebar_width` 内，复用已有原子落盘与未知字段保留逻辑（DeepSeek/opencode 同样把钳制与持久化放宿主侧）；无变化跳过写盘，避免重复拖回原宽度造成无谓磁盘 IO。
+3. **能否最小代码？** 可以：Store 新增一个 O(1) 方法（约十余行），`events.rs` 增加一个枚举变体与契约测试，`AppHost` 新增一个同步方法（锁 store → 推消息 → 返回），`commands/layout.rs` 新增一条命令，`bridge/tauri.ts` 增加一行显式映射；测试只需补 Store、AppHost、IPC、bridge 各一条。
+4. **性能是否最好？** 合理：宽度设置不触碰 Core 会话服务、不加载事件流；Store 为 O(1) 内存更新，宽度不变不写盘，变化时只做一次临时文件 + fsync + rename 原子写；推送一条仅含一个整数的 `sidebar-width` 消息；前端仅在 pointerup 时发一次 IPC，拖拽过程不产生宿主调用。
+5. **主流 agent harness 是否一致？** 一致：主流做法都是宿主/渲染层持久化用户宽度偏好、在边界处取整钳制、非法/缺失值回退默认、无变化跳过写入，并由宿主推送权威值给 UI。opencode Rust 桌面同样使用 200–480 范围与宿主侧 JSON 持久化，和本实现最接近；DeepSeek/pi/Codex 均持久化宽度偏好而非把响应式结果写回；Grok Build 由可用空间实时计算布局。Moros 既有 Electron 契约是像素宽度 + `sidebar-width` 推送，保留该契约同时满足主流语义。
+6. **功能设计是否合理？** 合理：用户拖动侧栏右缘松手后，宽度立即持久化，重启后 `app_state` 恢复；越界自动钳制（小于 200 → 200，大于 480 → 480），小数四舍五入，非有限值保持当前宽度；写盘失败返回错误且不推送，避免前端误以为已保存；只修改 `sidebarWidth`，保留 `panelWidth`、`recentProjects`、`pinnedSessionIds` 与 `window`/`maximized` 等未知字段；重复设置同一宽度不写盘。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/store.rs`：新增 `pub fn set_sidebar_width(&mut self, width: f64) -> Result<u32, String>`：非有限值返回当前宽度；`width.round().clamp(MIN_SIDEBAR_WIDTH as f64, MAX_SIDEBAR_WIDTH as f64) as u32`；与当前宽度相同跳过 `save`；否则更新内存并复用原子 `save`（失败返回错误，内存更新与 Electron 一致）。单测覆盖取整/下限/上限/非有限值、无变化文件字节不变、落盘后重开、未知字段保留与其他字段不受影响。
+- `desktop/src-tauri/src/events.rs`：新增 `PushMessage::SidebarWidth { width: u32 }`，序列化为 `{"type":"sidebar-width","width":<u32>}`；补契约单测。
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub fn set_sidebar_width(&self, width: f64) -> Result<u32, RpcError>`：锁 store 调 `set_sidebar_width`（失败转 `RpcError` 且不推送），成功后推 `PushMessage::SidebarWidth { width: clamped }` 并返回 `clamped`。单测覆盖推送、落盘、越界、非有限值、重启后 `initialize` 快照返回最新宽度。
+- `desktop/src-tauri/src/commands/layout.rs`（新文件）+ `commands/mod.rs`：新增并注册 `sidebar_set_width(state: State<'_, AppState>, width: f64) -> Result<u32, RpcError>`。
+- `desktop/src-tauri/tests/layout_commands.rs`（新文件）：IPC 调 `sidebar_set_width` 传入 360、9999、-5，验证返回值 360/480/200 与 `desktop-state.json` 同步。
+- `desktop/src/bridge/tauri.ts`：新增显式 `sidebarSetWidth: (width: number) => invokeCommand<number>("sidebar_set_width", { width })`（17/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：侧栏宽度持久化 `sidebarSetWidth`（`DesktopStore::set_sidebar_width` 取整/钳制/无变化跳过落盘 + `sidebar-width` 推送 + `sidebar_set_width` Tauri 命令 + bridge 映射）。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/store.rs`：新增 `set_sidebar_width(&mut self, width: f64) -> Result<u32, String>`：非有限值直接返回当前宽度；`round()` 后钳制到 `MIN_SIDEBAR_WIDTH`–`MAX_SIDEBAR_WIDTH`（200–480）；与当前值相同跳过写盘；否则更新内存并复用原子 `save`（保留 `window`/`panelWidth` 等字段），写盘失败返回错误。新增单测 `set_sidebar_width_rounds_clamps_and_persists_only_on_change`（NaN/Infinity 保持当前值、300.4 取整后无变化文件字节不变、333.6 → 334 落盘且保留 `panelWidth`/`window`、-5 → 200、9999 → 480、重开读取 480）。
+  - `desktop/src-tauri/src/events.rs`：`PushMessage` 新增 `SidebarWidth { width: u32 }`，序列化为 `{"type":"sidebar-width","width":360}`；新增契约单测 `sidebar_width_message_matches_desktop_contract`。
+  - `desktop/src-tauri/src/host/app.rs`：新增 `pub fn set_sidebar_width(&self, width: f64) -> Result<u32, RpcError>`：锁 store 调 `set_sidebar_width`（失败转 `RpcError` 且不推送），成功后推送 `PushMessage::SidebarWidth { width: clamped }` 返回实际宽度；新增单测 `set_sidebar_width_pushes_clamps_and_persists`（350.6 → 351、9999 → 480、-5 → 200、NaN → 200 的四次推送顺序、状态文件、`panelWidth`/`window` 保留、`initialize` 快照返回 200）。
+  - `desktop/src-tauri/src/commands/layout.rs`（新增）+ `desktop/src-tauri/src/commands/mod.rs`：新增并注册 `sidebar_set_width(state, width: f64) -> Result<u32, RpcError>`。
+  - `desktop/src-tauri/tests/layout_commands.rs`（新增）：`sidebar_set_width_command_clamps_and_persists_through_ipc`（IPC 360 返回 360 并写盘；9999 → 480；-5 → 200 且状态文件同步 200）。
+  - `desktop/src/bridge/tauri.ts`：显式新增 `sidebarSetWidth: (width) => invokeCommand<number>("sidebar_set_width", { width })`（17/118）；`desktop/tests/tauri-bridge.test.ts` 新增透传测试（15 tests）。
+- **公开能力与行为**：`window.moros.sidebarSetWidth(width)` 在 Tauri 窗口可用；返回钳制后的实际宽度并向渲染层推送 `sidebar-width`；`desktop-state.json` 持久化 `sidebarWidth`，重启后 `app_state.sidebarWidth` 恢复；小数四舍五入、越界钳制到 200–480、非有限值保持不变；无变化不写盘；写盘失败返回错误且不推送。渲染层 `SidebarResizeHandle.tsx` 松手调用与 `applyPush` 的 `sidebar-width` 分支均为既有代码，无需改动。
+- **差异与取舍**：Tauri 命令参数用 `f64` 而非整数类型，确保负数/越界/小数值由宿主按 Electron `Math.round` + 钳制语义处理，而不是在参数反序列化阶段直接报错；钳制范围沿用 Moros 既有契约 200–480（与 opencode 的 `MIN_W/MAX_W` 一致，DeepSeek 为 264–420、pi 为 220–560 但均属产品边界差异）；宿主只保存宽度偏好，响应式收起/窗口适配继续由渲染层处理（与 DeepSeek/opencode 主流思路一致）。
+- **测试与校验**：
+  - 桌面 crate：28 lib 单测 + 2 `app_bootstrap` + 1 `app_commands` + 1 `layout_commands` + 5 `sessions_commands` + 1 `settings_commands` + 1 `window_commands` + 4 `workspace_host`，全部通过。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅既有 cargo incremental 目录清理提示）。
+  - `cargo test --workspace --quiet`：**1394 passed / 0 failed / 0 ignored / 107 组**（较上一阶段 1390 +4：store / events / app / IPC 各 +1）。
+  - `pnpm lint` 通过；Vitest：**115 文件 / 1054 passed**（+1 bridge 测试）；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：`panelSetWidth`（右侧面板宽度持久化）——Electron 契约 `panelSetWidth(width): Promise<number>`；复用同一阶段模式在 `DesktopStore` 增加 `set_panel_width`（取整/钳制 260–560、无变化跳过落盘、原子写保留未知字段），`AppHost::set_panel_width` 返回实际宽度并推送 `panel-width`，在 `commands/layout.rs` 增加 `panel_set_width` 命令并注册，bridge 增加 `panelSetWidth` 映射；下一阶段仍先六家调研 + 六问判断再实现。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–162 改动仍未提交，等待用户指令。
+
+## 2026-12-23 · 第一百六十三条：右侧面板宽度持久化 `panelSetWidth`
+
+**六家调研**
+
+- **DeepSeek Harness**：`packages/client/ui-layout/src/client/stores.ts` 的 `dsh.layout.widths` 同时保存 `{ sidebar, rightbar }`；`restoreWidths` 对 `rightbar` 缺失回退 `null`，有效值执行 `Math.max(RIGHTBAR_MIN, Math.round(rightbar))`；`setRightbar` 按当前视口宽度把上限钳制到 `viewport * RIGHTBAR_MAX_RATIO`（70%），`openRightbar` 首次打开默认取视口 45%（不立即保存首次默认值），`closeRightbar` 保留像素偏好，`saveLayoutWidths` 只在实际 resize 变化后写入持久化存储。
+- **pi**：`apps/p2/src/web/SidePanel.tsx` 通过 `useDragSize("p2-side-panel-width", "--side-panel-width")` 持久化右侧面板宽度；`apps/p2/src/web/drag-size.ts` 在 pointermove 时 `Math.round` 并只更新 CSS 变量，pointerup 才写入浏览器持久化存储（`localStorage`）；本面板拖拽范围下限 320，上限为 `window.innerWidth * 0.7`。
+- **opencode**：Rust 桌面 `packages/desktop/features/panels/src/persist.rs` 把 `sessionWidth` 作为每会话侧栏状态写入 JSON，`from_json` 只接受有限数值（非有限直接丢弃为 `None`）；`width.rs` 在渲染时结合窗口可用宽度与 `SESSION_MIN_W=400`、`SIDE_PANE_MIN_W=320` 做动态 `clamp_session_width`；`resize.rs` 只在释放聊天分隔条且未取消拖动时提交新的窗口默认宽度；`PanelSidebar::load` 同样对 `sidebarWidth` 做 200–480 钳制并持久化。
+- **Codex**：本地参考仅有 TUI 配置 `tui.sidebar_width_percent`（百分比），未发现右侧面板像素宽度的独立持久化接口。
+- **Grok Build**：`xai-grok-pager` 的面板宽度由当前终端 `area.width` 实时计算（如 `btw_overlay`、`agent_view` 的 `panel_width`），未发现持久化像素宽度设置。
+- **ZCode**：`packages/desktop/test/e2e/ui-shell/panels/side-pane-tabs-responsive-interactions.test.ts` 验证侧栏/侧面板拖拽后宽度恢复；本地 `packages/desktop/src` 未检出对应的宿主侧宽度持久化 IPC，宽度偏好属于渲染进程布局状态。
+- **Claude Code**：仅 CLI/TUI 官方文档，无桌面右侧面板像素宽度持久化契约。
+- **设计基线**：沿用同仓库 Electron `DesktopHost.setPanelWidth` / `DesktopStore.setPanelWidth` 契约：`panelSetWidth(width): Promise<number>` 返回钳制后宽度、写入 `desktop-state.json`、推送 `{ type: "panel-width", width }`。范围 260–560、默认 320、取整四舍五入、非有限值保持当前值、无变化跳过写盘；渲染层 `ChatPage.tsx` 的 `PanelResizeHandle` 松手调用与 `App.tsx` 的 `--panel-width`、`applyPush` 的 `panel-width` 分支均已存在，宿主只保存宽度偏好，窗口收窄时的响应式让位仍由渲染层 `utils/layout.ts` 处理。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：最小单功能是在 `DesktopStore` 增加 `set_panel_width`、`PushMessage` 增加 `PanelWidth`、`AppHost` 增加 `set_panel_width`、`commands/layout.rs` 增加一条命令并注册、bridge 增加一行显式映射；不新增布局引擎，不改渲染层组件。
+2. **有没有更好方案？** 有：把侧栏已实现的“非有限值忽略 + 四舍五入 + 钳制”抽成私有 `clamp_width(width, min, max)` 助手，`set_sidebar_width` 与 `set_panel_width` 共用，避免重复两段相同取整钳制逻辑；命令参数继续用 `f64`，负数和越界值由宿主按 Electron 语义钳制到 260–560，而不是在 Tauri 参数反序列化阶段直接报错；钳制与落盘集中在 Store，复用原子写与未知字段保留；无变化不写盘。
+3. **能否最小代码？** 可以：`clamp_width` 约 5 行，`set_panel_width` 约十余行；事件枚举 +1 个变体与 1 个契约测试，AppHost +1 个同步方法，layout 命令 +1 条，bridge +1 行；测试仅补 Store、AppHost、IPC、bridge 各一条。
+4. **性能是否最好？** 合理：不触碰 Core 会话服务；Store O(1) 内存更新，无变化不写盘，变化时一次临时文件 + fsync + rename 原子写；只推一条仅含一个整数的 `panel-width` 消息；前端只在拖拽 pointerup 时调用一次 IPC。
+5. **主流 agent harness 是否一致？** 一致：DeepSeek/pi/opencode 均持久化右侧面板（或右侧栏）宽度偏好，并在渲染时结合视口/可用宽度做动态上限；对缺失/非法值回退默认或忽略；拖拽结束才保存；opencode Rust 宿主同样先过滤非有限数再做范围钳制。Moros 的 260–560 与默认 320 属于产品设定的固定范围（与 opencode `PanelSidebar` 200–480、DeepSeek 最小 300 + 70% 视口、pi 最小 320 + 70% 视口同类），响应式让位保持在渲染层，符合主流分工。
+6. **功能设计是否合理？** 合理：用户拖动右侧面板边缘松手后宽度持久化，重启后 `app_state.panelWidth` 与 CSS `--panel-width` 恢复；越小/越大自动钳制到 260/560，小数四舍五入，非有限值保持当前值；写盘失败返回错误且不推送；只修改 `panelWidth`，保留 `sidebarWidth`、`recentProjects`、`pinnedSessionIds` 及 `window`/`maximized` 等未知字段；重复设置同一宽度不写盘。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/store.rs`：抽取私有 `clamp_width(width: f64, min: u32, max: u32) -> Option<u32>`（非有限返回 `None`，否则 `round().clamp(min, max) as u32`）；`set_sidebar_width` 改用该助手；新增 `pub fn set_panel_width(&mut self, width: f64) -> Result<u32, String>`：非有限返回当前 `panel_width`；与当前相同跳过 `save`；否则更新 `panel_width` 并复用原子 `save`。单测覆盖取整/下限/上限/非有限值、无变化文件字节不变、落盘后重开、未知字段与 `sidebarWidth` 保留。
+- `desktop/src-tauri/src/events.rs`：新增 `PushMessage::PanelWidth { width: u32 }`，序列化为 `{"type":"panel-width","width":<u32>}`；补契约单测。
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub fn set_panel_width(&self, width: f64) -> Result<u32, RpcError>`：锁 store 调 `set_panel_width`（失败转 `RpcError` 且不推送），成功后推 `PushMessage::PanelWidth { width: clamped }` 并返回 `clamped`。单测覆盖推送、落盘、越界、非有限值、重启后 `initialize` 快照返回最新宽度。
+- `desktop/src-tauri/src/commands/layout.rs` + `commands/mod.rs`：新增并注册 `panel_set_width(state: State<'_, AppState>, width: f64) -> Result<u32, RpcError>`。
+- `desktop/src-tauri/tests/layout_commands.rs`：补 IPC 测试，传入 420、9999、-5，验证返回 420/560/260 与 `desktop-state.json` 同步且 `sidebarWidth` 不变。
+- `desktop/src/bridge/tauri.ts`：新增显式 `panelSetWidth: (width: number) => invokeCommand<number>("panel_set_width", { width })`（18/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：右侧面板宽度持久化 `panelSetWidth`（`DesktopStore::set_panel_width` 取整/钳制/无变化跳过落盘 + `panel-width` 推送 + `panel_set_width` Tauri 命令 + bridge 映射）。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/store.rs`：抽取私有 `clamp_width(width: f64, min: u32, max: u32) -> Option<u32>`（非有限返回 `None`，否则 `round().clamp(min, max) as u32`），`set_sidebar_width` 改用该助手；新增 `set_panel_width(&mut self, width: f64) -> Result<u32, String>`：非有限返回当前 `panel_width`，取整后钳制到 `MIN_PANEL_WIDTH`–`MAX_PANEL_WIDTH`（260–560），与当前相同跳过写盘，否则更新 `panel_width` 并复用原子 `save`。新增单测 `set_panel_width_rounds_clamps_and_persists_only_on_change`（NaN/Infinity 保持 420、420.4 无变化文件字节不变、455.6 → 456 落盘且保留 `sidebarWidth`/`window`、-5 → 260、9999 → 560、重开读取 560）。
+  - `desktop/src-tauri/src/events.rs`：`PushMessage` 新增 `PanelWidth { width: u32 }`，序列化为 `{"type":"panel-width","width":420}`；新增契约单测 `panel_width_message_matches_desktop_contract`。
+  - `desktop/src-tauri/src/host/app.rs`：新增 `pub fn set_panel_width(&self, width: f64) -> Result<u32, RpcError>`：锁 store 调 `set_panel_width`（失败转 `RpcError` 且不推送），成功后推送 `PushMessage::PanelWidth { width: clamped }` 返回实际宽度；新增单测 `set_panel_width_pushes_clamps_and_persists`（420.4 → 420、9999 → 560、-5 → 260、NaN → 260 的四次推送顺序、状态文件、`sidebarWidth`/`window` 保留、`initialize` 快照返回 panelWidth 260 / sidebarWidth 300）。
+  - `desktop/src-tauri/src/commands/layout.rs` + `commands/mod.rs`：新增并注册 `panel_set_width(state, width: f64) -> Result<u32, RpcError>`。
+  - `desktop/src-tauri/tests/layout_commands.rs`：新增 `panel_set_width_command_clamps_and_persists_through_ipc`（IPC 420 返回 420 并写盘且 `sidebarWidth` 保持 300；9999 → 560；-5 → 260 且状态文件同步）。
+  - `desktop/src/bridge/tauri.ts`：显式新增 `panelSetWidth: (width) => invokeCommand<number>("panel_set_width", { width })`（18/118）；`desktop/tests/tauri-bridge.test.ts` 新增透传测试（16 tests）。
+- **公开能力与行为**：`window.moros.panelSetWidth(width)` 在 Tauri 窗口可用；返回钳制后的实际宽度并向渲染层推送 `panel-width`；`desktop-state.json` 持久化 `panelWidth`，重启后 `app_state.panelWidth` 恢复；小数四舍五入、越界钳制到 260–560、非有限值保持不变；无变化不写盘；写盘失败返回错误且不推送。渲染层 `ChatPage.tsx` 的 `PanelResizeHandle` 松手调用、`App.tsx` 的 `--panel-width` 变量与 `applyPush` 的 `panel-width` 分支均为既有代码，无需改动。
+- **差异与取舍**：与侧栏共用 `clamp_width` 助手消除重复逻辑；命令参数使用 `f64`，负数/越界/小数由宿主按 Electron 语义取整钳制而非反序列化阶段报错；钳制范围 260–560、默认 320 沿用 Moros 既有契约；宿主只保存宽度偏好，窗口收窄时的响应式让位仍由渲染层 `utils/layout.ts` 处理（与 DeepSeek/pi/opencode 的“宿主持久化偏好 + 渲染层动态钳制”分工一致）。
+- **测试与校验**：
+  - 桌面 crate：31 lib 单测 + 2 `app_bootstrap` + 1 `app_commands` + 2 `layout_commands` + 5 `sessions_commands` + 1 `settings_commands` + 1 `window_commands` + 4 `workspace_host`，全部通过。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅既有 cargo incremental 目录清理提示）。
+  - `cargo test --workspace --quiet`：**1398 passed / 0 failed / 0 ignored / 107 组**（较上一阶段 1394 +4：store / events / app / IPC 各 +1）。
+  - `pnpm lint` 通过；Vitest：**115 文件 / 1055 passed**（+1 bridge 测试）；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：`modelsList`（只读工作区模型列表）——Electron 契约 `modelsList(target: WorkspaceTarget): Promise<RpcResult<ModelCatalog>>`（需按实际 contract 签名核对）；宿主复用 Core `SessionService::list_models`，补 Tauri 命令与 bridge 映射；下一阶段仍先六家调研 + 六问判断再实现。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–163 改动仍未提交，等待用户指令。
+
+## 2026-12-23 · 第一百六十四条：只读模型目录 `modelsList`
+
+**六家调研**
+
+- **DeepSeek Harness**：`packages/api/settings-controller/src/models.ts` 的 `buildModelCatalog` 不依赖 Session，直接从实时 LLM 注册表构建目录：按 provider 分组（`group.id/name`、模型 `id/name/description/reasoning/badge`），同时返回 `default` 选择、`routableProviders` 与 `failures`；单个 provider 列模型失败只记入 `failures`，不影响其他成功分组；空模型的分组被过滤；`modelController.catalog()` 每次调用重新读取当前注册表，属于宿主侧只读目录接口。
+- **opencode**：Rust 桌面 `packages/desktop/features/connect/src/catalog.rs` 按位置（`dir`，空键为默认）同步 `/api/integration`、`/api/provider` 与模型列表，供应连接对话框、设置页与输入区 picker 共用；同一位置/别名共用列表缓存，有容量上限与按位置淘汰；目录按 location 区分，缺省位置回退到 `""`。
+- **Codex**：app-server JSON-RPC 提供 `model/list` 请求：`ModelListParams { model_provider?: String, cursor?: String }` → `ModelListResponse { data: Vec<Model>, nextCursor?: String }`（`app-server-protocol/src/protocol/v2/model.rs`），由 `catalog_processor.model_list` 处理；模型目录通过协议查询并支持按 provider 和游标分页。
+- **Grok Build**：`xai-grok-pager/src/models.rs` 的 `list_available_models` 通过 agent 通道调用 `list_models` 并输出 `available_models`；`settings/registry.rs` 的 `ActiveModelCatalog` 把实时快照里的 `available_models` 映射为模型下拉选项。
+- **pi**：`packages/ai/src/utils/identity.ts` 暴露 `Models.getModels(provider)` / `getModelsOfType(type, provider)` 读取 provider 模型；`apps/p2/src/web/model-choice.ts` 从 `ResourceSnapshot.models` 读取 provider/model 条目，过滤已登录 provider 并保持目录顺序。
+- **ZCode**：模型目录/选择器为共享能力（`productCapabilityMap.ts` 中 `model-catalog`、`model-selector`）；桌面宿主通过 `IModelSelectionService.getView()` 获取当前选择与选项，CLI 侧有可选 `listModels()`；本地桌面源码未发现独立的 `modelsList` 宿主 IPC，目录与选择由共享服务层提供。
+- **Claude Code**：仅 CLI/TUI 官方文档，模型选择通过 `/model` 与会话选项完成，没有桌面端 provider 分组模型目录 RPC。
+- **设计基线**：沿用同仓库 Electron `DesktopHost.models()` / IPC `modelsList()` 契约：无参数，返回脱敏 `ModelCatalog`（`providers[].name/models[]` 与可选 `selected`），不含 `apiKey`、`baseUrl`、`cost`；Electron 每次调用先 `#refreshCatalog()`（`core.listModels(projectRoot)`）再返回目录，渲染层在设置页 `refreshDerived` 与信任接受/拒绝后刷新模型目录。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：最小单功能是 `AppHost::list_models` 调用 Core `SessionService::list_models` + `models_list` Tauri 命令 + bridge 显式映射；不引入 provider 发现/网络探测（属于 `settingsDiscoverModels`）、不做目录缓存或跨位置缓存（Tauri 宿主当前尚无项目切换状态，当前工作区固定为 `task_root`）。
+2. **有没有更好方案？** 有：直接每次读取 Core `list_models(Some(task_root))`，不复制 Electron 的 `#catalog` 缓存，避免设置更新后读到陈旧目录；Core `list_models` 已负责合并项目配置、构造 `ModelCatalog` 并为模型字段做脱敏投影（`skip_serializing_if` 省略空 `name`/`contextWindow`/`reasoningEfforts`/`capabilities`），宿主不再二次加工字段；错误直接转 `RpcError` 返回，不静默返回空目录掩盖配置损坏。
+3. **能否最小代码？** 可以：`AppHost` 新增约 6 行异步方法，新建 `commands/models.rs` 一条命令并注册，`bridge/tauri.ts` 增加一行显式映射；测试补 AppHost、IPC、bridge 各一条。
+4. **性能是否最好？** 合理：Core `list_models` 只读取本地 `config.toml`、`project.toml` 与 `providers.json` 并做内存映射，不发网络请求、不加载会话事件流、不启动运行时；仅在设置页刷新或信任状态变化时由渲染层调用，开销很低；不缓存换取每次最新配置，避免额外失效逻辑。
+5. **主流 agent harness 是否一致？** 一致：DeepSeek/opencode/Codex/Grok Build/pi/ZCode 都提供宿主或协议侧的只读模型目录查询，按 provider 分组返回模型列表和当前/默认选择，供设置页与模型选择器复用；DeepSeek/opencode 还按配置范围隔离目录。Codex 因远程目录较大使用游标分页，Moros 目录来自本地配置且规模小，无游标符合现有 Electron 契约；脱敏投影与目录只读语义与主流一致。
+6. **功能设计是否合理？** 合理：设置页与对话页信任刷新后可获取当前任务根的模型目录与 `selected` 默认选择；目录只包含模型能力元数据，不泄漏密钥、端点或成本；配置损坏时返回明确错误而不是假空目录；不修改任何配置或会话状态，不触发推送，保持纯只读。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn list_models(&self) -> Result<ModelCatalog, RpcError>`：调用 `self.service.list_models(Some(Path::new(&self.task_root))).await`，错误转 `RpcError::new(error.to_string())`；补单测（providers.json + config.toml 夹具，校验 provider/模型字段、`selected`、序列化结果不含 `apiKey`/`baseUrl`/`cost`/密钥值）。
+- `desktop/src-tauri/src/commands/models.rs`（新增）+ `commands/mod.rs`：新增并注册 `models_list(state: State<'_, AppState>) -> Result<ModelCatalog, RpcError>`，转发到 `state.host()?.list_models().await`。
+- `desktop/src-tauri/tests/models_commands.rs`（新增）：IPC 调 `models_list`，验证返回脱敏模型目录与 `selected`，并断言不含敏感字段。
+- `desktop/src/bridge/tauri.ts`：新增显式 `modelsList: () => invokeCommand("models_list")`（19/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：只读模型目录 `modelsList`（复用 Core `SessionService::list_models` 脱敏投影 + `models_list` Tauri 命令 + bridge 映射）。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn list_models(&self) -> Result<ModelCatalog, RpcError>`，以 `Some(Path::new(&self.task_root))` 调 Core `list_models` 合并当前任务根配置，错误转 `RpcError::new`。新增单测 `list_models_returns_redacted_catalog_with_selected_default`（临时 `providers.json` + `config.toml`：2 个模型字段映射、`selected.provider/model`、JSON camelCase 字段、空 `name` 省略、序列化结果不含 `apiKey`/`baseUrl`/`secret-key`/`cost`）。
+  - `desktop/src-tauri/src/commands/models.rs`（新增）+ `desktop/src-tauri/src/commands/mod.rs`：新增并注册 `models_list(state: State<'_, AppState>) -> Result<ModelCatalog, RpcError>`，调用 `state.host()?.list_models().await`。
+  - `desktop/src-tauri/tests/models_commands.rs`（新增）：`models_list_command_returns_redacted_catalog_through_ipc`，通过 mock Tauri IPC 调 `models_list`，校验 provider/模型字段、`selected`，并断言响应不含敏感字段。
+  - `desktop/src/bridge/tauri.ts`：显式新增 `modelsList: () => invokeCommand("models_list")`（19/118）；`desktop/tests/tauri-bridge.test.ts` 新增透传测试（17 tests）。
+- **公开能力与行为**：`window.moros.modelsList()` 在 Tauri 窗口可用；每次调用实时读取当前任务根的 `config.toml`、`project.toml` 与 `providers.json`，返回与 Electron 契约一致的脱敏 `ModelCatalog`（`providers[].name/models[]` 与可选 `selected`）；不再缓存目录，设置更新或信任状态变化后立刻读到最新配置；配置损坏时返回 `RpcError`，不静默返回空目录。设置页 `SettingsApp.tsx` 的 `refreshDerived` 与 `ChatPage.tsx` 信任处理后的 `modelsList` 调用均为既有代码，无需改动。
+- **差异与取舍**：Electron `host.models()` 维护 `#catalog` 缓存并在返回前 `#refreshCatalog()`，本实现直接每次读 Core，无缓存失效问题且行为更简单；Core `list_models` 已是本地文件读取与内存投影，无网络开销，因此不缓存性能也可接受；未引入 Codex 式游标分页（本地配置模型数量小，契约无 cursor）、未引入 DeepSeek 式单 provider 失败隔离（Moros/Electron 契约是配置错误整体抛错）；Tauri 宿主当前工作区固定为 `task_root`，与 `initialize` 的 `tasks_project_snapshot` 使用同一模型目录来源。
+- **测试与校验**：
+  - 桌面 crate：32 lib 单测 + 2 `app_bootstrap` + 1 `app_commands` + 2 `layout_commands` + 1 `models_commands` + 5 `sessions_commands` + 1 `settings_commands` + 1 `window_commands` + 4 `workspace_host`，全部通过。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅既有 cargo incremental 目录清理提示）。
+  - `cargo test --workspace --quiet`：**1400 passed / 0 failed / 0 ignored / 108 组**（较上一阶段 1398 +2：AppHost 单测与 `models_commands` 集成测试各 +1）。说明：首次全量运行时 `core` 既有 `review.rs` 的 5 个本地 HTTP 夹具测试偶发失败（`set_read_timeout` 断言），单独重跑 `cargo test -p moros-core --test review` 10/10 通过，随后全量重跑 1400 全通过，与本阶段改动无关。
+  - `pnpm lint` 通过；Vitest：**115 文件 / 1056 passed**（+1 bridge 测试）；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：`configSummary`（只读生效配置摘要）——Electron 契约 `configSummary(): Promise<RpcResult<ConfigSummary>>`，与 `modelsList` 相邻；宿主复用 Core `SessionService::get_config_summary(Some(task_root))`，新增 `config_summary` 命令并在 bridge 增加映射；下一阶段仍先六家调研 + 六问判断再实现。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–164 改动仍未提交，等待用户指令。
+
+## 2026-12-23 · 第一百六十五条：只读配置摘要 `configSummary`
+
+**六家调研**
+
+- **DeepSeek Harness**：`packages/api/settings-controller/src/index.ts` 的 `describe()` 为配置页返回每个已注册 namespace 的分层值并提供 `redactSecrets: true` 脱敏与表单 schema；settings 域内部维护每个 fiber 的 `effectiveConfig`（`packages/settings/settings/src/index.ts`）并以 `plainConfig` 投影给配置页面；凭据由独立 `CredentialsController` 管理，不与配置摘要混在一起。
+- **opencode**：Rust 桌面 `packages/desktop/features/connect/src/picker_reads.rs` 按位置同步 `/api/provider`、`/api/config` 与 `/api/integration`，供输入区与 Connect/Settings 使用；`features/connect/src/lib.rs` 从 `/api/config` 更新宿主 picker 配置并刷新进程级副作用，配置读取按目录作用域区分。
+- **Codex**：app-server 提供只读 `config/read` 协议请求：`ConfigReadParams { include_layers, exclude_origins?, cwd? }` → `ConfigReadResponse { config, origins, layers? }`（`app-server-protocol/src/protocol/v2/config.rs`）；`config_manager_service.rs` 从分层合并结果构造 effective `ConfigToml`，传 `cwd` 时合并项目层，并可返回每项配置的 origin 与原始层，供设置/诊断页展示生效配置。
+- **Grok Build**：`xai-grok-config` 的 `load_effective_config` 将磁盘层与远程/环境活动 overlay 合并成一个 effective `toml::Value`；`EffectiveConfigLayers` 同时保留各层与 campaign patch（高优先级在前），pager 启动与子命令都复用同一 effective 配置读取入口。
+- **pi**：`packages/coding-agent/src/core/settings-manager.ts` 的 `SettingsManager.getSettings()` 返回“全局与项目设置合并并应用 overrides 后”的 effective settings 副本；`model-runtime.ts` 的 snapshot 另含 `configuredProviders` 等生效上下文，UI 读取快照而非自行合并配置。
+- **ZCode**：`IModelSelectionService.getView()` 返回当前偏好选择与可用选项视图，桌面宿主在自动化提交时用它解析默认模型选择；桌面 e2e 的会话 store 快照也包含 `workspace.configOptions` / `taskConfigOptions` 等配置选项摘要，来自共享服务层。
+- **Claude Code**：官方文档为分层 settings（enterprise / CLI / local project / shared project / user 优先级合并），提供 `/config` 与设置 JSON 查看编辑；无桌面端宿主配置摘要 RPC。
+- **设计基线**：沿用同仓库 Electron `DesktopHost.configSummary()` 契约：无参数，读取当前项目根的三层合并配置并返回脱敏 `ConfigSummary`（`provider/model/reasoningEffort/approval/shellPath/httpProxy/memory/limits/retry/compaction/ui/providers/mcpServers/skipped`）；Electron 直接透传 Core `getConfigSummary(this.#requiredProject())`，渲染层 `SettingsApp.tsx` 的 `refreshDerived` 与 `modelsList` 并行拉取并展示摘要。Tauri 宿主当前工作区固定为 `task_root`，使用 `Some(Path::new(&self.task_root))`，并继承 Core 的信任门控（受保护资源未信任时只回全局层）。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：最小单功能是 `AppHost::config_summary` 直接调用 Core `get_config_summary(Some(task_root))`、在已有 `commands/settings.rs` 增加一条只读命令并注册、bridge 增加一行显式映射；不新增 DTO、不自行合并配置层、不做额外缓存。
+2. **有没有更好方案？** 直接复用 Core 的 `get_config_summary` 是最稳妥的方案：三层合并（全局/项目/会话如需）、信任门控、未知字段 `skipped` 收集、MCP 摘要脱敏（只留 name/type/enabled，不含 command/url/headers/env）都在 Core 内统一完成，宿主只负责把 `task_root` 传进去并把错误转为 `RpcError`；相比在宿主重新拼装或缓存摘要，不会与 `initialize` 快照、`modelsList` 的生效配置产生偏差，也不会泄漏敏感字段。
+3. **能否最小代码？** 可以：`AppHost` 约 6 行异步方法，`commands/settings.rs` 增加约 4 行命令并注册，`bridge/tauri.ts` 增加一行显式映射；测试补 AppHost 单测、IPC 测试与 bridge 透传测试各一条。
+4. **性能是否最好？** 合理：Core 配置加载走既有 `loaded_configs` 缓存，读取与合并是本地 TOML/JSON 内存操作，不加载会话事件流、不启动会话运行时、不发网络请求；只在设置页刷新派生数据时调用，返回结构化摘要而非完整配置全文，序列化体积小。
+5. **主流 agent harness 是否一致？** 一致：主流都提供只读的“生效配置”视图：Codex `config/read` 明确返回合并后的 effective config（并可按 `cwd` 合并项目层、返回 origins/layers）；Grok Build 统一走 `load_effective_config` 合并多层；DeepSeek `describe()` 返回脱敏分层配置；pi `getSettings()` 返回全局+项目合并后的 effective settings；opencode 按目录位置同步 `/api/config`。Moros 的 `ConfigSummary` 是脱敏摘要而非全量配置，符合设置页展示与安全边界；Codex/DeepSeek 额外提供 origin/schema 供诊断编辑，Moros 当前 Electron 契约没有该需求，不额外扩展。
+6. **功能设计是否合理？** 合理：只读、无副作用、不推送；返回当前任务根实际生效的 provider/model/档位/审批/Shell/代理/记忆/限制/重试/压缩/UI 摘要以及 provider 列表、MCP 名称/类型/启用状态与被跳过的未知配置路径；不含 `apiKey`、`baseUrl`、MCP 命令/地址/请求头/环境变量等敏感细节；`modelsList` 与 `configSummary` 使用同一 `task_root`，默认模型与配置摘要一致；配置损坏时显式返回 `RpcError`。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：引入 `ConfigSummary`，新增 `pub async fn config_summary(&self) -> Result<ConfigSummary, RpcError>`：调用 `self.service.get_config_summary(Some(Path::new(&self.task_root))).await`，错误转 `RpcError::new(error.to_string())`；补单测（providers.json + config.toml + MCP 夹具，校验摘要字段、`providers`、`mcpServers`、`skipped`、camelCase 序列化且不含 `apiKey`/`baseUrl`/密钥/MCP 命令与 URL）。
+- `desktop/src-tauri/src/commands/settings.rs` + `commands/mod.rs`：新增并注册 `config_summary(state: State<'_, AppState>) -> Result<ConfigSummary, RpcError>`，转发 `state.host()?.config_summary().await`。
+- `desktop/src-tauri/tests/settings_commands.rs`：补 `config_summary_command_returns_redacted_summary_through_ipc`，IPC 调 `config_summary`，验证摘要字段、`skipped`/`mcpServers` 投影与敏感字段缺失。
+- `desktop/src/bridge/tauri.ts`：新增显式 `configSummary: () => invokeCommand("config_summary")`（20/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：只读配置摘要 `configSummary`（复用 Core `SessionService::get_config_summary` 三层合并脱敏投影 + `config_summary` Tauri 命令 + bridge 映射）。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/app.rs`：引入 `ConfigSummary`，新增 `pub async fn config_summary(&self) -> Result<ConfigSummary, RpcError>`，以 `Some(Path::new(&self.task_root))` 调用 Core `get_config_summary` 并转换错误。新增单测 `config_summary_returns_redacted_effective_config`（providers.json + config.toml + MCP 夹具：校验 provider/model/approval/reasoningEffort/shellPath/httpProxy、`providers`、`mcpServers[0]` 的 name/stdio/enabled、`skipped` 中 `unknown_top`、camelCase 序列化；断言序列化结果不含 `apiKey`/`baseUrl`/`secret-key`/MCP 命令参数 `secret-server.mjs`）。
+  - `desktop/src-tauri/src/commands/settings.rs`：新增 `config_summary(state) -> Result<ConfigSummary, RpcError>`，转发 `state.host()?.config_summary().await`。
+  - `desktop/src-tauri/src/commands/mod.rs`：注册 `settings::config_summary`。
+  - `desktop/src-tauri/tests/settings_commands.rs`：新增 `config_summary_command_returns_redacted_summary_through_ipc`，通过 mock Tauri IPC 调 `config_summary`，校验摘要与 MCP/skipped 字段，并断言响应不含敏感字段。
+  - `desktop/src/bridge/tauri.ts`：显式新增 `configSummary: () => invokeCommand("config_summary")`（20/118）；`desktop/tests/tauri-bridge.test.ts` 新增透传测试（18 tests）。
+- **公开能力与行为**：`window.moros.configSummary()` 在 Tauri 窗口可用；每次调用通过 Core 读取当前任务根生效的三层合并配置摘要（受保护资源未信任时由 Core 只返回全局层，与 `initialize` 口径一致），返回脱敏 `ConfigSummary`：`provider/model/reasoningEffort/approval/shellPath/httpProxy/memory/limits/retry/compaction/ui/providers/mcpServers/skipped`；错误转 `RpcError`。设置页 `SettingsApp.tsx` 的 `refreshDerived` 已并行调用 `modelsList` / `configSummary` / `skillsList` / `mcpStatus`，无需改前端。
+- **差异与取舍**：Electron `configSummary()` 直接透传 Core `getConfigSummary` 并做 TS 类型转换；本实现同样零加工转发 Core 结果，以 Rust 强类型 `ConfigSummary` 序列化返回，无类型断言、无额外缓存；与 `modelsList` 使用同一 `task_root`，默认模型与摘要一致；Core 内部继续走 `loaded_configs` 缓存与信任门控，同时在配置变更路径失效缓存，无需宿主重复失效逻辑；不扩展 Codex `origins/layers` 或 DeepSeek 表单 schema（超出当前 Electron 契约与设置页摘要需求）。
+- **测试与校验**：
+  - 桌面 crate：33 lib 单测 + 2 `app_bootstrap` + 1 `app_commands` + 2 `layout_commands` + 1 `models_commands` + 5 `sessions_commands` + 2 `settings_commands` + 1 `window_commands` + 4 `workspace_host`，全部通过。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（仅既有 cargo incremental 目录清理提示）。
+  - `cargo test --workspace --quiet`：**1402 passed / 0 failed / 0 ignored / 108 组**（较上一阶段 1400 +2：AppHost 单测与 `settings_commands` 集成测试各 +1），本次一次通过。
+  - `pnpm lint` 通过；Vitest：**115 文件 / 1057 passed**（+1 bridge 测试）；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：`skillsList`（只读技能列表）——Electron 契约 `skillsList(): Promise<RpcResult<readonly SkillSummary[]>>`，与设置页 `refreshDerived` 并行拉取的 `modelsList`/`configSummary` 配套；宿主复用 Core `SessionService::list_skills(Some(root_path), None)`（与 `initialize` 快照同一调用），新增 `skills_list` 命令与 bridge 映射；下一阶段仍先六家调研 + 六问判断再实现。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–165 改动仍未提交，等待用户指令。
+
+## 2026-12-23 · 第一百六十六条：只读技能列表 `skillsList`
+
+**六家调研**
+
+- **DeepSeek Harness**：`packages/api/session-controller/src/skill-catalog.ts` 提供按 Session 寻址、可冷读的 `skills/list` Remote：不激活 Agent，按会话 cwd 与 agent preset 解析技能注册表，过滤 `isUserInvocable` 后返回元数据（`name/description/path/whenToUse/modelInvocable`），不加载技能正文；底层 `skillRegistry.list({ cwd, scope })` 负责工作区发现与作用域，发现不完整时另有不完整标记供调用方处理。
+- **ZCode**：`packages/services/src/skills/skillsService.ts` 的 `skillsService.list({ workspacePath, workspaceIdentity, provider })` 调 `discoverSkills` 扫描工作区与用户级技能，再叠加每路径启用状态（`enabledByPath`）返回 `SkillsListResult { skills, capability, diagnostics }`；Composer 的技能引用目录走 `getSkillReferenceCatalog`，带 `sessionId` 时读取该 runtime 的冻结快照。
+- **Codex**：app-server 提供 `skills/list` JSON-RPC：`SkillsListParams { cwds, force_reload }` → `SkillsListResponse { data: SkillsListEntry[] }`，每个 `cwd` 条目包含 `skills: Vec<SkillMetadata>` 与 `errors: Vec<SkillErrorInfo>`；`catalog_processor.rs` 按 cwd 缓存技能扫描结果，`force_reload` 绕过缓存重新从磁盘扫描。
+- **Grok Build**：`xai-grok-agent/src/prompt/skills.rs` 的 `list_skills` 按优先级发现技能（local、intermediate、repo、可选 workspace-user、user、bundled、config-path、plugin），同级去重并遵循 `[skills] ignore` 隐藏规则；`list_skills_with_plugins` 把插件提供的技能并入同一目录，正文按需读取。
+- **pi**：`packages/coding-agent/src/core/skills.ts` 的 `loadSkills` 汇总用户 agent 目录技能、项目 `.pi/skills` 与额外配置路径，扫描时处理 ignore 与重复项；`resource-loader.ts` 把技能列表缓存进资源快照，供交互模式与提示词构建复用。
+- **opencode**：Rust 桌面 `crates/opencode-kit/src/client/plugins.rs` 的 `list_skills(dir)` 按目录查询 `/api/skill`；`features/mentions/src/search.rs` 说明目录对应的子代理与技能目录按目录读取一次并缓存，供 `@` 提及与 composer 使用；设置任务也通过同一 `list_skills(dir)` 获取列表。
+- **Claude Code**：官方文档为个人级 `~/.claude/skills` 与项目级 `.claude/skills` 的 `SKILL.md` 技能，会话启动时加载 frontmatter 摘要，可由用户 `/skill` 或模型调用；没有桌面宿主技能列表 RPC。
+- **设计基线**：沿用同仓库 Electron `DesktopHost.skills()` / IPC `skillsList()` 契约：无参数，返回 `readonly SkillSummary[]`；Electron `skills()` 调用 `core.listSkills(this.#requiredProject(), this.#roots)`。Core `SessionService::list_skills(Some(root_path), None)` 扫描 `~/.moros/skills`、`~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills` 下的用户技能（总是可见）以及当前工作区 `.moros/skills` 下的项目技能（仅在已信任时可见，受保护资源未信任时不扫描项目目录），只读 `SKILL.md` frontmatter 摘要，按 UTF-16 名称排序并去重，不读取正文。Tauri 宿主当前工作区固定为 `task_root` 且无多根，`roots` 传 `None`，与 `initialize` 快照的 `skills` 调用完全一致。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：最小单功能是 `AppHost::list_skills` 调用 Core `list_skills(Some(task_root), None)`、新建 `commands/skills.rs` 一条只读命令并注册、bridge 增加一行显式映射；宿不做目录扫描、不合并列表、不维护缓存。
+2. **有没有更好方案？** 直接复用 Core 的 `list_skills` 最优：用户/项目作用域、多用户技能根、信任门控、frontmatter 解析、跳过隐藏/非法项、UTF-16 排序去重都由 Core 统一负责，`initialize` 快照与 `skillsList` 共用同一实现，不会出现设置页/Composer `$` 提及与启动快照不一致；每次实时扫描而不加宿主缓存（与 Codex `force_reload` 直读语义一致），用户刚编辑或导入技能后设置页刷新、Composer 提及立即看到最新结果，避免缓存失效逻辑。
+3. **能否最小代码？** 可以：`AppHost` 约 6 行异步方法，新建 `commands/skills.rs` 约 10 行并注册，`bridge/tauri.ts` 一行显式映射；测试补 AppHost 单测、IPC 集成测试、bridge 透传测试各一条。
+4. **性能是否最好？** 合理：只做本地目录一层异步扫描（不递归），每个技能只读 `SKILL.md` frontmatter 摘要、不读正文，不发网络请求、不加载会话事件流、不激活会话运行时；仅在设置页派生刷新与 Composer 的 `$`/`@` 提及触发时调用，目录项规模通常很小；复用 Core 排序逻辑无额外分配。
+5. **主流 agent harness 是否一致？** 一致：主流都提供只读的工作区/用户级技能目录查询，返回摘要列表而不加载正文，并按作用域/优先级去重排序：DeepSeek `skills/list` 按会话 cwd/scope 过滤且不加载正文；Codex `skills/list` 按 cwd 返回技能摘要与解析错误、支持强制重扫；ZCode `skillsService.list` 汇总发现结果、启用状态与诊断；Grok Build/pi 按优先级合并用户/项目/插件/额外路径并忽略隐藏项；opencode 按目录提供技能目录供 mentions 与设置复用。Moros 的 `SkillSummary { name, description, scope, path }` 与 Electron 契约一致，暂不扩展 `enabled/errors/modelInvocable` 字段（现有前端不使用，属于后续技能管理功能范围）。
+6. **功能设计是否合理？** 合理：只读、无副作用、不推送；返回 `SkillSummary[]`（camelCase：`name/description/scope/path`），用户技能总是可见，项目技能仅在已信任时可见（Core 信任门控），缺失目录/读取失败/非法技能条目由 Core 跳过，配置读取失败则显式返回 `RpcError`；不泄漏 `SKILL.md` 正文；设置页技能页、Composer `$`/`@` 提及与 `initialize` 快照口径一致。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn list_skills(&self) -> Result<Vec<SkillSummary>, RpcError>`：调用 `self.service.list_skills(Some(Path::new(&self.task_root)), None).await`，错误转 `RpcError::new`；补单测（临时用户技能 `~/.moros/skills/user-beta` 与 `~/.agents/skills/agent-alpha`，校验排序、`scope=user`、路径与摘要 JSON，正文不出现在摘要中）。
+- `desktop/src-tauri/src/commands/skills.rs`（新增）+ `commands/mod.rs`：新增并注册 `skills_list(state: State<'_, AppState>) -> Result<Vec<SkillSummary>, RpcError>`，转发 `state.host()?.list_skills().await`。
+- `desktop/src-tauri/tests/skills_commands.rs`（新增）：IPC 调 `skills_list`，验证返回排序后的用户技能摘要、`scope`/`path` 字段，并断言响应不包含技能正文。
+- `desktop/src/bridge/tauri.ts`：新增显式 `skillsList: () => invokeCommand("skills_list")`（21/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：只读技能列表 `skillsList`（复用 Core `SessionService::list_skills` 用户级与可信项目级摘要扫描 + `skills_list` Tauri 命令 + bridge 映射）。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn list_skills(&self) -> Result<Vec<SkillSummary>, RpcError>`，以 `Some(Path::new(&self.task_root)), None` 调 Core `list_skills` 并转换错误。新增单测 `list_skills_returns_sorted_user_summaries_without_bodies`（临时 `~/.moros/skills/user-beta` 与 `~/.agents/skills/agent-alpha` 两个 `SKILL.md`：校验按名称排序 `agent-alpha`/`user-beta`、description、`scope=user`、path 以 `SKILL.md` 结尾、JSON 含 `scope: "user"`，并断言序列化结果不含技能正文 `BODY-SECRET`）。
+  - `desktop/src-tauri/src/commands/skills.rs`（新增）+ `desktop/src-tauri/src/commands/mod.rs`：新增 `skills_list(state) -> Result<Vec<SkillSummary>, RpcError>`，转发 `state.host()?.list_skills().await`，注册 `pub mod skills` 与 `skills::skills_list`。
+  - `desktop/src-tauri/tests/skills_commands.rs`（新增）：`skills_list_command_returns_sorted_summaries_through_ipc`，通过 mock Tauri IPC 调 `skills_list`，校验排序、description、`scope: "user"`、path 与正文不泄漏。
+  - `desktop/src/bridge/tauri.ts`：显式新增 `skillsList: () => invokeCommand("skills_list")`（21/118）；`desktop/tests/tauri-bridge.test.ts` 新增透传测试（19 tests）。
+- **公开能力与行为**：`window.moros.skillsList()` 在 Tauri 窗口可用；返回当前任务根可用的 `SkillSummary[]`（`name/description/scope/path`，camelCase）；用户技能（`~/.moros/skills`、`~/.agents/skills`、`~/.codex/skills`、`~/.claude/skills`）总是可见，项目技能（`<task_root>/.moros/skills`）仅在已信任时可见（Core 信任门控）；只读 frontmatter 摘要、不返回正文；缺失目录/非法条目由 Core 跳过，配置读取失败返回 `RpcError`。设置页 `SettingsApp.tsx` 的 `refreshDerived` 与 `Composer.tsx` 的 `$`/`@` 提及调用均为既有代码，无需改动。
+- **差异与取舍**：Electron `skills()` 调用 `core.listSkills(this.#requiredProject(), this.#roots)`；Tauri 宿主当前无多根/项目切换状态，传 `None` 与 `initialize` 快照 `list_skills(Some(root_path), None)` 一致；不做宿主缓存，设置页刷新或 Composer 提及每次获得磁盘最新结果（对应用户外部编辑/导入技能后立即生效，也避免 Codex `force_reload` 所需的缓存失效参数）；不扩展 `enabled/diagnostics/modelInvocable` 字段，保持与现有 TS `SkillSummary` 契约一致，后续技能管理阶段再按需引入。
+- **测试与校验**：
+  - 桌面 crate：34 lib 单测 + 2 `app_bootstrap` + 1 `app_commands` + 2 `layout_commands` + 1 `models_commands` + 5 `sessions_commands` + 2 `settings_commands` + 1 `skills_commands` + 1 `window_commands` + 4 `workspace_host`，全部通过。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（首次 clippy 发现 `SkillScope` 顶层导入在非测试构建未使用，已改为测试内全限定引用后重跑通过；仅既有 cargo incremental 目录清理提示）。
+  - `cargo test --workspace --quiet`：**1404 passed / 0 failed / 0 ignored / 109 组**（较上一阶段 1402 +2：AppHost 单测与 `skills_commands` 集成测试各 +1），一次通过。
+  - `pnpm lint` 通过；Vitest：**115 文件 / 1058 passed**（+1 bridge 测试）；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 6 秒存活验证：标题 `Moros Harness`、hwnd 非 0、正常关闭退出码 0、stdout/stderr 为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：`mcpStatus`（只读 MCP 服务器状态列表）——Electron 契约 `mcpStatus(): Promise<RpcResult<readonly McpStatus[]>>`，设置页 `refreshDerived` 并行拉取的最后一个只读派生接口；宿主复用 Core `SessionService::mcp_status(task_root, None)`（与 `initialize` 快照同一调用），新增 `mcp_status` 命令并注册，bridge 增加映射；下一阶段仍先六家调研 + 六问判断再实现。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–166 改动仍未提交，等待用户指令。
+
+## 2026-12-23 · 第一百六十七条：只读 MCP 状态 `mcpStatus`
+
+**六家调研**
+
+- **DeepSeek Harness**：`packages/mcp/mcp-manager/src/types.ts` 定义 `McpManagedServerView { name, configured, status, authorization? }`，其中 `McpManagedServerStatus` 在 `McpConnectionStatus` 基础上扩展管理器自有状态：`disabled`、`failed(load)`、`failed(cleanup)`；连接状态细分 `closed / waiting-credentials / waiting-authorization / connecting / connected(toolCount, connectedAt) / reconnecting(attempt, nextRetryAtMs, lastError) / gave-up` 等，并携带可操作诊断；管理器维护 `statuses` 映射，提供 `list()`/`watch` 流并在变化时发 `mcp-manager/status` 事件。
+- **ZCode**：`zcodeAgentService.listMcpServerStatuses` 通过独立 MCP 状态通道/进程（空闲 5 分钟回收）向 workspace agent 发 `mcp/list` 类协议请求获取服务器状态，包含 `McpStatusModeUnsupportedError` 降级语义；状态按 workspace/客户端路由，供设置与模型选择等工作区能力使用。
+- **Codex**：app-server 提供 `mcpServerStatus/list` JSON-RPC：`ListMcpServerStatusParams { cursor?, limit?, detail: Full|ToolsAndAuthOnly, thread_id?, server_name?, connector_id?, environment_id? }` → `ListMcpServerStatusResponse { data: Vec<McpServerStatus>, nextCursor }`；每条含 `name`、`runtimeStatus`（连接状态，可为 null）、`serverInfo`、`tools`、`toolsError`、`authStatus`、资源与来源等完整清单；另有 `mcpServer/startupStatus/updated` 通知推送启动状态变化。
+- **Grok Build**：pager 通过 `x.ai/mcp/list` RPC 读取 MCP 服务器列表与状态（`headless/mcp_init.rs` 用单一有界快照并设超时，避免挂起的 handler 阻塞初始化；`xai-hooks-plugins-types` 定义 `McpsListResponse`）；UI 用 `McpServerDisplayStatus` 映射状态颜色与文案（`mcp_status_theme_color` / `mcp_status_label`），CTA 安装后同样刷新该列表。
+- **pi**：`packages/mcp/src/client.ts` 的 `McpClient` 内部维护 `ClientState = "idle" | "connecting" | "connected" | "closed"` 与 `closed` promise/错误事件，供调用方观测单个连接生命周期；本地参考未发现桌面端集中式 MCP 状态列表 RPC 或设置页状态接口。
+- **opencode**：Rust 桌面 `crates/opencode-kit/src/integration.rs` 把服务器状态字符串归一化为 `McpStatus { Connected, Disabled, Failed(error), NeedsAuth(error), Pending }`，并组成 `McpServer { name, status, integration }`；`opencode-ui/src/widgets.rs` 用 `mcp-status-dot` 按主题语义色渲染连接/失败/禁用状态圆点，状态随工作区集成列表读取。
+- **Claude Code**：官方 CLI 提供 `/mcp` 面板与 `claude mcp list` 查看已配置 MCP 服务器及连接健康，无桌面宿主 RPC 契约。
+- **设计基线**：沿用同仓库 Electron `DesktopHost.mcpStatus()` 契约：无参数、同步返回 `readonly McpStatus[]`；Electron `mcpStatus()` 返回 `core.mcpStatus(projectRoot, roots)`，IPC `mcpStatus` 参数为 `z.tuple([])`；渲染层在 `SettingsApp.tsx` 的 `refreshDerived`、MCP 重连后刷新以及 `Composer.tsx` 的 `@` 连接器候选列表调用 `window.moros.mcpStatus()`。Core `SessionService::mcp_status(task_root, None)` 返回 `Vec<McpStatus { name, status: connecting|connected|unreachable|disabled, detail }>`（detail 为工具数量、失败原因或 stderr 尾部），读取已准备管理器的内存快照；尚未 `prepare_mcp` 或配置损坏降级时返回空数组。Tauri `initialize()` 已在启动时调用 `prepare_mcp(task_root, None)` 并后台启动启用的服务器，`tasks_project_snapshot` 也使用同一 `mcp_status(root_path, None)` 调用，保持快照与命令一致。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：最小单功能是 `AppHost::mcp_status` 直接同步读取 Core 管理器快照、新建 `commands/mcp.rs` 一条只读命令并注册、bridge 增加一行显式映射；不在宿主启动进程、不做状态缓存/推送、不引入翻页或工具清单。
+2. **有没有更好方案？** 直接复用 Core `mcp_status(&self.task_root, None)` 最优：管理器按工作区 key 隔离，初始化 `prepare_mcp` 已启动后台连接，`mcpStatus` 只读内存状态、O(1) 加锁读取，不触发网络或进程操作；与 `initialize` 快照、后续 `mcpReconnect` 共用同一管理器，不会出现状态源不一致；未准备或配置损坏时返回空数组的语义与 Core/Electron 一致，避免宿主重复解析配置或伪造错误状态。
+3. **能否最小代码？** 可以：`AppHost` 约 3 行同步方法，新建 `commands/mcp.rs` 约 10 行并注册，`bridge/tauri.ts` 一行显式映射；测试补 AppHost 单测、IPC 集成测试、bridge 透传测试各一条。
+4. **性能是否最好？** 合理：仅对 Core 的 `mcp_managers` 互斥表做一次 key 查找并复制小型状态列表，无磁盘读取、无网络、无子进程启动、无会话事件流加载；服务器连接与握手由 `initialize` 的 `prepare_mcp` 在后台承担，渲染层刷新设置页或列举连接器时调用开销极低。
+5. **主流 agent harness 是否一致？** 一致：主流都提供只读 MCP 服务器状态查询与统一状态枚举（connecting/connected/disabled/failed/needs-auth/pending 等），供设置页与输入区展示。DeepSeek/Codex 额外提供工具清单、认证状态、分页、状态推送/更细失败原因；Grok/opencode 用状态映射为 UI 颜色/文案；这些属于更完整的 MCP 管理界面需求，Moros 当前契约仅返回 `{ name, status, detail }`，足以支撑现有设置页与 `@` 连接器状态显示，后续 `mcpReconnect`/`mcpHealth` 再按独立功能推进。
+6. **功能设计是否合理？** 合理：只读、无副作用、不推送；返回当前任务根已准备管理器的服务器状态列表（`name/status/detail`，状态小写 `connecting|connected|unreachable|disabled`），未准备或配置损坏降级时返回空数组；顺序由 Core 管理器统一（配置顺序），不含命令、地址、请求头、环境变量等敏感配置细节；设置页刷新、重连后刷新与 Composer 连接器列表均能拿到实时状态。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub fn mcp_status(&self) -> Vec<McpStatus>`：调用 `self.service.mcp_status(&self.task_root, None)`；补单测（临时 `config.toml` 写入 `[mcp_servers.disabled] command="node" args=["secret-server.mjs"] disabled=true`，打开宿主并执行 `initialize()` 后校验返回 1 条 `name=disabled`、`status=Disabled`、JSON 小写 `status: "disabled"` 与 `detail` 字段，且序列化不含命令参数 `secret-server.mjs`）。
+- `desktop/src-tauri/src/commands/mcp.rs`（新增）+ `commands/mod.rs`：新增并注册 `mcp_status(state: State<'_, AppState>) -> Result<Vec<McpStatus>, RpcError>`，返回 `Ok(state.host()?.mcp_status())`。
+- `desktop/src-tauri/tests/mcp_commands.rs`（新增）：IPC 调 `mcp_status`，验证已初始化管理器返回禁用服务器状态、JSON 字段与敏感配置不泄漏。
+- `desktop/src/bridge/tauri.ts`：新增显式 `mcpStatus: () => invokeCommand("mcp_status")`（22/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：仅阶段 167 只读 MCP 状态 `mcpStatus`，没有顺带迁移 `mcpReconnect`、`mcpHealth` 或 MCP 管理写入命令。
+- **改动文件**：`core/src/mcp/types.rs` 未改；`desktop/src-tauri/src/host/app.rs`（新增 `AppHost::mcp_status` 与单测）；新增 `desktop/src-tauri/src/commands/mcp.rs`，在 `commands/mod.rs` 注册 `mcp_status`；新增 `desktop/src-tauri/tests/mcp_commands.rs`；`desktop/src/bridge/tauri.ts` 新增 `mcpStatus`（显式映射 22/118）；`desktop/tests/tauri-bridge.test.ts` 补用例。
+- **公开能力**：Tauri IPC 命令 `mcp_status`（无参数）与 bridge `window.moros.mcpStatus()` 返回 `RpcResult<readonly McpStatus[]>`；每项保持 Core 契约 `{ name, status: "connecting" | "connected" | "unreachable" | "disabled", detail }`，其中 `detail` 为工具数量、失败原因或 stderr 尾部（无则空串）。
+- **关键行为**：`AppHost::mcp_status` 直接复用 Core `SessionService::mcp_status(task_root, None)` 读取当前任务根已准备管理器的内存状态快照；`AppHost::initialize` 已调用 `prepare_mcp`，启动页完成初始化后设置页刷新、重连后刷新与 Composer 连接器候选可拿到实时状态；尚未初始化、无 MCP 配置或配置损坏降级时返回空数组，与 Electron/Core 基线一致；命令无副作用，不启动进程、不访问网络、不写盘、不推送事件；不包含命令、参数、地址、环境变量或请求头等敏感配置。
+- **测试与校验**：桌面 crate 55 项通过（lib 35、app_bootstrap 2、app_commands 1、layout_commands 2、mcp_commands 1、models_commands 1、sessions_commands 5、settings_commands 2、skills_commands 1、window_commands 1、workspace_host 4）；全工作区 `110` 组 `1406 passed / 0 failed / 0 ignored`；`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint` 通过；Vitest `115` 文件 `1059 passed`；`desktop/tests/tauri-bridge.test.ts` 20 项；`pnpm desktop:build` 通过；`cargo build -p moros-desktop` 后启动 debug exe，窗口标题 `Moros Harness`、hwnd 非 0，`CloseMainWindow()` 后退出码 0，stdout/stderr 均为空。
+- **差异与取舍**：相比 DeepSeek/Codex 的完整 MCP 清单（工具列表、认证状态、分页、状态推送）与 Grok 的显示状态映射，本阶段保持 Moros 精简 `{ name, status, detail }` 形状以贴合现有前端与最小迁移范围；状态细节（工具数/错误/stderr 尾部）由 Core 既有 `detail` 提供。
+- **下一步建议**：阶段 168 按 `desktop/src/shared/contract.ts` 继续只读契约，优先迁移 `mcpReconnect` 或 `mcpHealth`（会触发 Core 重连/探测，需明确异步与事件刷新行为），仍先六家调研 + 六问写日志再进行中实现。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–167 改动仍在工作区未提交，等待用户明确说“提交代码”。
+
+## 2026-12-23 · 第一百六十八条：手动重连 MCP `mcpReconnect`
+
+**六家调研**
+
+- **DeepSeek Harness**：`mcp-manager/src/index.ts` 提供 `@Remote restart(name)`：按当前配置项重建单个 server——先释放现有实例，再挂载带全新重连预算的新实例；管理器已释放、未知 server 或清理不完整时拒绝；自动重连侧由客户端状态机维护 `reconnecting { attempt, maxAttempts, nextRetryAtMs, lastError }` 与 `gave-up` 等原因，并通过状态事件广播变化。
+- **Codex**：app-server 提供 `config/mcpServer/reload`（`McpServerRefreshParams {}` → `McpServerRefreshResponse {}`），由 `mcp_processor.mcp_server_refresh_response` 调 `reload_mcp_config` 重载配置/MCP 注册表，不是单服务器手动重连；单服务器运行态通过 `mcpServerStatus/list` 与 `mcpServer/startupStatus/updated` 观察。
+- **ZCode**：未暴露单服务器手动重连 RPC；设置页提供刷新操作（`mcp-settings-refresh`，文案含 `settings.mcp.refreshFailed`），`mcpStore` 重新读取当前绑定目标的 MCP 配置并重新查询状态列表；连接生命周期由 agent/runtime 与 MCP 状态通道维护。
+- **Grok Build**：通过 `x.ai/mcp/toggle`、`x.ai/mcp/upsert`、`x.ai/mcp/delete` 改配置，由 `x.ai/mcp/server_status` 推送单服务器状态增量（触发源含 transport 关闭、握手失败、配置差异、server 主动 list_changed）；pager 收到推送后防抖重新拉取 `x.ai/mcp/list` 并更新 UI，没有独立的手动重连 RPC。
+- **pi**：`packages/mcp/src/client.ts` 暴露 `connect()`/`close()` 管理单连接生命周期；Streamable HTTP 传输层内置指数退避自动重连（默认 1s–30s、最多 5 次、遵循服务端 `retry` 提示），参考中未见桌面端手动重连命令。
+- **opencode**：Rust 客户端 MCP 自动按指数退避重连（500ms–10s，收到 `notifications/initialized` 重置），状态枚举为 `Connecting / Handshaking / Ready / Unsupported / Closed` 等；参考中未见显式手动重连接口。
+- **Claude Code**：官方 CLI 用 `/mcp` 查看服务器状态并执行认证/管理，`claude mcp list` 做健康检查；无桌面宿主 RPC。
+- **设计基线**：沿用 Electron `DesktopHost.mcpReconnect(name)` 契约：参数 `name` 为 `z.string().min(1).max(200)`，返回 `Promise<string>`；Electron `core-host.ts` 调 `core.reconnectMcp(projectRoot, name, roots)`，渲染层 `SettingsApp.tsx` 把返回字符串作为 info notice 展示，随后调用 `mcpStatus()` 刷新列表。Core `SessionService::reconnect_mcp(task_root, name, None)` 为异步：服务已释放返回 `Core is disposed`；无配置或配置损坏降级返回 `No MCP servers are configured`；管理器内未知名称返回 `Unknown MCP server: <name>`；已停止/已禁用 server 返回可展示说明（`<name> is disabled in config.toml` / `<name> has been removed`）；启用的 server 会清重连定时器、重置尝试计数并只重连该连接，成功返回 `Reconnected <name>: <n> tool(s)`，失败返回 `Could not reconnect <name>: <failure>`（连接失败不是 Err，而是可展示结果说明）；不重连其他 server。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：仅增加一个异步宿主转发方法（含 1–200 字符名称校验）、一条 `mcp_reconnect` 命令、一行 bridge 映射和测试；不新建重连状态机、不加轮询/推送、不额外重载配置或重启管理器。
+2. **有没有更好方案？** 直接复用 Core `reconnect_mcp(&self.task_root, name, None)` 最优：Core 已实现单连接重连、重连计时器清理、尝试预算重置、工具列表刷新与失败脱敏，Tauri 宿主只负责参数校验和错误映射，不重复造轮子；保持与 `mcpStatus` 同一管理器状态源，渲染层 await 后刷新状态即可看到最新结果。
+3. **能否最小代码？** 可以：`AppHost::reconnect_mcp` 约 15 行（含空/超长校验），`commands/mcp.rs` 新增约 10 行异步命令，`commands/mod.rs` 注册 1 行，bridge 1 行；测试复用 `mcp_commands.rs` 和 bridge 测试。
+4. **性能是否最好？** 合理：只对目标 server 做单连接重连并等待本次连接与工具列表，不重启其他 server、不重载整个管理器；参数校验 O(1) 且失败提前返回；连接与握手本身由 Core 既有异步实现承担，宿主无额外轮询或拷贝开销。
+5. **主流 agent harness 是否一致？** 基本一致且各有取舍：DeepSeek 有最接近的 `restart(name)` 单服务器重建；Codex 以 `config/mcpServer/reload` 重载注册表；ZCode/Grok 偏向配置刷新或 push 增量后重拉列表；pi/opencode 主要依赖自动指数退避重连。主流均具备自动重连与状态追踪，显式单服务器重连以 DeepSeek 为代表且符合管理面需求，Moros 提供 `mcpReconnect(name)` 与之一致；连接失败返回可展示文案而非抛错便于设置页提示，也是 Moros/Core 既有设计。
+6. **功能设计是否合理？** 合理：参数按 Electron 契约校验 `name` 非空且 UTF-16 长度不超过 200（非法时返回 `invalid-request`）；异步 await Core 单服务器重连；成功、禁用、已移除、连接失败均以字符串返回给设置页展示，未知 server/无配置/服务释放映射为 RpcError；无 push、无副作用范围外操作；前端保持现有 `onReconnect` 流程（展示返回文案 → 调 `mcpStatus` 刷新），容器其余 MCP 状态不受影响。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn reconnect_mcp(&self, name: &str) -> Result<String, RpcError>`，先校验 `name` 非空且不超过 200 个 UTF-16 单元（错误码 `invalid-request`），再调 `self.service.reconnect_mcp(&self.task_root, name, None).await.map_err(|error| RpcError::new(error.to_string()))`；补单测（空/超长校验、无配置错误、禁用 server 返回说明、未知名称错误）。
+- `desktop/src-tauri/src/commands/mcp.rs` + `commands/mod.rs`：新增并注册异步命令 `mcp_reconnect(state, name: String) -> Result<String, RpcError>`。
+- `desktop/src-tauri/tests/mcp_commands.rs`：补 IPC 测试，验证 `mcp_reconnect` 对禁用 server 返回说明、未知名称返回错误信封、空名称返回 `invalid-request`。
+- `desktop/src/bridge/tauri.ts`：新增 `mcpReconnect: (name: string) => invokeCommand("mcp_reconnect", { name })`（23/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：仅阶段 168 手动重连 MCP `mcpReconnect`，没有顺带迁移 `mcpHealth`、MCP 增删改或配置重载命令。
+- **改动文件**：`desktop/src-tauri/src/host/app.rs`（新增 `AppHost::reconnect_mcp`、名称长度常量与两组单测）；`desktop/src-tauri/src/commands/mcp.rs` 新增并注册 `mcp_reconnect`（`commands/mod.rs`）；`desktop/src-tauri/tests/mcp_commands.rs` 补 IPC 用例；`desktop/src/bridge/tauri.ts` 新增 `mcpReconnect`（显式映射 23/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+- **公开能力**：Tauri IPC 命令 `mcp_reconnect`（参数 `{ name: string }`）与 bridge `window.moros.mcpReconnect(name)` 返回 `RpcResult<string>`；返回字符串可直接作为设置页提示展示。
+- **关键行为**：宿主先校验 `name` 非空且 UTF-16 长度不超过 200（与 Electron `z.string().min(1).max(200)` 对齐），非法参数返回 `invalid-request`；随后异步调用 Core `SessionService::reconnect_mcp(task_root, name, None)`，仅重连目标 server，不重启其他连接、不重载配置；禁用/已移除/连接失败返回可展示说明（如 `disabled is disabled in config.toml`、`Could not reconnect ...`），仍属成功返回的字符串；未知 server（`Unknown MCP server: <name>`）、无配置/配置损坏降级（`No MCP servers are configured`）与服务已释放映射为 RpcError；不新增推送，设置页按现有流程展示返回文案后调用 `mcpStatus` 刷新状态。
+- **测试与校验**：桌面 crate 58 项通过（lib 37、app_bootstrap 2、app_commands 1、layout_commands 2、mcp_commands 2、models_commands 1、sessions_commands 5、settings_commands 2、skills_commands 1、window_commands 1、workspace_host 4）；全工作区 `110` 组 `1409 passed / 0 failed / 0 ignored`；`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint` 通过；Vitest 首次全量有一个既有内存测试临时目录清理 `ENOTEMPTY` 偶发失败，立即重跑 `115` 文件 `1060 passed`；`desktop/tests/tauri-bridge.test.ts` 21 项；`pnpm desktop:build` 通过；`pnpm exec prettier --check` 通过；`cargo build -p moros-desktop` 后启动 debug exe，窗口标题 `Moros Harness`、hwnd 非 0，`CloseMainWindow()` 后退出码 0，stdout/stderr 均为空。
+- **差异与取舍**：相比 DeepSeek `restart(name)` 的完整解构重建（含清理确认与失败抛错），本阶段沿用 Core 既有单连接重连（清重连计时器、重置尝试预算、重新握手并刷新工具表），连接失败通过结果文案返回而不是异常，与 Electron/Core 基线一致；相比 Codex 的全局 `config/mcpServer/reload` 与 ZCode/Grok 的刷新/推送模式，本阶段按契约提供单服务器手动重连，不改变其他 server。
+- **下一步建议**：阶段 169 可迁移 `mcpHealth`（异步健康检查，返回每个 server 一行字符串，设置页已有检测按钮与结果展示），仍先六家调研 + 六问写日志再实现。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–168 改动仍在工作区未提交，等待用户明确说“提交代码”。
+
+## 2026-12-23 · 第一百六十九条：MCP 健康检查 `mcpHealth`
+
+**六家调研**
+
+- **DeepSeek Harness**：`mcp-manager` 暴露 `probe(name, options)` / `@Remote('probe') probeFromClient(name, signal)`，对单个 server 做独立探测：解析模板、连接、列出工具（受 `maxToolNames` 截断）并关闭，不触碰现有实例；返回 `McpProbeResult`（`ok: true` 含 `serverInfo/toolNames/truncated/durationMs`，失败含 `stage: 'connect' | 'list' / message / durationMs`，并附带 `closeConfirmed / cleanupError`），禁用的条目也可探测；支持取消与清理失败保留。未发现批量健康检查列表 RPC。
+- **Codex**：app-server 无独立 ping 健康 RPC；通过 `mcpServerStatus/list` 返回每个 server 的 `runtimeStatus`、`toolsError`、`authStatus` 等状态，配合 `mcpServer/startupStatus/updated` 通知观察，以及 `config/mcpServer/reload` 重载配置。
+- **ZCode**：设置页通过刷新动作更新 MCP 状态（`mcp-settings-refresh` 与 `mcpStore.loadConfig`），通过 agent 的 `listMcpServerStatuses` 获取状态列表，没有单独的批量 ping/健康检查接口。
+- **Grok Build**：通过 `x.ai/mcp/list` 快照与 `x.ai/mcp/server_status` 增量推送维护状态，`xai-grok-mcp/src/servers.rs` 对 OAuth 发现/匿名访问探测设置超时与重试防抖，未见手动批量健康检查 RPC。
+- **pi**：`McpClient.ping(options)` 发送 MCP `ping`（无状态协议版本下改用 `server/discover`，因为该版本没有 `ping`），由调用方对单个客户端检查存活；未见批量健康列表命令。
+- **opencode**：Rust 客户端 MCP `protocol.rs` 实现 `ping` 请求（返回空结果 `{}`），状态机维护 `Connecting/Handshaking/Ready/Unsupported/Closed` 并自动重连；摘要中未见批量健康检查命令。
+- **Claude Code**：官方 CLI 提供 `claude mcp list` 做服务器连接健康检查与 `/mcp` 面板查看状态，无桌面宿主 RPC。
+- **设计基线**：沿用 Electron `DesktopHost.mcpHealth()` 契约：无参数，返回 `Promise<readonly string[]>`；Electron `core-host.ts` 调 `core.healthCheckMcp(projectRoot, roots)`，IPC 参数为 `z.tuple([])`；渲染层 `SettingsApp.tsx` 的健康检查按钮调用 `mcpHealth()`，把返回的字符串数组存为 `mcpHealth`，由 `ExtensionsPanel.tsx` 的“健康检查输出”逐行展示，异常通过 notice 展示。Core `SessionService::health_check_mcp(task_root, None)` 为异步 `Vec<String>`：未准备管理器/无配置/配置损坏降级/服务释放时返回空数组；否则确保并启动管理器，调用 `McpManager::health_check()`：对所有连接并发 `tokio::spawn` 逐个检查并按连接顺序收集结果。单 server 结果：已移除 `<name>: removed`；禁用 `<name>: disabled`；未连接 `<name>: <status>`（有失败原因时附加 ` (<failure>)`）；已连接时发送 `ping`，成功 `<name>: ok`，失败则将状态标记为 `Unreachable`、记录脱敏失败原因、关闭当前客户端并排期自动重连，返回 `<name>: failed (<failure>)`。不重启管理器，不重新拉取工具清单，健康检查本身可能更新状态并触发重连调度。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：仅新增一个异步宿主方法直接转发 Core、`mcp_health` 命令和 bridge 一行映射；不新增批量任务编排、缓存、轮询或自定义结果结构。
+2. **有没有更好方案？** 直接复用 Core `health_check_mcp(&self.task_root, None)` 最优：Core 已实现并发探测、顺序收集、对禁用/移除/未连接/失败的分级文案、错误脱敏以及失败后的状态更新与重连排期，宿主只做轻量转发；保持与 `mcpStatus`/`mcpReconnect` 同一管理器状态源，设置页按钮可直接消费现有字符串数组契约。
+3. **能否最小代码？** 可以：`AppHost::mcp_health` 约 3 行，`commands/mcp.rs` 新增约 6 行异步命令，`commands/mod.rs` 注册 1 行，bridge 1 行；测试补 AppHost 单测、IPC 用例、bridge 用例各 1 项。
+4. **性能是否最好？** 合理：Core 对连接列表克隆 `Arc` 后为每个 server 并发 `tokio::spawn` 执行检查并等待汇总，已连接健康 server 只做一次 `ping`，不重新列工具、不重启进程；无配置或未初始化时直接返回空数组，无磁盘/进程开销；宿主无额外锁竞争或拷贝负担。
+5. **主流 agent harness 是否一致？** 一致方向下各有侧重：pi 提供标准 `ping`（无状态协议用 `server/discover`），Claude Code 官方 CLI 用 `mcp list` 做批量连接健康检查，DeepSeek 提供更细粒度的单 server `probe`（分阶段失败诊断、工具名与清理状态），Codex/ZCode/Grok/opencode 主要通过状态列表、刷新与推送观测健康。Moros 的“无参数、每个 server 一行”批量结果贴合设置页按钮与 CLI 习惯，与主流健康检查语义一致，保持精简不引入探针清理结构。
+6. **功能设计是否合理？** 合理：无参数；返回按连接顺序排列的每 server 一行说明，包含 `ok / disabled / removed / 未连接状态 / failed (脱敏原因)`；无配置或未准备返回空数组；只有宿主未初始化等状态错误映射为 RpcError，单个 server 检查失败不中断整体结果而是作为对应行返回；健康检查是诊断动作，已连接失败时会更新 Core 状态并排期重连，符合 Core 既有恢复语义；输出不包含命令、参数、环境变量等敏感配置；前端在“健康检查输出”逐行展示，错误提示由现有 notice 处理。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn mcp_health(&self) -> Vec<String>`，调用 `self.service.health_check_mcp(&self.task_root, None).await`；补单测（写入禁用 server 配置并 `initialize()` 后返回 `["disabled: disabled"]`，序列化不含命令参数）。
+- `desktop/src-tauri/src/commands/mcp.rs` + `commands/mod.rs`：新增并注册异步命令 `mcp_health(state) -> Result<Vec<String>, RpcError>`。
+- `desktop/src-tauri/tests/mcp_commands.rs`：补 IPC 用例，校验 `mcp_health` 返回禁用服务器检查行且不泄漏配置细节。
+- `desktop/src/bridge/tauri.ts`：新增显式 `mcpHealth: () => invokeCommand("mcp_health")`（24/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：仅阶段 169 MCP 健康检查 `mcpHealth`，没有顺带迁移 `mcpReload`、MCP 增删改查或配置写入命令。
+- **改动文件**：`desktop/src-tauri/src/host/app.rs`（新增 `AppHost::mcp_health` 与单测）；`desktop/src-tauri/src/commands/mcp.rs` 新增并注册异步命令 `mcp_health`（`commands/mod.rs`）；`desktop/src-tauri/tests/mcp_commands.rs` 补 IPC 用例；`desktop/src/bridge/tauri.ts` 新增显式 `mcpHealth`（24/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+- **公开能力**：Tauri IPC 命令 `mcp_health`（无参数）与 bridge `window.moros.mcpHealth()` 返回 `RpcResult<readonly string[]>`；每个 server 一行说明，供设置页“健康检查输出”逐行展示。
+- **关键行为**：`AppHost::mcp_health` 直接异步调用 Core `SessionService::health_check_mcp(task_root, None)`；Core 对当前管理器的全部连接并发执行检查并按连接顺序汇总：禁用返回 `<name>: disabled`，已移除 `<name>: removed`，未连接返回 `<name>: <status>`（有失败原因附 ` (<failure>)`），已连接时发送 `ping`，成功返回 `<name>: ok`，失败返回 `<name>: failed (<脱敏原因>)` 并把该 server 状态标记为 `Unreachable`、记录失败原因、关闭当前客户端、排期自动重连；无配置、配置损坏降级、未准备或服务释放时返回空数组；不重启管理器、不重新拉取工具清单；宿主不新增推送，设置页仍按现有逻辑逐行展示结果并在调用异常时 notice 报错。
+- **测试与校验**：桌面 crate 60 项通过（lib 38、app_bootstrap 2、app_commands 1、layout_commands 2、mcp_commands 3、models_commands 1、sessions_commands 5、settings_commands 2、skills_commands 1、window_commands 1、workspace_host 4）；全工作区 `110` 组 `1411 passed / 0 failed / 0 ignored`；`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint` 通过；Vitest `115` 文件 `1061 passed`；`desktop/tests/tauri-bridge.test.ts` 22 项；`pnpm desktop:build` 通过；Prettier 检查通过；`cargo build -p moros-desktop` 后启动 debug exe，窗口标题 `Moros Harness`、hwnd 非 0，`CloseMainWindow()` 后退出码 0，stdout/stderr 均为空。
+- **差异与取舍**：相比 DeepSeek 的单 server `probe`（分阶段失败诊断、工具名/截断标记、关闭确认与清理错误、可探测禁用项），本阶段按 Electron 契约和设置页现有 UI 返回批量字符串行，复用 Core 的 `ping` 检查与失败后自动重连语义，不引入额外结构化探测结果；与 Codex/ZCode/Grok/opencode 主要靠状态列表/推送不同，本阶段提供主动批量健康检查，贴近 pi `ping` 与 Claude Code `mcp list` 的健康检查用法。
+- **下一步建议**：阶段 170 按契约顺序迁移 `mcpServerUpsert`（首条 MCP 写命令：草稿校验、回合运行中阻止写入、写回用户级 `config.toml` 后增量替换连接），仍先六家调研 + 六问写日志再实现。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–169 改动仍在工作区未提交，等待用户明确说“提交代码”。
+
+## 2026-12-23 · 第一百七十条：MCP 服务器新增/编辑 `mcpServerUpsert`
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-shell/src/extensions/mcp.rs` 定义 `x.ai/mcp/upsert` / `x.ai/mcp/delete` / `x.ai/mcp/servers_updated`；`handle_upsert`（约 2158 行）先解析 `McpUpsertRequest { session_id, server_name, config }`、校验会话存在，再把配置转成 ACP server config，并在写盘前做 managed policy 门控（`upsert_gate_then_persist`，拒绝时不留配置），随后调用 `save_mcp_server_config` 持久化，再复用 `toggle_mcp_server(name, true, Some(config))` 热启用并推送 `servers_updated`；`xai-grok-mcp/src/servers.rs` 的 `McpConfigDiff { added, removed, retained }` 对配置做 diff，未变化的连接继续存活，变化的旧实例先拆后建；pager 以 `Effect::UpsertMcpServer` 发请求并在 `McpToggleDone` 后刷新。
+- **DeepSeek Harness**：`packages/mcp/mcp-manager/src/index.ts` 没有命令式 upsert RPC，MCP 配置作为响应式 Config `servers` 表存在；管理器监听 `loader/volatile-update` 触发 `entriesChanged('config reconcile')`，`reconcileOnce` 对配置项与已挂载实例做 diff（先整体校验条目，再在串行队列中拆改变化项、保留未变化实例）；`restart(name)` 只重建单个 server；`list()` 返回 configured + registered + retained removed 记录及状态。配置保存与运行时应用解耦。
+- **ZCode**：`packages/ui/src/store/mcpStore.ts` 提供 `addMcpServer` / `updateMcpServer` / `deleteMcpServer` 与 scoped 版本；`addScopedMcpServer` / `updateScopedMcpServer` 先 `await persistScopedChange(source, { action: "upsert", name, config, projectPath })` 把配置落盘，再更新本地 store 并失效状态列表请求，注释明确“先等配置落盘再更新本地 store，避免 agent 读到旧 timeoutMs 后展示旧健康状态”；底层支持多个 CLI source 与项目级 `projectPath`，`services/src/settings-sync/settingsSyncService.ts` 也有 `addMcpServerToZcodeConfig`。
+- **Codex**：app-server 没有专用 MCP upsert RPC；配置写入走通用 `config/value/write`（`ConfigValueWriteParams { keyPath, value, mergeStrategy, filePath?, expectedVersion? }`，`app-server-protocol/src/protocol/v2/config.rs` 约 1245 行）与 `config/batchWrite`（支持 `reloadUserConfig` 热重载），MCP 侧另提供 `config/mcpServer/reload` 刷新注册表；运行态通过 `mcpServerStatus/list` 与 `mcpServer/startupStatus/updated` 观测。即“先完整写配置（可带版本并发保护）再重载/热更新 MCP”。
+- **pi**：`packages/coding-agent/src/extensions/mcp/config.ts` 的 `addMcpServerConfig(path, name, config)` 读 `mcp.json`、替换同名 `mcpServers` 条目并保留其余内容与缩进后同步写回；`updateMcpServerConfig` 只改条目上的 `enabled` / `exposure` 等设置并保留 override 语义；`removeMcpServerConfig` 删除条目；CLI `pi mcp add <server> ...` / `remove` 复用同一文件编辑函数，没有桌面设置页 RPC 或运行时增量替换 API。
+- **opencode**：本地 server 暴露实验性 HTTP API `PUT /api/experimental/mcp/:server`（`mcp.add`）、`DELETE .../:server`（`mcp.remove`）、`POST .../:server/connect|disconnect`（`packages/server/src/handlers/mcp.ts`，协议定义在 `packages/protocol/src/groups/mcp.ts`）；`mcp.add` 调 `Mcp.Service.add(server, config)` 写入 MCP 服务运行态/override 并触发生命周期，返回 204；列表与状态由 server 统一管理，Rust 桌面 `opencode-kit` 作为客户端连接并消费该状态。
+- **Claude Code**：官方 CLI 提供 `claude mcp add <name> <commandOrUrl> [args...]`、`claude mcp add-json <name> '<json>'`、`claude mcp remove <name>`，支持 `--transport stdio|http|sse`、`--env`、`--header`、`--scope local|project|user` 等参数按作用域写入配置；另有 `claude mcp list` / `get` 查看；没有桌面宿主 RPC，配置编辑由 CLI 完成。
+- **设计基线**：沿用同仓库 Electron `DesktopHost.mcpServerUpsert(name, draft)` 契约：`McpServerDraftInput` 为判别联合 `stdio { command, args?, env? }` 或 `http|sse { url, headers? }`（`.strict()`，不接受 `timeout` / `disabled` 等高级项），`name` 为 `1..64` 且 `^[A-Za-z0-9_-]+$`，pairs 键 `1..256`、值 `<=8192`、最多 64 对，command `1..4096`、args 最多 64 项每项 `<=4096`、http(s) URL 合法；返回 `McpServerDetail`（仅 name/type + 表单字段，stdio 带 `command/args/env`，http/sse 带 `url/headers`，不回传高级项）。Electron `core-host.ts` 在调用 Core 前执行 `#assertNoPendingWork()`（当前项目根存在 `#runs/#starting/#queues` 时抛 “A turn is running; wait for it to finish before changing MCP servers or skills”），随后调用 Core `upsertMcpServer(projectRoot, name, draft, roots)` 并刷新设置页派生数据；渲染层 `SettingsApp.tsx` 的 `onSave` 成功后整体 `refresh()`。Tauri 宿主当前没有会话运行/启动/排队运行时（bridge 尚无 send/stream 命令），不存在可检查的待处理工作状态；渲染层已有 `mcpBlocked` 禁用与提示。Core `SessionService::upsert_mcp_server` 已实现：dispose 检查 → `validate_mcp_server_draft` → `with_settings_write` 串行调用 `update_global_mcp_servers` 原子改写 `config.toml`（编辑已有 server 时原位保留 `timeout` / `disabled` 等未在草稿中的行）→ `invalidate_config_cache()` → 已有 `McpManager` 时仅 `replace_server(config)` 替换目标连接，否则 `ensure_mcp_manager` 并 `start()`；返回规范化 `McpServerConfig`。写盘/校验失败不影响现有配置与连接。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：只迁移一个写功能 `mcpServerUpsert`；额外必要代码仅是宿主侧严格草稿 DTO（判别联合 + 边界校验 + 表单详情映射），因为 Tauri 命令直接接收 JSON、没有 Electron 的 Zod IPC schema；语义校验、串行写盘、配置缓存失效和运行时连接替换全部交给 Core。不新建配置读取/写入器、不管理 MCP 进程、不做多项目/多 CLI source 管理。
+2. **有没有更好方案？** 直接复用 Core `upsert_mcp_server(&task_root, name, &draft, None)` 最优：Core 已覆盖校验、原子写回、高级字段保留、缓存失效、已有管理器仅替换目标 server / 无管理器时按新配置启动；与 `mcpStatus`/`mcpReconnect`/`mcpHealth` 共用同一管理器和配置源，无需宿主同步第二份状态。输入用 serde 内部标签枚举 `#[serde(tag = "type", deny_unknown_fields)]` 对齐判别联合与 `.strict()`，避免未知字段被静默忽略；宿主补齐 Electron Zod 中 Core 未覆盖的边界（名称上限 64、command/args/pairs 长度与数量、HTTP URL 合法性/协议），让错误统一为 `invalid-request`；随后映射成 Core `McpServerDraft` 并交由 Core 做权威校验。返回值用 `McpServerDetail` 枚举只输出表单字段（与 Electron 一致始终带 `args/env/headers`，即使是空集合），避免 `timeout_seconds`/`disabled` 泄漏到表单回填。
+   - **待处理工作守卫**：Electron 查主进程内存 `#runs/#starting/#queues`。当前 Tauri 宿主尚未迁移会话发送/流式，没有 run/queue 状态可查；渲染层 `mcpBlocked` 已基于 `state.runStates` 禁用写入按钮。本阶段不伪造空守卫或新增 Core 查询 API，等 Tauri 接通会话运行/排队功能时再按同一口径补宿主守卫，并在日志记录差异。
+   - 不采用 DeepSeek 纯响应式 Settings fiber reconfigure：Tauri 宿主没有该配置框架，直接 await Core 写入结果确定且简单；不采用 Codex 通用 keyPath/mergeStrategy/version 写入：MCP 表单只需要结构化草稿 upsert，通用配置写入过度泛化；不采用 pi 同步文件编辑：Core writer 已异步串行、原子写并保留注释/未知字段与高级项。
+3. **能否最小代码？** 可以：新增 `desktop/src-tauri/src/host/mcp.rs`（输入 DTO、边界校验、Core 草稿转换、详情映射，约 200 行含单测），`host/app.rs` 增加 `AppHost::upsert_mcp_server`（约 10 行），`commands/mcp.rs` 增加 `mcp_server_upsert` 并注册，`commands/mod.rs` 注册 1 行，`bridge/tauri.ts` 增加显式 `mcpServerUpsert` 映射（25/118），`Cargo.toml` 复用 workspace `url` 依赖；测试补 `host/mcp.rs` + `host/app.rs` 单测、`tests/mcp_commands.rs` IPC 用例、`tests/tauri-bridge.test.ts` 透传用例。
+4. **性能是否最好？** 合理：成功路径只有宿主 O(1) 长度/数量校验、一次 Core 写盘（`with_settings_write` 串行 + 原子替换 `config.toml`，编辑时只改目标表并保留其他行）、一次配置缓存失效；已初始化管理器时只拆换目标 server，其余连接与工具表保持存活（与 Grok `McpConfigDiff.retained` 一致），不重启整个管理器、不重连全部 server。宿主不额外读配置、不缓存草稿、不启线程/轮询；返回详情为小型结构体直接序列化。无管理器时 Core 按既有启动语义一次建立全部配置。
+5. **主流 agent harness 是否一致？** 一致：六家都有 MCP 服务器新增/编辑与运行时生效路径。Grok 用专用 `x.ai/mcp/upsert`，写前完成校验/策略检查、写盘后热启用并推送 `servers_updated`；DeepSeek 由配置变更触发管理器 diff reconcile，未变实例保留；ZCode 先 await 配置落盘再更新 store/刷新状态，避免读到旧配置；Codex 用通用配置写入 + `config/mcpServer/reload`/`reloadUserConfig`；pi 直接在 `mcp.json` 上增改并保留其余内容；opencode 以本地 server 的 `mcp.add/remove/connect` 统一管理运行态；Claude Code 以 CLI `mcp add/add-json/remove` 按 scope 写配置。Moros 采用“写前校验 → 原子写回 → 仅替换目标连接 → 返回表单详情”，与 Grok/ZCode 的落盘优先、Grok/DeepSeek 的保留未变连接方向一致；保持现有 Electron 契约的参数/返回形状，不引入 Grok 的 session_id 与 managed policy 门控、ZCode 的多 CLI source/projectPath、Codex 的通用 keyPath/expectedVersion、opencode 的运行时 override（Moros 契约是用户级持久化配置）。
+6. **功能设计是否合理？** 合理：`mcpServerUpsert(name, draft)` 明确区分新增与编辑（同名覆盖），输入严格且互斥（stdio 只允许 command/args/env，http/sse 只允许 url/headers），边界与 Electron Zod 对齐并返回 `invalid-request`；语义校验 URL 协议、空 command 等由 Core 兜底；成功后用户级 `config.toml` 写入且运行时连接同步，禁用/自定义 `timeout` 等高级项在文件中原位保留、不出现在返回表单详情；加载/保存失败（如配置无效、写盘失败、Core 已释放）转为 `RpcError`，不修改既有配置和连接；设置页 `onSave` 成功后调用 `refresh()` 刷新 `mcpStatus`/`configSummary`，无需宿主推送。当前 Tauri 宿主无会话运行态，无法实现 Electron 的 `#assertNoPendingWork` 后端守卫，属于已记录的阶段性差异（渲染层 `mcpBlocked` 仍生效），待会话运行/排队接入后补齐。
+
+#### 实现设计
+
+- 新增 `desktop/src-tauri/src/host/mcp.rs`：
+  - `McpServerDraftInput`：`#[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]` 的 `Stdio { command, args?, env? }` / `Http { url, headers? }` / `Sse { url, headers? }`，对齐 TS 判别联合与 `.strict()`。
+  - `validate_server_name(name)`：UTF-16 长度 1–64 且仅 `[A-Za-z0-9_-]`；`validate_draft_input(&draft)`：stdio command 1–4096 UTF-16、args ≤64 项每项 ≤4096、pairs（env/headers）≤64 对且键 1–256 UTF-16、值 ≤8192 UTF-16；http/sse url 用 `url::Url::parse` 校验并限制 `http`/`https`；违规统一 `RpcError::invalid_request(...)`。
+  - `McpServerDraftInput::to_core_draft()`：转换为 `moros_core::mcp::McpServerDraft`（stdout 类别对应 `server_type` / `command` / `url` / `headers` / `env`，不设置 `timeout` / `disabled`）。
+  - `McpServerDetail`（`#[serde(tag = "type", rename_all = "lowercase")]`）及 `from_config(&McpServerConfig)`：stdio 返回 `{ name, type, command, args, env }`，http/sse 返回 `{ name, type, url, headers }`；不回传 `timeoutSeconds`/`disabled`。
+  - 单测：名称合法/非法（空、65 字符、空格、非 ASCII）；各形态 DTO 反序列化与未知字段/错误形态拒绝；边界校验（空/超长 command、args 67/超长、pairs 65/空键/超长键/超长值、非法 URL/scheme）；`to_core_draft` 转换；详情映射不含高级字段（用带 `timeout_seconds`/`disabled` 的 `McpServerConfig` 断言序列化 JSON）。
+- `desktop/src-tauri/src/host/mod.rs`：导出 `mcp` 模块；`host/app.rs` 新增 `pub async fn upsert_mcp_server(&self, name: &str, draft: McpServerDraftInput) -> Result<McpServerDetail, RpcError>`：依次 `validate_server_name`、`validate_draft_input`，转换草稿后调用 `self.service.upsert_mcp_server(&self.task_root, name, &draft, None).await`，错误转 `RpcError::new`，成功映射 `McpServerDetail::from_config`；补单测验证写回与表单详情、非法输入不写盘、Core 校验错误透传（如非法 URL 若宿主已拦截则用重复/冲突不存在场景选合法形态测试；至少覆盖无效名称/草稿）。
+- `desktop/src-tauri/src/commands/mcp.rs` + `commands/mod.rs`：新增并注册 `mcp_server_upsert(state, name: String, draft: McpServerDraftInput) -> Result<McpServerDetail, RpcError>`。
+- `desktop/src-tauri/tests/mcp_commands.rs`：新增 IPC 用例，成功写入 http server 返回表单详情并校验 `config.toml`；非法名称/草稿返回 `invalid-request` 且不写盘；未知字段/非法 type 经 IPC 被拒绝。
+- `desktop/src/bridge/tauri.ts`：新增 `mcpServerUpsert: (name: string, draft: McpServerDraftInput) => invokeCommand<McpServerDetail>("mcp_server_upsert", { name, draft })`；`desktop/tests/tauri-bridge.test.ts` 补透传用例；更新显式映射计数。
+- 完成后按既有全量校验模板跑 `cargo fmt`/`clippy`/`test --workspace`、`pnpm lint`、Vitest、`pnpm desktop:build`、Prettier 与真实 debug exe 冒烟；补完成记录。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：MCP 服务器新增/编辑 `mcpServerUpsert`（严格判别联合草稿 DTO + 边界校验 + 复用 Core `SessionService::upsert_mcp_server` 原子写回用户级 `config.toml` 并增量替换目标连接 + `mcp_server_upsert` 命令与 Tauri bridge 映射）。本次只迁移该写命令，未顺带迁移 `mcpServerRemove`、`mcpServerDetail`、`mcpReload` 或技能写入。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/mcp.rs`（新增）：定义 `McpServerDraftInput`（serde 内部标签 `type` + `rename_all = "lowercase"` + `deny_unknown_fields`，三种变体 `Stdio { command, args?, env? }` / `Http { url, headers? }` / `Sse { url, headers? }`）、`McpServerDetail` 表单详情枚举与 `from_config` 映射（stdio 回 `command/args/env`，http/sse 回 `url/headers`，只含表单字段）；`validate_server_name`（1–64 UTF-16 且 `[A-Za-z0-9_-]`）、`validate_draft_input`（command 1–4096、args ≤64 每项 ≤4096、env/headers ≤64 对且键 1–256/值 ≤8192、URL 用 `url::Url::parse` 校验仅 `http`/`https`）、`to_core_draft` 转 Core `McpServerDraft`；4 个单测覆盖严格反序列化（未知字段/错误形态/未知 type 拒绝）、名称边界、草稿边界与 URL、详情映射不泄漏 `timeoutSeconds`/`disabled`。
+  - `desktop/src-tauri/src/host/mod.rs`：导出 `mcp` 模块。
+  - `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::upsert_mcp_server(&self, name: &str, draft: McpServerDraftInput) -> Result<McpServerDetail, RpcError>`：先宿主校验名称与草稿边界（统一 `invalid-request`），转换草稿后调用 Core `upsert_mcp_server(&self.task_root, name, &draft, None).await`，Core 错误转 `RpcError::new(error.to_string())`，成功返回 `McpServerDetail::from_config(config)`；新增 2 个单测：成功新增 http server 并验证表单详情与 `config.toml` 写入、既有禁用 server 的注释/`timeout = 30`/`disabled = true` 原位保留；非法名称/空 command/非 http(s) URL/超量 headers 统一返回 `invalid-request` 且不写盘。
+  - `desktop/src-tauri/Cargo.toml`：增加 `url.workspace = true`（复用 workspace 已有依赖，`Cargo.lock` 仅更新 `moros-desktop` 的依赖记录，不新增外部包）。
+  - `desktop/src-tauri/src/commands/mcp.rs`：新增异步命令 `mcp_server_upsert(state, name: String, draft: McpServerDraftInput) -> Result<McpServerDetail, RpcError>`，转发 `state.host()?.upsert_mcp_server(&name, draft).await`。
+  - `desktop/src-tauri/src/commands/mod.rs`：注册 `mcp::mcp_server_upsert`。
+  - `desktop/src-tauri/tests/mcp_commands.rs`：新增 `mcp_server_upsert_command_writes_config_and_returns_form_detail_through_ipc`，经 mock Tauri IPC 验证成功写入 http server 返回表单详情与 `config.toml` 内容、非法名称与 `ftp://` URL 返回 `invalid-request`、带未知字段 `disabled` 的草稿被 serde 拒绝且不写盘。
+  - `desktop/src/bridge/tauri.ts`：显式新增 `mcpServerUpsert(name, draft) => invokeCommand<McpServerDetail>("mcp_server_upsert", { name, draft })`（显式映射 25/118）。
+  - `desktop/tests/tauri-bridge.test.ts`：新增透传用例（23 tests）。
+- **公开能力**：Tauri IPC 命令 `mcp_server_upsert`（参数 `{ name, draft }`）与 bridge `window.moros.mcpServerUpsert(name, draft)` 返回 `RpcResult<McpServerDetail>`；`draft` 对齐 `McpServerDraftInput` 判别联合（`stdio` / `http` / `sse`），返回详情只含 `name/type` 与对应表单字段（stdio：`command/args/env`；http/sse：`url/headers`），高级项 `timeout`/`disabled` 不回传。设置页 `McpServerDialog` 的 `onSave` 与 `SettingsApp` 的既有刷新流程无需修改。
+- **关键行为**：新建或同名编辑用户级 `config.toml` 的 `[mcp_servers.<name>]`；宿主先完成名称与表单边界校验（空/超 64 名称、非法字符、空/超长 command、超 64 args、单 arg 超长、env/headers 超 64 对/空键/超长键/超长值、非法 URL 或非 http(s) 协议）并返回 `invalid-request`，且因使用 `deny_unknown_fields` 的判别联合，`timeout`/`disabled`/错误形态字段或未知 `type` 在反序列化阶段被拒绝；随后 Core `upsert_mcp_server` 做权威校验、在 `with_settings_write` 串行队列中原子更新 `config.toml`（编辑时保留注释、未知字段与 `timeout`/`disabled` 等草稿未涉及行）、失效配置缓存；已有 MCP 管理器时仅 `replace_server` 替换目标 server（其他连接保持存活），无管理器时按既有逻辑 `ensure_mcp_manager` 并启动；Core 校验/写盘/服务释放错误转为 `RpcError`（不写盘、不改既有配置）；成功不推送事件，设置页保存后调用 `refresh()` 重新拉取 MCP 状态与摘要。沿用同仓库 Electron 返回形状：stdio 的 `args/env` 与 http/sse 的 `headers` 始终返回（默认空数组/空对象）。
+- **差异与取舍**：
+  - **回合运行中阻止 MCP 写入**：Electron `core-host.ts` 的 `#assertNoPendingWork()` 查询主进程内存 `#runs/#starting/#queues`，项目根存在运行/排队会话时拒绝写入；Tauri 宿主当前尚未迁移会话发送与流式运行（无 run/queue 状态），本阶段不伪造空守卫或新增 Core 查询 API，渲染层 `mcpBlocked`（基于 `state.runStates`）仍会禁用 MCP 写按钮；等 Tauri 接通会话运行/排队后，在 `upsert_mcp_server` 与后续 `mcp_server_remove` / `mcp_reload` 统一补同口径宿主守卫并记录。
+  - **边界校验位置**：Electron 在 IPC 层用 Zod 拒绝超限/未知字段（`invalid-request`），Tauri 由 `host/mcp.rs` 的 serde 严格枚举 + 手写边界校验承担同一职责；Core 仍保留自身校验，语义与写盘安全边界不变。URL 在宿主用 `url::Url` 预校验以便返回 `invalid-request`，与 `validates_mcp_server_draft` 的 `http/https` 规则一致。
+  - **与六家差异**：不引入 Grok 的 `session_id` 绑定与 managed policy 门控（Moros 当前无企业策略层）；不引入 ZCode 的多 CLI source（zcodeagent/claude/gemini/codex/opencode）与项目级 `projectPath`（Moros 契约仅用户级单配置）；不采用 Codex 通用 `config/value/write` 的 `keyPath/mergeStrategy/expectedVersion`（表单只需结构化草稿 upsert，避免过度泛化）；不采用 pi 同步文件编辑（复用 Core 原子异步 writer 且保留注释/高级项）；不采用 DeepSeek 纯响应式 fiber reconcile（Tauri 宿主无该配置框架，直接 await Core 写入与增量替换更确定）；opencode 的 `mcp.add` 是本地 server 运行态 override，Moros 需持久化到用户级 `config.toml`，故按 Core 持久化 + 目标连接替换实现。
+- **测试与校验**：
+  - 桌面 crate：**67 项通过**（lib 44、app_bootstrap 2、app_commands 1、layout_commands 2、mcp_commands 4、models_commands 1、sessions_commands 5、settings_commands 2、skills_commands 1、window_commands 1、workspace_host 4）。
+  - 全工作区 `cargo test --workspace --quiet`：**110 组，1418 passed / 0 failed / 0 ignored**（较阶段 169 的 1411 增加 7：`host/mcp.rs` 4 个单测、`host/app.rs` 2 个单测、`mcp_commands` 1 个 IPC 用例）。
+  - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint` 通过；Vitest：**115 文件 / 1062 passed**（+1 bridge 测试）；`desktop/tests/tauri-bridge.test.ts` **23 passed**；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 启动 6 秒冒烟：标题 `Moros Harness`、主窗口句柄非 0、`CloseMainWindow()` 后 5 秒内退出码 0、stdout/stderr 均为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：阶段 171 按契约顺序迁移 `mcpServerRemove`（删除用户级 MCP server 配置并断开运行连接；Electron 契约 `mcpServerRemove(name): Promise<RpcResult<void>>`，Core `SessionService::remove_mcp_server(task_root, name, None)` 已实现：校验/写盘失败不改配置、仅移除目标连接并在最后一个 server 移除后关闭管理器；Tauri 需按 Electron 校验名称并复用 Core，先六家调研 + 六问写日志再实现）；随后再迁 `mcpServerDetail` 与 `mcpReload`。待 Tauri 接入会话运行/排队后补齐三者共享的运行中写守卫。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–170 改动仍在工作区未提交，等待用户明确说“提交代码”。
+
+## 2026-12-23 · 第一百七十一条：MCP 服务器删除 `mcpServerRemove`
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-shell/src/extensions/mcp.rs` 的 `x.ai/mcp/delete` → `handle_delete`（约 2215 行）：解析 `McpDeleteRequest { session_id, server_name }`，先调 `delete_mcp_server_config(&server_name)` 删除用户级本地配置；返回 `false`（仅托管服务器或不存在）时立即以 `invalid_params` 报错 `server '<name>' not found in config.toml (only locally-configured servers can be deleted)`；随后解析会话（不存在报 `session not found`），调用 `toggle_mcp_server(name, false, None)` 做实时断连清理，再清除用户级禁用名单（保留项目级禁用），返回 `McpToggleResponse { ok: true }`。即“先校验存在并删配置，再停运行连接”，且删除后同会话连接与工具立即消失；`xai-grok-mcp/src/servers.rs` 的 diff 更新只拆改被移除/变更的 server，其余连接保留。
+- **DeepSeek Harness**：`packages/mcp/mcp-manager/src/index.ts` 无命令式 remove RPC；从响应式 Config `servers` 表移除条目后触发 `loader/volatile-update` → `entriesChanged('config reconcile')`：对配置已变化或消失的实例先 `retire(record)`，再由 `reconcileOnce` 对缺失条目执行 `unmount`（`closeRecord` 并发等待 `instance.dispose()`、`oauth.dispose()` 与全部 `probes` 结束，清理未确认时保留失败诊断），随后清理既无配置也无实例的 `statuses` 条目并通过 `changed()` 通知全部 `watch` 流。即删除是配置 diff 的结果，统一异步收敛并保留清理失败记录。
+- **ZCode**：`packages/ui/src/store/mcpStore.ts` 的 `deleteScopedMcpServer(source, name, projectPath)` 先 `invalidateStatusListRequests()`，调用 `persistScopedChange(targetSource, { action: "delete", source, name, projectPath })` 写盘（该函数 catch 写入异常仅记 warn，不抛出），再从 `nativeServers` 过滤掉匹配 `source + name + projectPath` 的条目；`deleteMcpServer` 委托 `deleteZCodeAgentMcpServer`；支持多 CLI source 与项目级路径。
+- **Codex**：app-server 无专用 MCP 删除 RPC；与新增/编辑共用通用配置写入 `config/value/write` / `config/batchWrite`（`keyPath`、`value`、`mergeStrategy`，可带 `filePath` / `expectedVersion`，`batchWrite` 支持 `reloadUserConfig`）删除配置项，再由 `config/mcpServer/reload` 重载 MCP 注册表；运行状态通过 `mcpServerStatus/list` 与 `mcpServer/startupStatus/updated` 观察。协议方法表中无 `mcpServer/delete`。
+- **pi**：`packages/coding-agent/src/extensions/mcp/config.ts` 的 `removeMcpServerConfig(path, name)` 在 `mcp.json` 存在且定义了该条目时 `delete servers[name]` 并保留文件其余内容与缩进写回，返回 `true`；文件不存在或条目不存在返回 `false`。CLI `pi mcp remove <server> [-l]`（`extensions/mcp/cli.ts` 约 470 行起）对 `false` 输出 `No global|project MCP server named "<name>" in <path>`，若同名 server 定义在另一 scope 还会提示改用/去掉 `--local`，退出码 1；删除成功输出 `Removed <scope> MCP server "<name>" from <path>.`。
+- **opencode**：本地 server 的协议定义 `DELETE /api/experimental/mcp/:server`（`mcp.remove`）→ `handlers/mcp.ts` 调 `notFound(service.remove(server))`，缺失时映射 `McpServerNotFoundError`，成功返回 204；`core/src/mcp/index.ts` 的 `MCP.remove` 先 `requireServer(name)`，设置运行时 `overrides.set(name, false)` 并 `state.reload()` 触发 reconciler：`removeServer` 释放旧实例、删除 `entries` 中条目并发布 `StatusChanged` 事件；OAuth 凭据按 `name + URL` 保留，供后续重新添加复用；`mcp.disconnect` 是独立接口。
+- **Claude Code**：官方 CLI 提供 `claude mcp remove <name>`，配合 `--scope local|project|user` 按作用域移除 MCP server 配置；没有桌面宿主 RPC，删除由 CLI 完成。
+- **设计基线**：沿用 Electron `DesktopHost.removeMcpServer(name)` / IPC `mcpServerRemove` 契约：`name` 使用与 upsert 相同的 `McpServerNameSchema`（1–64 字符、`^[A-Za-z0-9_-]+$`，非法由 IPC 返回 `invalid-request`），返回 `Promise<RpcResult<void>>`；Electron `core-host.ts` 先 `#assertNoPendingWork()`（项目根有运行/排队会话时抛 “A turn is running; wait for it to finish before changing MCP servers or skills”），再调用 `core.removeMcpServer(projectRoot, name, roots)`，成功后 `#refreshCatalog()` 与 `#pushViewIfCurrent(currentSessionId)`；渲染层 `SettingsApp.tsx` 的 `onDelete` 先弹危险确认框（文案“删除会从 config.toml 移除 {name} 并断开连接，不能撤销。”），确认后 `await window.moros.mcpServerRemove(name); await refresh()`，异常通过 notice 展示；`ExtensionsPanel` 的删除按钮已受 `mcpBlocked` 禁用。Core `SessionService::remove_mcp_server(task_root, name, None)`：dispose 检查 → `with_settings_write` 串行调用 `update_global_mcp_servers` 的 `remove` 候选（`locate_mcp_section` 找到才删除整个 `[mcp_servers.<name>]` 段落，不存在时为 no-op 成功）→ `invalidate_config_cache()`；已有管理器时 `manager.remove_server(name)` 停止并移除目标连接，`manager.status().is_empty()` 时在 `mcp_prepare` 锁下比较并摘除管理器并 `close().await`；无管理器时 `ensure_mcp_manager` 并 `start()` 启动剩余配置并返回 `Ok`；写盘失败返回错误且不动运行管理器；缺失名称按 Core 既有测试为幂等成功 no-op。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：只新增一个 `AppHost::remove_mcp_server` 转发方法与 `mcp_server_remove` 命令、bridge 一行映射和测试；DTO、边界规则、写盘、缓存失效、连接移除与空管理器清理全部复用现有代码与 Core，不新增配置文件解析或 MCP 管理器逻辑。
+2. **有没有更好方案？** 直接复用 Core `remove_mcp_server(&self.task_root, name, None)` 最优：Core 已实现原子删除目标配置段、保留其他表与注释、串行写锁、配置缓存失效、仅断开目标连接以及在最后一个 server 被删除后关闭管理器；与 `mcpStatus`/`upsertMcpServer` 共用同一管理器与配置源，宿主无需二次读配置。宿主只做名称边界校验（复用 `host::mcp::validate_server_name`，对齐 Electron `McpServerNameSchema`，弥补 Core 删除路径不校验名称长度/字符的缺口），错误转 `RpcError`。不采用“先读配置判断是否存在再删除”的 Grok/pi 模式：Core 与 Electron 契约已把缺失名称定义为幂等成功，删除来自设置页当前展示列表，重复点击/外部已删时保持幂等更简单也不产生额外配置读取；主流中 DeepSeek/ZCode 同样是删除降级收敛，Grok/opencode/pi CLI 的显式 NotFound 属于可接受差异，保持 Moros/Electron 既有语义不动 Core。不采用 Codex 通用 config keyPath 写入（MCP 专用 Core API 更直接）；不采用 opencode 运行时 override（Moros 需持久化到用户级 `config.toml`）；不处理 OAuth 凭据保留（Core 当前 MCP 无凭据持久化层）。
+   - **待处理工作守卫**：与阶段 170 相同，Electron `#assertNoPendingWork` 检查主进程内存 `#runs/#starting/#queues`；Tauri 尚未迁移会话发送/流式运行，无运行态可查，渲染层 `mcpBlocked` 已禁用删除按钮。本阶段不伪造空守卫，待会话运行接入后在 `upsert_mcp_server`/`remove_mcp_server`/`reload_mcp` 统一补齐并记录。
+3. **能否最小代码？** 可以：`host/app.rs` 约 +8 行方法与测试；`commands/mcp.rs` 约 +8 行命令并注册 1 行；`bridge/tauri.ts` +1 行显式映射（26/118）；`tests/mcp_commands.rs` 与 `tests/tauri-bridge.test.ts` 各补 1 条用例；不新建模块、不加依赖、不改 Core/前端。
+4. **性能是否最好？** 合理：一次 `with_settings_write` 串行锁下读取并按行定位删除目标段落后原子写回，保留其他表；已有管理器时只 `remove_server(name)` 停止目标连接（若与其他连接共享管理器不重启其余 server），仅在管理器已无连接时关闭并摘除管理器，避免空管理器残留；无新增轮询、推送或额外配置读取。无管理器时 Core 按既有语义启动剩余配置，属于冷启动路径，与 Electron 一致。
+5. **主流 agent harness 是否一致？** 一致方向下各有取舍：六家删除后都保证“配置移除 + 运行态收敛 + 状态下一次读取/推送不再出现该 server”。Grok 用 `x.ai/mcp/delete` 先删配置再对会话执行 `toggle(false)` 实时停连并清理用户禁用名单，缺失显式报错；DeepSeek 通过配置 diff reconcile 卸载实例、清理状态并通知 watch 流；ZCode 写盘 `action: "delete"` 后从 nativeServers 过滤并失效状态列表；Codex 用通用配置写入 + `config/mcpServer/reload` 重载；pi 直接删 `mcp.json` 条目并保留其他内容，CLI 对缺失报错并提示 scope；opencode `mcp.remove` 经 `overrides.set(name, false)` + reload 收敛，缺失 404，凭据保留供重加；Claude Code 用 `claude mcp remove <name>` 按 scope 删除。Moros 的“校验名称 → 原子删配置 → 仅断开目标连接 → 空则关闭管理器”符合主流正确语义；缺失名称按 Moros/Electron/Core 既有幂等语义返回成功，不强行对齐 Grok/opencode/pi 的 NotFound（桌面端从已展示列表删除，幂等更稳且不破坏既有 Core 测试/契约）。不引入 Grok 的 session 绑定与禁用名单、ZCode 多 source/projectPath、opencode 的 OAuth 凭据保留。
+6. **功能设计是否合理？** 合理：接口 `mcpServerRemove(name)` 与 upsert 的命名/校验规则一致，非法名称在写盘前返回 `invalid-request`；合法但不存在的名称幂等成功且不产生副作用；成功删除会移除整个 `[mcp_servers.<name>]` 配置段并保留其他配置、注释与高级项，已有管理器只停止并移除目标连接，最后一个 server 被删除时关闭并摘除管理器；写盘失败或 Core 已释放映射为 `RpcError` 且保留既有配置与连接；不发送 push，设置页确认框后 `refresh()` 刷新状态与摘要。返回 `void`（Tauri `null`），与 Electron 契约一致；运行中写守卫待 Tauri 会话运行态接入后统一补齐（已记录差异）。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn remove_mcp_server(&self, name: &str) -> Result<(), RpcError>`：调用 `validate_server_name(name)?`（复用 `host::mcp`，1–64 UTF-16 且 `[A-Za-z0-9_-]`，失败 `invalid-request`），再调用 `self.service.remove_mcp_server(&self.task_root, name, None).await`，错误转 `RpcError::new(error.to_string())`；补单测：两个禁用 server 配置（含注释与 `timeout = 30`）初始化管理器后删除其一，验证配置段移除、兄弟段落及注释保留、`mcp_status` 保留剩余禁用 server；删除不存在名称返回 `Ok` 且配置/状态不变；删除最后一个后配置无 `[mcp_servers.` 且 `mcp_status` 为空；非法名称（空、空格、超 64）返回 `invalid-request` 且配置不变。
+- `desktop/src-tauri/src/commands/mcp.rs` + `commands/mod.rs`：新增并注册异步命令 `mcp_server_remove(state, name: String) -> Result<(), RpcError>`，转发 `state.host()?.remove_mcp_server(&name).await`。
+- `desktop/src-tauri/tests/mcp_commands.rs`：新增 IPC 用例，写入禁用 server 并初始化管理器后经 mock IPC 调 `mcp_server_remove` 返回 `null`、配置段删除、`mcp_status` 变空；非法名称返回 `invalid-request`；合法缺失名称返回 `null`。
+- `desktop/src/bridge/tauri.ts`：显式新增 `mcpServerRemove: (name: string) => invokeCommand<void>("mcp_server_remove", { name })`（显式映射 26/118）；`desktop/tests/tauri-bridge.test.ts` 补透传用例。
+- 完成后按既有模板跑 `cargo fmt`/`clippy`/`test --workspace`、`pnpm lint`、Vitest、`pnpm desktop:build`、Prettier 与真实 debug exe 冒烟，补完成记录。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：MCP 服务器删除 `mcpServerRemove`（名称边界校验 + 复用 Core `SessionService::remove_mcp_server` 原子删除用户级 `config.toml` 配置段、仅断开目标连接并在最后一个 server 删除后关闭并摘除空管理器 + `mcp_server_remove` 命令与 Tauri bridge 映射）。本次只迁移该删除命令，未顺带迁移 `mcpServerDetail` 或 `mcpReload`，未改动 Core、前端页面与 `host/mcp.rs` DTO。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::remove_mcp_server(&self, name: &str) -> Result<(), RpcError>`：先复用 `host::mcp::validate_server_name` 校验名称（1–64 UTF-16 且 `[A-Za-z0-9_-]`，失败 `invalid-request`），再调用 Core `remove_mcp_server(&self.task_root, name, None).await`，Core 错误转 `RpcError::new(error.to_string())`；新增 2 个单测：`remove_mcp_server_deletes_table_and_preserves_remaining_server`（两份禁用 server 配置含注释、`timeout = 30`，初始化后删除 `second`：其配置段与 `second.mjs` 被移除、`first` 段落含注释/`timeout = 30`/`disabled = true` 保留、`mcp_status` 剩 `first`；删除不存在的 `missing` 返回 `Ok` 且配置与状态不变；再删 `first` 后配置不含其表且 `mcp_status` 为空）、`remove_mcp_server_validates_name_without_changing_config`（空串、含空格、中文、65 字符均返回 `invalid-request`，配置文件字节不变）。
+  - `desktop/src-tauri/src/commands/mcp.rs`：新增异步命令 `mcp_server_remove(state, name: String) -> Result<(), RpcError>`，转发 `state.host()?.remove_mcp_server(&name).await`。
+  - `desktop/src-tauri/src/commands/mod.rs`：注册 `mcp::mcp_server_remove`。
+  - `desktop/src-tauri/tests/mcp_commands.rs`：新增 `mcp_server_remove_command_deletes_server_and_validates_name_through_ipc`，经 mock Tauri IPC 验证：两份禁用配置初始化后调 `mcp_server_remove("second")` 返回 `null`、`second` 表被删且 `first` 保留、`mcp_status` 只剩 `first`；非法名称 `"bad name"` 返回 `invalid-request` 且配置不变；缺失名称 `"missing"` 返回 `null` 无副作用；删除 `first` 后 `mcp_status` 为空。
+  - `desktop/src/bridge/tauri.ts`：显式新增 `mcpServerRemove: (name: string) => invokeCommand<void>("mcp_server_remove", { name })`（显式映射 26/118）。
+  - `desktop/tests/tauri-bridge.test.ts`：新增透传用例（24 tests）。
+- **公开能力**：Tauri IPC 命令 `mcp_server_remove`（参数 `{ name }`）与 bridge `window.moros.mcpServerRemove(name)` 返回 `RpcResult<void>`（Tauri 返回 JSON `null`）；名称规则与 `mcpServerUpsert` 一致；设置页 `SettingsApp` 危险确认框后调用 `await window.moros.mcpServerRemove(name); await refresh()` 的既有流程无需修改，无新增事件推送。
+- **关键行为**：非法名称在写盘前被宿主拒绝为 `invalid-request`；合法名称调用 Core 后在同一 `with_settings_write` 串行队列中删除整个 `[mcp_servers.<name>]` 配置段并原子写回 `config.toml`，保留其他 server 段落、注释、缩进与高级项；配置缓存失效；已有 MCP 管理器时仅 `manager.remove_server(name)` 停止并移除目标连接，其他连接继续存活；当 `manager.status()` 为空（最后一个连接被移除）时在 `mcp_prepare` 锁下校验同一 Arc 并摘除管理器后 `close().await`；无既有管理器时 Core 按既有语义创建管理器并启动剩余配置；名称不存在时按 Core 既有语义幂等成功 no-op（不改文件、不改状态）；Core 写盘失败/已释放错误转为 `RpcError` 且既有配置和连接不被修改；成功不推送事件，由设置页 `refresh()` 刷新状态与摘要。
+- **差异与取舍**：
+  - **缺失名称语义**：Grok `handle_delete` 对不在本地配置中的 server 报 `server '...' not found in config.toml`，opencode `remove` 经 `requireServer` 对缺失返回 404，pi CLI 对缺失输出 `No ... MCP server named ...` 且退出码 1；DeepSeek 随配置消失 reconcile 卸载、ZCode 过滤本地列表并忽略落盘异常、Codex 走通用配置写。Moros 保持 Core 与 Electron 既有契约：缺失名称幂等成功（Core 测试 `remove_mcp_server(&project, "missing", None)` 断言 `Ok`）。设置页删除来自当前已展示列表，幂等更稳且不破坏既有测试/契约，故不强制对齐 NotFound 派。
+  - **回合运行中阻止 MCP 写入**：与阶段 170 相同，Electron `#assertNoPendingWork()` 检查主进程内存运行/排队态；Tauri 尚未迁移会话发送/流式运行，无运行态可查，渲染层 `mcpBlocked` 已禁用删除按钮；待会话运行接入后在 `upsert_mcp_server` / `remove_mcp_server` / `reload_mcp` 统一补同口径宿主守卫。
+  - **与六家差异**：不引入 Grok 的 `session_id` 会话绑定、实时 `toggle_mcp_server(false)` 与用户级禁用名单清理（Moros 管理器按任务根全局管理连接，无会话级禁用名单）；不引入 ZCode 的多 CLI source 与 `projectPath` 作用域；不采用 Codex 通用 `config/value/write` + `config/mcpServer/reload`；不采用 pi 同步文件编辑（复用 Core 原子异步 writer）；不采用 opencode 的 `overrides.set(name, false)` + reload 与 OAuth 凭据保留（Core MCP 当前无凭据持久化层，直接删除配置并移除连接）。
+- **测试与校验**：
+  - 桌面 crate：**70 项通过**（lib 46、app_bootstrap 2、app_commands 1、layout_commands 2、mcp_commands 5、models_commands 1、sessions_commands 5、settings_commands 2、skills_commands 1、window_commands 1、workspace_host 4）。
+  - 全工作区 `cargo test --workspace --quiet`：**110 组，1421 passed / 0 failed / 0 ignored**（较阶段 170 的 1418 增加 3：`host/app.rs` 2 个单测、`mcp_commands` 1 个 IPC 用例）。
+  - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint` 通过；Vitest：**115 文件 / 1063 passed**（+1 bridge 测试）；`desktop/tests/tauri-bridge.test.ts` **24 passed**；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 启动 6 秒冒烟：标题 `Moros Harness`、主窗口句柄非 0、`CloseMainWindow()` 后 5 秒内退出码 0、stdout/stderr 均为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：阶段 172 按契约顺序迁移 `mcpServerDetail`（读取单个 MCP server 完整表单详情用于编辑回填，`McpServerDetail | null`；Electron 通过 Core `loadConfig(projectRoot)` 在 `mcpServers` 中按 name 查找并用既有 `McpServerDetail` 形状映射，Tauri 需先核对 Core 暴露的 `load_config` 返回字段与高级项保留说明，先六家调研 + 六问写日志再实现）；随后再迁 `mcpReload`。待 Tauri 接通会话运行/排队后补齐 MCP 写命令共享的运行中写守卫。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–171 改动仍在工作区未提交，等待用户明确说“提交代码”。
+
+## 2026-12-23 · 第一百七十二条：MCP 服务器详情 `mcpServerDetail`
+
+**六家调研**
+
+- **Grok Build**：`x.ai/mcp/list` 返回 `McpListRequest` 对应的服务器目录 `McpServerEntry`（`extensions/mcp.rs` 约 75 行）：包含 `name`、`display_name`、`icons`、`source`（managed/local）、`source_label`、可选 `setup`/`setup_values`、`#[serde(flatten)] config: McpServerConfig` 与可选 `session: McpServerSessionState`；`McpServerConfig` 为 camelCase 判别联合：`http { url, scope?, scopeId?, scopeName? }`（注释明确 headers 不暴露，auth token 保持私密）、`stdio { command, args, env: McpEnvVar[] }`、`managedGateway`；`session` 带 `enabled`、`status`（ready/initializing/setupRequired/unavailable）、`tools`、`authRequired`、`setupRequired`、`blockedReason`。没有单 server detail RPC，详情来自 `x.ai/mcp/list` 或 `x.ai/mcp/servers_updated` 全量目录推送；pager 在工具/配置变更后重新拉取目录。即“列表即详情”，HTTP 敏感头不下发。
+- **DeepSeek Harness**：`mcp-manager` 的 `list()` / `watch(signal)` 返回 `McpManagedServerView[]`（`types.ts` 24 行起）：仅 `name`、`configured`（是否仍存在配置/注册条目，移除后保留清理失败记录时为 false）、`status`（当前运行状态）与可选 `authorization`（OAuth 尝试视图）；不返回 command/env/url/headers 等原始配置。配置全文由响应式 Config `servers` 表/设置端读取，运行状态与配置分离，没有单独 detail RPC。
+- **ZCode**：`mcpStore` 在 `nativeServers: NativeMcpServerRecord[]` 中保存每个来源（zcodeagent/claude/gemini/codex/opencode）在每个 `projectPath` 下的完整 `config: McpServerConfig`，`buildServerList(nextConfig, nextNativeServers, enabledStates, ...)` 合并为 `servers: ZCodeMcpServer[]`；编辑弹窗直接从本地 store 的 server 记录取配置，状态快照 `statusSnapshots` 单独维护，没有单独 detail RPC。
+- **Codex**：`mcpServerStatus/list`（`ListMcpServerStatusParams`）支持 `server_name: Option<String>` 过滤单个 server、`detail: Option<McpServerStatusDetail>`（`Full` / `ToolsAndAuthOnly`）、`thread_id`（复用该线程 MCP 连接）与分页 `cursor/limit`；返回 `McpServerStatus { name, environmentId, runtimeStatus, pluginId, httpOrigin, httpUrl: Option<RedactedString>, serverInfo, serverCapabilities, toolListMeta, tools, toolsError, resources, resourceTemplates, authStatus }`。`httpOrigin` 与脱敏后的 `httpUrl` 是运行时发现信息（不含凭据），不是完整可编辑表单配置；配置全文仍通过通用 config API / 配置文件读取和写入。
+- **pi**：`extensions/mcp/config.ts` 的 `loadMcpConfig({ agentDir, cwd, projectTrusted })` 读取用户级 `mcp.json` 与受信任项目的 `mcp.json`（项目未信任时忽略并附注），返回包含 `enabled: false` 的 `LoadedMcpConfig.servers`（保留禁用项供重新启用）；CLI `pi mcp list [--json]` 输出 `ServerReport { name, scope, source, override?, enabled, exposure, transport, authProvider?, state, tools, toolExposure?, resources?, error? }`，由 `list()` 用配置条目建立临时连接/检查并汇总，不是纯文件详情；编辑/删除 CLI 直接改 `mcp.json`，无独立 detail RPC。
+- **opencode**：本地 server 协议 `mcp.list` → `Mcp.Service.servers()` 返回 `ServerInfo[]`（`Mcp.Server`，由运行时配置 entry 与连接状态合成，包含名称、连接状态及服务端配置可见字段）；没有单 server GET，`mcp.add/remove/connect/disconnect` 均操作同一服务；Rust 桌面客户端作为消费方从列表事件刷新，不直接读磁盘配置。
+- **Claude Code**：官方 CLI 提供 `claude mcp get <name>` 查看单个 MCP server 详情，`claude mcp list` 查看全部；配置按 `local|project|user` scope 存放，没有桌面宿主 RPC，详情由 CLI 输出。
+- **设计基线**：Electron `DesktopHost.mcpServerDetail(name)`（`core-host.ts` 1715 行）注释明确：完整字段只在 Core 已解析配置里，`configSummary` 只有 `name/type/enabled`，用它回填会得到空表单。实现为 `const loaded = await core.loadConfig(projectRoot)` → `loaded.config.mcpServers.find(server => server.name === name)` → 不存在返回 `null`；存在时 stdio 返回 `{ name, type: "stdio", command: config.command ?? "", args: config.args, env: config.env }`，http/sse 返回 `{ name, type: config.type, url: config.url ?? "", headers: config.headers }`；注释说明表单未覆盖的 `timeout`/`disabled` 高级项由 Core writer 在 upsert 时原位保留。IPC 层 `mcpServerDetail` 使用 `McpServerNameSchema`（1–64、`^[A-Za-z0-9_-]+$`）校验名称并返回 `Promise<RpcResult<McpServerDetail | null>>`；该命令是只读的，**不调用 `#assertNoPendingWork`**、不刷新 catalog、不推送 view。渲染层 `SettingsApp.tsx` 的 `onEdit(name)` 调用 `await call(window.moros.mcpServerDetail(name))`，返回 `null/undefined` 时提示 `找不到 MCP server：{name}`，否则 `setMcpDialog({ detail })` 打开 `McpServerDialog` 回填；`McpServerDialog` 只消费表单字段。Core `SessionService::load_config(project_root: Option<&Path>) -> Result<LoadedConfig, SessionServiceError>`：经 `load_config_for_project` 复用 `loaded_configs` 缓存与工作区信任门控（未信任项目回退全局配置），对外返回 `LoadedConfig { config: AppConfig, providers: 脱敏后的 ProvidersFile, skipped }`；`AppConfig.mcp_servers: Vec<McpServerConfig>` 为完整已解析配置（含 `name/server_type/command/args/url/headers/env/timeout_seconds/disabled`），配置损坏/读取失败返回 `SessionServiceError::Config`。Tauri 侧已在阶段 170 实现 `McpServerDetail::from_config(McpServerConfig)`（仅表单字段、stdio 带 `command/args/env`，http/sse 带 `url/headers`，不回传高级项），可直接复用。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：只新增一个只读 `AppHost::mcp_server_detail` 转发方法、一个 Tauri 命令、bridge 一行映射和测试。复用已有 `validate_server_name` 与 `McpServerDetail::from_config`，不新增 DTO、不新增模块、不改 Core/前端/依赖。
+2. **有没有更好方案？** 直接调用 Core `load_config(Some(Path::new(&self.task_root)))` 在 `config.mcp_servers` 中按名查找并用既有 `McpServerDetail::from_config` 映射最优：`get_config_summary` 缺少 command/args/env/url/headers 会得到空表单，无法用于编辑回填；`mcp_status` 只有运行状态且未初始化时为空；只有 `load_config` 同时复用 Core 配置缓存与工作区信任门控并返回完整解析配置，与 Electron 基线完全同源。宿主自己读 `config.toml` 会重复解析并绕过 Core 缓存/信任/合并逻辑，不应采用。查找时按名称返回 `Option<McpServerDetail>`，缺失返回 `None`（Tauri JSON `null`），渲染层已按 `null` 提示，不报错也不构造空详情。名称校验复用 `validate_server_name`（与 Electron IPC `McpServerNameSchema` 一致，非法统一 `invalid-request`），并在加载配置之前执行，避免非法名称触发配置读取/错误。不新增 Core 专用 getter（`load_config` 已公开且缓存可用，单独加 API 过度）。
+   - **只读无守卫**：Electron 的 `mcpServerDetail` 不调用 `#assertNoPendingWork`，本实现同样不检查运行/排队状态，不推送事件，不初始化/触碰 MCP 管理器；配置缓存由 Core 在 upsert/remove/reload 后失效，外部手改 `config.toml` 与 Electron 一样需刷新/重载流程后生效。
+3. **能否最小代码？** 可以：`host/app.rs` 约 +12 行方法 + 2 个单测；`commands/mcp.rs` 约 +8 行命令与 `commands/mod.rs` 注册 1 行；`bridge/tauri.ts` +1 行显式映射（27/118）；`tests/mcp_commands.rs` 与 `tests/tauri-bridge.test.ts` 各补 1 条用例；`host/mcp.rs` 不改（`detail_mapping_returns_only_form_fields` 已覆盖详情映射）。
+4. **性能是否最好？** 合理：只读路径走 Core `load_config`（配置缓存命中时避免重复读盘/解析，缓存失效由 Core 写命令统一维护），对 `mcp_servers: Vec<McpServerConfig>` 做一次线性查找（设置页 server 数很小），仅把命中项映射为小对象返回；不启动/查询 MCP 进程与连接、不写盘、不发事件推送、不创建线程/轮询。`load_config` 每次对 providers 做脱敏与校验是 Core 与 Electron 既有成本，与本命令编辑回填需求匹配；没有为单个字段绕开 Core 另读文件的必要。
+5. **主流 agent harness 是否一致？** 一致方向：各 harness 都提供服务器配置详情给设置/编辑界面，但交付形态不同。Grok 通过 `x.ai/mcp/list` 目录携带 `McpServerConfig`（stdio command/args/env 原样，HTTP 只给 url/scope 不给 headers）+ session 状态，无单条 detail RPC；DeepSeek `list()/watch()` 只给 name/configured/status/authorization，配置全文在响应式 Config 侧；ZCode 客户端 store 同时持有完整 `nativeServers.config` 列表，直接回填弹窗；Codex `mcpServerStatus/list` 支持 `server_name` + `detail: Full|ToolsAndAuthOnly` 但返回运行时发现信息（`httpOrigin`、脱敏 `httpUrl`、tools/resources/authStatus），不返回原始 headers/env；pi `loadMcpConfig` 读全局/受信任项目 `mcp.json`，`mcp list` 输出 `ServerReport` 元数据；opencode `mcp.list` 返回服务端 `ServerInfo[]`；Claude Code 用 `claude mcp get <name>`。Moros 的 `mcpServerDetail(name)` 是单条按需读取，返回可编辑表单所需完整字段（含 headers/env），与 Electron 契约及 renderer 回填需求一致；不引入 Grok 的目录推送/session 状态、DeepSeek 的状态与配置分离 store、ZCode 多源本地缓存、Codex 的运行时 discovery 字段、opencode 的 CLI 服务合成列表。差异点：Grok HTTP 配置不下发 headers/Codex httpUrl 脱敏，而 Moros 为支持编辑 header 必须回传已配置 headers/env，与 Electron 既有协议一致（均只回给本机 renderer）；本阶段不改变该安全边界。
+6. **功能设计是否合理？** 合理：按名称读取配置，返回 `McpServerDetail | null`；名称非法在读取前返回 `invalid-request`；不存在返回 `null` 而非错误，渲染层已有友好提示；已禁用的 server 只要在配置中就返回完整表单（便于编辑/重新启用），不依赖运行状态，不触发 MCP 进程；只返回表单字段（stdio `command/args/env`、http/sse `url/headers`），`timeout`/`disabled` 继续由 Core writer 在 upsert 时原位保留；配置读取/解析失败映射为 `RpcError`；只读无副作用、无需运行中守卫、不推送事件；与 upsert/remove 共用同一名称校验和详情映射，前端无需修改。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn mcp_server_detail(&self, name: &str) -> Result<Option<McpServerDetail>, RpcError>`：`validate_server_name(name)?` → `self.service.load_config(Some(Path::new(&self.task_root))).await.map_err(|error| RpcError::new(error.to_string()))?` → `loaded.config.mcp_servers.into_iter().find(|server| server.name == name).map(McpServerDetail::from_config)` 包装为 `Ok(Some/None)`；补 2 个单测：`mcp_server_detail_returns_form_detail_without_advanced_fields`（配置含禁用 stdio server 与带 headers 的 http server，分别断言映射结果与序列化 JSON 不含 `timeoutSeconds`/`disabled`，缺失名返回 `None`，配置文本与 `mcp_status` 不变）；`mcp_server_detail_validates_name_and_maps_config_errors`（非法名称均 `invalid-request`；损坏 TOML 下非法名称仍 `invalid-request`、合法名称返回非空错误且不 panic）。
+- `desktop/src-tauri/src/commands/mcp.rs` + `commands/mod.rs`：新增并注册异步命令 `mcp_server_detail(state, name: String) -> Result<Option<McpServerDetail>, RpcError>`，转发 `state.host()?.mcp_server_detail(&name).await`。
+- `desktop/src-tauri/tests/mcp_commands.rs`：新增 IPC 用例，配置含禁用 stdio 与 http server 时经 mock IPC 查 stdio 返回完整表单详情且无高级字段、查缺失名称返回 `null`、非法名称返回 `invalid-request`。
+- `desktop/src/bridge/tauri.ts`：显式新增 `mcpServerDetail: (name: string) => invokeCommand<McpServerDetail | null>("mcp_server_detail", { name })`（显式映射 27/118）；`desktop/tests/tauri-bridge.test.ts` 补详情与 `null` 透传用例。
+- 完成后按既有模板跑 `cargo fmt`/`clippy`/`test --workspace`、`pnpm lint`、Vitest、`pnpm desktop:build`、Prettier 与真实 debug exe 冒烟，补完成记录。
+
+**实现结果（完成记录）**
+
+- **本次重构功能**：MCP 服务器详情读取 `mcpServerDetail`（名称边界校验 + 复用 Core `SessionService::load_config` 在已解析 `AppConfig.mcp_servers` 中按名查找 + 复用阶段 170 的 `McpServerDetail::from_config` 仅回传表单字段 + `mcp_server_detail` 命令与 Tauri bridge 映射）。本次只迁移该只读详情命令，未顺带迁移 `mcpReload`；未修改 Core、前端、`host/mcp.rs`、依赖或 `Cargo.toml`/`Cargo.lock`。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::mcp_server_detail(&self, name: &str) -> Result<Option<McpServerDetail>, RpcError>`：先 `validate_server_name(name)?`，再调用 `self.service.load_config(Some(Path::new(&self.task_root))).await` 并将错误转 `RpcError::new(error.to_string())`，随后在 `loaded.config.mcp_servers` 中按 `server.name == name` 查找并 `.map(McpServerDetail::from_config)` 返回 `Option`；新增 2 个单测：`mcp_server_detail_returns_form_detail_without_advanced_fields`（配置含禁用 stdio `runner`（`args`、`env.TOKEN`、`timeout = 30`、`disabled = true`）和 http `docs`（`url`、`headers.Authorization`、`timeout = 15`、`disabled = true`），未调用 `initialize` 即可读取；断言两者序列化 JSON 精确等于表单字段且不含 `timeoutSeconds`/`disabled`/`url` 等多余字段，缺失名返回 `None`，配置文件原文与 `mcp_status()` 均未改变）、`mcp_server_detail_validates_name_and_maps_config_errors`（空串、含空格、中文、65 字符均返回 `invalid-request`；将 `config.toml` 改为非法 TOML 后合法名返回非空错误且 `code == None`，非法名称仍先返回 `invalid-request`）。
+  - `desktop/src-tauri/src/commands/mcp.rs`：新增异步命令 `mcp_server_detail(state, name: String) -> Result<Option<McpServerDetail>, RpcError>`，转发 `state.host()?.mcp_server_detail(&name).await`。
+  - `desktop/src-tauri/src/commands/mod.rs`：注册 `mcp::mcp_server_detail`。
+  - `desktop/src-tauri/tests/mcp_commands.rs`：新增 `mcp_server_detail_command_returns_form_detail_or_null_through_ipc`，经 mock Tauri IPC 验证：禁用 stdio server `runner`（带 `env.TOKEN`、`timeout = 30`、`disabled = true`）返回精确表单 JSON（无 `timeoutSeconds`/`disabled`）；缺失名称 `missing` 返回 `null`；非法名称 `"bad name"` 返回 `invalid-request`。
+  - `desktop/src/bridge/tauri.ts`：显式新增 `mcpServerDetail: (name: string) => invokeCommand<McpServerDetail | null>("mcp_server_detail", { name })`（显式映射 27/118）。
+  - `desktop/tests/tauri-bridge.test.ts`：新增详情与 `null` 两次透传用例（25 tests）。
+- **公开能力**：Tauri IPC 命令 `mcp_server_detail`（参数 `{ name }`）与 bridge `window.moros.mcpServerDetail(name)` 返回 `RpcResult<McpServerDetail | null>`（Tauri 返回对象或 `null`）；名称规则与 `mcpServerUpsert`/`mcpServerRemove` 一致；返回形状与 `mcpServerUpsert` 相同（stdio：`command/args/env`，http/sse：`url/headers`，均不含 `timeout`/`disabled`）。设置页 `onEdit` 在返回 `null` 时提示 `找不到 MCP server：{name}`、否则打开 `McpServerDialog` 回填，前端无需修改。
+- **关键行为**：只读路径。名称非法在加载配置前返回 `invalid-request`；合法名称经 Core `load_config`（复用 `loaded_configs` 缓存与工作区信任门控，未信任项目回退全局配置）读取完整解析配置后按名查找；不存在返回 `None`/`null`；存在即返回完整表单字段，已禁用或未连接的 server 同样可查（不依赖运行状态）；`timeout`/`disabled` 不返回、继续由 Core writer 在 upsert 时原位保留；配置读取/解析/信任门控错误转 `RpcError`（无 code，文案来自 Core），不修改配置、不初始化/触碰 MCP 管理器、不创建进程、不推送事件；本命令不做运行中守卫（Electron 基线同样不调用 `#assertNoPendingWork`）。外部手改 `config.toml` 后仍需经既有缓存失效/reload 流程生效（与 Electron 一致）。
+- **差异与取舍**：
+  - **敏感字段返回范围**：Grok `x.ai/mcp/list` 的 HTTP 配置不下发 headers（注释称 auth token 保持私密），Codex `mcpServerStatus/list` 只给 `httpOrigin` 与脱敏 `httpUrl`/`RedactedString`；Moros 为支持编辑表单回填，按 Electron `McpServerDetail` 契约回传已配置的 `headers`/`env` 给本机 renderer（协议既有安全边界，本阶段不改动）。
+  - **数据来源**：DeepSeek `list()/watch()` 仅回状态与授权视图、配置由响应式 Config 侧提供；ZCode 在客户端 `nativeServers` 缓存完整 config；Codex 返回运行时 discovery 信息；pi CLI `mcp list` 输出元数据报告；opencode `mcp.list` 返回服务端合成 `ServerInfo[]`。Moros 通过单条按需 detail RPC 从 Core 已解析配置读取，避免把完整 env/headers/args 塞进列表推送。
+  - **缓存与配置刷新**：`load_config` 每次会对 providers 做脱敏/校验并复用 Core 配置缓存（与 Electron `loadConfig` 同一路径）；配置缓存只在 Core 写命令成功或 reload 时失效，外部手改文件后需 reload，属于既有统一语义。
+- **测试与校验**：
+  - 桌面 crate：**73 项通过**（lib 48、app_bootstrap 2、app_commands 1、layout_commands 2、mcp_commands 6、models_commands 1、sessions_commands 5、settings_commands 2、skills_commands 1、window_commands 1、workspace_host 4）。
+  - 全工作区 `cargo test --workspace --quiet`：**110 组，1424 passed / 0 failed / 0 ignored**（较阶段 171 的 1421 增加 3：`host/app.rs` 2 个单测、`mcp_commands` 1 个 IPC 用例）。
+  - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint` 通过；Vitest：**115 文件 / 1064 passed**（+1 bridge 测试）；`desktop/tests/tauri-bridge.test.ts` **25 passed**；改动 TS 经 Prettier 检查通过。
+  - `pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 启动 6 秒冒烟：标题 `Moros Harness`、主窗口句柄非 0、`CloseMainWindow()` 后 5 秒内退出码 0、stdout/stderr 均为空。
+  - 既有 `pnpm typecheck` 19 个旧 TS 错误与 `pnpm format:check` 10 个既有告警未触碰。
+- **下一步建议**：阶段 173 迁移最后一个 MCP 设置写命令 `mcpReload`（重新加载 MCP 配置并重建运行时连接；Electron 契约 `mcpReload(): Promise<RpcResult<void>>`，`core-host.ts` 先 `#assertNoPendingWork()` 再调 Core `reloadMcp(projectRoot, roots)` 并刷新 catalog/push view；Core `SessionService::reload_mcp(task_root, None)` 已实现，需按六家调研 + 六问核对 reload 的磁盘读取、失败保留旧管理器语义、运行中守卫差异并写日志后实现）。至此 Electron `DesktopHost` 的 MCP 设置命令组全部迁移完成，之后可继续推进桌面桥剩余方法。
+- **提交状态**：阶段 148–159 已提交为 `a40b736`；阶段 160–173 改动仍在工作区未提交，等待用户明确说“提交代码”。
+
+## 2026-12-23 · 第一百七十三条：MCP 配置重载 `mcpReload`（已完成）
+
+**六家调研**
+
+- **Grok Build**：没有单独的用户可见“重载配置”RPC；MCP 配置变更走 `xai-grok-mcp/src/servers.rs` 的 `McpState::update_configs_diff(new_configs)`：先 `mcp_servers_equal` 比较新旧配置，完全相同直接返回 `None` 跳过更新；否则返回 `McpConfigDiff { added, removed, retained }`，只拆掉配置变化/被移除的旧 server、保留配置未变的健康连接、新增新 server，并由 `x.ai/mcp/servers_updated` 推送全量目录与 `x.ai/mcp/server_status` 推送 delta（注释说明 `update_configs`/`update_configs_diff` 只作用于 `configs`/`owned_clients`，进程内 SDK MCP 注册表跨配置重载存活）。即热更新采用 diff 而非全量重建。
+- **DeepSeek Harness**：没有手动 reload RPC；`McpServerManager` 的响应式 Config `servers` 表变更触发 `loader/volatile-update` → `entriesChanged('config reconcile')`：对新旧 entry 做 `deepEqualJson` 比较，有变化/消失的实例先 `retire`，再在串行队列 `reconcileOnce` 中 `unmount` 旧实例、保留未变化实例、挂载新/变更项，清理失效状态并用 `changed()` 通知 `watch` 流；另有 `restart(name)` 单 server 重建与自动重连。配置校验在 `internal/config` 钩子中先行完成，避免非法更新进入管理器。
+- **ZCode**：`mcpStore.loadMcpFromUserDirectory()` 是对当前绑定目录目标的显式重读入口：通过 `currentTargetKey()` 记录目标 key，若已有同目标 `loadMcpPromise` 则复用（in-flight 去重），等待上一轮后再校验目标未切换，随后调用 `fetchNativeMcpServers` 重新读取磁盘配置并更新 `nativeServers`/`config`/`servers`（`ensureLoadedForWorkspace` 在切换 workspace 时也调用它）；状态列表刷新用 `beginServerStatusListRefresh`/epoch 单独管理，避免旧响应覆盖新目标。
+- **Codex**：提供显式 RPC `config/mcpServer/reload`（`McpServerRefresh`）：`app-server/src/request_processors/mcp_processor.rs` 的 `mcp_server_refresh_response` 调用 `mcp_refresh::reload_mcp_config(&thread_manager, &config_manager)`，返回空 `McpServerRefreshResponse {}`，失败映射 `internal_error("failed to refresh MCP servers: ...")`。`mcp_refresh.rs` 的 `ReloadPolicy::Strict` 路径先 `config_manager.revoke_mcp_ema_startups()`，最多 3 轮重新加载配置层（`load_config_layers(None)`）并遍历所有活跃线程，按线程加载最新配置（`load_latest_config_with_session_layers`）后调用 `target.refresh_mcp_config(current_config, next_config)` 发布；每线程最多 3 次重试 Stale，已完成的线程不重复处理，边界限制并发 churn 不拖死请求；配置加载失败或企业 MCP 配置被拒绝时按 fail-closed 先发布禁用企业 MCP 的配置再返回错误（文案 `enterprise MCP configuration was rejected; affected sessions retained their previous configuration with enterprise MCP disabled`）；另有 `reload_mcp_config_best_effort` 仅 warn。状态变化由 `mcpServer/startupStatus/updated` 通知推送。
+- **pi**：扩展入口在初始化时用 `loadMcpConfig` 读取 `mcp.json` 并在内部维护 `configuredEntries`；交互命令 `/mcp` 打开服务器管理器，支持 `login` / `logout` / `reconnect [server]`，并可在管理器内启用/禁用服务器后把补丁写回全局或项目 `mcp.json`（项目 override 写入项目配置）；`pi mcp list` 每次 CLI 调用重新 `loadMcpConfig` 检查；没有独立的“全量重载磁盘配置”RPC，运行中主要靠 `/mcp reconnect`/启停与配置保存更新状态，`refreshTools` 仅刷新工具列表。
+- **opencode**：`Mcp.Service` 暴露 `reload: state.reload`；MCP 配置 state 通过 `State.create` 管理（`initial` 合并 runtime `overrides`，`editor` 提供 list/get/set/update/remove，`notify` 调 `State.reconcile` 并受 `reconcileLock` 串行保护）。`add`/`remove` 修改 overrides 后都 `yield* state.reload()` 触发 reconcile；配置层/插件更新同样经 state reload 收敛运行连接并发布 `StatusChanged` / `ToolsChanged` 事件。提供的是内部统一 reload 状态机而非单独用户 RPC，`mcp.list` 读 `servers()` 当前状态。
+- **Claude Code**：官方 CLI 的 `claude mcp list` 每次执行重新读取配置并检查各 server 状态；交互会话中 `/mcp` 用于查看与重连/认证 MCP 服务器；没有桌面宿主 reload RPC，配置变更由 CLI 按 scope 写入、进程/会话重新加载时生效。
+- **设计基线**：Electron `DesktopHost.reloadMcp()`（`core-host.ts` 1708 行）：先 `this.#assertNoPendingWork()`（项目根存在 `#runs/#starting/#queues` 时抛 `A turn is running; wait for it to finish before changing MCP servers or skills`），再 `await core.reloadMcp(projectRoot, roots)`，成功后 `await #refreshCatalog()` 与 `await #pushViewIfCurrent(currentSessionId)`；IPC `mcpReload` 使用 `z.tuple([])` 无参数校验，返回 `Promise<RpcResult<void>>`；渲染层 `SettingsApp.tsx` 的 `onReload` 调用 `await call(window.moros.mcpReload()); await refresh();`，异常用 notice 展示；`ExtensionsPanel` 的重载按钮与其它 MCP 写按钮一样受 `mcpBlocked` 禁用。Core `SessionService::reload_mcp(task_root, None)`：先检查 `leases.is_disposed()`（已释放返回 `SessionServiceError::Disposed`，文案 `Core is disposed`）；`invalidate_mcp` 在 `mcp_prepare` 锁下 `invalidate_config_cache()` 并从 `mcp_managers` 摘除当前 scope 的旧管理器，锁外 `manager.close().await` 关闭旧连接；随后 `ensure_mcp_manager` 读取最新配置（复用 `load_config_for_project` 的合并与工作区信任门控）：配置加载失败时调用 `on_warning("Cannot load MCP configuration: {error}")` 并返回 `None`，配置中 `mcp_servers` 为空返回 `None`，否则创建新 `McpManager` 并 `start()` 启动全部 server（异步握手）；若成功创建则 `reload_mcp` 返回 `Ok(())`。因此：外部手改 `config.toml` 后重载会应用新配置；旧管理器与连接全部关闭重建；配置损坏时旧管理器已关闭、状态变空、但 `reload_mcp` 仍返回 `Ok`（只通过 warning 报告），配置文件本身不会被修改；已释放错误会返回。Core 测试 `reload_mcp_rereads_manual_config_warns_on_broken_and_rejects_disposed` 覆盖上述行为。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：只新增一个无参 `AppHost::reload_mcp` 转发方法、一个零参数 Tauri 命令、bridge 一行映射与测试。不需要新增 DTO/校验（无参数）、不新增模块/依赖、不改 Core/前端，全部重载语义复用 Core。
+2. **有没有更好方案？** 直接复用 Core `reload_mcp(&self.task_root, None)` 最优：Core 已统一处理配置缓存失效、旧管理器原子摘除与关闭、读取最新合并/受信任配置、空配置不建管理器、重建并启动新管理器以及 disposed 错误映射；宿主无需也不应自行读 TOML 或操作 `McpManager`。与主流 diff 方案（Grok `update_configs_diff`、DeepSeek reconcile、opencode state reload）对比，Core `reload_mcp` 采用“关闭旧管理器 + 按磁盘配置重建”的全量刷新：常规设置页增删改已经走 `upsert`/`remove` 的增量路径，`mcpReload` 是用户显式触发的兜底重载（外部手改配置或状态异常恢复），全量重建能确保所有字段/高级项/连接无遗漏且实现简单确定，无需在宿主或 Core 新增 diff 状态机。配置损坏时 Core 返回 `Ok` 且状态为空（仅 warning 回调），这是 Core/Electron 既有契约：不把其改成错误以避免偏离基线与破坏 Core 测试；设置页随后 `refresh()` 会重新拉取配置摘要并展示配置错误。运行中守卫（Electron `#assertNoPendingWork`）与阶段 170/171 相同：Tauri 尚未迁移会话发送/流式运行，没有 run/queue 状态可查，渲染层 `mcpBlocked` 已禁用重载按钮，本阶段不伪造空守卫，待会话运行接入后在 `upsert_mcp_server`/`remove_mcp_server`/`reload_mcp` 统一补齐。
+3. **能否最小代码？** 可以：`host/app.rs` 新增约 8 行方法与 2 个单测；`commands/mcp.rs` 约 +8 行命令、`commands/mod.rs` 注册 1 行；`bridge/tauri.ts` +1 行映射（28/118）；`tests/mcp_commands.rs` 与 `tests/tauri-bridge.test.ts` 各补 1 条用例；`host/mcp.rs` 不改（无参数无 DTO），不改 `Cargo.toml`。
+4. **性能是否最好？** 合理且符合场景：`mcpReload` 是显式手动操作，不在常规增删改热路径；Core 走 `invalidate_mcp`（`mcp_prepare` 锁内失效配置缓存并摘除管理器 + 锁外等待旧管理器关闭）+ 一次 `ensure_mcp_manager`（配置加载后创建管理器并按需启动），没有额外轮询/多轮重建；全量重建保证连接与配置快照一致，不会残留旧进程或旧工具表。常规操作仍由阶段 170/171 的 `upsert_mcp_server`（仅目标 server 替换）与 `remove_mcp_server`（仅目标断开）保持增量高性能；没有为“重载”在宿主重复读配置或做无意义 diff。
+5. **主流 agent harness 是否一致？** 一致方向：主流都支持“重新读取配置并让运行时收敛”。Grok 用 diff 更新保留未变连接并推 `servers_updated`/`server_status`；DeepSeek 监听配置 volatile 更新做 reconcile 并支持单 server restart；ZCode 显式 `loadMcpFromUserDirectory` 重读当前目标配置并做并发去重/目标切换保护；Codex 显式 `config/mcpServer/reload` 做严格配置重载、逐线程刷新与失败 fail-closed；opencode 集中 `state.reload` 用于 add/remove 与配置更新 reconcile；pi 通过 `/mcp reconnect`/启停与保存配置更新，CLI 每次读配置；Claude Code 由 CLI/`/mcp` 重读/重连。Moros 的 `mcpReload` 对应 Codex/ZCode 的显式重载入口（重读磁盘配置并重建运行态），常规增删改对应 Grok/DeepSeek/opencode 的增量/局部替换。差异：Moros 全量重建而非 diff（显式兜底可接受且更简单）；配置损坏返回 `Ok` + 空状态 + warning（Codex 严格模式返回错误）；Tauri 暂无运行中守卫（阶段差异，已记录）。
+6. **功能设计是否合理？** 合理：`mcpReload()` 零参数、返回 `void`（Tauri `null`），调用方无需提供名称/草稿；Core 重载后配置缓存失效，后续 `mcpServerDetail`/`mcpStatus`/`configSummary` 读到最新配置；外部手改 `config.toml` 可生效且不改写文件；已释放返回 `RpcError`；配置损坏按既有 Core 行为返回成功并清空 MCP 状态，设置页 `refresh()` 再拉取派生数据展示错误；不发射 push（设置页主动刷新）；只关闭/重建目标任务根 MCP 管理器，不影响会话数据和其他任务根；与阶段 170/171 一起构成完整 MCP 设置命令组，守卫差异将在会话运行接入后统一补齐。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn reload_mcp(&self) -> Result<(), RpcError>`：调用 `self.service.reload_mcp(&self.task_root, None).await`，错误转 `RpcError::new(error.to_string())`；补 2 个单测：`reload_mcp_rereads_manual_config_and_replaces_manager`（初始禁用 server `first` 并初始化管理器；手改配置为禁用 server `manual` 后未重载前 `mcp_status` 仍为 `first`；`reload_mcp` 后状态切到 `manual` 且配置原文不变；再写入空/损坏配置并 `reload_mcp` 返回 `Ok`、`mcp_status` 为空、文件未被改写）、`reload_mcp_maps_disposed_error_without_touching_config`（`host.service.dispose().await` 后 `reload_mcp` 返回 `Core is disposed` 错误且 `code == None`，配置文件不变）。
+- `desktop/src-tauri/src/commands/mcp.rs` + `commands/mod.rs`：新增并注册异步命令 `mcp_reload(state) -> Result<(), RpcError>`，转发 `state.host()?.reload_mcp().await`。
+- `desktop/src-tauri/tests/mcp_commands.rs`：新增 IPC 用例，初始化管理器后手改配置为另一禁用 server，经 mock IPC 调 `mcp_reload` 无参（`{}`）返回 `null`，`mcp_status` 变为新配置的 server，验证配置重读生效。
+- `desktop/src/bridge/tauri.ts`：显式新增 `mcpReload: () => invokeCommand<void>("mcp_reload")`（显式映射 28/118）；`desktop/tests/tauri-bridge.test.ts` 补无参调用与 `null` 结果透传用例。
+- 完成后按既有模板跑 `cargo fmt`/`clippy`/`test --workspace`、`pnpm lint`、Vitest、`pnpm desktop:build`、Prettier 与真实 debug exe 冒烟，补完成记录。
+
+#### 完成记录
+
+- **本次重构功能**：阶段 173 `mcpReload`——Tauri 宿主复用 Core `SessionService::reload_mcp` 重新读取磁盘 MCP 配置并重建当前任务根连接，打通 `mcp_reload` 命令与 `window.moros.mcpReload()` bridge。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::reload_mcp(&self) -> Result<(), RpcError>`（调用 `self.service.reload_mcp(&self.task_root, None).await`，错误转 `RpcError::new(error.to_string())`）；新增 2 个单测 `reload_mcp_rereads_manual_config_and_replaces_manager` 与 `reload_mcp_maps_disposed_error_without_touching_config`。
+  - `desktop/src-tauri/src/commands/mcp.rs`：新增异步命令 `mcp_reload(state) -> Result<(), RpcError>`，转发 `state.host()?.reload_mcp().await`。
+  - `desktop/src-tauri/src/commands/mod.rs`：注册 `mcp::mcp_reload`。
+  - `desktop/src-tauri/tests/mcp_commands.rs`：新增 IPC 测试 `mcp_reload_command_rereads_manual_config_through_ipc`（管理器初始化后手改配置，`mcp_reload` 无参经 IPC 返回 `null`，`mcp_status` 从 `first` 切到 `manual`，配置文件未被改写）。
+  - `desktop/src/bridge/tauri.ts`：显式新增 `mcpReload: () => invokeCommand<void>("mcp_reload")`（显式映射 28/118，未迁移方法仍走 Proxy `not-implemented`）。
+  - `desktop/tests/tauri-bridge.test.ts`：新增 `mcpReload` 无参调用 `mcp_reload` 与 `null` 透传用例。
+- **公开能力**：`window.moros.mcpReload()` / Tauri 命令 `mcp_reload` / 宿主 `AppHost::reload_mcp`，零参数，成功返回 `null`（`void`），失败返回 `RpcError`（Core 已释放时为 `{ message: "Core is disposed" }`，无 code）。
+- **关键行为**：由 Core `reload_mcp` 统一执行：在 `mcp_prepare` 锁下失效配置缓存并摘除当前任务根旧管理器，锁外 `close().await` 关闭旧连接；随后从磁盘重新加载最新配置（保留合并与工作区信任门控），配置非空时创建新 `McpManager` 并 `start()` 启动全部 server，配置为空时保持空状态；配置损坏时旧管理器已关闭、状态为空且 Core 调用 `on_warning("Cannot load MCP configuration: ...")`，但 `reload_mcp` 按既有 Core 契约返回 `Ok(())`（Tauri 宿主未设置 `on_warning` 回调，warning 不进入界面；设置页随后 `refresh()` 会重新拉取派生配置并展示错误）；重载不写任何配置文件、不发射 push、不影响会话数据与其他任务根。测试已验证：手改 `config.toml` 后未重载前 `mcp_status` 仍为旧 `first`，`reload_mcp` 后切换为 `manual`；写入损坏配置 `provider = [\n` 后 `reload_mcp` 返回 `Ok`、状态为空且文件字节不变；写入空配置后返回 `Ok`、状态为空；`host.service.dispose().await` 后 `reload_mcp` 返回 `Core is disposed`、`code == None` 且文件不变。
+- **测试数量**：桌面 crate 由 73 增至 **76 passed**（lib 50 + app_bootstrap 2 + app_commands 1 + layout_commands 2 + mcp_commands 7 + models_commands 1 + sessions_commands 5 + settings_commands 2 + skills_commands 1 + window_commands 1 + workspace_host 4）；全工作区 **110 组 1427 passed / 0 failed / 0 ignored**；`desktop/tests/tauri-bridge.test.ts` **26 passed**；Vitest **115 文件 / 1065 passed**。
+- **校验结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test --workspace --quiet` 110 组 1427 passed / 0 failed；`pnpm lint` 通过；全量 Vitest 115 文件 1065 passed；`pnpm exec prettier --check desktop/src/bridge/tauri.ts desktop/tests/tauri-bridge.test.ts` 通过；`pnpm desktop:build` 通过；`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、hwnd 非 0、`CloseMainWindow()` 后 exit code 0、stdout/stderr 均 0 字节。（构建时 Cargo 输出一条 `failed to garbage collect finalized incremental compilation session directory ... 目录不是空的 (os error 145)` 警告，不影响退出码与测试结果。）
+- **差异**：Tauri 宿主仍无会话运行/排队态，Electron `reloadMcp` 的 `#assertNoPendingWork` 守卫暂缺（与阶段 170/171 一致，渲染层 `mcpBlocked` 已禁用 MCP 写/重载按钮，待会话运行接入后在 `upsert`/`remove`/`reload` 统一补）；配置损坏时返回成功并清空 MCP 状态而非错误（沿用 Core/Electron 契约，Codex 严格模式返回错误）；重载为全量关闭旧管理器再重建（Grok/DeepSeek 用 diff 保留未变连接），适合显式兜底重载，常规增删改仍走增量路径。
+- **下一步**：继续沿计划推进下一项桌面命令（或按用户指示提交阶段 160–173 改动）。
+
+## 2026-12-23 · 第一百七十四条：图片选择 `imagesPick`（已完成）
+
+**六家调研**
+
+- **Grok Build**：客户端（ACP/IDE/CLI）负责让用户选图，提交时把图片作为 `ContentBlock::Image`（base64 + mime）放进 prompt；`xai-grok-shell/src/agent/mvp_agent/acp_agent.rs` 从 prompt 参数收集 `prompt_images` 并在 `upload_images` 中处理；读取文件得到图片时 `ReadFileOutput::ImageContent` 转成 ACP `ImageContent` 或 `image_url` data URI（`sampling/types.rs::get_image_content_url`）。Rust 后端本身不做原生文件选择对话框，选择入口由宿主/前端提供，后端接收已编码图片。
+- **Codex**：app-server 协议 `UserInput` 支持 `Image { url, detail }` 与 `LocalImage { path, detail }`（`app-server-protocol/src/protocol/v2/turn.rs`）；本地图片由 app-server/core 按路径读取并转成内联图片内容，客户端负责选路径。后端没有原生对话框；桌面/CLI 壳选择文件后把 `LocalImage` 路径交给 turn 构造，核心统一做图片读取、格式/大小校验和按模型能力处理。
+- **DeepSeek Harness**：浏览器上传的图片以 base64 传给附件存储；`packages/attachment/attachment/src/admission.ts::admitEncodedImages` 先严格校验规范 base64（拒绝非规范填充/空数据），再委托 `AttachmentStore.saveImages` 做数量、总字节、媒体类型和单图校验后持久化。附件层与传输解耦，文件选择由前端 `<input type=file>`/桌面壳完成，没有原生对话框 RPC。
+- **ZCode**：桌面主进程 `desktopMainIpcPlatform.ts` 用 Electron `dialog.showOpenDialog({ properties: ["openFile"] })` 提供 `SelectFile` IPC（取消或空路径返回 `null`，否则返回首个路径），另有 `SelectFiles` 多选；Web 提示输入组件 `prompt-input.tsx` 用隐藏 `<input type="file">` 接收文件。即桌面壳负责原生选路径、UI/后端按路径或字节分流，dialog 层不碰图片解析。
+- **pi**：`utils/mime.ts::detectSupportedImageMimeTypeFromFile` 只读文件头最多 4100 字节嗅探 JPEG/PNG/GIF/WebP/BMP（拒绝带 0xF7 的 JPEG、动图 APNG 等），随后 `utils/image-process.ts::processImage` 默认 `autoResizeImages` 归一化并按 provider 限制缩放；用户入口是 CLI 路径参数/拖拽和 TUI 剪贴板粘贴，没有原生文件选择 RPC。
+- **opencode**：TUI `prompt/local-attachment.ts` 解析拖入/粘贴的本地路径（POSIX、Windows、URI-list），按 `MAX_LOCAL_ATTACHMENT_BYTES` 读取字节，图片/PDF 按二进制、SVG 按文本处理，不支持或不可读文件忽略；Web 端由浏览器文件选择提供字节；核心 `packages/core/src/image.ts` 支持按配置 `auto_resize` 与 base64 字节上限做归一化。选择入口在客户端，核心负责校验/处理。
+- **Claude Code**：终端 CLI 支持拖拽/粘贴图片到输入，后端接收图片内容；官方没有桌面宿主原生文件选择 RPC，选图属于客户端交互。
+- **设计基线**：Electron `DesktopHost.prepareImageFromDialog()` 用 `showOpenDialog`（`properties: ["openFile"]`、标题按 `#english()` 选 `"Attach image"`/`"附加图片"`、过滤器 `{ name: "Images", extensions: ["png","jpg","jpeg","webp","gif"] }`）选单文件；取消返回 `null`；选中后调用 Core `prepareImage(workspaceRoot(), path)`，再由 `#rememberImage(image)` 生成 `id`、`bytes` 与 `dataUrl` 预览并写入 `#preparedImages` 缓存（上限 32 张、TTL 30 分钟，写入前先清理过期项，超过容量时淘汰最旧项；缓存保存完整 `SessionImageInput` 供 `chatSend` 的 `imageIds` 使用，`#prunePreparedImages` 在相关操作时清理）。渲染层 `QueuePanel` 调用 `window.moros.imagesPick()`，`Composer` 的拖拽/粘贴另有 `imagesFromBytes`/`filesPick` 等入口，frozen 契约 `imagesPick(): Promise<RpcResult<PreparedImage | null>>`，`PreparedImage` 为 `{ id, mediaType, width, height, bytes, dataUrl }`。Core `SessionService::prepare_image(project_root, path)` 读取文件并校验 PNG/JPEG/WebP/GIF（按内容嗅探、不信任扩展名）、宽高必须为正、单张不超过 `MAX_IMAGE_BYTES`（8MB）、请求总字节上限由后续消息构造校验；成功返回 `SessionImageInput { mediaType, width, height, data, sourceUrl: None }`（data 为 base64），失败返回带中文/英文文案的 `SessionServiceError`（如 `Unsupported or corrupt image; PNG, JPEG, WebP, and GIF are supported`、`Image file not found: ...`、`Image is too large...`），不做缩放/转码，不改写原文件。Electron `#english()` 按缓存的语言选择：`ui.language` 为 `en` 用英文、`zh-CN` 用中文、`auto` 用系统 locale 是否以 `zh` 开头决定。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：原生对话框用 Tauri 2 官方 `tauri-plugin-dialog`（Rust 侧 `window.dialog().file()`，仅登记插件，不暴露前端 dialog 权限），图片校验/读取完全复用 Core `prepare_image`；宿主只做三件事：按语言给对话框标题、把选中路径交给 Core、把返回的 `SessionImageInput` 转成 `PreparedImage` 并按 Electron 基线缓存。不新增图片解析/缩放/缩略图逻辑，不改前端。
+2. **有没有更好方案？** 前端 `<input type="file">`（ZCode Web/DeepSeek/opencode 的做法）能省插件，但会改变 frozen 契约与渲染层调用方式，也丢失 Electron 基线要求的原生模态标题和扩展名过滤器；直接依赖 `rfd` 虽更轻，但要自己处理父窗口句柄、跨平台对话框与后续 `filesPick`/项目选择，重复官方插件职责。`tauri-plugin-dialog 2.9` 与工作区 Tauri 2.13 匹配、底层就是 rfd，且我们只在 Rust 命令里调用，不需要 JS 依赖或 capability 权限。图片处理不放宿主：Core 已有 `prepare_image` 做内容嗅探、尺寸与 8MB 限制和 base64 编码，宿主若再读文件/校验会重复 IO 和逻辑。缓存按 Electron 语义实现 32 张/30 分钟（否则返回的 `id` 将来无法被 `chatSend` 使用），但只存 `SessionImageInput` 不存预览字符串，减少一份内存副本；`img` 选择是手动低频操作，没必要为预览再做缩略图编码。
+3. **能否最小代码？** 可以：新增 `host/images.rs`（`PreparedImage` DTO、`media_type_mime`、`PreparedImageStore`、`dialog_title_for`，含单测）；`commands/images.rs` 一个零参数命令 `images_pick` + 注册；`AppHost` 增加 `prepared_images` 字段、`prepare_image_path` 与 `image_dialog_title`；`lib.rs::configure` 加 `.plugin(tauri_plugin_dialog::init())`；`bridge/tauri.ts` 加 `imagesPick` 一行（29/118）；依赖只增加 `tauri-plugin-dialog`（其余 `uuid`/`sys-locale` 为已有 workspace 依赖）；测试通过直接调 `prepare_image_path` 避开真实对话框，不新增会弹窗的 IPC 测试。
+4. **性能是否最好？** 对话框只在用户点击时阻塞所在异步命令线程（Tauri 文档推荐异步命令中用 `blocking_pick_file`），不阻塞主线程事件循环；选图后 Core 一次异步读文件 + 内容嗅探 + base64 编码，无重复读盘、无转码/缩放 CPU 开销；预览 `dataUrl` 只随返回值构造一次，缓存仅保留原图输入；缓存清理 O(32) 且只在写入时触发，没有后台定时器/轮询；`image_dialog_title` 仅读一次设置；对话框使用父窗口 `set_parent` 避免独立窗口抢占。
+5. **主流 agent harness 是否一致？** 一致方向：所有主流都采用“客户端选择图片（原生/浏览器/路径/粘贴）→ 统一图片/附件层做格式、尺寸、字节校验和编码”，后端不提供选图逻辑；ZCode Electron 主进程的 `SelectFile` 与 Moros 最接近（dialog 只回路径或 null）；Codex `LocalImage` 路径交给 core 读取，与 Moros“宿主选路径再交 Core prepare”一致；DeepSeek 在附件层做规范 base64 + 批量限制，pi/opencode 在附加前做嗅探/自动缩放，Moros 按 Core 既有 `prepare_image` 做内容嗅探 + 8MB 限制且不自动缩放（沿用 Electron 基线，缩放/总请求上限由后续模型请求构造处理）。差异：Moros 是桌面宿主直接返回预览 + 短时缓存 id，其他 harness 多由渲染层直接持有附件字节/路径；这是 Moros 契约（`PreparedImage`）决定的，与 Electron 对齐。
+6. **功能设计是否合理？** 合理：`imagesPick()` 零参数，取消返回 `null`，选中返回 `PreparedImage`；标题按 `ui.language`（`en`/`zh-CN`/`auto` 系统 locale）与 Electron 一致；过滤器固定 `Images` + `png/jpg/jpeg/webp/gif`；错误（文件不存在、格式不支持/损坏、超过 8MB、尺寸非法）统一为 `RpcError` 无 code，与 Core/Electron 一致；不写盘、不发 push；渲染层原本已调用 `window.moros.imagesPick()`，bridge 映射后即可用。差异：当前 Tauri 宿主无项目切换/当前会话状态，`workspaceRoot` 使用稳定 `task_root`（与 Tauri 现有工作区/设置命令一致）；无 Electron `#disposed` 守卫（Tauri 宿主尚未接 dispose 生命周期）；`prepared_images` 缓存暂未被 `chatSend` 消费，等会话发送迁移后直接复用；对话框无法在单测中弹真实窗口，因此命令只做薄封装，核心路径与缓存由宿主/模块单测覆盖。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/images.rs`（新增）：`PreparedImage { id, media_type, width, height, bytes, data_url }`（`serde(rename_all = "camelCase")`）；`PreparedImageStore`（HashMap + seq，容量 32、TTL 30 分钟，`remember(SessionImageInput)` 清理过期/淘汰最旧/生成 UUID/计算 `image_byte_length`/生成 `data:<mime>;base64,<data>`，返回预览并只缓存图片输入）；`dialog_title_for(UiLanguage, bool) -> &'static str`；`system_prefers_chinese()` 用 `sys_locale::get_locale()` 判断 `zh` 前缀；单测覆盖序列化字段与无多余字段、容量淘汰、标题语言选择。
+- `desktop/src-tauri/src/host/app.rs`：`AppHost` 增加 `prepared_images: Mutex<PreparedImageStore>`；新增 `prepare_image_path(&self, path: &Path) -> Result<PreparedImage, RpcError>`（调用 Core `prepare_image(Path::new(&self.task_root), path)`，错误转 `RpcError::new`，成功后写入缓存）；新增 `image_dialog_title(&self) -> &'static str`（读 `settings()` 的 `config.ui.language`，读取失败回落 `Auto`，结合系统 locale）；补单测：真实 PNG 头文件经 `prepare_image_path` 返回正确宽高/字节/dataUrl/缓存，重复选择得到不同 id；损坏/不存在/超尺寸图片返回错误；读取设置语言后标题为 `Attach image` / `附加图片`。
+- `desktop/src-tauri/src/commands/images.rs`（新增）+ `commands/mod.rs`：`images_pick<R: Runtime>(window: Window<R>, state: State<'_, AppState>) -> Result<Option<PreparedImage>, RpcError>`：经 `DialogExt` 用 `window.dialog().file().set_parent(&window).set_title(title).add_filter("Images", &["png","jpg","jpeg","webp","gif"]).blocking_pick_file()`；取消返回 `Ok(None)`；`FilePath::into_path()` 失败映射 `RpcError`；再调 `state.host()?.prepare_image_path(&path).await.map(Some)`。注册 `images::images_pick`。
+- `desktop/src-tauri/src/lib.rs`：`configure` 在 `setup` 前 `.plugin(tauri_plugin_dialog::init())`。
+- 依赖：根 `Cargo.toml` 增加 `tauri-plugin-dialog = "2.9"`；`desktop/src-tauri/Cargo.toml` 增加 `sys-locale.workspace = true`、`tauri-plugin-dialog.workspace = true`、`uuid.workspace = true`；`Cargo.lock` 更新。
+- `desktop/src/bridge/tauri.ts`：显式新增 `imagesPick: () => invokeCommand<PreparedImage | null>("images_pick")`（显式映射 29/118）；`desktop/tests/tauri-bridge.test.ts` 补取消返回 `null` 与返回预览对象透传用例。
+- 完成后按既有模板跑全量校验与真实 exe 冒烟，补完成记录。
+
+#### 完成记录
+
+- **本次重构功能**：阶段 174 `imagesPick`——接通原生图片选择对话框，复用 Core `SessionService::prepare_image` 读取并校验本地图片，返回 `PreparedImage` 预览（UUID `id`、`mediaType`、`width`、`height`、`bytes`、`dataUrl`）并缓存供后续 `chatSend` 引用。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/images.rs`（新增）：`PreparedImage`（`serde(rename_all = "camelCase")`）、`PreparedImageStore`（容量 `MAX_PREPARED_IMAGES = 32`、TTL `PREPARED_IMAGE_TTL = 30 分钟`，`remember` 清理过期 → 超容量按 `(created_at, seq)` 淘汰最旧 → 生成 UUID → `image_byte_length` 计算字节数 → 构造 `data:<mime>;base64,<data>`，只缓存 `SessionImageInput`；`take` 先清理再移除并返回图片；`Default` 由 derive 提供）、`dialog_title_for`、`system_prefers_chinese`、`media_type_mime`；4 个单测（序列化字段精确匹配无多余字段、remember 预览与 take 一次、容量淘汰最旧与清空、标题语言映射）。
+  - `desktop/src-tauri/src/host/app.rs`：`AppHost` 新增 `prepared_images: Mutex<PreparedImageStore>` 字段并在 `open_with_push` 初始化；新增 `prepare_image_path(&self, path: &Path) -> Result<PreparedImage, RpcError>`（Core `prepare_image(Path::new(&self.task_root), path)`，错误转 `RpcError::new`，成功后 `remember`）；新增 `image_dialog_title(&self) -> &'static str`（`settings()` 读取 `config.ui.language`，失败回落 `Auto`，`dialog_title_for(language, system_prefers_chinese())`）；3 个单测（PNG 头文件返回正确 DTO/字节/dataUrl 且可 `take` 出原 `SessionImageInput`、重复选择 id 不同；缺失/损坏/2001×10 超尺寸返回 Core 原文错误且无 code；`ui.language` 为 `en`/`zh-CN`/`auto` 时标题正确）。
+  - `desktop/src-tauri/src/commands/images.rs`（新增）：`images_pick<R: Runtime>(window: Window<R>, state: State<'_, AppState>) -> Result<Option<PreparedImage>, RpcError>`，经 `DialogExt` 调 `window.dialog().file().set_parent(&window).set_title(title).add_filter("Images", &["png","jpg","jpeg","webp","gif"]).blocking_pick_file()`；取消返回 `Ok(None)`；`FilePath::into_path()` 错误转 `RpcError::new`；选中后 `state.host()?.prepare_image_path(&path).await.map(Some)`。
+  - `desktop/src-tauri/src/commands/mod.rs`：新增 `pub mod images;` 并注册 `images::images_pick`。
+  - `desktop/src-tauri/src/host/mod.rs`：导出 `pub mod images;`。
+  - `desktop/src-tauri/src/lib.rs`：`configure` 增加 `.plugin(tauri_plugin_dialog::init())`（仅 Rust 侧调用，不暴露前端 dialog 权限，capability 未改）。
+  - `Cargo.toml`：workspace 增加 `tauri-plugin-dialog = "2.9"`；`desktop/src-tauri/Cargo.toml` 增加 `sys-locale.workspace = true`、`tauri-plugin-dialog.workspace = true`、`uuid.workspace = true`（`uuid`/`sys-locale` 原本已在 workspace 供 core 使用）；`Cargo.lock` 解析到 `tauri-plugin-dialog 2.9.0`、`tauri-plugin-fs 2.8.0`、`rfd 0.18.0` 及对应传递依赖。
+  - `desktop/src/bridge/tauri.ts`：导入 `PreparedImage` 类型并显式新增 `imagesPick: () => invokeCommand<PreparedImage | null>("images_pick")`（显式映射 **29/118**）；`desktop/tests/tauri-bridge.test.ts` 新增 `imagesPick` 取消返回 `null` 与返回预览对象透传用例（该文件 **27 passed**）。
+  - `docs/rust-refactor-log.md`：阶段 174 进度表更新为“已完成”，补充六家调研、六问、实现设计与完成记录。
+- **公开能力**：`window.moros.imagesPick()` / Tauri 命令 `images_pick` / 宿主 `AppHost::prepare_image_path`；零参数，取消返回 `null`，选中返回 `{ id, mediaType, width, height, bytes, dataUrl }`，失败返回 `RpcError`（无 code，沿用 Core 图片错误文案）。
+- **关键行为**：对话框使用 Tauri 官方 `tauri-plugin-dialog`（底层 rfd），标题按 `ui.language`（`en` → `Attach image`，`zh-CN` → `附加图片`，`auto` → `sys_locale::get_locale()` 是否以 `zh` 开头），模态挂到当前窗口 `set_parent(&window)`，过滤器与 Electron 一致为 `Images` 下的 `png/jpg/jpeg/webp/gif`；选中文件后由 Core `prepare_image_file` 按内容嗅探 PNG/JPEG/WebP/GIF（不信任扩展名）、校验宽高 1–2000、单张 ≤8MB 并编码标准 Base64，不缩放、不转码、不改写原文件；宿主随后生成 UUID 与预览 `dataUrl` 并缓存 `SessionImageInput`（32 张/30 分钟上限，超限先清过期再淘汰最旧），`take(id)` 供后续会话发送按 `imageIds` 取用。选图与预处理不写盘、不发 push；当前 Tauri 宿主无项目/会话切换状态，相对路径基准与 `workspaceRoot` 暂用稳定 `task_root`（与 Tauri 现有工作区/设置命令一致）。
+- **测试数量**：桌面 crate 由 76 增至 **83 passed**（lib 57 + app_bootstrap 2 + app_commands 1 + layout_commands 2 + mcp_commands 7 + models_commands 1 + sessions_commands 5 + settings_commands 2 + skills_commands 1 + window_commands 1 + workspace_host 4）；全工作区 **110 组 1434 passed / 0 failed / 0 ignored**；`desktop/tests/tauri-bridge.test.ts` **27 passed**；Vitest **115 文件 / 1066 passed**。
+- **校验结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（修复了 `PreparedImageStore` 缺少 `Default` 的 clippy 提示后重跑通过）；`cargo test --workspace --quiet` 110 组 1434 passed / 0 failed；`pnpm lint` 通过；全量 Vitest 115 文件 1066 passed；`pnpm exec prettier --check desktop/src/bridge/tauri.ts desktop/tests/tauri-bridge.test.ts` 通过；`pnpm desktop:build` 通过；`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、hwnd 非 0、`CloseMainWindow()` 后 exit code 0、stdout/stderr 均 0 字节。
+- **差异与未覆盖**：原生对话框无法在自动化单测中真实弹窗，因此未写会调用 `images_pick` 的 IPC 测试；宿主选图后的完整校验/缓存路径与 bridge 映射由单测覆盖，命令本体只做对话框与宿主的薄转发；Electron `#rememberImage` 会在缓存中同时保存预览，本实现缓存只保存 `SessionImageInput` 以减少一份 base64 内存，预览随返回值交给渲染层；Tauri 暂无 Electron 的 `#disposed` 守卫与项目/当前会话切换；`prepared_images` 暂未被会话发送消费，待 `chatSend` 迁移后直接复用 `take`。
+- **下一步**：继续按计划推进下一项桌面命令（下一项为文件选择 `filesPick` 及后续 `fileReadPicked`/`imagesFromWorkspace`/`imagesFromBytes`/`attachmentRead` 附件组），或按用户指示提交阶段 160–174 改动。
+
+## 2026-12-23 · 第一百七十五条：任意文件选择 `filesPick`（已完成）
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-shell` 的 prompt/agent 代码中没有桌面原生文件选择 RPC；文件能力由工具侧 `read_file` 提供（配置控制是否遵守 `.gitignore`、`read_file` 读取图片时输出 `ImageContent`、文本时输出文件内容），选文件由客户端/IDE 触发后通过 prompt 内容块传入；后端不管理用户选过哪些外部路径。
+- **Codex**：app-server `UserInput` 除 `Text`/`Image`/`LocalImage`/`Audio`/`LocalAudio`/`Skill` 外提供 `Mention { name, path }`，用于把文件引用以“显示名 + 路径”交给会话，由 agent/工具按需读取；协议不包含原生对话框，客户端负责选路径。
+- **DeepSeek Harness**：文件上传入口 `admitEncodedFile` 严格校验规范 base64（文件允许空字节，图片不允许），再交给 `AttachmentStore.saveFile` 做内容寻址持久化存储并返回 `FileAttachmentRef`；即文件内容在选完后即上传保存，由宿主存储持有而非仅引用本地路径，没有原生对话框 RPC。
+- **ZCode**：桌面主进程 `desktopMainIpcPlatform.ts` 提供 `SelectFile`（`showOpenDialog({ properties: ["openFile"] })`，无过滤器，取消返回 `null`，否则返回首个路径）与 `SelectFiles` 多选；渲染层拿到路径后插入文件引用/提示，由后续读取或工具访问；dialog 层不读取内容、不做扩展名分流。
+- **pi**：CLI 的 `@file` 参数由 `cli/file-processor.ts::processFileArguments` 处理：先用 `detectSupportedImageMimeTypeFromFile` 判断是否为图片，图片走 `processImage` 转成 `ImageContent` 附件；非图片按文本读取并通过 `<file name="...">内容</file>` 内联到 prompt，文件不存在/不可读输出提示文本；没有原生对话框 RPC。
+- **opencode**：TUI 拖入/粘贴本地路径由 `prompt/local-attachment.ts` 解析，`readLocalAttachmentWith` 只接收 `image/*` 与 `application/pdf`（SVG 当文本读），其余 MIME/不可读/超限文件忽略，不在此处内联任意文本文件；文本文件依赖 `@` 引用/工具读取；没有原生对话框 RPC。
+- **Claude Code**：CLI 支持 `@` 文件引用和拖拽路径，由终端客户端或工具读取文件；没有桌面原生文件选择 RPC。
+- **设计基线**：Electron `DesktopHost.filesPick()`（`core-host.ts` 1759 行）：`showOpenDialog` 无过滤器、`properties: ["openFile"]`、标题按 `#english()` 选 `"Add file"`/`"添加文件"`；取消或无路径返回 `null`；若路径匹配 `/\.(png|jpe?g|webp|gif)$/i`，以当前会话 `workspaceRoot ?? projectRoot ?? process.cwd()` 为根调用 Core `prepareImage`，返回 `{ kind: "image", image: #rememberImage(image) }`；否则把 `resolve(path)` 加入 `#pickedFiles` 白名单（本次运行内存 Set），返回 `{ kind: "file", path, name: basename(path) }`——不读取文件内容、不校验存在性。渲染层 `Composer.tsx::pickAttachment` 收到 image 就加入图片附件，收到 file 就把 `picked.path`/`picked.name` 作为 `@` 文件引用 chip 插入输入框；发送时若 `isExternalPath(mention.value)` 为真（盘符或根斜杠开头）则调用 `fileReadPicked(path)` 读取外部文件，否则走 `workspaceRead`；`fileReadPicked` 用 `#pickedFiles.has(resolve(path))` 校验，未挑过抛 `File was not picked in this session; pick it again to attach it`，通过后调用 Core `readTextFileAt(path, path)`（二进制/超限降级返回）。IPC schema：`filesPick` 无参数，`fileReadPicked` 为 `z.string().min(1).max(4096)`。`ReadTextFileResult` 形状由 Core `workspace/files.rs` 定义：`{ path, bytes, mtimeMs, text: string | null, binary, truncated }`。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：复用阶段 174 已接入的 `tauri-plugin-dialog`；新增 `PickedAttachment` 枚举、`PickedFiles` 内存白名单和路径小工具，图片分支直接调已有 `prepare_image_path`（校验/缓存完全复用），非图片分支只做扩展名判断、路径归一化和白名单登记，不读文件、不写盘、不新增依赖、不改前端和 Core。
+2. **有没有更好方案？** 原生对话框选路径后由渲染层插入引用、发送时再读取（Electron 基线，也与 Codex `Mention{name,path}`、ZCode `SelectFile` 相近）比选完立即读取/上传内容更好：`filesPick` 不该在用户只是插个引用时就把未知大小/可能二进制的文件读入内存或复制到应用目录；图片需要立即预览，所以单独走 Core 校验与缓存；白名单把“用户亲自选过的外部文件”作为后续 `fileReadPicked` 的唯一读取授权，避免任意路径读取，又不必持久化副本（DeepSeek 的内容寻址存储是为跨会话附件服务，Moros 当前契约不需要）。路径归一化按 Node `resolve` 的纯词法规则（绝对化 + 去掉 `.` + 消解 `..`）而不是 `canonicalize`：`canonicalize` 会跟随符号链接、要求路径存在，且对不存在文件直接失败，与 Electron 行为不一致；非图片文件允许先登记、读取时再报错。不把 `fileReadPicked` 合并进来，遵循单一功能推进节奏；本阶段先完成选择与白名单，下一阶段接读取。
+3. **能否最小代码？** 可以：新增 `host/files.rs`（`PickedAttachment`、`PickedFiles`、`is_image_path`、`normalize_absolute_path`、`file_name`、`file_dialog_title_for`，含单测）与 `commands/files.rs`（`files_pick` 薄转发）；`AppHost` 增加 `picked_files` 字段与 `prepare_picked_file` / `file_dialog_title`（与 `image_dialog_title` 共用 `dialog_language` 私有 helper）；`commands/mod.rs`、`host/mod.rs` 注册；bridge 一行（30/118）；测试 4 个模块单测 + 2 个宿主单测 + 1 个 bridge 用例；无新依赖。
+4. **性能是否最好？** 合理：非图片分支完全不触碰文件系统（仅扩展名小写判断、路径归一化与 HashSet 插入，O(路径长度)），避免选大文件/二进制文件时无谓 IO；图片分支复用 Core 单次读取与嗅探；对话框仅点击时阻塞异步命令线程；白名单为内存 `HashSet`，O(1) 查询、随进程退出自然清空，无后台任务/持久化开销；不复制文件/不编码非图片内容。
+5. **主流 agent harness 是否一致？** 方向一致：主流都区分图片附件与普通文件引用——图片走附件预处理（Grok/Codex/pi/DeepSeek/opencode），普通文件或以路径/提及交给 agent（Codex `Mention{name,path}`、ZCode `SelectFile` 返回路径），或由 CLI/工具内联读取（pi `@file` 文本内联、Grok/Claude Code 工具读取），或上传持久化（DeepSeek `admitEncodedFile`）。Moros 与 Electron 基线、Codex/ZCode 的路径提及模式最接近：`filesPick` 返回 `{kind:"file", path, name}` 不预读内容，发送时按路径内联且受“本次会话挑过”的白名单限制；差异是 Moros 把外部读取权限收紧为内存白名单（Electron 既有安全设计），DeepSeek 则直接持久化上传字节。
+6. **功能设计是否合理？** 合理：零参数，取消返回 `null`；标题 `"Add file"`/`"添加文件"` 跟 `ui.language`/系统 locale；无过滤器（与 Electron 一致，允许任意文件）；图片扩展名集合严格沿用 `/\.(png|jpe?g|webp|gif)$/i`（不区分大小写，SVG 不算图片附件，走文件引用），图片成功返回 `{ kind: "image", image: PreparedImage }` 且进入 32 张/30 分钟缓存，失败返回 Core 原文 `RpcError`；其它文件登记归一化绝对路径到白名单（仅内存、不落盘），返回 `{ kind: "file", path, name }` 且不校验存在性/不读内容；不写盘、不发 push；前端 `Composer.pickAttachment` 无需改动，bridge 映射后“图片→附件 / 其它→@ 引用”即可生效。已知限制：非图片引用的实际内容读取 `fileReadPicked` 尚未迁移（下一阶段），当前在发送内联外部文件时仍会得到 bridge 的 `not-implemented`；图片分支可独立工作；Tauri 暂无项目/会话切换与 dispose 生命周期，图片相对路径根用 `task_root`，白名单随进程退出清空。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/files.rs`（新增）：`PickedAttachment`（`#[serde(tag = "kind", rename_all = "lowercase")]`：`Image { image: PreparedImage }` / `File { path, name }`）；`PickedFiles`（`HashSet<String>`，`remember(&Path)` 归一化后插入并返回 key，`contains(&Path)` 归一化查询）；`normalize_absolute_path`（相对路径基于 `current_dir` 绝对化，词法消解 `.`/`..`，不访问文件系统）；`is_image_path`（小写后判断 `.png`/`.jpg`/`.jpeg`/`.webp`/`.gif` 后缀）；`file_name`（`Path::file_name`，失败回落整个路径）；`file_dialog_title_for(UiLanguage, bool)`（`"Add file"`/`"添加文件"`）；单测覆盖 DTO 序列化精确形状、扩展名匹配、白名单归一化等价路径、标题语言映射。
+- `desktop/src-tauri/src/host/app.rs`：`AppHost` 增加 `picked_files: Mutex<PickedFiles>` 字段并初始化；新增私有 `dialog_language(&self) -> UiLanguage` 供 `image_dialog_title` 与新 `file_dialog_title(&self) -> &'static str` 共用；新增 `prepare_picked_file(&self, path: &Path) -> Result<PickedAttachment, RpcError>`：`is_image_path` 为真则 `self.prepare_image_path(path).await?` 返回 `PickedAttachment::Image`；否则 `picked_files.remember(path)`（错误转 `RpcError::new`）并返回 `PickedAttachment::File { path: display_path, name: file_name(&display_path) }`；补 2 个单测（图片返回预览且重复选择 id 不同；非图片返回路径/basename、缺失的 .txt 也可登记、等价 `sub/../notes.txt` 在白名单中、伪 `.png` 损坏文件返回 Core 错误；`ui.language` 为 `en`/`zh-CN` 时 `file_dialog_title` 为 `"Add file"`/`"添加文件"`）。
+- `desktop/src-tauri/src/commands/files.rs`（新增）：`files_pick<R: Runtime>(window, state) -> Result<Option<PickedAttachment>, RpcError>`：`window.dialog().file().set_parent(&window).set_title(title).blocking_pick_file()`（不设 filter）；取消返回 `Ok(None)`；`FilePath::into_path()` 失败转 `RpcError::new`；`state.host()?.prepare_picked_file(&path).await.map(Some)`。
+- `desktop/src-tauri/src/host/mod.rs` 导出 `files`；`commands/mod.rs` 注册 `files::files_pick`。
+- `desktop/src/bridge/tauri.ts`：导入 `PickedAttachment` 类型并新增 `filesPick: () => invokeCommand<PickedAttachment | null>("files_pick")`（显式映射 30/118）；`desktop/tests/tauri-bridge.test.ts` 补取消 `null`、图片附件与文件引用三种透传用例。
+- 完成后按既有模板全量校验与真实 exe 冒烟，补完成记录。
+
+#### 完成记录
+
+- **本次重构功能**：阶段 175 `filesPick`——接通原生任意文件选择对话框：图片类扩展名（`png/jpg/jpeg/webp/gif`，忽略大小写）复用 `prepare_image_path` 返回图片附件预览；其余文件登记归一化绝对路径到本次运行的内存白名单，并返回 `{ kind: "file", path, name }` 供渲染层插入 `@` 文件引用。
+- **改动文件**：
+  - `desktop/src-tauri/src/host/files.rs`（新增）：`PickedAttachment`（`#[serde(tag = "kind", rename_all = "lowercase")]`：`Image { image: PreparedImage }` / `File { path, name }`）；`PickedFiles`（`HashSet<String>`，`remember(&Path)` 归一化并插入返回 key、`contains(&Path)` 归一化查询、`Default`）；`is_image_path`（与 Electron `/\.(png|jpe?g|webp|gif)$/i` 对齐）；`file_name`（`Path::file_name`，失败回落整个路径）；`file_dialog_title_for`（`"Add file"` / `"添加文件"`）；`normalize_absolute_path`（相对路径基于 `current_dir` 绝对化，纯词法消解 `.` 与 `..`，不访问文件系统）。4 个单测：DTO 精确序列化形状（image/file 两分支无多余字段）、图片扩展名大小写与反例、`sub/../notes.txt` 与等价路径白名单匹配、文件对话框标题语言映射。
+  - `desktop/src-tauri/src/host/app.rs`：`AppHost` 增加 `picked_files: Mutex<PickedFiles>` 字段并初始化；新增 `prepare_picked_file(&self, path: &Path) -> Result<PickedAttachment, RpcError>`（图片分支调 `prepare_image_path`；非图片分支 `picked_files.remember(path)` 登记白名单，归一化错误转 `RpcError::new`，返回原始路径显示串与 `file_name`）；新增私有 `dialog_language()` 供 `image_dialog_title` 与新 `file_dialog_title` 共用（读 `settings()` 的 `config.ui.language`，失败回落 `Auto`，`file_dialog_title_for(language, system_prefers_chinese())`）。2 个单测：`prepare_picked_file_returns_image_preview_or_file_and_whitelists`（大写 `.PNG` 返回正确预览且重复选择 id 不同；`.txt` 返回原路径与 `notes.txt` 并登记白名单，`sub/../notes.txt` 等价路径命中；缺失的 `missing.txt` 不校验存在性直接返回 File 并登记；损坏的 `corrupt.png` 返回 Core `Unsupported or corrupt image...` 错误且无 code）与 `file_dialog_title_follows_ui_language_setting`（`en` → `Add file`，`zh-CN` → `添加文件`）。
+  - `desktop/src-tauri/src/commands/files.rs`（新增）：`files_pick<R: Runtime>(window: Window<R>, state: State<'_, AppState>) -> Result<Option<PickedAttachment>, RpcError>`，使用 `window.dialog().file().set_parent(&window).set_title(title).blocking_pick_file()`（不设 filter）；取消返回 `Ok(None)`；`FilePath::into_path()` 错误转 `RpcError::new`；成功后 `state.host()?.prepare_picked_file(&path).await.map(Some)`。
+  - `desktop/src-tauri/src/host/mod.rs`：导出 `pub mod files;`；`desktop/src-tauri/src/commands/mod.rs`：新增 `pub mod files;` 并注册 `files::files_pick`。
+  - `desktop/src/bridge/tauri.ts`：导入 `PickedAttachment` 类型，新增 `filesPick: () => invokeCommand<PickedAttachment | null>("files_pick")`（显式映射 **30/118**）；`desktop/tests/tauri-bridge.test.ts` 新增 `filesPick` 取消返回 `null`、图片附件与文件引用三种结果透传用例（该文件 **28 passed**）。
+  - `docs/rust-refactor-log.md`：阶段 175 进度表更新为“已完成”，补充六家调研、六问、实现设计与完成记录。
+- **公开能力**：`window.moros.filesPick()` / Tauri 命令 `files_pick` / 宿主 `prepare_picked_file`；零参数，取消返回 `null`；图片返回 `{ kind: "image", image: PreparedImage }`；其它文件返回 `{ kind: "file", path, name }`；失败返回 `RpcError`（无 code）。
+- **关键行为**：复用阶段 174 的 `tauri-plugin-dialog` 与 `window.dialog().file().set_parent(&window)`，不设扩展名过滤器、按 `ui.language`/系统 locale 显示 `"Add file"` / `"添加文件"`；扩展名匹配 `/\.(png|jpe?g|webp|gif)$/i` 的路径走 Core `prepare_image` 做内容嗅探、宽高 1–2000、单张 ≤8MB 校验与 base64 编码，成功进入 `prepared_images` 缓存并返回预览（损坏的伪图片返回错误、不进缓存）；其余文件（含 `.svg`、无扩展名、二进制）不读内容、不校验存在性、不复制到应用目录，仅按 Node `resolve` 词法规则归一化绝对路径并插入 `picked_files` 内存白名单（进程退出自然清空），返回原路径与 `basename`；不写盘、不发 push。现有 `Composer.tsx::pickAttachment` 无需改动：收到 image 直接加图片附件，收到 file 把 `path`/`name` 插入 `@` 引用。
+- **测试数量**：桌面 crate 由 83 增至 **89 passed**（lib 63 + app_bootstrap 2 + app_commands 1 + layout_commands 2 + mcp_commands 7 + models_commands 1 + sessions_commands 5 + settings_commands 2 + skills_commands 1 + window_commands 1 + workspace_host 4）；全工作区 **110 组 1440 passed / 0 failed / 0 ignored**；`desktop/tests/tauri-bridge.test.ts` **28 passed**；Vitest **115 文件 / 1067 passed**。
+- **校验结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test --workspace --quiet` 110 组 1440 passed / 0 failed；`pnpm lint` 通过；全量 Vitest 115 文件 1067 passed；`pnpm exec prettier --check desktop/src/bridge/tauri.ts desktop/tests/tauri-bridge.test.ts` 通过；`pnpm desktop:build` 通过；`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、hwnd 非 0、`CloseMainWindow()` 后 exit code 0、stdout/stderr 均 0 字节。
+- **差异与已知限制**：原生对话框无法在自动化单测中真实弹窗，未写会调用 `files_pick` 的 IPC 测试，命令本体只做对话框与宿主薄转发，宿主分支逻辑与 bridge 映射由单测覆盖；`fileReadPicked` 尚未迁移（下一阶段），因此非图片 `@` 引用在发送时读取外部文件会暂时得到 bridge `not-implemented`，图片附件分支可独立使用；`picked_files` 白名单尚未被读取命令消费（`contains` 已实现并测试）；Tauri 暂无项目/当前会话切换与 dispose 生命周期，图片相对路径根用 `task_root`，白名单与预览缓存随进程退出清空。
+- **下一步**：继续推进下一项 `fileReadPicked`（按白名单读取外部文本文件，未挑过拒绝），随后 `imagesFromWorkspace`、`imagesFromBytes`、`attachmentRead`；或按用户指示提交阶段 160–175 改动。

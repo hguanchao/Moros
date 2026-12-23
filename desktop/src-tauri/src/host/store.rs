@@ -3,11 +3,14 @@
 //! 这些数据属于“哪个窗口打开过什么”，不是 Core 配置；存放在宿主 userData 目录的
 //! `desktop-state.json`。文件损坏或字段非法时按字段回退默认值，不阻断启动。
 
+use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 pub const DEFAULT_SIDEBAR_WIDTH: u32 = 280;
 pub const MIN_SIDEBAR_WIDTH: u32 = 200;
@@ -51,7 +54,9 @@ impl Default for DesktopState {
 }
 
 pub struct DesktopStore {
+    path: PathBuf,
     state: DesktopState,
+    raw_object: Map<String, Value>,
 }
 
 impl DesktopStore {
@@ -59,12 +64,112 @@ impl DesktopStore {
     pub fn open(user_data_dir: &Path) -> Self {
         cleanup_temp_files(user_data_dir);
         let path = user_data_dir.join(STATE_FILE_NAME);
-        let state = fs::read_to_string(&path)
+        let parsed = fs::read_to_string(&path)
             .ok()
-            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-            .map(|value| parse_state(&value))
-            .unwrap_or_default();
-        Self { state }
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+        let (state, raw_object) = match parsed {
+            Some(value) => {
+                let state = parse_state(&value);
+                let raw_object = value.as_object().cloned().unwrap_or_default();
+                (state, raw_object)
+            }
+            None => (DesktopState::default(), Map::new()),
+        };
+        Self {
+            path,
+            state,
+            raw_object,
+        }
+    }
+
+    /// 从会话置顶列表移除已删除的会话；有变化才原子落盘，写盘失败时保留内存更新并返回错误。
+    pub fn unpin_sessions(&mut self, ids: &[String]) -> Result<(), String> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let removed: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let pinned_session_ids = self
+            .state
+            .pinned_session_ids
+            .iter()
+            .filter(|id| !removed.contains(id.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+        if pinned_session_ids.len() == self.state.pinned_session_ids.len() {
+            return Ok(());
+        }
+        self.state.pinned_session_ids = pinned_session_ids;
+        self.save()
+    }
+
+    /// 设置或取消会话置顶；置顶按最近操作排前、去重并限制上限 50，无变化不写盘。
+    pub fn set_pinned(&mut self, id: &str, pinned: bool) -> Result<Vec<String>, String> {
+        let mut pinned_session_ids = self
+            .state
+            .pinned_session_ids
+            .iter()
+            .filter(|entry| entry.as_str() != id)
+            .cloned()
+            .collect::<Vec<_>>();
+        if pinned {
+            pinned_session_ids.insert(0, id.to_owned());
+            pinned_session_ids.truncate(MAX_PINNED_SESSIONS);
+        }
+        if pinned_session_ids != self.state.pinned_session_ids {
+            self.state.pinned_session_ids = pinned_session_ids;
+            self.save()?;
+        }
+        Ok(self.state.pinned_session_ids.clone())
+    }
+
+    /// 持久化侧栏宽度：取整并钳制到允许范围，非有限值返回当前宽度，无变化不写盘。
+    pub fn set_sidebar_width(&mut self, width: f64) -> Result<u32, String> {
+        let Some(clamped) = clamp_width(width, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH) else {
+            return Ok(self.state.sidebar_width);
+        };
+        if clamped == self.state.sidebar_width {
+            return Ok(clamped);
+        }
+        self.state.sidebar_width = clamped;
+        self.save()?;
+        Ok(clamped)
+    }
+
+    /// 持久化右侧面板宽度：取整并钳制到允许范围，非有限值返回当前宽度，无变化不写盘。
+    pub fn set_panel_width(&mut self, width: f64) -> Result<u32, String> {
+        let Some(clamped) = clamp_width(width, MIN_PANEL_WIDTH, MAX_PANEL_WIDTH) else {
+            return Ok(self.state.panel_width);
+        };
+        if clamped == self.state.panel_width {
+            return Ok(clamped);
+        }
+        self.state.panel_width = clamped;
+        self.save()?;
+        Ok(clamped)
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let mut object = self.raw_object.clone();
+        object.insert(
+            "recentProjects".to_owned(),
+            serde_json::to_value(&self.state.recent_projects).map_err(|e| e.to_string())?,
+        );
+        object.insert(
+            "pinnedSessionIds".to_owned(),
+            serde_json::to_value(&self.state.pinned_session_ids).map_err(|e| e.to_string())?,
+        );
+        object.insert(
+            "sidebarWidth".to_owned(),
+            serde_json::to_value(self.state.sidebar_width).map_err(|e| e.to_string())?,
+        );
+        object.insert(
+            "panelWidth".to_owned(),
+            serde_json::to_value(self.state.panel_width).map_err(|e| e.to_string())?,
+        );
+        let mut content =
+            serde_json::to_string_pretty(&Value::Object(object)).map_err(|e| e.to_string())?;
+        content.push('\n');
+        atomic_write(&self.path, content.as_bytes())
     }
 
     pub fn recent_projects(&self) -> &[RecentProject] {
@@ -82,6 +187,31 @@ impl DesktopStore {
     pub fn panel_width(&self) -> u32 {
         self.state.panel_width
     }
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(STATE_FILE_NAME);
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temp_path = parent.join(format!("{file_name}.{}.{nonce}.tmp", std::process::id()));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = fs::File::create(&temp_path)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp_path, path)
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error.to_string());
+    }
+    Ok(())
 }
 
 fn cleanup_temp_files(user_data_dir: &Path) {
@@ -190,6 +320,12 @@ fn is_valid_session_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
+fn clamp_width(width: f64, min: u32, max: u32) -> Option<u32> {
+    width
+        .is_finite()
+        .then(|| width.round().clamp(min as f64, max as f64) as u32)
+}
+
 fn parse_width(value: Option<&Value>, min: u32, max: u32, default: u32) -> u32 {
     value
         .and_then(Value::as_u64)
@@ -264,5 +400,173 @@ mod tests {
         let store = DesktopStore::open(dir.path());
         assert_eq!(store.sidebar_width(), DEFAULT_SIDEBAR_WIDTH);
         assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn unpin_sessions_persists_and_preserves_unknown_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE_NAME);
+        fs::write(
+            &path,
+            r#"{
+                "recentProjects": [
+                    { "root": "/work/moros", "name": "moros", "lastOpenedAt": "2026-12-22T00:00:00.000Z" }
+                ],
+                "window": { "x": 10, "y": 20, "width": 1280, "height": 820 },
+                "maximized": true,
+                "pinnedSessionIds": ["s-1", "s-2", "s-3"],
+                "sidebarWidth": 300,
+                "panelWidth": 420
+            }"#,
+        )
+        .unwrap();
+
+        let mut store = DesktopStore::open(dir.path());
+        store
+            .unpin_sessions(&["s-2".to_owned(), "missing".to_owned()])
+            .unwrap();
+        assert_eq!(
+            store
+                .pinned_session_ids()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["s-1", "s-3"]
+        );
+
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["pinnedSessionIds"], serde_json::json!(["s-1", "s-3"]));
+        assert_eq!(raw["window"]["width"], 1280);
+        assert_eq!(raw["maximized"], true);
+        assert_eq!(raw["sidebarWidth"], 300);
+        assert_eq!(
+            fs::read_dir(dir.path())
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+                .count(),
+            0
+        );
+
+        let reopened = DesktopStore::open(dir.path());
+        assert_eq!(
+            reopened
+                .pinned_session_ids()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["s-1", "s-3"]
+        );
+        assert_eq!(reopened.sidebar_width(), 300);
+
+        let before = fs::read_to_string(&path).unwrap();
+        let mut reopened = reopened;
+        reopened.unpin_sessions(&["missing".to_owned()]).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn set_pinned_orders_dedupes_caps_and_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE_NAME);
+        fs::write(
+            &path,
+            r#"{ "window": { "x": 1, "y": 2, "width": 800, "height": 600 } }"#,
+        )
+        .unwrap();
+
+        let mut store = DesktopStore::open(dir.path());
+        assert_eq!(store.set_pinned("alpha", true).unwrap(), vec!["alpha"]);
+        assert_eq!(
+            store.set_pinned("beta", true).unwrap(),
+            vec!["beta", "alpha"]
+        );
+        assert_eq!(
+            store.set_pinned("alpha", true).unwrap(),
+            vec!["alpha", "beta"]
+        );
+        assert_eq!(
+            store.set_pinned("missing", false).unwrap(),
+            vec!["alpha", "beta"]
+        );
+        assert_eq!(store.set_pinned("beta", false).unwrap(), vec!["alpha"]);
+
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["pinnedSessionIds"], serde_json::json!(["alpha"]));
+        assert_eq!(raw["window"]["width"], 800);
+
+        for index in 0..55 {
+            store.set_pinned(&format!("cap-{index}"), true).unwrap();
+        }
+        let pinned = store.pinned_session_ids().to_vec();
+        assert_eq!(pinned.len(), MAX_PINNED_SESSIONS);
+        assert_eq!(pinned.first().map(String::as_str), Some("cap-54"));
+        assert_eq!(pinned.last().map(String::as_str), Some("cap-5"));
+
+        let reopened = DesktopStore::open(dir.path());
+        assert_eq!(reopened.pinned_session_ids(), pinned.as_slice());
+    }
+
+    #[test]
+    fn set_sidebar_width_rounds_clamps_and_persists_only_on_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE_NAME);
+        fs::write(
+            &path,
+            r#"{ "window": { "x": 1, "y": 2, "width": 800, "height": 600 }, "sidebarWidth": 300, "panelWidth": 420 }"#,
+        )
+        .unwrap();
+
+        let mut store = DesktopStore::open(dir.path());
+        assert_eq!(store.set_sidebar_width(f64::NAN).unwrap(), 300);
+        assert_eq!(store.set_sidebar_width(f64::INFINITY).unwrap(), 300);
+
+        let before = fs::read_to_string(&path).unwrap();
+        assert_eq!(store.set_sidebar_width(300.4).unwrap(), 300);
+        assert_eq!(store.set_sidebar_width(300.0).unwrap(), 300);
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        assert_eq!(store.set_sidebar_width(333.6).unwrap(), 334);
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["sidebarWidth"], 334);
+        assert_eq!(raw["panelWidth"], 420);
+        assert_eq!(raw["window"]["width"], 800);
+
+        assert_eq!(store.set_sidebar_width(-5.0).unwrap(), MIN_SIDEBAR_WIDTH);
+        assert_eq!(store.set_sidebar_width(9999.0).unwrap(), MAX_SIDEBAR_WIDTH);
+        let reopened = DesktopStore::open(dir.path());
+        assert_eq!(reopened.sidebar_width(), MAX_SIDEBAR_WIDTH);
+        assert_eq!(reopened.panel_width(), 420);
+    }
+
+    #[test]
+    fn set_panel_width_rounds_clamps_and_persists_only_on_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE_NAME);
+        fs::write(
+            &path,
+            r#"{ "window": { "x": 1, "y": 2, "width": 800, "height": 600 }, "sidebarWidth": 300, "panelWidth": 420 }"#,
+        )
+        .unwrap();
+
+        let mut store = DesktopStore::open(dir.path());
+        assert_eq!(store.set_panel_width(f64::NAN).unwrap(), 420);
+        assert_eq!(store.set_panel_width(f64::INFINITY).unwrap(), 420);
+
+        let before = fs::read_to_string(&path).unwrap();
+        assert_eq!(store.set_panel_width(420.4).unwrap(), 420);
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        assert_eq!(store.set_panel_width(455.6).unwrap(), 456);
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["panelWidth"], 456);
+        assert_eq!(raw["sidebarWidth"], 300);
+        assert_eq!(raw["window"]["width"], 800);
+
+        assert_eq!(store.set_panel_width(-5.0).unwrap(), MIN_PANEL_WIDTH);
+        assert_eq!(store.set_panel_width(9999.0).unwrap(), MAX_PANEL_WIDTH);
+        let reopened = DesktopStore::open(dir.path());
+        assert_eq!(reopened.panel_width(), MAX_PANEL_WIDTH);
+        assert_eq!(reopened.sidebar_width(), 300);
     }
 }

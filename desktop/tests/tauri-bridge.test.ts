@@ -120,6 +120,197 @@ describe("Tauri 桌面桥接", () => {
 		expect(invokeMock).toHaveBeenNthCalledWith(1, "settings_get");
 	});
 
+	it("modelsList 调用 models_list 并返回模型目录", async () => {
+		const bridge = createTauriBridge();
+		const catalog = {
+			providers: [{ name: "fake", models: [{ id: "m-1", maxTokens: 1000, reasoning: false, input: ["text"] }] }],
+			selected: { provider: "fake", model: "m-1" },
+		};
+		invokeMock.mockResolvedValueOnce(catalog);
+
+		await expect(bridge.modelsList()).resolves.toEqual({ ok: true, value: catalog });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "models_list");
+	});
+
+	it("configSummary 调用 config_summary 并返回配置摘要", async () => {
+		const bridge = createTauriBridge();
+		const summary = {
+			provider: "fake",
+			model: "m-1",
+			approval: "ask",
+			reasoningEffort: "off",
+			providers: ["fake"],
+			mcpServers: [],
+			skipped: [],
+		};
+		invokeMock.mockResolvedValueOnce(summary);
+
+		await expect(bridge.configSummary()).resolves.toEqual({ ok: true, value: summary });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "config_summary");
+	});
+
+	it("skillsList 调用 skills_list 并返回技能摘要列表", async () => {
+		const bridge = createTauriBridge();
+		const skills = [{ name: "demo", description: "Demo", scope: "user", path: "/home/u/.moros/skills/demo/SKILL.md" }];
+		invokeMock.mockResolvedValueOnce(skills);
+
+		await expect(bridge.skillsList()).resolves.toEqual({ ok: true, value: skills });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "skills_list");
+	});
+
+	it("mcpStatus 调用 mcp_status 并返回服务器状态列表", async () => {
+		const bridge = createTauriBridge();
+		const statuses = [{ name: "disabled", status: "disabled", detail: "" }];
+		invokeMock.mockResolvedValueOnce(statuses);
+
+		await expect(bridge.mcpStatus()).resolves.toEqual({ ok: true, value: statuses });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "mcp_status");
+	});
+
+	it("mcpReconnect 调用 mcp_reconnect 并传递服务器名称", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce("Reconnected fixture: 6 tool(s)");
+
+		await expect(bridge.mcpReconnect("fixture")).resolves.toEqual({
+			ok: true,
+			value: "Reconnected fixture: 6 tool(s)",
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "mcp_reconnect", { name: "fixture" });
+	});
+
+	it("mcpHealth 调用 mcp_health 并返回健康检查行", async () => {
+		const bridge = createTauriBridge();
+		const lines = ["fixture: ok", "disabled: disabled"];
+		invokeMock.mockResolvedValueOnce(lines);
+
+		await expect(bridge.mcpHealth()).resolves.toEqual({ ok: true, value: lines });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "mcp_health");
+	});
+
+	it("mcpServerUpsert 调用 mcp_server_upsert 并透传名称与草稿", async () => {
+		const bridge = createTauriBridge();
+		const draft = {
+			type: "http" as const,
+			url: "http://127.0.0.1:1/mcp",
+			headers: { "X-Test": "1" },
+		};
+		const detail = { name: "docs", ...draft };
+		invokeMock.mockResolvedValueOnce(detail);
+
+		await expect(bridge.mcpServerUpsert("docs", draft)).resolves.toEqual({ ok: true, value: detail });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "mcp_server_upsert", { name: "docs", draft });
+	});
+
+	it("mcpServerRemove 调用 mcp_server_remove 并透传名称", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce(null);
+
+		await expect(bridge.mcpServerRemove("docs")).resolves.toEqual({ ok: true, value: null });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "mcp_server_remove", { name: "docs" });
+	});
+
+	it("mcpServerDetail 调用 mcp_server_detail 并返回详情或 null", async () => {
+		const bridge = createTauriBridge();
+		const detail = {
+			name: "docs",
+			type: "http" as const,
+			url: "https://example.com/mcp",
+			headers: { Authorization: "Bearer token" },
+		};
+		invokeMock.mockResolvedValueOnce(detail);
+
+		await expect(bridge.mcpServerDetail("docs")).resolves.toEqual({ ok: true, value: detail });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "mcp_server_detail", { name: "docs" });
+
+		invokeMock.mockResolvedValueOnce(null);
+		await expect(bridge.mcpServerDetail("missing")).resolves.toEqual({ ok: true, value: null });
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "mcp_server_detail", { name: "missing" });
+	});
+
+	it("mcpReload 调用 mcp_reload 并返回 null", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce(null);
+
+		await expect(bridge.mcpReload()).resolves.toEqual({ ok: true, value: null });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "mcp_reload");
+	});
+
+	it("imagesPick 调用 images_pick 并透传取消或预览结果", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce(null);
+		invokeMock.mockResolvedValueOnce({
+			id: "image-1",
+			mediaType: "image/png",
+			width: 10,
+			height: 20,
+			bytes: 24,
+			dataUrl: "data:image/png;base64,AA==",
+		});
+
+		await expect(bridge.imagesPick()).resolves.toEqual({ ok: true, value: null });
+		await expect(bridge.imagesPick()).resolves.toEqual({
+			ok: true,
+			value: {
+				id: "image-1",
+				mediaType: "image/png",
+				width: 10,
+				height: 20,
+				bytes: 24,
+				dataUrl: "data:image/png;base64,AA==",
+			},
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "images_pick");
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "images_pick");
+	});
+
+	it("filesPick 调用 files_pick 并透传取消、图片附件与文件引用结果", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce(null);
+		invokeMock.mockResolvedValueOnce({
+			kind: "image",
+			image: {
+				id: "image-1",
+				mediaType: "image/png",
+				width: 10,
+				height: 20,
+				bytes: 24,
+				dataUrl: "data:image/png;base64,AA==",
+			},
+		});
+		invokeMock.mockResolvedValueOnce({
+			kind: "file",
+			path: "C:/tmp/notes.txt",
+			name: "notes.txt",
+		});
+
+		await expect(bridge.filesPick()).resolves.toEqual({ ok: true, value: null });
+		await expect(bridge.filesPick()).resolves.toEqual({
+			ok: true,
+			value: {
+				kind: "image",
+				image: {
+					id: "image-1",
+					mediaType: "image/png",
+					width: 10,
+					height: 20,
+					bytes: 24,
+					dataUrl: "data:image/png;base64,AA==",
+				},
+			},
+		});
+		await expect(bridge.filesPick()).resolves.toEqual({
+			ok: true,
+			value: {
+				kind: "file",
+				path: "C:/tmp/notes.txt",
+				name: "notes.txt",
+			},
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "files_pick");
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "files_pick");
+		expect(invokeMock).toHaveBeenNthCalledWith(3, "files_pick");
+	});
+
 	it("sessionsList 调用 sessions_list 并透传查询对象", async () => {
 		const bridge = createTauriBridge();
 		const page = { items: [], nextCursor: 1 };
@@ -152,6 +343,39 @@ describe("Tauri 桌面桥接", () => {
 
 		await expect(bridge.archivedSessionRestore("archived-1")).resolves.toEqual({ ok: true, value: null });
 		expect(invokeMock).toHaveBeenNthCalledWith(1, "archived_session_restore", { id: "archived-1" });
+	});
+
+	it("archivedSessionDelete 调用 archived_session_delete 并透传 ID", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce(null);
+
+		await expect(bridge.archivedSessionDelete("archived-2")).resolves.toEqual({ ok: true, value: null });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "archived_session_delete", { id: "archived-2" });
+	});
+
+	it("sessionPin 调用 session_pin 并透传 ID 与置顶状态", async () => {
+		const bridge = createTauriBridge();
+		const ids = ["session-1", "session-2"];
+		invokeMock.mockResolvedValueOnce(ids);
+
+		await expect(bridge.sessionPin("session-1", true)).resolves.toEqual({ ok: true, value: ids });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "session_pin", { id: "session-1", pinned: true });
+	});
+
+	it("sidebarSetWidth 调用 sidebar_set_width 并返回钳制后的宽度", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce(360);
+
+		await expect(bridge.sidebarSetWidth(360)).resolves.toEqual({ ok: true, value: 360 });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "sidebar_set_width", { width: 360 });
+	});
+
+	it("panelSetWidth 调用 panel_set_width 并返回钳制后的宽度", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce(420);
+
+		await expect(bridge.panelSetWidth(420)).resolves.toEqual({ ok: true, value: 420 });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "panel_set_width", { width: 420 });
 	});
 
 	it("未迁移方法返回 not-implemented 且不发 IPC", async () => {

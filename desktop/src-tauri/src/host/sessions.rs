@@ -117,13 +117,44 @@ pub async fn restore_archived_session(
     service
         .restore_archived_session(id)
         .await
-        .map_err(|error| match error {
-            SessionServiceError::SessionNotArchived => {
-                RpcError::coded("session-not-archived", error.to_string())
-            }
-            SessionServiceError::SessionBusy => RpcError::coded("session-busy", error.to_string()),
-            other => RpcError::new(other.to_string()),
-        })
+        .map_err(map_archived_session_error)
+}
+
+/// 永久删除已归档会话：只接受完整 ID，归档状态与租约保护由 Core 处理。
+pub async fn delete_archived_session(
+    service: &SessionService,
+    id: &str,
+) -> Result<Session, RpcError> {
+    validate_archived_session_id(id)?;
+    service
+        .delete_archived_session(id)
+        .await
+        .map_err(map_archived_session_error)
+}
+
+/// 置顶校验：要求完整且存在的会话 ID；只轻量读取元数据，不加载事件流。
+pub async fn session_for_pin(service: &SessionService, id: &str) -> Result<Session, RpcError> {
+    let resolved = service
+        .resolve_session_id(id)
+        .await
+        .map_err(|error| RpcError::new(error.to_string()))?;
+    if resolved != id {
+        return Err(RpcError::new("A full session ID is required"));
+    }
+    service
+        .open_session_for_mutation(&resolved)
+        .await
+        .map_err(|error| RpcError::new(error.to_string()))
+}
+
+fn map_archived_session_error(error: SessionServiceError) -> RpcError {
+    match error {
+        SessionServiceError::SessionNotArchived => {
+            RpcError::coded("session-not-archived", error.to_string())
+        }
+        SessionServiceError::SessionBusy => RpcError::coded("session-busy", error.to_string()),
+        other => RpcError::new(other.to_string()),
+    }
 }
 
 async fn resolve_target(

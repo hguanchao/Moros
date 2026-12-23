@@ -224,3 +224,122 @@ fn archived_session_restore_command_restores_session_through_ipc() {
     assert_eq!(sessions["items"][0]["id"], "restore-1");
     assert_eq!(sessions["items"][0]["archived"], false);
 }
+
+#[test]
+fn archived_session_delete_command_deletes_session_through_ipc() {
+    let temp = tempfile::tempdir().unwrap();
+    let user_data = temp.path().join("user-data");
+    let documents = temp.path().join("documents");
+    let home = temp.path().join("home");
+    std::fs::create_dir_all(&user_data).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        user_data.join("desktop-state.json"),
+        r#"{ "pinnedSessionIds": ["delete-1", "keep-1"] }"#,
+    )
+    .unwrap();
+    let task_root = tauri::async_runtime::block_on(create_task_workspace(&documents)).unwrap();
+    let manager = SessionManager::new(home.join(".moros"));
+    let mut archived = tauri::async_runtime::block_on(manager.create(
+        &task_root,
+        CreateSessionOptions {
+            id: Some("delete-1".to_owned()),
+            title: Some("Deletable".to_owned()),
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    tauri::async_runtime::block_on(manager.archive(&mut archived, true)).unwrap();
+    let host = tauri::async_runtime::block_on(AppHost::open(AppHostOptions {
+        user_data_dir: user_data.clone(),
+        documents_dir: documents,
+        home_dir: home,
+    }))
+    .unwrap();
+    let app = register_commands(tauri::test::mock_builder())
+        .manage(AppState::with_host(Arc::new(|_| {}), host))
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+
+    let response = invoke_command(
+        &webview,
+        "archived_session_delete",
+        serde_json::json!({ "id": "delete-1" }),
+    );
+    assert!(response.is_null());
+
+    let archived_page = invoke_command(
+        &webview,
+        "archived_sessions_list",
+        serde_json::json!({ "query": {} }),
+    );
+    assert_eq!(archived_page["items"], serde_json::json!([]));
+    assert_eq!(archived_page["projects"], serde_json::json!([]));
+
+    let stored: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(user_data.join("desktop-state.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stored["pinnedSessionIds"], serde_json::json!(["keep-1"]));
+}
+
+#[test]
+fn session_pin_command_persists_pins_through_ipc() {
+    let temp = tempfile::tempdir().unwrap();
+    let user_data = temp.path().join("user-data");
+    let documents = temp.path().join("documents");
+    let home = temp.path().join("home");
+    std::fs::create_dir_all(&user_data).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    let task_root = tauri::async_runtime::block_on(create_task_workspace(&documents)).unwrap();
+    let manager = SessionManager::new(home.join(".moros"));
+    tauri::async_runtime::block_on(manager.create(
+        &task_root,
+        CreateSessionOptions {
+            id: Some("pin-cmd-1".to_owned()),
+            title: Some("Pinnable".to_owned()),
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    let host = tauri::async_runtime::block_on(AppHost::open(AppHostOptions {
+        user_data_dir: user_data.clone(),
+        documents_dir: documents,
+        home_dir: home,
+    }))
+    .unwrap();
+    let app = register_commands(tauri::test::mock_builder())
+        .manage(AppState::with_host(Arc::new(|_| {}), host))
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .unwrap();
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+
+    let pinned = invoke_command(
+        &webview,
+        "session_pin",
+        serde_json::json!({ "id": "pin-cmd-1", "pinned": true }),
+    );
+    assert_eq!(pinned, serde_json::json!(["pin-cmd-1"]));
+    let stored: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(user_data.join("desktop-state.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stored["pinnedSessionIds"], serde_json::json!(["pin-cmd-1"]));
+
+    let unpinned = invoke_command(
+        &webview,
+        "session_pin",
+        serde_json::json!({ "id": "pin-cmd-1", "pinned": false }),
+    );
+    assert_eq!(unpinned, serde_json::json!([]));
+    let stored: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(user_data.join("desktop-state.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stored["pinnedSessionIds"], serde_json::json!([]));
+}

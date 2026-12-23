@@ -5,10 +5,14 @@ import {
 	PUSH_CHANNEL,
 	type ArchivedSessionsQuery,
 	type DesktopBridge,
+	type McpServerDetail,
+	type McpServerDraftInput,
 	type PushMessage,
 	type RpcError,
 	type RpcResult,
 	type SessionListQuery,
+	type PreparedImage,
+	type PickedAttachment,
 } from "../shared/contract.ts";
 
 const NOT_IMPLEMENTED = "not-implemented";
@@ -64,9 +68,26 @@ function notImplemented(method: string): Promise<RpcResult<never>> {
 const implemented = {
 	appState: () => invokeCommand("app_state"),
 	settingsGet: () => invokeCommand("settings_get"),
+	modelsList: () => invokeCommand("models_list"),
+	configSummary: () => invokeCommand("config_summary"),
+	skillsList: () => invokeCommand("skills_list"),
+	mcpStatus: () => invokeCommand("mcp_status"),
+	mcpReconnect: (name: string) => invokeCommand("mcp_reconnect", { name }),
+	mcpHealth: () => invokeCommand("mcp_health"),
+	mcpServerUpsert: (name: string, draft: McpServerDraftInput) =>
+		invokeCommand<McpServerDetail>("mcp_server_upsert", { name, draft }),
+	mcpServerRemove: (name: string) => invokeCommand<void>("mcp_server_remove", { name }),
+	mcpServerDetail: (name: string) => invokeCommand<McpServerDetail | null>("mcp_server_detail", { name }),
+	mcpReload: () => invokeCommand<void>("mcp_reload"),
+	imagesPick: () => invokeCommand<PreparedImage | null>("images_pick"),
+	filesPick: () => invokeCommand<PickedAttachment | null>("files_pick"),
 	sessionsList: (query: SessionListQuery) => invokeCommand("sessions_list", { query }),
 	archivedSessionsList: (query: ArchivedSessionsQuery) => invokeCommand("archived_sessions_list", { query }),
 	archivedSessionRestore: (id: string) => invokeCommand<void>("archived_session_restore", { id }),
+	archivedSessionDelete: (id: string) => invokeCommand<void>("archived_session_delete", { id }),
+	sessionPin: (id: string, pinned: boolean) => invokeCommand<string[]>("session_pin", { id, pinned }),
+	sidebarSetWidth: (width: number) => invokeCommand<number>("sidebar_set_width", { width }),
+	panelSetWidth: (width: number) => invokeCommand<number>("panel_set_width", { width }),
 
 	workspaceList: (path: string, includeHidden?: boolean) =>
 		invokeCommand("workspace_list", includeHidden === undefined ? { path } : { path, includeHidden }),
