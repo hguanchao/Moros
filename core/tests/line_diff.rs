@@ -9,12 +9,14 @@ use moros_core::diff::{
 };
 
 async fn summarize(entries: &[FileChangeEntry], store: &HashMap<String, Vec<u8>>) -> ChangeSummary {
-    summarize_change_stats(entries, async |hash: &str| {
-        store.get(hash).cloned().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("Snapshot not found: {hash}"),
-            )
+    summarize_change_stats(entries, |hash| {
+        Box::pin(async move {
+            store.get(hash).cloned().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("Snapshot not found: {hash}"),
+                )
+            })
         })
     })
     .await

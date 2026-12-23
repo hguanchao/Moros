@@ -9,15 +9,125 @@ pub const PUSH_EVENT: &str = "moros:push";
 
 pub type PushSink = Arc<dyn Fn(PushMessage) + Send + Sync>;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[allow(clippy::large_enum_variant)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum PushMessage {
-    Workspace { paths: Vec<String> },
+    Workspace {
+        paths: Vec<String>,
+    },
     SessionsChanged,
-    SessionUpdated { meta: SessionMeta },
-    SessionPins { ids: Vec<String> },
-    SidebarWidth { width: u32 },
-    PanelWidth { width: u32 },
+    SessionUpdated {
+        meta: SessionMeta,
+    },
+    SessionPins {
+        ids: Vec<String>,
+    },
+    SidebarWidth {
+        width: u32,
+    },
+    PanelWidth {
+        width: u32,
+    },
+    Project {
+        project: crate::host::app::ProjectSnapshot,
+    },
+    SessionView {
+        view: serde_json::Value,
+    },
+    SessionActivated {
+        view: serde_json::Value,
+    },
+    SessionCleared {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+    },
+    Trust {
+        trust: crate::host::app::WorkspaceTrustView,
+    },
+    Queue {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        items: Vec<serde_json::Value>,
+    },
+    Event {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        event: moros_core::events::EventRecord,
+    },
+    Stream {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+        kind: String,
+        delta: String,
+    },
+    ToolOutput {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+        #[serde(rename = "toolCallId")]
+        tool_call_id: String,
+        delta: String,
+    },
+    Retry {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+    },
+    Subagent {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+        progress: serde_json::Value,
+    },
+    Run {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+        state: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    InlineNotice {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        tone: String,
+        text: String,
+    },
+    Approval {
+        card: serde_json::Value,
+    },
+    ApprovalCleared {
+        id: String,
+    },
+    Question {
+        card: serde_json::Value,
+    },
+    QuestionCleared {
+        id: String,
+    },
+    Review {
+        #[serde(rename = "sessionId")]
+        session_id: String,
+        #[serde(rename = "runId")]
+        run_id: String,
+        state: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        report: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    WindowState {
+        state: crate::commands::window::WindowState,
+    },
 }
 
 #[cfg(test)]

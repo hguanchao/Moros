@@ -47,10 +47,21 @@ pub fn install_state<R: Runtime>(app: &mut App<R>) {
 
 /// 装配 Tauri Builder：注入宿主状态、注册桌面命令。
 pub fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    let builder = builder.plugin(tauri_plugin_dialog::init()).setup(|app| {
-        install_state(app);
-        Ok(())
-    });
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Resized(_)) {
+                let state = crate::commands::window::WindowState {
+                    maximized: window.is_maximized().unwrap_or(false),
+                    full_screen: window.is_fullscreen().unwrap_or(false),
+                };
+                let _ = window.emit(PUSH_EVENT, PushMessage::WindowState { state });
+            }
+        })
+        .setup(|app| {
+            install_state(app);
+            Ok(())
+        });
     commands::register_commands(builder)
 }
 

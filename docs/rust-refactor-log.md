@@ -193,6 +193,26 @@
 | 阶段 4 · MCP 配置重载 `mcpReload`（无参只读重配置、复用 Core `reload_mcp` 失效配置缓存并关闭旧管理器后按磁盘配置重建/启动、`mcp_reload` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十三条 |
 | 阶段 4 · 图片选择 `imagesPick`（原生文件对话框选图、Core `prepare_image` 校验并生成预览、`PreparedImage` 32 张/30 分钟缓存、`images_pick` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十四条 |
 | 阶段 4 · 任意文件选择 `filesPick`（原生文件对话框无过滤选单文件、图片复用 `prepareImage` 附件预览、其余文件登记路径白名单并返回 `{ kind: "file", path, name }`、`files_pick` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十五条 |
+| 阶段 4 · 读取已挑选文件 `fileReadPicked`（路径 1–4096 UTF-16 校验、仅允许本次运行 `picked_files` 白名单内路径、复用 Core `read_text_file_at` 默认 1 MiB 上限/8 KiB 二进制探测/UTF-8 降级、`file_read_picked` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十六条 |
+| 阶段 4 · 工作区图片附件 `imagesFromWorkspace`（路径 1–4096 UTF-16 校验、`unqualify_workspace_path` + `resolve_sandbox_path` 工作区根沙箱与受保护路径校验、复用 Core `prepare_image` 附件预处理与 `PreparedImageStore` 缓存、`images_from_workspace` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十七条 |
+| 阶段 4 · 原始字节图片附件 `imagesFromBytes`（bridge 分块 Base64 传输、`mediaType` ≤100 UTF-16 校验、空字节/20 MiB 预检、复用 Core `prepare_image_bytes` 8 MiB/格式/边长校验、声明类型不一致拒绝、`images_from_bytes` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十八条 |
+| 阶段 4 · 历史图片附件读取 `attachmentRead`（会话 ID 1–200 UTF-16 与附件 ID 字符集校验、解析会话并校验归属当前任务根、复用 Core `read_attachment` 按事件引用读取附件、返回 `{ attachmentId, mediaType, width, height, dataUrl }`、`attachment_read` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百七十九条 |
+| 阶段 4 · 会话事件分页 `sessionsEvents`（会话 ID 与 `beforeSeq`/`limit` 边界校验、解析会话并校验归属当前任务根、复用 Core `read_conversation_events_page` 折叠输入替换后按原始 seq 取尾部/更早页、返回 `{ events, revisionSeq, lastSeq }`、`sessions_events` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十条 |
+| 阶段 4 · 消息反馈 `messageFeedback`（会话 ID/`targetSeq`/`rating` 校验、解析会话并校验归属当前任务根、确认目标为 `llm.response` 后追加 `message.feedback` 事件、宿主侧串行化并发写入、`message_feedback` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十一条 |
+| 阶段 4 · 原始事件回放 `sessionsReplay`（会话 ID 1–200 UTF-16 校验、解析会话并校验归属当前任务根、复用 Core `read_events` 返回未折叠原始事件序列、`sessions_replay` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十二条 |
+| 阶段 4 · 会话文件变更摘要 `sessionsChanges`（可选会话 ID 校验与缺省无活动会话错误、解析会话并校验归属当前任务根、从原始事件提取 `file.changed` 为 `{ seq, path, op, ts }` 并保留最近 500 条、`sessions_changes` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十三条 |
+| 阶段 4 · 会话净变更统计 `sessionsChangeStats`（会话 ID 1–200 UTF-16 校验、解析会话并校验归属当前任务根、复用 Core `change_stats` 按路径去重计算净增删行、返回 `{ files, added, removed }`、`sessions_change_stats` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十四条 |
+| 阶段 4 · 工作区生效默认值 `workspaceDefaults`（按 `WorkspaceTarget` 校验 tasks/项目根、复用 Core `get_config_summary` 读取经信任门控的 project > global 生效配置、投影为 `ProjectConfigView` 四项字段、`workspace_defaults` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十五条 |
+| 阶段 4 · 用户级个性化指令读取 `userInstructionsGet`（复用 Core `get_user_instructions` 读取 `~/.moros/AGENTS.md` 快照、缺失返回空快照、超 32 KiB 只返回 oversized 不读入正文、保留 revision 供保存乐观锁、`user_instructions_get` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十六条 |
+| 阶段 4 · 用户级个性化指令保存 `userInstructionsSave`（按 Electron IPC 校验 content ≤40000 UTF-16 与 expectedRevision 64 位小写十六进制或 null、复用 Core `save_user_instructions` 做 32 KiB 字节上限/现有超限拒绝/revision 乐观锁/原子写入、冲突映射 `user-instructions-conflict`、`user_instructions_save` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十七条 |
+| 阶段 4 · 全局设置补丁更新 `settingsUpdate`（宿主复用 Core `parse_settings_patch` 做与 zod 对齐的顶层严格校验并映射 `invalid-request`、provider/model 必须成对提供且按模型目录校验、复用 Core `update_settings` 串行写回 `config.toml` 并失效配置缓存、`settings_update` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十八条 |
+| 阶段 4 · 供应商新增/更新 `settingsUpsertProvider`（按 Electron IPC 校验供应商名 1–100 UTF-16、复用 Core `parse_provider_draft` 校验草稿并映射 `invalid-request`、复用 Core `upsert_provider` 做局部合并/`***` 保留原密钥/空模型列表清空/清理失效默认选择/原子写入并失效配置缓存、`settings_upsert_provider` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百八十九条 |
+| 阶段 4 · 供应商删除 `settingsDeleteProvider`（按 Electron IPC 复用供应商名 1–100 UTF-16 校验、复用 Core `delete_provider` 删除供应商及其模型与密钥配置并清理失效默认模型/失效配置缓存、返回最新 `SettingsSnapshot`、`settings_delete_provider` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百九十条 |
+| 阶段 4 · 供应商重命名 `settingsRenameProvider`（按 Electron IPC 对 `from`/`to` 均复用供应商名 1–100 UTF-16 校验、复用 Core `rename_provider` 校验旧名存在/新名冲突并原样迁移供应商配置与模型密钥、同步更新激活的默认 provider 引用并清理失效默认选择/失效配置缓存、返回最新 `SettingsSnapshot`、`settings_rename_provider` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百九十一条 |
+| 阶段 4 · 供应商密钥表达式查看 `settingsRevealSecret`（按 Electron IPC 复用供应商名 1–100 UTF-16 校验、复用 Core `reveal_provider_secret` 读取 `providers.json` 中原始 `apiKey` 表达式并原样返回、不解析不执行、`settings_reveal_secret` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百九十二条 |
+| 阶段 4 · 模型元数据查询 `settingsLookupModelMetadata`（按 Electron IPC 校验模型 ID 1–200 UTF-16、复用 Core `lookup_model_metadata` 优先读 `~/model-catalog.json` 新鲜缓存并与内置 models.dev 快照合并、缓存缺失/过期时后台刷新、按原始 ID 未命中再按 `/` 后裸名回退、返回 `ModelMetadata | null`、`settings_lookup_model_metadata` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百九十三条 |
+| 阶段 4 · 供应商模型发现 `settingsDiscoverModels`（按 Electron `DiscoverModelsSchema` 严格校验对象仅含 `api`/`baseUrl`/`apiKey`/`providerName` 及长度边界、复用 Core `discover_models` 直传密钥或回退已保存供应商密钥并调用上游 `/models`、返回去重保序 `DiscoveredModel[]`、`settings_discover_models` 命令与 bridge 接线） | 已完成 | 见下方 2026-12-23 第一百九十四条 |
+| 阶段 4 · 桌面契约剩余 69 项命令批量闭环（`DesktopBridge` 未映射命令全量补齐：项目对话框/登记/Git 只读与系统集成、会话生命周期与控制、聊天运行/队列/审批/提问、技能/信任/诊断/轨迹/Diff、`settingsTestModel`；Tauri 命令注册、bridge 118/118 显式映射、`window-state` 窗口事件推送） | 已完成 | 见下方 2026-12-23 第一百九十五条 |
 
 ---
 
@@ -11960,3 +11980,840 @@
 - **校验结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test --workspace --quiet` 110 组 1440 passed / 0 failed；`pnpm lint` 通过；全量 Vitest 115 文件 1067 passed；`pnpm exec prettier --check desktop/src/bridge/tauri.ts desktop/tests/tauri-bridge.test.ts` 通过；`pnpm desktop:build` 通过；`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、hwnd 非 0、`CloseMainWindow()` 后 exit code 0、stdout/stderr 均 0 字节。
 - **差异与已知限制**：原生对话框无法在自动化单测中真实弹窗，未写会调用 `files_pick` 的 IPC 测试，命令本体只做对话框与宿主薄转发，宿主分支逻辑与 bridge 映射由单测覆盖；`fileReadPicked` 尚未迁移（下一阶段），因此非图片 `@` 引用在发送时读取外部文件会暂时得到 bridge `not-implemented`，图片附件分支可独立使用；`picked_files` 白名单尚未被读取命令消费（`contains` 已实现并测试）；Tauri 暂无项目/当前会话切换与 dispose 生命周期，图片相对路径根用 `task_root`，白名单与预览缓存随进程退出清空。
 - **下一步**：继续推进下一项 `fileReadPicked`（按白名单读取外部文本文件，未挑过拒绝），随后 `imagesFromWorkspace`、`imagesFromBytes`、`attachmentRead`；或按用户指示提交阶段 160–175 改动。
+
+## 2026-12-23 · 第一百七十六条：读取已挑选文件 `fileReadPicked`（已完成）
+
+**六家调研**
+
+- **Grok Build**：`read_file` 工具负责读取文件，工具层统一限制输出大小（`xai-grok-tools/src/lib.rs` 的 `DEFAULT_MAX_OUTPUT_BYTES` 等），并可按配置遵守 `.gitignore`、按权限规则限制路径；没有宿主级“读取用户挑选文件”RPC，文件读取由 agent 工具按会话上下文发起。
+- **Codex**：客户端用 `UserInput::Mention { name, path }` 提交文件引用，具体读取由 agent 工具（受 sandbox/审批策略约束）完成，app-server 不暴露按任意路径读取文本的 RPC；外部路径访问权限由核心沙箱与审批边界控制。
+- **DeepSeek Harness**：文件上传时内容已通过 `AttachmentStore.saveFile` 持久化为内容寻址引用（`FileAttachmentRef`），后续按附件引用读取已保存内容，不需要在读取阶段接触任意宿主机路径。
+- **ZCode**：桌面主进程只提供 `SelectFile` / `SelectFiles` 返回路径（`desktopMainIpcPlatform.ts`），后续文件内容读取在 UI/工作区层按路径进行；该 IPC 模块中没有独立的“仅限已挑选路径”白名单读取入口。
+- **pi**：`processFileArguments` 在构建 prompt 时直接读取 `@file`：文件不存在直接报错退出，空文件跳过，图片走 `processImage`，其余按 UTF-8 读取（去 BOM）后整份内联到 `<file name="...">` 中；该函数本身没有截断或字节上限，也不维护跨调用的挑选白名单。
+- **opencode**：`FileAccess.authorizeExternal` 对工作目录外路径发起 `external_directory` 权限请求，由权限策略（allow/ask/deny 规则）决定是否允许读取；TUI 本地附件只处理图片/PDF，普通文本文件由 `@` 引用或工具在权限控制下读取。
+- **Claude Code**：`@` 文件引用/Read 工具读取由终端客户端与权限提示（allow/deny 规则）控制，没有桌面宿主 RPC。
+- **设计基线**：Electron `DesktopHost.readPickedFile(path)`（`core-host.ts` 1779 行）：先 `if (!this.#pickedFiles.has(resolve(path))) throw new Error("File was not picked in this session; pick it again to attach it")`；通过后调用 Core `readTextFileAt(path, path)`，其中 `displayPath` 原样使用入参 `path`。Core `packages/core/src/workspace/files.ts::readTextFileAt` 与 Rust `core/src/workspace/files.rs::read_text_file_at` 行为一致：`stat` 后非文件抛 `<displayPath> is not a file`；先读前 `BINARY_PROBE_BYTES = 8 KiB`，含 `\0` 则返回 `{ path, bytes, mtimeMs, text: null, binary: true, truncated: false }`；否则最多读 `DEFAULT_MAX_BYTES = 1 MiB`，UTF-8 宽松解码（Rust `String::from_utf8_lossy`），`bytes` 为原始文件大小，`truncated = size > 读取字节数`。Electron IPC `fileReadPicked` 参数校验为 `z.string().min(1).max(4096)`；同一个 `ReadTextFileResult` 也是 `workspaceRead` 的返回类型（camelCase 字段 `path/bytes/mtimeMs/text/binary/truncated`）。渲染层 `Composer.tsx` 发送时对绝对路径 mention 调 `window.moros.fileReadPicked(mention.value)`，对二进制结果插入 `(binary file; content not inlined)` 说明，对截断结果按预算处理；工作区相对路径走 `workspaceRead`。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：复用阶段 175 的 `PickedFiles` 白名单；宿主只加一个方法：路径长度/非空校验 → 白名单检查 → 调 Core `read_text_file_at(path, path, &ReadTextFileOptions::default())` → `WorkspaceError` 转 `RpcError`；命令只做转发，bridge 一行，无新依赖、不改 Core、不改前端。
+2. **有没有更好方案？** 直接复用 Core `read_text_file_at` 最优：它已与 TS `readTextFileAt` 完全对齐（1 MiB 上限、8 KiB 二进制探测、UTF-8 宽松解码、元数据与降级字段），且不经过工作区根沙箱（外部绝对路径本来就不在 workspace roots 内，不能复用 `workspace_read`）。白名单检查必须在宿主完成且只读本次运行的内存集合；不要自己读文件或复制内容，也不要缓存读取结果（文件在挑选后可能变化，发送时应读最新内容）。校验顺序按 Electron IPC 语义先校验路径非空/长度，再查白名单；锁只在查询白名单时持有，不跨 `await`。路径归一化复用 `PickedFiles::contains` 的词法规则，与 `filesPick` 登记保持一致。
+3. **能否最小代码？** 可以：`host/files.rs` 增加 `MAX_PICKED_PATH_UTF16_UNITS = 4096` 与未挑选错误常量；`host/app.rs::read_picked_file` 约 25 行 + 2 个单测；`commands/files.rs` 新增约 8 行命令并注册；`tests/files_commands.rs` 新增 IPC 用例；bridge 增加一行（31/118）与一条测试；Total 新增 4 个 Rust 测试 + 1 个 bridge 用例。
+4. **性能是否最好？** 合理：路径校验 O(路径长度)，白名单 `HashSet` O(1)，Core `read_text_file_at` 一次 `metadata` + 最多 8 KiB 探测 + 最多 1 MiB 读取；二进制文件不会整份读入，大文本只读到上限并标 `truncated`；无额外复制/编码（除 UTF-8 字符串本身），无缓存/轮询，每次发送读最新磁盘内容。
+5. **主流 agent harness 是否一致？** 一致方向：主流都不允许任意路径无约束读取——opencode 对工作目录外路径走 `external_directory` 权限请求与规则，pi 只读取显式传入的 `@file` 并在缺失时失败，Codex 的路径提及由受沙箱/审批约束的工具读取，DeepSeek 只读取已上传保存的附件引用；Moros 与 Electron 基线一致，采用“本次运行内用户亲自挑过的路径”内存白名单作为最小授权边界，未挑过直接拒绝。差异：pi 对不可读/空文件行为更严格（退出/跳过）且整份内联无截断，Moros 沿用 Core/Electron 的降级返回（二进制 `binary: true`、大文件截断并标注），由渲染层决定内联说明；Moros 白名单不跨进程持久化，重启后需重新挑选。
+6. **功能设计是否合理？** 合理：`fileReadPicked(path)` 一个参数；路径为空或 UTF-16 长度 >4096 返回 `invalid-request`（文案 `Picked file path must not be empty` / `Picked file path is too long`，对应 Electron zod 校验）；不在白名单返回无 code 的 `RpcError("File was not picked in this session; pick it again to attach it")`；通过后返回 `{ path, bytes, mtimeMs, text, binary, truncated }`；目录返回 `<path> is not a file`，文件不存在/无权限返回 Core/OS 错误（无 code）；图片类文件在 `filesPick` 走图片附件、不会进白名单，因此不能经 `fileReadPicked` 读取（与 Electron 一致）；不写盘、不发 push。前端 `Composer.tsx` 已按外部绝对路径调用 `fileReadPicked` 并处理 `binary`/`truncated`，bridge 映射后非图片文件引用内联链路即可用。差异：Tauri 尚无 dispose 生命周期，白名单随进程退出清空（与 Electron 的 `dispose` 清理等效）；无项目上下文依赖（外部文件用绝对路径读取）。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/files.rs`：新增 `pub const MAX_PICKED_PATH_UTF16_UNITS: usize = 4096;` 与 `pub const NOT_PICKED_FILE_MESSAGE: &str = "File was not picked in this session; pick it again to attach it";`。
+- `desktop/src-tauri/src/host/app.rs`：导入 `ReadTextFileOptions`、`ReadTextFileResult`、`read_text_file_at`；新增 `pub async fn read_picked_file(&self, path: &str) -> Result<ReadTextFileResult, RpcError>`：空路径 / UTF-16 >4096 返回 `RpcError::invalid_request`；在白名单锁内查 `contains(Path::new(path))`（锁立即释放），未命中返回 `RpcError::new(NOT_PICKED_FILE_MESSAGE)`；命中则 `read_text_file_at(path, path, &ReadTextFileOptions::default()).await.map_err(RpcError::from)`。单测：`read_picked_file_rejects_unpicked_and_enforces_path_bounds`（未选过错误文案与无 code、空路径/超长 invalid-request、恰好 4096 字符返回未挑选而非 invalid-request）；`read_picked_file_reads_text_and_degrades_binary_and_large_files`（挑选 `.txt` 后读取返回正确 `ReadTextFileResult`；`.bin` 含 NUL 返回 `binary=true, text=None, truncated=false`；>1MiB 文本返回 `truncated=true`、`text` 长度为 1MiB、`bytes` 为原始大小；图片经 `prepare_picked_file` 走图片附件后 `read_picked_file` 拒绝；挑选后删除文件再读返回无 code 错误）。
+- `desktop/src-tauri/src/commands/files.rs` + `commands/mod.rs`：新增并注册 `pub async fn file_read_picked(state, path: String) -> Result<ReadTextFileResult, RpcError>`，转发 `state.host()?.read_picked_file(&path).await`。
+- `desktop/src-tauri/tests/files_commands.rs`（新增）：mock IPC 用例：未挑选路径调用 `file_read_picked` 返回错误信封（message 精确、无 code）；通过 `host.prepare_picked_file(&notes)` 登记白名单后经 IPC 读取返回 `{ path, bytes, mtimeMs, text, binary: false, truncated: false }` 且 `mtimeMs` 为数字；空路径经 IPC 返回 `invalid-request`。
+- `desktop/src/bridge/tauri.ts`：从 `@moros/core/workspace/files.ts` 导入 `ReadTextFileResult` 类型，新增 `fileReadPicked: (path: string) => invokeCommand<ReadTextFileResult>("file_read_picked", { path })`（显式映射 31/118）；`desktop/tests/tauri-bridge.test.ts` 补读取结果透传用例。
+- **完成结果**：`host/files.rs` 导出 `MAX_PICKED_PATH_UTF16_UNITS = 4096` 与 `NOT_PICKED_FILE_MESSAGE`；`host/app.rs::read_picked_file` 实现非空/UTF-16 长度校验、短锁白名单命中检查、`read_text_file_at(path, path, &ReadTextFileOptions::default())` 调用（`WorkspaceError` 经已有 `From` 转 `RpcError`）；`commands/files.rs::file_read_picked` 注册进 `commands/mod.rs`；新增 `tests/files_commands.rs` mock IPC 用例；`desktop/src/bridge/tauri.ts` 导入 `ReadTextFileResult` 并新增 `fileReadPicked`（显式映射 31/118）；`tauri-bridge.test.ts` 新增透传用例。
+- **测试与校验**：桌面 crate 92 passed（本阶段新增 3 个：`read_picked_file_rejects_unpicked_and_enforces_path_bounds`、`read_picked_file_reads_text_and_degrades_binary_and_large_files`、`file_read_picked_command_reads_whitelisted_file_and_rejects_others_through_ipc`）；全工作区 111 组、1443 passed / 0 failed / 0 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint`、Prettier check 通过；Vitest 115 文件 1068 passed（`tauri-bridge.test.ts` 29 passed）；`pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、窗口句柄非 0、`CloseMainWindow()` 后退出码 0、stdout/stderr 均 0 字节。
+- **已知差异 / 未做**：`fileReadPicked` 只允许本次运行通过 `filesPick` 挑选的非图片文件（与 Electron `#pickedFiles` 对齐，图片走附件预览）；文件被挑选后若被移动/删除，读取时返回 Core/OS 错误而非“未挑选”；`imagesFromWorkspace`、`imagesFromBytes`、`attachmentRead` 尚未迁移，留待后续单一功能推进。
+- **提交状态**：工作区有本阶段未提交改动（按要求等待用户明确说“提交代码”再提交）。
+- **下一步**：继续推进下一项 `imagesFromWorkspace`（按工作区路径生成图片附件预览），随后 `imagesFromBytes`、`attachmentRead`；或按用户指示提交阶段 176 改动。
+
+## 2026-12-23 · 第一百七十七条：工作区图片附件 `imagesFromWorkspace`（已完成）
+
+**六家调研**
+
+- **Grok Build**：提示输入侧 `xai-grok-pager-render/src/prompt_images.rs` 对拖入/粘贴的图片路径做存在性检查并读取字节（`load_image_data` 读取、解码、按允许格式转换），生成 `PastedImage` 后把原始路径保存在 `source_path` 供展示、把实际字节暂存到会话目录（`session_image_path`），发送时从会话副本加载；`try_read_dropped_paths` 对裸路径要求存在且图片才当附件，非图片文本仍留在输入框。没有宿主 RPC 返回预览，属于桌面输入层的本地文件附件。
+- **Codex**：`UserInput::LocalImage { path, .. }` 是用户输入的一种；`codex-rs/user-input/src/resolved_user_input.rs` 把本地图片路径读取为字节并生成带路径标签的图片内容（读取失败转错误占位文本），转换阶段可由 `LocalImagePreparation::Process/Defer` 决定处理时机。模型工具侧 `view_image.rs` 先将路径相对 turn 的 cwd 解析为 URI，再经环境文件系统以 `Some(&sandbox)` 读取 metadata/bytes 并校验图片，说明本地图片读取受环境沙箱边界约束。
+- **ZCode**：桌面主进程 IPC 只提供 `SelectFile` / `SelectFiles` 返回路径；工作区文件由 `packages/services/src/file/fileService.ts` 负责路径解析（`resolvePath`/`realpath`、`readFileRange` 分段读取，避免大文件一次性读入拖慢 utility process 与 renderer）；附件预览与草稿状态在渲染层/会话展示层处理，没有桌面宿主按工作区路径直接返回图片预览附件的 RPC。
+- **DeepSeek Harness**：`packages/attachment/attachment/src/admission.ts::admitEncodedImages` 接收的是已编码的 base64 图片上传，先校验规范 base64，再交给 `AttachmentStore.saveImages` 做数量/聚合字节/媒体类型/单图校验并按序提交；随后通过内容寻址的 `ImageAttachmentRef` 读取，宿主没有按工作区文件路径生成预览的入口。
+- **pi**：`processFileArguments` 对 `@image.png` 先解析绝对路径（支持 `~` 等）、检查存在性（不存在退出）、通过内容探测识别受支持图片 MIME，读取字节后调用 `processImage`（可自动缩放/转码）生成 `ImageContent { type: "image", data, mimeType }`，并在文本中写入 `<file name="...">` 引用；CLI 入口传 `autoResizeImages: false`，图片校验/缩放均在用户输入构建阶段完成。
+- **opencode**：TUI 的 `packages/tui/src/component/prompt/local-attachment.ts` 读取用户粘贴/拖入的本地图片路径：按扩展名映射 MIME、仅接受 image/PDF/SVG（SVG 以文本内联，其余二进制），用 `readFileBounded` 强制 20 MiB 上限并编码为 data URL 作为提示附件；工具/工作区侧对外部目录使用 `FileAccess.authorizeExternal` 发起 `external_directory` 权限请求。
+- **Claude Code**：`@` 文件引用、拖入图片由终端客户端作为用户输入提交，读取与工作区外访问由客户端/Read 工具的权限提示和 allow/deny 规则控制；没有桌面宿主 RPC。
+- **设计基线**：Electron `DesktopHost.prepareWorkspaceImage(path)`（`core-host.ts` 1788 行）：`roots = this.workspaceRoots()`；`absolute = await resolveSandboxPath(roots, unqualifyWorkspacePath(roots, path))`；`image = await core.prepareImage(roots[0] ?? this.workspaceRoot(), absolute)`；`return this.#rememberImage(image)`。`resolveSandboxPath` 拒绝越出根、Windows UNC/跨盘符、符号链接逃逸（realpath 后再校验）与受保护路径（`.git`/`.moros`）；`prepareImage` 读取文件并校验 PNG/JPEG/WebP/GIF 头部、边长 ≤2000、体积 ≤8 MiB，返回 Base64 `SessionImageInput`；`#rememberImage` 生成 `{ id, mediaType, width, height, bytes, dataUrl }` 并存入 32 张 / 30 分钟 TTL 的预览池。IPC 参数校验 `z.string().min(1).max(4096)`。渲染层 `Composer.tsx::pickWorkspaceFile` 对 `.png/.jpg/.jpeg/.webp/.gif` 调 `window.moros.imagesFromWorkspace(path)` 并 `addImage` 预览，后续发送按 `PreparedImage.id` 取用。Tauri 当前工作区固定为 `task_root`（与 `listModels`/`configSummary`/`sessionsList` 缺省目标一致），尚未有项目切换命令，因此本轮工作区根取 `[task_root]`；待工作区切换迁移时统一替换为当前工作区根。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：复用 Core 现有的 `unqualify_workspace_path`、`resolve_sandbox_path`、`SessionService::prepare_image` 和 `PreparedImageStore`；宿主仅增加一个方法（路径长度/非空校验 → 取消根前缀 → 沙箱解析 → 预处理并缓存）与一个转发命令，bridge 增加一行映射，无新依赖、不改 Core、不改前端。
+2. **有没有更好方案？** 直接复用 Electron 的“先 `unqualify` 再 `resolve_sandbox_path` 再 `prepare_image`”三段式最稳妥：不能直接把调用方路径交给 `prepare_image`（否则 `../` 或绝对路径可逃出工作区），也不应复用 `workspace_read_binary`（它只看 2 MiB 截断上限、不做图片格式/边长/8 MiB 校验，且不具备 `PreparedImage.id` 缓存与发送引用）；工作区根现在取 `[task_root]`，与 Tauri 当前 tasks 工作区状态一致（`WorkspaceHost` 的 roots 目前在真实启动路径下为空，属于后续工作区切换阶段统一处理，不在此处跨功能修补）。沙箱解析在宿主完成，Core 的 `prepare_image` 只接收已校验的绝对路径；读取结果直接进现有 32 张 / 30 分钟缓存，不新增缓存或状态。
+3. **能否最小代码？** 可以：`app.rs` 增加 `MAX_WORKSPACE_IMAGE_PATH_UTF16_UNITS = 4096` 与 `prepare_workspace_image` 约 30 行（另抽出私有 `remember_prepared_image` 复用缓存锁逻辑约 6 行）、`commands/images.rs` 增加约 8 行命令并注册、`tests/images_commands.rs` 新增 IPC 用例、bridge 增加一行（32/118）与一条测试；共新增 3 个 Rust 测试 + 1 个 bridge 用例。
+4. **性能是否最好？** 合理：路径校验 O(路径长度)，`unqualify` 为纯词法 O(段数)，沙箱解析只做根包含性检查 + realpath 校验（同步路径长度线性、无网络），`prepare_image` 最多读取 8 MiB 后仅做文件头嗅探不整图解码，再编码 Base64；缓存复用 `PreparedImageStore` 的 O(1) HashMap 与最多 32 项淘汰，无额外复制/轮询；输入一次 IPC 返回 dataUrl 直接给渲染层预览。
+5. **主流 agent harness 是否一致？** 一致方向：主流都把用户工作区/本地图片作为附件读取字节、校验格式与大小后转成图片内容——Grok 读取路径并解码格式后暂存会话副本，Codex 读取 `LocalImage` 字节并受环境沙箱约束（工具 `view_image` 经 `sandbox` 读写），pi 读取 `@image` 后识别 MIME、校验并生成 `ImageContent`，opencode 对粘贴图片做 20 MiB 上限与 MIME 白名单后编码 data URL，DeepSeek 由上传入口校验规范 base64 与附件策略，ZCode 由工作区文件服务按根解析并分段读取。对工作区路径访问，Moros 与 Electron 沿用 `resolveSandboxPath` 工作区根沙箱（与 Codex `view_image` 的沙箱读取、opencode 的 external_directory 权限门控同方向）。差异：pi 默认会自动缩放/转码，opencode 允许到 20 MiB，Moros/Core 沿用 Electron 契约不自动缩放、超过 2000 边长或 8 MiB 直接报错；Grok 会把图片解码/规范化，Core 只嗅探头部；DeepSeek 上传后只存内容寻址引用，Moros 预览池是 32 张/30 分钟的短时缓存供发送前引用。以上差异保留现有契约，不引入额外图像库或自动缩放。
+6. **功能设计是否合理？** 合理：`imagesFromWorkspace(path)` 单参数，渲染层已有调用点；路径空或 UTF-16 长度 >4096 返回 `invalid-request`（`Workspace image path must not be empty` / `Workspace image path is too long`，对应 Electron zod 校验）；`unqualify` 支持相对主根路径与 `root:N/` 前缀，`resolve_sandbox_path` 负责越界/UNC/跨盘符/受保护路径/符号链接逃逸校验，错误转无 code 的 `RpcError`；完成后写入 `PreparedImageStore` 返回 `{ id, mediaType, width, height, bytes, dataUrl }`，后续 `chatSend` 可按 `id` 取用；不写盘、不改会话、不发 push。Tauri 当前工作区根固定 `[task_root]`，与当前 tasks 工作区一致；项目切换迁移后应替换为当前工作区 roots。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：导入 `PathPlatform`、`PathSandboxOptions`、`resolve_sandbox_path`、`unqualify_workspace_path` 与 `PreparedImage`；新增 `MAX_WORKSPACE_IMAGE_PATH_UTF16_UNITS: usize = 4096`；抽出私有 `remember_prepared_image(&self, image: SessionImageInput) -> PreparedImage`（`prepare_image_path` 复用之）；新增 `pub async fn prepare_workspace_image(&self, path: &str) -> Result<PreparedImage, RpcError>`：校验非空/长度 → `roots = vec![self.task_root.clone()]` → `unqualify_workspace_path(&roots, path, PathPlatform::host())` → `resolve_sandbox_path(&roots, &unqualified, &PathSandboxOptions::default()).await` → `self.service.prepare_image(Path::new(&self.task_root), Path::new(&absolute)).await`（错误 `RpcError::new(error.to_string())`）→ `remember_prepared_image`。单测：`prepare_workspace_image_resolves_paths_and_caches_image`（在任务根写入真实 PNG；相对路径、`root:1/photo.png`、绝对路径三种写法返回相同尺寸/字节/dataUrl 预览并各自缓存可取回 `SessionImageInput`）；`prepare_workspace_image_rejects_invalid_and_outside_paths`（空路径/超长 → `invalid-request`；`../outside.png` 逃逸、任务根外绝对路径、`root:2/photo.png`、`.git/photo.png` 受保护路径 → 无 code 错误；缺失文件与损坏图片 → 无 code 错误且损坏图片错误文案与 Core 一致；2001 宽图片 → 尺寸错误文案）。
+- `desktop/src-tauri/src/commands/images.rs` + `commands/mod.rs`：新增并注册 `pub async fn images_from_workspace(state, path: String) -> Result<PreparedImage, RpcError>`，转发 `state.host()?.prepare_workspace_image(&path).await`。
+- `desktop/src-tauri/tests/images_commands.rs`（新增）：mock IPC 用例：在任务根写入 PNG 后调用 `images_from_workspace`（相对路径与 `root:1/` 前缀）校验返回 `PreparedImage` 字段（`id` 非空、`mediaType = image/png`、`width/height/bytes/dataUrl`）；空路径返回 `invalid-request`；`../outside.png` 返回无 code 错误。
+- `desktop/src/bridge/tauri.ts`：新增 `imagesFromWorkspace: (path: string) => invokeCommand<PreparedImage>("images_from_workspace", { path })`（显式映射 32/118）；`desktop/tests/tauri-bridge.test.ts` 补预览透传用例。
+- **完成结果**：`host/app.rs` 新增 `MAX_WORKSPACE_IMAGE_PATH_UTF16_UNITS = 4096`、`prepare_workspace_image`（非空/UTF-16 长度校验 → `roots = vec![task_root]` → `unqualify_workspace_path` → `resolve_sandbox_path` → `service.prepare_image` → `remember_prepared_image`）并抽出 `remember_prepared_image` 复用缓存锁；`commands/images.rs::images_from_workspace` 注册到 `commands/mod.rs`；新增 `tests/images_commands.rs` mock IPC 用例；`desktop/src/bridge/tauri.ts` 新增 `imagesFromWorkspace`（显式映射 32/118）；`tauri-bridge.test.ts` 新增预览透传用例。
+- **测试与校验**：桌面 crate 95 passed（本阶段新增 3 个：`prepare_workspace_image_resolves_paths_and_caches_image`、`prepare_workspace_image_rejects_invalid_and_outside_paths`、`images_from_workspace_command_returns_preview_and_validates_paths_through_ipc`）；全工作区 112 组、1446 passed / 0 failed / 0 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint`、Prettier check 通过；Vitest 115 文件 1069 passed（`tauri-bridge.test.ts` 30 passed）；`pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、窗口句柄非 0、`CloseMainWindow()` 后退出码 0、stdout/stderr 均 0 字节。
+- **已知差异 / 未做**：当前 Tauri 工作区根固定为 `[task_root]`（与当前 tasks 工作区一致），`WorkspaceHost` 的 roots 待工作区切换阶段统一注入，届时同步替换本方法根来源；`imagesFromBytes`、`attachmentRead` 尚未迁移；本阶段改动等待用户明确说“提交代码”再提交。
+- **下一步**：继续推进下一项 `imagesFromBytes`（按原始字节/数据 URL 生成图片附件预览），随后 `attachmentRead`；或按用户指示提交阶段 176–177 改动。
+
+## 2026-12-23 · 第一百七十八条：原始字节图片附件 `imagesFromBytes`（已完成）
+
+**六家调研**
+
+- **Grok Build**：剪贴板图片由 `prompt_images.rs::from_clipboard_data` 接收原始 `ImageData` 字节，先用 `decode_image_dimensions` 解析头部尺寸、按 `mime_from_bytes` 识别 MIME，保存 `encoded_bytes` 与 `byte_len`，预览和发送（`load_for_send`，上限 50 MB）再转 Base64；没有声明 MIME 与字节不一致的检查，也不做持久化前全图解码。
+- **Codex**：`UserInput::Image { image: ImageReference::Inline { image_url } }` 直接承载 data URL；`local_media.rs::snapshot_local_user_input` 对本地路径输入经 `load_for_prompt_bytes` 校验并生成 data URL；发送前 `image_preparation` 统一解析 data URL、检查大小/像素上限并转成模型所需的 Base64 data URL，超出限制时用省略占位文本，不进入主请求。
+- **ZCode**：工作区文件服务 `fileService.ts` 按扩展名推断媒体类型，分段读取文件用于预览；`conversationShareInlineImages.ts` 对图片 base64 解码后按字节校验并做规范化回写检查；桌面端没有宿主级“原始字节 → 附件预览”RPC，图片预览与附件校验在服务/渲染层完成。
+- **DeepSeek Harness**：`admission.ts::admitEncodedImages` 是所有浏览器上传入口的统一准入层：先强制规范 base64，再交给 `AttachmentStore.saveImages` 做单图/聚合大小（默认单图 50 MiB、聚合约 200 MiB）、像素/尺寸与媒体类型校验；`store.ts::inspectMetadata` 按字节检测真实格式，声明类型不一致直接拒绝（`Declared image type does not match its bytes.` / `IMAGE_TYPE_MISMATCH`），空图片拒绝 `Image is empty.`。
+- **pi**：剪贴板图片通过 `clipboard-image.ts` 读取为 `Uint8Array`，`processImage` 会 `normalizeImage` 识别/转换受支持格式，默认 `autoResizeImages` 时再缩放；不缩放分支直接把规范化字节 `Buffer.toString("base64")` 放入 `ImageContent`，无法转换或缩放时返回 `[Image omitted: ...]` 占位文本。
+- **opencode**：TUI 剪贴板 `clipboard.ts` 只接受 `image/png`，读取原始字节后直接 `Buffer.toString("base64")` 作为图片附件数据；无独立“字节转预览”宿主接口，图片数据在 TUI 提示层处理，本地路径附件另有 20 MiB `readFileBounded` 限制。
+- **Claude Code**：剪贴板截图由终端客户端作为图片输入提交，模型侧通过图片块使用；没有桌面宿主原始字节预览 RPC。
+- **设计基线**：Electron IPC `imagesFromBytes` 参数校验为 `z.tuple([z.instanceof(Uint8Array), z.string().max(100).optional()])`；`DesktopHost.prepareImageFromBytes(bytes, mediaType?)`（`core-host.ts` 1740 行）：
+  1. `bytes.byteLength === 0` → 抛出 `Image is empty`（无 code）。
+  2. `bytes.byteLength > MAX_IMAGE_BYTES_PER_REQUEST`（20 MiB）→ 抛出 `Image is too large; the maximum is 20.0 MB`（`formatImageBytes(20 * 1024 * 1024)` 为 `20.0 MB`）。
+  3. `core.prepareImageBytes(buffer)` → 与文件入口共用格式/边长/单张 8 MiB 校验，返回 `SessionImageInput`；错误文案沿用 Core（损坏图片、超 2000 边长、超 8 MiB `Image is 8.0 MB; the maximum is 8.0 MB. Recompress or resize it before attaching.`）。
+  4. `mediaType !== undefined && image.mediaType !== mediaType` → 抛出 `Unsupported image type: ${mediaType}`（无 code；大小写与内容精确比较）。
+  5. `#rememberImage(image)` 进入 32 张/30 分钟预览池并返回 `PreparedImage`。渲染层 `Composer.addFiles` 对拖入/粘贴图片以 `new Uint8Array(file.arrayBuffer())` 与 `file.type` 调用；`prepareUserMessageImages` 对历史附件解码 data URL 后也用字节 + 声明类型调用。Tauri 侧 IPC 走 JSON，bridge 需把 `Uint8Array` 编为标准 Base64 字符串 `bytesBase64`（分块 `btoa`，避免 `String.fromCharCode(...bytes)` 参数栈溢出），Rust 命令只做 Base64 解码这一传输层转换，应用层校验与缓存完全放在 `AppHost::prepare_image_bytes`，与 `imagesFromWorkspace` 的职责划分一致。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：宿主仅增加一个同步方法（媒体类型长度校验 → 空字节/20 MiB 预检 → 调 Core `SessionService::prepare_image_bytes` → 声明 MIME 比对 → 复用 `remember_prepared_image`），命令只负责 Base64 解码和转发，bridge 增加一个分块 Base64 编码助手和一行映射；无新依赖、不改 Core、不改前端契约。
+2. **有没有更好方案？** 直接复用 Core `prepare_image_buffer`（经 `SessionService::prepare_image_bytes`）最优：它与 Electron 文件入口共享格式嗅探、2000 边长、8 MiB 上限与错误文案，避免重复实现。20 MiB 预检必须在 Core 之前，否则超过 20 MiB 的垃圾字节会先走格式检查，得到与 Electron 不一致的错误文案；20 MiB 是单次请求预算，8 MiB 是单张上限，两者顺序与 Electron 一致。Tauri 传输层选择 Base64（约为原始字节 4/3 的 JSON 体积）而不是数字数组（约 3–4 倍且逐字节反序列化慢），解码后一次校验；声明 MIME 在 Core 嗅探后比对，避免“声明正确但字节损坏”绕过校验。无需文件系统/工作区沙箱（输入来自调用方内存，不读盘），无需异步文件 I/O；命令声明为 `async` 让 Base64 解码与 Core 校验在 Tokio 工作线程执行，避免阻塞窗口主线程。
+3. **能否最小代码？** 可以：`host/app.rs` 增加 `MAX_IMAGE_MEDIA_TYPE_UTF16_UNITS = 100` 与 `prepare_image_bytes` 约 35 行；`host/images.rs` 将 `media_type_mime` 改为 `pub(crate)` 供比对；`commands/images.rs` 增加约 15 行 Base64 解码命令并注册；`tests/images_commands.rs` 新增 IPC 用例；bridge 增加约 10 行 `bytesToBase64` 助手与一行 `imagesFromBytes` 映射（33/118），测试 1 个用例。
+4. **性能是否最好？** 合理：bridge 以 32 KiB 分块拼接二进制字符串再一次 `btoa`，8 MiB 图片约 256 次小块拼接，避免展开参数栈且无多余数组复制；Rust `STANDARD.decode` 单次线性解码，随后 Core 只做头部嗅探（不整图解码）并 `encode_base64` 一次供缓存与 dataUrl；20 MiB 预检在嗅探前拦截超大输入；复用 `PreparedImageStore` 有界 HashMap（32 项/30 分钟淘汰），无额外缓存、无磁盘 I/O、无轮询。
+5. **主流 agent harness 是否一致？** 一致方向：主流都接收原始图片字节并基于真实字节判断格式/大小，再转成 Base64/data URL 附件——Grok 按字节识别 MIME 与尺寸，Codex 走内联 data URL + 发送前统一准备，pi/opencode 读取字节后编码 Base64（pi 还会规范化/缩放），DeepSeek 明确校验规范 Base64、真实媒体类型与声明类型不一致并拒绝，ZCode 对图片 base64 做字节级回写校验。Moros 与 Electron 基线对齐：空字节拒绝、20 MiB 请求级预检、Core 8 MiB/边长/格式校验、声明 MIME 必须与实际字节一致。差异：pi 默认自动缩放/转码并转为占位文本，Codex 超限时用模型可见占位符，DeepSeek 单图限制 50 MiB 且落盘内容寻址，Grok 上限 50 MB；Moros 保留 Core 契约不缩放不转码，超限直接报错，预览只进 32 张/30 分钟内存池；Tauri 额外增加 Base64 传输编码层（仅 bridge/命令内部，对前端契约透明）。
+6. **功能设计是否合理？** 合理：`imagesFromBytes(bytes, mediaType?)` 与契约完全一致，渲染层拖拽/粘贴与消息编辑现有调用无需改动；媒体类型超过 100 个 UTF-16 码元返回 `invalid-request`（`Image media type is too long`），与 Electron zod 边界对应；Base64 非法（仅 Tauri 传输层可能出现）返回 `invalid-request`（`Image bytes must be valid base64`）；空字节返回无 code 的 `Image is empty`；超过 20 MiB 返回 `Image is too large; the maximum is 20.0 MB`；Core 校验错误（损坏/尺寸/8 MiB）原样无 code 透传；声明类型不一致返回 `Unsupported image type: ${mediaType}`；成功返回 `PreparedImage` 并进入现有预览池，可供后续 `chatSend` 按 id 取用。不写盘、不读工作区、不发 push、无项目依赖。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/images.rs`：`media_type_mime` 改为 `pub(crate)`。
+- `desktop/src-tauri/src/host/app.rs`：导入 `MAX_IMAGE_BYTES_PER_REQUEST`、`format_image_bytes` 与 `media_type_mime`；新增 `MAX_IMAGE_MEDIA_TYPE_UTF16_UNITS: usize = 100` 与 `pub fn prepare_image_bytes(&self, bytes: &[u8], media_type: Option<&str>) -> Result<PreparedImage, RpcError>`（媒体类型长度校验 → 空字节 → 20 MiB 预检 → `service.prepare_image_bytes(bytes)` → MIME 精确比对 → `remember_prepared_image`）。单测：`prepare_image_bytes_validates_and_caches_images`（PNG + `Some("image/png")`、PNG + `None` 均成功并缓存可取回；`image/jpeg`、`image/bmp` 声明不一致文案；媒体类型 101 码元返回 `invalid-request`；与 100 码元边界）；`prepare_image_bytes_enforces_size_and_format_limits`（空字节 `Image is empty`；损坏字节 Core 文案；2001 宽尺寸文案；20 MiB+1 字节 `Image is too large; the maximum is 20.0 MB`；8 MiB+1 且 ≤20 MiB 的有效 PNG 头返回 Core 8 MiB 文案；先校验媒体类型长度再校验字节）。
+- `desktop/src-tauri/src/commands/images.rs` + `commands/mod.rs`：新增并注册 `pub async fn images_from_bytes(state, bytes_base64: String, media_type: Option<String>) -> Result<PreparedImage, RpcError>`，用 `base64::engine::general_purpose::STANDARD.decode` 解码（失败返回 `invalid-request` + `Image bytes must be valid base64`）后调用 `state.host()?.prepare_image_bytes(&bytes, media_type.as_deref())`。
+- `desktop/src-tauri/tests/images_commands.rs`：新增 mock IPC 用例，覆盖 `bytesBase64` + `mediaType` 成功、无 `mediaType` 成功、声明类型不一致错误、空字节错误、非法 Base64 `invalid-request`、超长 `mediaType` `invalid-request`。
+- `desktop/src/bridge/tauri.ts`：新增 `bytesToBase64` 分块编码助手与 `imagesFromBytes: (bytes: Uint8Array, mediaType?: string) => invokeCommand<PreparedImage>("images_from_bytes", ...)`（显式映射 33/118，未传 `mediaType` 时不携带该字段）；`desktop/tests/tauri-bridge.test.ts` 补带/不带 `mediaType` 的 Base64 编码与预览透传用例。
+- **完成结果**：`host/images.rs::media_type_mime` 提升为 `pub(crate)`；`host/app.rs` 新增 `MAX_IMAGE_MEDIA_TYPE_UTF16_UNITS = 100` 与 `prepare_image_bytes`（媒体类型长度校验 → 空字节 → 20 MiB 预检 → `service.prepare_image_bytes` → 声明 MIME 精确比对 → `remember_prepared_image`）；`commands/images.rs::images_from_bytes` 解码标准 Base64（失败 `invalid-request` + `Image bytes must be valid base64`）并转发，注册进 `commands/mod.rs`；`tests/images_commands.rs` 新增 mock IPC 用例；`desktop/src/bridge/tauri.ts` 新增 `bytesToBase64`（32 KiB 分块）与 `imagesFromBytes`（显式映射 33/118）；`tauri-bridge.test.ts` 新增字节编码与有/无 `mediaType` 透传用例。
+- **测试与校验**：桌面 crate 98 passed（本阶段新增 3 个：`prepare_image_bytes_validates_and_caches_images`、`prepare_image_bytes_enforces_size_and_format_limits`、`images_from_bytes_command_accepts_base64_and_validates_through_ipc`）；全工作区 1449 passed / 0 failed / 0 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint`、Prettier check 通过；Vitest 115 文件 1070 passed（`tauri-bridge.test.ts` 31 passed）；`pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、窗口句柄非 0、`CloseMainWindow()` 后退出码 0、stdout/stderr 均 0 字节。
+- **已知差异 / 未做**：Base64 传输编码是 Tauri JSON IPC 的内部适配（前端契约仍为 `Uint8Array`）；`mediaType` 长度校验先于空字节检查，对齐 Electron zod 先校验参数再进入宿主；`attachmentRead` 尚未迁移；本阶段改动等待用户明确说“提交代码”再提交。
+- **下一步**：继续推进下一项 `attachmentRead`（读取历史消息图片附件并返回 dataUrl），随后按计划推进剩余桌面命令；或按用户指示提交阶段 176–178 改动。
+
+## 2026-12-23 · 第一百七十九条：读取历史图片附件 `attachmentRead`（已完成）
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-pager-render/src/prompt_images.rs::persist_to_session` 把输入图片按 UUID 文件名原子写入会话自己的 `images/` 目录（`session_images_dir` 以会话身份和 cwd 推导），并释放内存字节；`load_for_send` 优先用内存字节，否则从 `session_image_path` 读取文件并执行 50 MB 上限。历史预览使用同一会话内路径，没有按 sessionId + attachmentId 返回 dataUrl 的宿主 RPC，属于会把图片持久化到会话目录、读取时绑定会话副本的 TUI 实现。
+- **Codex**：app-server 提供 `thread/images/read`（`codex-rs/app-server-protocol/src/protocol/v2/thread.rs::ThreadImageReadParams` / `ThreadImageReadResponse`）；`thread_processor.rs::thread_image_read` 必须携带 `thread_id`、`turn_id`、`item_id`、`index`，可选 `source_key` 校验预期图片，经 `read_stored_items` 按 thread/turn/item 查询存储的历史项后由 `images::read_image` 取出，缺失返回 `invalid_request("image is unavailable")`；响应为单个 data URL（`Input { url }` / `Generated { result }`）。它按会话历史项定位并校验归属，不从裸文件路径读图。
+- **ZCode**：`packages/services/src/zcode-agent/zcodeAgentService.ts::attachmentReadV4` 读取已发送附件前先校验受信任的 v4 连接（`readTrustedZCodeAgentV4Connection`，否则 `fault.attachment.readConnectionUntrusted`），参数包含 `sessionId`、`ref`、可选消息行 `target { rowId, entityId }` 与 `attachmentIndex`，并可带 `offset/limit` 分段读取；`attachmentReadSource.ts` 注释明确“已发送附件沿用原消息行的授权读取（精确 session + ref）”，只通过只读客户端请求，不提供任意附件 ID 读取。
+- **DeepSeek Harness**：`packages/attachment/attachment-local/src/store.ts::readImageFile` 按内容寻址引用 `ImageAttachmentRef` 读取：先以 `ensureReference` 用 ID 正则校验引用，再读取 `objects/<sha256 前两位>/<sha256>`，校验文件摘要必须等于引用哈希，并用 `probeImage` 重新探测头部，核对 `mediaType/bytes/width/height` 与引用一致（缺失 `ATTACHMENT_NOT_FOUND`、损坏 `ATTACHMENT_CORRUPT`）；准入层 `admitPromptContent` 只允许引用同一 Session 已上传的附件。它强调引用完整性校验与来源绑定，不按路径读取。
+- **pi**：`packages/coding-agent/docs/session-format.md` 定义消息 `content` 为 `String | (TextContent | ImageContent)[]`，图片块连同 Base64 数据直接内联在会话 JSONL 条目里；`session-manager.ts` 追加消息/自定义消息时原样写入 content，历史回放直接使用会话中的图片块，没有独立附件存储或“按 ID 读取历史附件”的宿主 RPC。内联最简单，但大图会让会话文件与历史消息负载膨胀。
+- **opencode**：`packages/core/src/session/blob.ts::read` 按 blob hash 读取，但只允许“仍被某条消息或待处理 inbox 项引用”的 blob（SQL 查询带 `referenced` 条件，未被引用的待清理对象按缺失处理）；`handlers/media.ts` 的媒体路由只服务这些被引用对象。它同样是以历史引用为准的读取门控，不直接暴露存储文件。
+- **Claude Code**：官方 CLI 把本地图片路径解析为图片内容块随用户输入提交，文件访问受 Read 工具权限规则约束；没有桌面宿主按 `sessionId/attachmentId` 读取历史附件的 RPC，无法直接对齐接口形状。
+- **设计基线**：契约 `desktop/src/shared/contract.ts` 定义 `AttachmentReadResult { attachmentId, mediaType, width, height, dataUrl }`；Electron IPC `ipc.ts` 用 `z.tuple([z.string().min(1).max(200), z.string().regex(/^[A-Za-z0-9_-]+$/)])` 校验 `(sessionId, attachmentId)`；`core-host.ts::readAttachment` 先 `#sessionFor(sessionId)`（`resolveSessionId` → 优先租约/缓存会话 → 否则 `openSession` → `#assertSessionInProject` 校验 `normalizeProjectRoot(session.meta.projectRoot) === normalizeProjectRoot(当前项目)`，否则 `Session ${id} belongs to another project`），再调 Core `readAttachment` 并把 `data` 拼成 `data:${mediaType};base64,${data}`；TS Core `readAttachment` 先加载事件流，在 `user.input` / `tool.result` 的 `images` 中查找首个匹配 `attachmentId`，找不到报 `Unknown attachment: ${attachmentId}`，再 `attachments.get(session.directory, attachmentId)` 读字节并 Base64 编码。Tauri 当前没有活跃会话/租约缓存，工作区固定为 tasks 根 `task_root`；Core Rust `SessionService::read_attachment(session, attachment_id)` 已完整实现事件流引用查找、附件读取与 Base64 编码，`AttachmentContent { attachmentId, mediaType, width, height, data }`。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：复用 Core `resolve_session_id` + `open_session_for_mutation` + `read_attachment`，宿主只做参数边界校验、会话归属校验和 `data → dataUrl` 映射；不新增附件缓存、不做 Range 协议、不复制附件存储、不改 Core 与渲染层。
+2. **有没有更好方案？** 不新增协议形状：Codex 按 turn/item/index 定位、ZCode 按消息行+序号分段、DeepSeek 做 sha256/元数据完整性校验，这些都比“仅 attachmentId”更强，但会改动 Core 事件模型/契约/渲染层，超出本次桌面命令迁移范围；Moros Core 已要求附件 ID 必须出现在该会话事件流的 `user.input`/`tool.result` 中，`AttachmentStore` 又只接受 `[A-Za-z0-9_-]+` 并限定在会话目录的 `attachments/` 下，已具备会话归属与路径安全边界。宿主侧用 `open_session_for_mutation` 轻量读取元数据校验 `project_root`，避免 Electron `openSession` 的全事件流加载 + 运行时恢复后再由 `read_attachment` 二次加载事件流；不引入跨项目读取，也不因为当前 Tauri 无租约缓存而跳过归属检查。
+3. **能否最小代码？** 可以：`host/sessions.rs` 增加结果结构与 `read_attachment` 助手约 45 行（含 2 个参数校验与项目根规范化比较），`host/app.rs` 增加 1 个转发方法，`commands/sessions.rs` 增加约 10 行命令并注册，`bridge/tauri.ts` 增加一行映射（34/118）与类型导入；新增宿主单测、IPC 用例、bridge 用例各 1 个。
+4. **性能是否最好？** 合理：参数校验 O(字符数)；`resolve_session_id` 对完整 ID 先直接定位目录（仅一次目录扫描），前缀才走列表匹配；`open_session_for_mutation` 只读事件流首尾窗口和状态侧车以取元数据，不加载完整事件流、不合并配置/恢复模型运行时；随后 `read_attachment` 只加载一次事件流并线性查找引用，再读一次附件文件并 Base64 编码。与 Electron 的 `openSession` + `readAttachment` 两次事件流加载相比减少一次完整读取与一次配置运行恢复；返回 dataUrl 必须经过 JSON IPC，无额外缓存占用。前端按 `attachmentId` 已有全局 `attachmentDataUrlCache`，重复渲染不会反复请求。
+5. **主流 agent harness 是否一致？** 一致方向：主流读取历史图片都绑定会话/消息来源且不暴露裸路径——Codex 必须给出 thread/turn/item/index 并校验项归属，ZCode 精确 session+ref 且校验受信任连接，DeepSeek 校验内容寻址摘要与元数据，opencode 只读取仍被消息引用的 blob，Grok 按会话自己的 `images/` 目录读取持久化副本；只有 pi 把 Base64 直接内联在会话 JSONL 中，读取时不需二次查存储。Moros 与 Electron 基线一致：先解析会话并确认属于当前任务根，再由 Core 确认该附件 ID 被该会话事件流引用后读取会话附件目录，错误均为无 code 透传，未知引用报 `Unknown attachment: ...`。差异：Moros 不做 DeepSeek 式摘要/元数据复检与 opencode 式引用回收门控（历史事件引用即视为有效）；返回整体 dataUrl 而非 ZCode 的 Range/URL 或 Codex 的 Input/Generated 二态；保持现有契约不扩大。
+6. **功能设计是否合理？** 合理：`attachmentRead(sessionId, attachmentId)` 与契约、渲染层 `Transcript.tsx` 按需加载和历史消息重编辑 `prepareUserMessageImages` 调用完全匹配；`sessionId` 为空或超过 200 UTF-16 码元返回 `invalid-request`（`Session ID must not be empty` / `Session ID must be at most 200 characters`）；`attachmentId` 必须匹配 `^[A-Za-z0-9_-]+$`，否则 `invalid-request`（`Invalid attachment ID`）；解析失败/不存在沿用 Core 错误（无 code）；会话属于其他项目返回无 code 的 `Session <id> belongs to another project`；附件未在事件流引用返回 Core `Unknown attachment: <id>`；成功返回 `{ attachmentId, mediaType, width, height, dataUrl }`，不返回裸 `data`，不写盘、不发 push。Tauri 当前没有活跃项目切换，归属基准固定为 `task_root`，与 `imagesFromWorkspace` 当前口径一致，待工作区切换阶段统一替换。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`：新增 `MAX_SESSION_ID_UTF16_UNITS = 200`；新增 `AttachmentReadResult { attachment_id, media_type: ImageMediaType, width, height, data_url }`（camelCase，仅 Serialize）；新增 `pub async fn read_attachment(service: &SessionService, task_root: &str, session_id: &str, attachment_id: &str) -> Result<AttachmentReadResult, RpcError>`：校验 `session_id` 非空且 UTF-16 长度 ≤200、`attachment_id` 非空且 ASCII 字母数字/`_`/`-` → `service.resolve_session_id` → `service.open_session_for_mutation(&resolved)`（解析完整 ID 后轻量读元数据）→ 比较 `normalize_project_root(Path::new(&session.meta().project_root))` 与 `normalize_project_root(Path::new(task_root))`，不等返回无 code `Session {} belongs to another project`（使用 `session.meta().id`）→ `service.read_attachment(&session, attachment_id)` → 映射 `data_url = format!("data:{};base64,{}", media_type_mime(content.media_type), content.data)`。单测：读取成功（严格匹配 `attachmentId/mediaType/width/height/dataUrl` 且无 `data`）、唯一前缀解析、会话其他项目归属拒绝、未知附件报错、参数边界（空/201 UTF-16 session ID、100/201 边界；空/非法字符/中文 attachment ID）均返回对应错误。
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn read_attachment(&self, session_id: &str, attachment_id: &str) -> Result<AttachmentReadResult, RpcError>` 转发 `host::sessions::read_attachment(&self.service, &self.task_root, session_id, attachment_id).await`。
+- `desktop/src-tauri/src/commands/sessions.rs` + `commands/mod.rs`：新增并注册 `pub async fn attachment_read(state, session_id: String, attachment_id: String) -> Result<AttachmentReadResult, RpcError>`。
+- `desktop/src-tauri/tests/sessions_commands.rs`：新增 mock IPC 用例（真实会话 + 附件 + `user.input` 图片事件）：`attachment_read` 返回精确 JSON 字段；非法 `attachmentId` / 空 `sessionId` 返回 `invalid-request`；外部项目会话返回归属错误。
+- `desktop/src/bridge/tauri.ts`：导入 `AttachmentReadResult` 类型，新增 `attachmentRead: (sessionId, attachmentId) => invokeCommand<AttachmentReadResult>("attachment_read", { sessionId, attachmentId })`（显式映射 34/118）；`desktop/tests/tauri-bridge.test.ts` 新增透传用例。
+- **完成结果**：`host/sessions.rs` 新增 `MAX_SESSION_ID_UTF16_UNITS = 200`、`AttachmentReadResult { attachmentId, mediaType, width, height, dataUrl }` 与 `read_attachment` 助手（参数校验 → `resolve_session_id` → `open_session_for_mutation` 轻量取元数据 → `normalize_project_root` 比较任务根，跨项目报 `Session {id} belongs to another project` → Core `read_attachment` → `media_type_mime` 拼 `data:...;base64,...`）；`host/app.rs::read_attachment` 转发；`commands/sessions.rs::attachment_read` 注册进 `commands/mod.rs`；`tests/sessions_commands.rs` 新增真实会话/附件/`user.input` 的 IPC 用例；`desktop/src/bridge/tauri.ts` 新增 `attachmentRead`（显式映射 34/118）与 `AttachmentReadResult` 类型导入；`tauri-bridge.test.ts` 新增透传用例。
+- **测试与校验**：桌面 crate 101 passed（lib 71 + integration 30；本阶段新增 3 个：`reads_attachment_and_enforces_session_scope`、`attachment_read_validates_session_and_attachment_ids`、`attachment_read_command_returns_data_url_and_enforces_scope_through_ipc`）；全工作区 112 组、1452 passed / 0 failed / 0 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint`、Prettier check 通过；Vitest 115 文件 1071 passed（`tauri-bridge.test.ts` 32 passed）；`pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、窗口句柄非 0、`CloseMainWindow()` 后退出码 0、stdout/stderr 均 0 字节。全量 Rust 测试期间 Windows 现有本地 mock HTTP 测试（`llm_client`/`review`）因监听非阻塞模式继承出现 `WouldBlock` 偶发失败，单独重跑与最终全量重跑均通过，与本次改动无关。
+- **已知差异 / 未做**：会话归属基准固定为当前 `task_root`（与 `imagesFromWorkspace` 一致，待工作区切换阶段统一替换）；Tauri 尚无活跃会话租约缓存，不做 Electron 的 `#sessionFor` 缓存查询，但归属校验与 `open_session_for_mutation` 轻量读取保留；一次返回完整 `dataUrl`，不提供 ZCode 式分段/URL 或 Codex 式 Input/Generated 二态；不做附件摘要/元数据复检（沿用 Core 事件引用 + 附件 ID 字符集/目录边界）；本阶段改动（含未提交的阶段 176–178）等待用户明确说“提交代码”再提交。
+- **下一步**：建议继续迁移 `sessionsEvents`（会话事件分页读取），与已完成的 `attachmentRead` 一起打通历史消息回放；仍先六家调研 + 六问写日志再实现，或按用户指示提交阶段 176–179 改动。
+
+## 2026-12-23 · 第一百八十条：会话事件分页 `sessionsEvents`（已完成）
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-pager/src/app/agent.rs` 注明会话从 `session/load` 重放历史更新（replaying historical updates）并重建 scrollback；`actions.rs` 的会话卡片详情按需从磁盘读取 chat history，没有桌面宿主暴露按 `beforeSeq + limit` 取历史页的 RPC；历史恢复是整段 ACP 更新回放。
+- **Codex**：app-server 协议明确“分页线程不推荐全量历史恢复”：`thread/resume` 支持 `excludeTurns`、`initialTurnsPage` 与 `turnsBackwardsCursor` / `itemsBackwardsCursor`；`thread/turns/list` 与 `thread/items/list` 支持 `cursor`、`limit`、`sortDirection` 向上取更早页，返回透明的 `nextCursor` / `backwardsCursor`，并用 `itemsRevision` 校验跨 resume 的缓存可复用性；`items/list` 还能把大输出延迟到 `thread/items/read`。它用不透明游标 + 修订版本保护缓存页，分页粒度是 turn/item。
+- **ZCode**：`packages/services/src/zcode-agent/zcodeAgent.ts::conversationRowsRangeV4` 注释为“rows/range 行分页 query（loadOlder 游标向上补历史）”，参数为 `beforeRowId`（严格小于该行；缺省从当前尾部向前）与 `limit`（1..`rowsRangeMaxLimit` 200），可带 `residence: "resident-only"`；实现先校验受信任 v4 连接，再通过只读客户端请求 host 的行窗口（`zcodeAgentService.ts::conversationRowsRangeV4`），不会把全部日志一次发回渲染层。
+- **DeepSeek Harness**：`packages/api/session-controller/src/types.ts::SessionPageRequest` 用 `address`、`throughSeq`、`beforeSeq`、`maxMessages`、`turnWindow { minMessages, minTurns }` 描述向后翻页；`history/controller.ts::resolveHistoryRequest` 校验 `beforeSeq` 必须为非负安全整数，`history.ts::paginate` 从 `min(throughSeq+1, beforeSeq)` 向前按消息组（含 `sourceEventSeqs` 最小组起点）或 turn 边界截页，返回按时间升序的 `records` 与 `hasMore`，客户端 `session.events.prepend({ beforeSeq, ... })` 向上补历史。它用语义窗口与 `hasMore`，而非只数事件条数。
+- **pi**：`packages/coding-agent/src/core/session-manager.ts` 用 `id` / `parentId` 构成树结构保存条目，维护 `leafId`；`buildSessionContext()` 从 leaf 沿父链回溯得到当前分支的上下文，`loadEntriesFromFile` 在恢复时重新读取条目，没有按事件 seq 分页的宿主 RPC；分支与压缩摘要在构建上下文时一并折叠。
+- **opencode**：`packages/server/src/handlers/message.ts::session.messages` 用游标分页，游标编码消息 `id`、`order` 和 `direction`（`previous` / `next`），默认降序，支持 `limit` 与消息类型过滤，返回 `data` 与 `cursor.previous/next`；`packages/core/src/session/store.ts::messageRows` 以 `seq` 为锚点做 keyset 查询，向上翻页时返回页内按旧到新排列的消息，不一次返回全量消息。
+- **Claude Code**：官方 CLI 通过 `--resume` / `--continue` 恢复本地会话历史，没有桌面宿主 `sessionsEvents(beforeSeq, limit)` 形态的分页 RPC，不作为接口形状对齐目标。
+- **设计基线**：契约 `desktop/src/shared/contract.ts` 为 `sessionsEvents(id: string, beforeSeq?: number, limit?: number): Promise<RpcResult<ConversationEventsPage>>`，`ConversationEventsPage` 来自 `@moros/core`，字段为 `{ events: readonly EventRecord[]; revisionSeq: number; lastSeq: number }`；Electron `ipc.ts` 用 `z.tuple([z.string().min(1).max(200), z.number().int().positive().optional(), z.number().int().min(1).max(500).optional()])` 校验；Electron `core-host.ts::eventsPage` 先 `#sessionFor(id)`（`resolveSessionId` → 租约/缓存会话 → `openSession` → 当前项目归属校验，否则 `Session ${id} belongs to another project`），再调 TS Core `readConversationEventsPage(session, { beforeSeq, limit })`；TS Core 先 `readConversation()` 折叠 `user.input.replacesInputSeq` 替换（保留生效事件原始 seq，返回最近替换事件的 `revisionSeq` 与原始流 `lastSeq`），再做 `limit` clamp 1..=500（默认 200）并按 `seq < beforeSeq`（默认 `lastSeq + 1`）截取尾部窗口。Rust Core `SessionService::read_conversation_events_page(session, EventPageOptions { before_seq, limit })` 已完整实现同语义折叠与分页，`ConversationEventsPage` 是 Rust 结构（非 serde camelCase 输出）；渲染层 `actions.ts::hydrateEvents` 首次取 `sessionsEvents(id, undefined, 200)`、`loadOlderEvents` 取 `sessionsEvents(sessionId, beforeSeq, 200)`，`state.tsx` 用 `revisionSeq` 阻止旧版本缓存叠加、用 `lastSeq` 与 `hasOlder` 维护翻页状态，`App.tsx` 在收到输入替换事件后刷新整页。Tauri 当前无活跃会话缓存，工作区固定 `task_root`。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：完全复用 Core 的 `read_conversation_events_page`（折叠输入替换、原始 seq 保留、`revisionSeq`/`lastSeq` 水位、limit 默认 200 上限 500 都由 Core 负责），桌面宿主只做参数校验、会话解析与任务根归属检查、以及 Rust 类型到 camelCase JSON 的映射；不改 Core 事件模型、不新增分页状态机、不自己实现折叠或分页。
+2. **有没有更好方案？** 主流更细：Codex 使用 turn/item 粒度与不透明游标 + 修订版本，ZCode 用 `beforeRowId + limit` 并限制 200，DeepSeek 按消息/turn 语义成组切页并返回 `hasMore`，opencode 用消息 ID 游标做 keyset 查询。它们都依赖各自的消息表/历史索引；Moros 契约固定为事件 `seq` 水位与 `{ events, revisionSeq, lastSeq }`，渲染层现有 reducer 直接依赖 `seq` 与 `revisionSeq`，改成消息游标会同时改 Core 存储、IPC 契约和前端状态，超出单一功能迁移。现有方案用 `beforeSeq` 排他上界 + `revisionSeq` 防旧页叠加，语义与前端完全闭环，是最贴合当前边界的实现。
+3. **能否最小代码？** 可以：`host/sessions.rs` 增加结果 DTO、参数校验与 `read_conversation_events_page` 助手（复用已抽出的会话解析/归属助手），`host/app.rs` 一行转发，`commands/sessions.rs` 增加命令并注册，`bridge/tauri.ts` 增加条件参数映射（显式映射 35/118）与类型导入；新增宿主单测、IPC 用例、bridge 用例各 1 个（宿主单测覆盖同一测试文件中的两个场景）。
+4. **性能是否最好？** 当前实现取最小路径，但需如实说明瓶颈：单次调用只加载一次会话元数据（`open_session_for_mutation`，不恢复模型运行时）再加载一次事件流完成折叠与切片，无额外全量拷贝到前端；首次加载尾部 200 条正是渲染所需。与 Electron 的差异是 Electron 缓存活跃 `Session` 及其内存 `EventStore`，连续向上翻页可以复用已加载事件；Tauri 暂无活跃会话租约缓存，每次 `sessionsEvents` 都会重新读取并完整折叠一次 JSONL —— 在现有无会话缓存架构下这是 Core 已有 API 的最小路径，待后续会话激活/租约阶段引入受控会话缓存后消除重复读盘。本阶段不擅自加缓存（会引入失效、并发写与内存上限问题，属于另一个功能）。流式输出不依赖此命令，已有 `chatLive`/push 通道。
+5. **主流 agent harness 是否一致？** 方向一致：主流都采用“尾部先加载最近页、向上按游标/水位取更早页”，不一次性全量拉历史（Codex `thread/items/list` + backwards cursor、ZCode `rows/range` + `beforeRowId`、DeepSeek `beforeSeq` + `maxMessages` + `hasMore`、opencode `session.messages` previous cursor、Grok `session/load` 回放历史更新）；pi 是本地树形条目 + 按 leaf 重建上下文，没有分页 RPC。Moros 与其一致：`beforeSeq` 排他上界、limit 默认 200/最大 500、只返回最近 `limit` 条并按 `seq` 升序，额外返回 `revisionSeq` 防止替换后的旧页污染缓存。差异：不按 turn/message 分组、没有 `hasMore` 字段（渲染层用 `page.events.length >= 200` 判断）、游标是原始 seq 而非不透明游标；这些均是现有契约决定，保持不改。
+6. **功能设计是否合理？** 合理：`sessionsEvents` 正是历史消息回放和向上加载的入口，前端所有调用点都已按 `(id, beforeSeq?, limit?)` 使用。参数校验对齐 Electron IPC：`id` 空返回 `invalid-request` `Session ID must not be empty`，UTF-16 长度 >200 返回 `Session ID must be at most 200 characters`；`beforeSeq` 若提供必须为正整数，否则 `invalid-request` `beforeSeq must be a positive integer`；`limit` 若提供必须在 1..=500，否则 `invalid-request` `limit must be between 1 and 500`；会话不存在/解析失败透传 Core 错误（无 code）；会话不属于当前 `task_root` 返回无 code 的 `Session <id> belongs to another project`；成功返回 `{ events, revisionSeq, lastSeq }`，`events` 内事件保持 Core `EventRecord` 的 `seq/ts/type/payload` 结构与生效事件的原始 `seq`，不写盘、不发 push。Tauri 当前无项目切换，归属基准固定 `task_root`，与 `attachmentRead`/`imagesFromWorkspace` 一致，待工作区切换阶段统一替换。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`：提取 `validate_session_id`（非空且 UTF-16 ≤200）供 `attachmentRead` 与 `sessionsEvents` 复用；新增 `MAX_CONVERSATION_EVENTS_LIMIT = 500`、`ConversationEventsPage { events: Vec<EventRecord>, revision_seq: u64, last_seq: u64 }`（camelCase，仅 Serialize，`events` 使用 `moros_core::events::EventRecord`）；提取 `session_in_project(service, task_root, session_id)` 做 `resolve_session_id` → `open_session_for_mutation` → `normalize_project_root` 归属检查；新增 `read_conversation_events_page(service, task_root, session_id, before_seq: Option<i64>, limit: Option<i64>)`：校验 `session_id` → 校验 `before_seq`（>0，转为 `u64`）与 `limit`（1..=500，转为 `usize`）→ `session_in_project` → Core `read_conversation_events_page(&session, EventPageOptions { before_seq, limit })` → 映射为桌面 DTO。宿主单测：用真实会话追加 `user.input` 与 `replacesInputSeq` 事件，断言尾部页与 `beforeSeq` 更早页的折叠结果、`revisionSeq`/`lastSeq`、唯一前缀解析、跨项目拒绝与 JSON camelCase 字段；另测空/超长 session ID、非正 `beforeSeq`、越界 `limit` 返回 `invalid-request` 及边界值可通过校验。
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn read_conversation_events_page(&self, session_id: &str, before_seq: Option<i64>, limit: Option<i64>) -> Result<ConversationEventsPage, RpcError>` 转发。
+- `desktop/src-tauri/src/commands/sessions.rs` + `commands/mod.rs`：新增并注册 `pub async fn sessions_events(state, id: String, before_seq: Option<i64>, limit: Option<i64>) -> Result<ConversationEventsPage, RpcError>`。
+- `desktop/src-tauri/tests/sessions_commands.rs`：新增 mock IPC 用例：创建带输入替换事件的真实会话，调用 `sessions_events` 验证折叠页 JSON、前缀解析、无参默认页、非法 ID/`beforeSeq`/`limit` 的 `invalid-request` 错误及跨项目会话拒绝。
+- `desktop/src/bridge/tauri.ts`：导入 `@moros/core` 的 `ConversationEventsPage` 类型，新增 `sessionsEvents: (id, beforeSeq?, limit?)` 映射到 `sessions_events`，仅在实际提供时附带 `beforeSeq`/`limit`（显式映射 35/118）；`desktop/tests/tauri-bridge.test.ts` 新增省略参数与带分页参数两种透传断言。
+- **完成结果**：`host/sessions.rs` 提取 `validate_session_id` 与 `session_in_project`（`resolve_session_id` → `open_session_for_mutation` 轻量元数据 → `normalize_project_root` 比较 `task_root`，跨项目报 `Session {id} belongs to another project`），新增 `MAX_CONVERSATION_EVENTS_LIMIT = 500`、`ConversationEventsPage { events, revisionSeq, lastSeq }`（camelCase）、`read_conversation_events_page` 与 `validate_before_seq` / `validate_conversation_events_limit`；`attachmentRead` 改为复用同一会话解析与归属助手（行为不变）；`host/app.rs::read_conversation_events_page` 转发；`commands/sessions.rs::sessions_events` 注册进 `commands/mod.rs`；`tests/sessions_commands.rs` 新增带输入替换事件的 IPC 用例；`desktop/src/bridge/tauri.ts` 新增 `sessionsEvents`（显式映射 35/118），`tauri-bridge.test.ts` 新增测试。
+- **测试与校验**：桌面 crate 104 passed（lib 73 + integration 31；本阶段新增 3 个 Rust 测试：`reads_folded_conversation_events_page_and_enforces_project_scope`、`conversation_events_validates_arguments`、`sessions_events_command_returns_folded_page_and_validates_arguments_through_ipc`）；全工作区 112 组、1455 passed / 0 failed / 0 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint`、Prettier check 通过；Vitest 115 文件 1072 passed（`tauri-bridge.test.ts` 33 passed）；`pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、窗口句柄非 0、`CloseMainWindow()` 后退出码 0、stdout/stderr 均 0 字节。
+- **已知差异 / 未做**：会话归属基准固定为当前 `task_root`（与 `attachmentRead`/`imagesFromWorkspace` 一致，待工作区切换阶段统一替换）；Tauri 暂无活跃会话租约/EventStore 缓存，每次请求重新加载并折叠一次 JSONL（比 Electron 复用缓存多一次读盘，待会话激活阶段统一优化）；不提供 turn/message 语义分页与 `hasMore`（渲染层按 `events.length >= 200` 判断，契约与 Core 语义保持一致）；不返回原始未折叠流（`sessionsReplay` 另行迁移）；本阶段改动连同阶段 176–179 仍未提交，等待用户明确说“提交代码”。
+- **下一步**：建议继续迁移 `messageFeedback`（复用本次 `session_in_project` 与 Core 事件追加能力，校验目标 seq 为 `llm.response` 后写入 `message.feedback`，供 ChatPage 反馈按钮使用）；仍先六家调研 + 六问写日志再实现，或按用户指示提交阶段 176–180 改动。
+
+## 2026-12-23 · 第一百八十一条：消息反馈 `messageFeedback`（已完成）
+
+**六家调研**
+
+- **Grok Build**：本地参考 `grok-build-main` 的反馈能力集中在日志/遥测上传与配置：`crates/codegen/xai-grok-shell/src/agent/config.rs::FeedbackConfig`、`is_feedback_enabled` 控制反馈能力，`crates/codegen/xai-grok-pager/src/acp/mod.rs` 解析 `feedback_trace_offer`，用于提示用户是否附上 trace；未检出按消息 seq 写入点赞/点踩事件的实现。Grok 把反馈当作诊断材料上报，而不是会话内的逐消息评价事实。
+- **Codex**：app-server 协议有 `feedback/upload` 与 `feedback/save`（`codex-rs/app-server-protocol/src/protocol/v2/feedback.rs::FeedbackUploadParams` / `FeedbackSaveParams`），参数是 `classification`、`reason`、`threadId`、`includeLogs`、`extraLogFiles`、`tags`、可选 `modelRequestShare`；`codex-rs/backend-client/src/client.rs::share_feedback` 把 `report_id`、`session_id`、`thread_id`、`turn_ids` 发到 `wham/feedback/share`。这是按报告/线程上传诊断日志，不是逐条 `llm.response` 的 like/dislike 评分，也没有写入会话日志的反馈事件。
+- **ZCode**：有真正的逐 assistant 消息本地反馈。`packages/shared/src/zcode-task-types-core.ts` 定义 `ZCodeAssistantMessageFeedback = "like" | "dislike"`，`ZCodePersistedMessage.feedback` 注释明确“仅用于 ZCode 展示/统计，不注入 Agent 上下文”；`packages/services/src/session/zcodeTaskService.ts::setAssistantMessageFeedback` 与 `zcodeTaskServiceAdapter.ts` 把反馈写回目标 assistant 消息行并随快照持久化；`packages/ui/src/v4/ConversationRowView.tsx::ConversationAssistantTextActions` 点击时先乐观更新本地状态，再次点击同一反馈转为 `null`（取消），持久化失败回滚到点击前投影值；e2e 覆盖 like → none、重新打开后保留，并额外上报 `assistant_message_feedback` 遥测。
+- **DeepSeek Harness**：最完整的逐消息反馈模型。`packages/feedback/message-feedback` 定义只写会话日志、永不进入模型历史的 `feedback/message-put` 与 `feedback/message-delete` 事件，经 `messageFeedbackProjection` 折叠当前条目与可评分的 append 来源 assistant 消息；`put` 校验目标确实是可评分 assistant 消息、支持 `ifVersion` 比较并交换、相同值无变化不追加事件；`delete` 幂等且不回滚历史日志；操作按会话 id 排队串行化（`operationTails`），追加后等待 `sessions.flush` 的持久性确认；`list` 直接读投影状态，不每次扫描日志。
+- **pi**：本地参考 `pi-main/packages/coding-agent/src` 未检出逐消息点赞/点踩或反馈事件；`modes/interactive/bug-report.ts` 是面向 Pi 开发者的 bug 报告流程，`interactive-mode.ts` 中的 “submission feedback” 只是输入提交的 UI 反馈。会话格式中也没有消息级 rating 字段可供对齐。
+- **opencode**：本地参考 `opencode-dev/packages/core/src` 与 `packages/server/src` 中 `feedback` 命中集中在工具权限拒绝时的 `CorrectedError.feedback` 等模型反馈文案，没有逐消息评价的存储、协议或桌面 RPC。
+- **Claude Code**：官方 CLI 的 `/feedback`（及 `/bug` 类入口）是向 Anthropic 提交问题报告/反馈的流程，不是会话内逐条消息的点赞/点踩，也没有对应的桌面宿主持久化事件形状；只作方向核验，不对齐接口。
+- **设计基线**：契约 `desktop/src/shared/contract.ts` 为 `messageFeedback(sessionId: string, targetSeq: number, rating: "up" | "down" | "none"): Promise<RpcResult<void>>`，注释“对某条 llm.response 事件点赞/点踩/撤销；写入会话事件流，跨重启保留”；Electron IPC `ipc.ts` 用 `z.tuple([z.string().min(1).max(200), z.number().int().positive(), z.enum(["up", "down", "none"])])` 校验；Electron `core-host.ts::messageFeedback` 先 `#sessionFor(sessionId)`（解析会话并校验当前项目归属），再 `core.readEvents(session)` 找 `seq === targetSeq`，目标不存在或类型不是 `llm.response` 抛 `Feedback target is not a response: ${targetSeq}`，否则 `session.append({ type: "message.feedback", payload: { targetSeq, rating } })`。TS Core `events/schema.ts` 定义 `message.feedback` 的 `targetSeq` 为正整数、`rating` 为 `up|down|none`；桌面 `utils/message-actions.ts::resolveFeedbacks` 以事件流为唯一事实源，同一 `targetSeq` 按出现顺序取最后一条，`none` 表示删除当前评价；`ChatPage.tsx` 以 `events` 推导 `feedbacks` 并调用 `window.moros.messageFeedback`。Rust Core 已有 `Event::MessageFeedback { payload: MessageFeedbackPayload { target_seq, rating } }`、`Rating` 枚举、`SessionService::read_events` 与 `Session::append(NewEvent)`；Tauri 无活跃会话租约缓存，当前会话归属基准固定为 `task_root`，且 `PushMessage` 尚无 `event` 变体/会话事件订阅推送。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：桌面宿主只做参数边界校验、复用 `session_in_project` 确认会话属于当前任务根、复用 `read_events` 检查目标 seq 是 `llm.response`、再复用 `session.append` 追加现有 `message.feedback` 事件；不新增 Core 事件类型、不另建反馈存储、不改渲染层与契约。
+2. **有没有更好方案？** DeepSeek 的 put/delete + 版本 token + 投影 + flush 是最严谨的通用方案，ZCode 把反馈直接存到消息行。但 Moros 契约固定为 `(sessionId, targetSeq, rating)` 返回 `void`，事件模型与 `resolveFeedbacks` 也已按“追加事件、取最后一条、`none` 撤销”闭环，引入版本令牌或投影会改动 Core schema、IPC 契约和渲染状态，明显超出单一桌面命令迁移。边界内的实质改进是**并发写入串行化**：Electron 复用活跃会话句柄，而 Tauri 每次命令都通过 `open_session_for_mutation` 新建 Session/EventStore 句柄；两个快速反馈请求并发 `read_events` + `append` 可能各自基于旧末尾分配同一 `seq`。因此在 `AppHost` 用一把 `tokio::sync::Mutex<()>` 包住“查目标 + 追加”整段操作，避免同一进程内反馈写入竞争（后续会话缓存/租约阶段再统一所有会话写操作）；不额外 `flush_durable`，因为 Core append 在返回前已 `write_all + flush` 到 OS，250ms 合并窗口只影响断电级 `sync_all`，与 Electron `writeFile` 的持久化级别一致。
+3. **能否最小代码？** 可以：`host/sessions.rs` 增加约 45 行（`parse_rating` + `message_feedback` 助手），`host/app.rs` 增加字段、锁和约 10 行转发，`commands/sessions.rs` 增加约 10 行命令并注册，`bridge/tauri.ts` 增加一行映射（显式映射 36/118）；测试为宿主 2 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 当前边界内合理：一次反馈只做参数校验 O(字符数)、一次 `open_session_for_mutation` 轻量读元数据、一次事件流加载线性找目标 seq、一次 JSONL 单行追加；反馈是用户点击级低频写操作，不建立常驻索引/缓存以避免内存与失效复杂度。比 DeepSeek 的投影 O(1) 读慢在需要每次扫事件流，但与本仓库 Electron 基线 `readEvents(session)` 等价；锁只在反馈写期间持有，不阻塞读命令。无额外进程、无轮询、无网络。
+5. **主流 agent harness 是否一致？** 方向一致：ZCode 把 like/dislike 持久化到对应 assistant 消息、再点同项取消、不注入模型上下文；DeepSeek 只写会话日志、校验目标是合法 assistant 消息、跨重启保留且不进入模型历史；Codex/Grok 的 feedback 是诊断日志/报告上传，pi/opencode 本地源码没有逐消息评价，Claude Code 是 `/feedback` 报告入口。Moros 以 `llm.response` 的 `seq` 为稳定目标、把 `up/down/none` 追加到事件流、不进入模型上下文，与 ZCode/DeepSeek 的核心语义一致。差异：Moros 无备注/分类、无版本冲突检测、无独立删除事件、重复相同评分仍追加事件、不维护反馈投影；这些由当前契约和 `resolveFeedbacks` 的“最后一条生效”语义决定，本阶段不改。另：Tauri 尚无 `PushMessage::event` 与会话事件订阅，`messageFeedback` 成功只落盘返回 `void`，渲染层实时刷新依赖后续会话事件推送接线，不在本命令内做特例推送。
+6. **功能设计是否合理？** 合理且与现有契约互补：`sessionId` 先按 1–200 UTF-16 校验（复用 `validate_session_id`）；`targetSeq` 用 `i64` 接参并校验必须为正整数，否则 `invalid-request` `targetSeq must be a positive integer`；`rating` 只接受 `up`/`down`/`none`，否则 `invalid-request` `rating must be one of up, down, none`；随后 `session_in_project` 解析会话（支持唯一前缀）并校验归属当前 `task_root`，跨项目保持无 code 的 `Session <id> belongs to another project`；读事件后目标缺失或不是 `llm.response` 返回无 code 的 `Feedback target is not a response: <targetSeq>`；成功追加 `message.feedback`（`targetSeq` 为 camelCase wire 字段、`rating` 为小写字符串），`seq` 与 `ts` 由 Core 自动分配，返回 `null`，不写额外存储、不发 push。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`：导入 `Event`、`MessageFeedbackPayload`、`Rating` 与 `NewEvent`；新增 `parse_rating(rating: &str) -> Result<Rating, RpcError>`；新增 `pub async fn message_feedback(service: &SessionService, task_root: &str, session_id: &str, target_seq: i64, rating: &str) -> Result<(), RpcError>`：校验 `session_id` → 校验 `target_seq > 0` → 解析 `rating` → `session_in_project` → `service.read_events(&session, EventReadOptions::default())` 查 `seq == target_seq as u64` 且匹配 `Event::LlmResponse`，否则无 code `Feedback target is not a response: {target_seq}` → `session.append(NewEvent::new(Event::MessageFeedback { payload: MessageFeedbackPayload { target_seq: target_seq as u64, rating } }))`。宿主单测覆盖 `up/down/none` 追加、前缀解析、重启后事件仍在、目标为用户输入/缺失 seq 拒绝、跨项目拒绝、非正 `targetSeq`/非法 `rating`/非法会话 ID 的 `invalid-request`。
+- `desktop/src-tauri/src/host/app.rs`：`AppHost` 新增 `feedback_writes: tokio::sync::Mutex<()>`（构造时初始化），`pub async fn message_feedback(&self, session_id, target_seq, rating) -> Result<(), RpcError>` 持锁后调用宿主助手，注释说明串行化一次性 Session 句柄的并发追加竞争。
+- `desktop/src-tauri/src/commands/sessions.rs` + `commands/mod.rs`：新增并注册 `pub async fn message_feedback(state, session_id: String, target_seq: i64, rating: String) -> Result<(), RpcError>`。
+- `desktop/src-tauri/tests/sessions_commands.rs`：新增 mock IPC 用例：真实会话追加 `user.input` + `llm.response`，`message_feedback` 成功返回 `null`，经 `sessions_events` 读回 `message.feedback` 事件（camelCase `targetSeq`、`rating`）；非法 `rating`、非正 `targetSeq`、空会话 ID 返回 `invalid-request`；非响应目标与跨项目会话返回无 code 错误。
+- `desktop/src/bridge/tauri.ts`：新增 `messageFeedback: (sessionId, targetSeq, rating) => invokeCommand<void>("message_feedback", { sessionId, targetSeq, rating })`（显式映射 36/118）；`desktop/tests/tauri-bridge.test.ts` 新增透传用例。
+- **完成结果**：`host/sessions.rs` 新增 `parse_rating` 与 `pub async fn message_feedback(service, task_root, session_id, target_seq: i64, rating: &str)`：复用 `validate_session_id` 校验 1–200 UTF-16；`targetSeq <= 0` 返回 `invalid-request` `targetSeq must be a positive integer`；`rating` 仅接受 `up`/`down`/`none`，否则 `invalid-request` `rating must be one of up, down, none`；`session_in_project` 解析会话（支持唯一前缀）并校验归属当前 `task_root`；`service.read_events(&session, EventReadOptions::default())` 查找目标 `seq` 且匹配 `Event::LlmResponse`，目标缺失或类型不符返回无 code 的 `Feedback target is not a response: <targetSeq>`；成功后 `session.append(NewEvent::new(Event::MessageFeedback { payload: MessageFeedbackPayload { target_seq, rating } }))` 追加事件，由 Core 自动分配 `seq`/`ts` 并写 JSONL，返回 `Ok(())`（IPC 为 `null`）。`host/app.rs` 的 `AppHost` 新增 `feedback_writes: tokio::sync::Mutex<()>`，`message_feedback` 持锁后调用宿主助手，串行化并发反馈请求并覆盖“读目标 + 追加”整段操作，避免一次性 Session 句柄并发分配同一 `seq`；`commands/sessions.rs::message_feedback(state, session_id, target_seq, rating)` 注册进 `commands/mod.rs`；`desktop/src/bridge/tauri.ts` 新增 `messageFeedback(sessionId, targetSeq, rating)` 调用 `message_feedback`（显式映射 36/118）。`message.feedback` 事件 wire 保持 `payload.targetSeq` camelCase 与 `payload.rating` 小写字符串，不写入额外存储、不进入模型上下文、不修改渲染层。
+- **测试与校验**：桌面 crate 107 passed（lib 75 + integration 32；本阶段新增 3 个 Rust 测试：宿主 `message_feedback_appends_events_and_enforces_target_scope`、`message_feedback_validates_arguments`，IPC `message_feedback_command_persists_feedback_and_validates_through_ipc`）；全工作区 112 组、1458 passed / 0 failed / 0 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint`、Prettier check 通过；Vitest 115 文件 1073 passed（`tauri-bridge.test.ts` 34 passed）；`pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、窗口句柄非 0、`CloseMainWindow()` 后退出码 0、stdout/stderr 均 0 字节。
+- **已知差异 / 未做**：Tauri 当前 `PushMessage` 无 `event` 变体、也尚未接会话事件订阅推送，因此本命令成功只落盘并返回 `void`，ChatPage 的实时反馈高亮需等会话激活/事件推送阶段统一接线（Electron 由 `#attachSubscription` 推 `{ type: "event" }`）；不引入 DeepSeek 式 `ifVersion` 冲突检测、独立 delete 事件、反馈投影缓存与备注/分类，重复提交相同 rating 仍追加事件（与 Electron 基线及 `resolveFeedbacks` 最后一条生效语义一致）；不额外 `flush_durable`，沿用 Core append 的 `write_all + flush` 与 250ms 合并 `sync_all`（与 Electron `writeFile` 持久化级别一致，跨重启保留）；锁是 `AppHost` 进程级互斥且当前仅串行化反馈写入，后续接入会话运行时会话写操作应统一走会话级写队列/租约；每次反馈仍完整读取一次事件流，尚未做投影优化；阶段 176–181 改动仍未提交，等待用户明确说“提交代码”。
+- **下一步**：建议继续迁移契约中紧邻的原始事件回放 `sessionsReplay`（复用 `session_in_project` 与 Core `read_events` 直接返回原始事件序列，补全会话读取闭环），仍先六家调研 + 六问写日志再实现；或按用户指示提交阶段 176–181 改动。
+
+## 2026-12-23 · 第一百八十二条：原始事件回放 `sessionsReplay`（已完成）
+
+**六家调研**
+
+- **Grok Build**：回放走 ACP `session/load` 通知重放：服务端给历史通知打 `_meta.isReplay`（`crates/codegen/xai-grok-pager/src/acp/meta.rs`），pager 重建 transcript 并对 `ReplayStamp` 控制去重/防陈旧重放（`acp/leader_bridge.rs` 的 stale `session/load` 防护、`app/agent.rs` 的 restored-from-replay 标记）。客户端拿到的是重放的通知流并重建 UI 条目，不是原始持久化事件数组的桌面 RPC。
+- **Codex**：持久日志是 `rollout-*.jsonl`（`codex-rs/rollout/src/list.rs`、`metadata.rs`），恢复/重放会解析 rollout 并在 `rollout/src/images.rs` 等处理 replay source；app-server 面向前端暴露的是 `thread/read` 重建后的 thread/turns/items（`app-server-protocol/src/protocol/common.rs`、`app-server/tests/common/test_app_server.rs`），原始 JSONL 留在内部，不作为逐行事件 RPC。
+- **ZCode**：`packages/services/src/zcode-agent/zcodeAgentService.ts::resumeSession` 恢复会话，`historyFirst` 分支先取历史消息再转实时（`supportsHistoryFirst`/`historyFirst: true`）；对外是持久化的 UI 消息/快照模型，而不是原始事件日志数组。
+- **DeepSeek Harness**：会话以追加日志为唯一事实源，`packages/session/session-data-persisted` 说明读打开 `open(id, { mode: 'read' })` 会读取完整持久日志、校验完整日志并返回只读快照（`ReadonlyPersistedSessionData`，`readEvents()`、`persistedEventCount`，`append` 拒绝 `SESSION_DATA_READONLY`）；被中断的末轮会在内存里补合成收尾事件但绝不写回存储；投影缓存只是从日志派生的加速层，缓存行校验失败会丢弃并重放日志。可借鉴点是把“原始日志回放”作为独立只读路径，且不改写事件。
+- **pi**：会话存储为 JSONL（`packages/coding-agent/src/core/session-manager.ts`），`--export` 导出会话文件（`cli/args.ts`、`core/session-export.ts`），恢复时加载 session 文件；`packages/coding-agent/src` 未检出把原始事件数组作为 RPC 返回的接口，回放主要服务 resume/export。
+- **opencode**：事件总线 `packages/core/src/bus.ts` 提供持久、有序的按聚合日志读取 `log({ aggregateID, after, follow })`，分页读取持久行并在回放结束处发 `Synced` 水位，`follow: true` 时回放后转实时；面向前端的消息读取 `packages/server/src/handlers/message.ts` 是 `session.messages` 投影视图（cursor/order/limit/type）。原始日志用于回放/投影，公开读接口偏分页和投影。
+- **Claude Code**：CLI 的 `--resume`/`--continue` 恢复并重放历史对话，未提供桌面端原始事件数组 RPC；只作方向核验，不按此改契约。
+- **设计基线**：契约 `desktop/src/shared/contract.ts` 为 `sessionsReplay(id: string): Promise<RpcResult<readonly EventRecord[]>>`；Electron IPC `ipc.ts` 用 `z.tuple([z.string().min(1).max(200)])` 校验；`core-host.ts::replaySession(id)` 先 `#sessionFor(id)`（解析会话并校验当前项目归属），再返回 `core.readEvents(session)` 的全部原始事件（不做输入替换折叠，不截断）。Rust Core 已有 `SessionService::read_events(&session, EventReadOptions::default())` 返回 `Vec<EventRecord>`，以及 `SessionService::replay(session_id)`；但后者按完整会话 ID 直接 `sessions.open`，不做前缀解析和项目归属校验，桌面端不能直接拿它绕过安全边界。Tauri `host/sessions.rs` 已有 `validate_session_id`、`session_in_project`（支持唯一前缀）与 `EventReadOptions`，事件序列化与 `sessionsEvents` 共用 `EventRecord`。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：只用 `validate_session_id` → `session_in_project` → `service.read_events(&session, EventReadOptions::default())`，原样返回 `Vec<EventRecord>`；不新增 DTO、不折叠、不分页、不建缓存、不改 Core 与渲染层。
+2. **有没有更好方案？** DeepSeek 的只读快照 + 完整校验 + 内存合成收尾和 opencode 的游标日志读取更体系化，但 Moros 契约明确无分页参数、返回完整 `readonly EventRecord[]`，Electron 基线就是 `readEvents(session)` 全量返回；引入游标/包装对象会改契约和前端调用。可借鉴且应收紧的是：不要直接调用 Core `SessionService::replay(session_id)`（无项目归属校验、仅完整 ID），而是复用 `session_in_project` 保持与 `sessionsEvents`/`messageFeedback` 相同的项目边界与前缀解析，再走 `read_events`。也不做 DeepSeek 式合成收尾，Core 日志本身无中断轮修复语义，避免回放结果偏离磁盘事实。
+3. **能否最小代码？** 可以：`host/sessions.rs` 新增约 12 行 `replay_session` 助手，`host/app.rs` 约 5 行转发，`commands/sessions.rs` 约 5 行命令并注册，`bridge/tauri.ts` 一行映射（显式映射 37/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 契约要求全量原始事件，`read_events` 一次加载 JSONL 并按序克隆返回，O(n) 时间与 O(n) 传输，没有额外过滤/折叠扫描；与 Electron `readEvents` 等价。若未来 UI 需要高频读取应走 `sessionsEvents`（已分页、折叠、500 上限）；`sessionsReplay` 定位为诊断/原始回放，不做常驻缓存避免重复内存与失效复杂度。
+5. **主流 agent harness 是否一致？** 方向上 DeepSeek 把追加日志作为唯一事实源并支持只读完整回放；opencode 也保留持久事件日志并将其与投影消息读模型分离；Grok/Codex/ZCode 更多向客户端暴露重放/投影后的历史视图，原始日志留在内部。Moros 与 TS Core 基线明确提供原始 `stream.jsonl` 事件回放（供调试、导出和重放），与 DeepSeek/opencode 的“日志是源、视图是派生”方向一致。差异：无游标/`Synced` 水位、无只读快照包装、无日志校验修复/合成收尾，直接返回事件数组；这是当前契约决定的，保留。
+6. **功能设计是否合理？** 合理：`id` 先按 1–200 UTF-16 校验（空 `Session ID must not be empty`、超长 `Session ID must be at most 200 characters`），`session_in_project` 支持唯一前缀并校验当前 `task_root`（跨项目保持无 code 的 `Session <id> belongs to another project`），随后返回全部原始 `EventRecord`（包含被替换的 `user.input`、`message.feedback` 等所有事件，按 `seq` 升序，不折叠、不截断）；只读无副作用，不写事件、不发 push，错误与既有会话读取命令一致。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`：新增 `pub async fn replay_session(service, task_root, session_id) -> Result<Vec<EventRecord>, RpcError>`：`validate_session_id` → `session_in_project` → `service.read_events(&session, EventReadOptions::default())` 并映射错误。宿主单测覆盖原始事件（含被替换输入与反馈事件）不折叠、前缀解析、跨项目拒绝、空/超长会话 ID 校验。
+- `desktop/src-tauri/src/host/app.rs`：`AppHost::replay_session(&self, session_id)` 转发宿主助手，返回 `Vec<EventRecord>`。
+- `desktop/src-tauri/src/commands/sessions.rs` + `commands/mod.rs`：新增并注册 `sessions_replay(state, id: String) -> Result<Vec<EventRecord>, RpcError>`。
+- `desktop/src-tauri/tests/sessions_commands.rs`：新增 mock IPC 用例，真实会话含两次 `user.input`（第二次替换第一次），`sessions_replay` 返回包含原始两条输入的完整序列且 `sessions_events` 折叠视图只保留替换后的输入；空/超长 ID 返回 `invalid-request`；跨项目返回无 code 错误。
+- `desktop/src/bridge/tauri.ts`：导入 `EventRecord` 类型，新增 `sessionsReplay: (id) => invokeCommand<readonly EventRecord[]>("sessions_replay", { id })`（显式映射 37/118）；`desktop/tests/tauri-bridge.test.ts` 新增透传用例。
+- **完成结果**：`host/sessions.rs` 新增 `pub async fn replay_session(service, task_root, session_id) -> Result<Vec<EventRecord>, RpcError>`：复用 `validate_session_id` 校验 1–200 UTF-16（空 `Session ID must not be empty`、超长 `Session ID must be at most 200 characters`）；复用 `session_in_project` 解析唯一前缀并校验归属当前 `task_root`（跨项目无 code `Session <id> belongs to another project`）；调用 `service.read_events(&session, EventReadOptions::default())` 返回全部未折叠、按 `seq` 升序的原始 `EventRecord`（含被替换的 `user.input`、`message.feedback` 等全部事件），不直接调用无项目归属校验的 Core `SessionService::replay`。`host/app.rs::replay_session` 转发；`commands/sessions.rs::sessions_replay(state, id)` 注册进 `commands/mod.rs`；`desktop/src/bridge/tauri.ts` 导入 `EventRecord` 并新增 `sessionsReplay(id)` 调用 `sessions_replay`（显式映射 37/118）；只读无副作用，不写事件、不发 push、不改渲染层。
+- **测试与校验**：桌面 crate 109 passed（lib 76 + integration 33；本阶段新增 2 个 Rust 测试：宿主 `replay_session_returns_raw_events_and_enforces_project_scope`、IPC `sessions_replay_command_returns_raw_events_and_validates_through_ipc`；另新增 bridge 测试 1 个）；全工作区 112 组、1460 passed / 0 failed / 0 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`pnpm lint`、Prettier check 通过；Vitest 115 文件 1074 passed（`tauri-bridge.test.ts` 35 passed；首次全量并行运行时 Electron 既有 `DesktopHost task workspaces` 用例因同毫秒任务目录名碰撞偶发失败，单跑通过后全量重跑全绿，属既有时间命名抖动，本阶段未触碰）；`pnpm desktop:build`、`cargo build -p moros-desktop` 通过；真实 debug exe 冒烟：标题 `Moros Harness`、窗口句柄非 0、`CloseMainWindow()` 后退出码 0、stdout/stderr 均 0 字节。
+- **已知差异 / 未做**：严格按契约返回完整数组，不提供 DeepSeek 式只读快照包装、中断轮合成收尾/日志修复，也不提供 opencode 式 `after` 游标、翻页或 `Synced` 水位（高频/大日志读取走已分页的 `sessionsEvents`）；不做投影缓存与常驻事件缓存；会话归属仍以当前 `task_root` 为基准，待工作区切换阶段统一；阶段 176–182 改动仍未提交，等待用户明确说“提交代码”。
+- **下一步**：建议继续迁移 `sessionsChanges`（会话级文件变更摘要列表，接变更/差异视图，复用 `session_in_project` 与 Core 文件快照/变更查询能力），仍先六家调研 + 六问写日志再实现；或按用户指示提交阶段 176–182 改动。
+
+## 2026-12-23 · 第一百八十三条：会话文件变更摘要 `sessionsChanges`（已完成）
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/extensions/hunk_tracker.rs` 是 `xai-hunk-tracker` 的扩展 API 层，按 agent/外部归属跟踪文件 hunk 变更，供评审视图展示；未检出把会话事件投影成扁平 `{seq,path,op,ts}` 摘要列表的桌面 RPC，Grok 偏向 hunk/评审粒度的变更追踪。
+- **Codex**：app-server 协议把补丁事件映射为 `ThreadItemPayload::FileChange { changes, ... }`（`app-server-protocol/src/protocol/item_builders.rs`：`PatchApplyBeginEvent`/`PatchApplyEndEvent`、`FileChange::Add/Delete/Update`，并把变更格式化为 diff 字符串；`FileChangePatchUpdatedNotification` 在运行中更新），前端读的是会话 turn/item 里的结构化文件变更与 diff，不是扁平事件摘要列表。
+- **ZCode**：`packages/shared/src/zcode-task-types-core.ts` 在轮次上持久化 `fileChanges?: ZCodePersistedFileChange[]` 与 Git checkpoint 元信息（`checkpoint`/`checkpointId`、`checkpointState` 等），任务级另有“仅用于列表/标题展示”的文件改动摘要；`/rewind`、`/fork` 按 checkpoint 回滚/分叉，变更视图基于轮次快照文件变化与 Git checkpoint，而非从事件流过滤最近 N 条 `file.changed`。
+- **DeepSeek Harness**：`packages/deliverables/workspace-changes` 按顶层轮次记录文件变化：`src/types.ts` 定义“One file changed during a turn, with line counts from git or from the whole-file captures around its file-tool edits”，`src/recorder.ts` 在轮次开始做 Git/工作区快照、围绕文件工具编辑做整文件捕获、轮末生成 turn-end diff，记录保留到会话释放；提供更丰富的行级统计与轮次归属，不是简单的变更事件列表。
+- **opencode**：`packages/core/src/session/diff.ts` 从消息上记录的 `snapshot.start`/`snapshot.end` 读取起止快照，调用 `Snapshot.Service` 的 `diff` 计算当前或历史 diff（运行中可实时 capture）；另有 revert 边界隐藏被回退消息及其后行（`session/asset.ts`）。对外是快照差异/回退语义，而非 `file.changed` 事件摘要。
+- **pi**：本地参考 `pi-main/packages/coding-agent/src` 未检出会话级文件变更摘要、`file.changed` 事件投影或检查点回滚接口；文件修改由工具直接完成，变更查看依赖外部 git/工作区工具。Claude Code 官方以 checkpoints/rewind 恢复代码与对话，不提供原始 `file.changed` 摘要列表 RPC，仅作方向核验。
+- **设计基线**：契约 `desktop/src/shared/contract.ts` 为 `sessionsChanges(id?: string): Promise<RpcResult<readonly FileChangeSummary[]>>`，`FileChangeSummary = { seq: number; path: string; op: "create" | "modify" | "delete"; ts: string }`；`ChangesPage.tsx` 与 `ConversationPanel.tsx` 都显式传入 `current.meta.id`。Electron IPC `ipc.ts` 用 `z.tuple([z.string().min(1).max(200).optional()])` 校验；Electron `core-host.ts::sessionChanges(id?)` 在 `id` 缺省时用 `#requireCurrent()`（无当前会话抛 `No session is active`），显式 `id` 时 `#sessionFor(id)`（解析并校验当前项目归属），随后 `core.readEvents(session)` 过滤 `event.type === "file.changed"`，映射 `{ seq, path: payload.path, op: payload.op, ts: event.ts }`，返回 `changes.slice(-500)`。Rust Core 已有 `Event::FileChanged { payload: FileChangedPayload { path, op: FileChangeOp, before, after, snapshot_id } }`、`FileChangeOp::{Create,Modify,Delete}`（serde snake_case 序列化为 `create`/`modify`/`delete`）、`read_events` 与 `session_in_project`/`validate_session_id`；Core `file_change_diff`/`read_file_change` 是单条快照内容读取（另属 `diffGet`），`change_stats` 是按文件去重的净统计（另属 `sessionsChangeStats`），本命令不复用它们。Tauri 目前无活动会话状态，也没有会话激活命令。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：新增一个轻量输出 DTO `FileChangeSummary`（字段与契约完全一致），复用 `validate_session_id`、`session_in_project`、`read_events`，遍历原始事件过滤 `Event::FileChanged` 并映射 `{ seq, path, op, ts }`，最后 `slice` 末尾 500 条；不读快照对象、不计算行级 diff/统计、不新增 Core 接口、不建索引。
+2. **有没有更好方案？** DeepSeek 按轮次做 Git/工作区快照并计算行级统计，ZCode 把 `fileChanges` 挂在轮次并带 Git checkpoint，Codex 在 turn item 里携带结构化变更与 diff，opencode 从起止快照按需算 diff；它们都比“扫事件取最后 500 条”信息更丰富，但当前契约的 `FileChangeSummary` 只要 `{seq,path,op,ts}`，前端 `ChangesPage` 用 `seq` 定位单条快照 diff（另调 `diffGet`）、用事件流 `lastSeq` 做 300ms 防抖刷新，改用轮次快照/行统计会改变 DTO、刷新机制和回滚能力，超出本命令范围。边界内可改进的是**可选 `id` 语义**：Tauri 尚无活动会话，不能像 Electron `#requireCurrent()` 那样取当前会话，也不能猜测“最新会话”导致读错或越权；因此按契约保留 `id?: string`，缺省时返回与 Electron 无活动会话时一致的无 code 错误 `No session is active`，待会话激活阶段再接入真正的当前会话；显式 `id` 时先做 1–200 UTF-16 校验再复用 `session_in_project`。另外直接从原始事件投影而不复用 `change_stats`（那需要快照内容读取且返回的是净统计，语义不同），避免为了摘要读取大快照。
+3. **能否最小代码？** 可以：`host/sessions.rs` 新增 `MAX_FILE_CHANGES_LIMIT = 500`、`FileChangeSummary` 与约 25 行 `read_session_changes`，`host/app.rs` 约 5 行转发，`commands/sessions.rs` 约 8 行命令并注册，`bridge/tauri.ts` 一行映射（显式映射 38/118）；测试为宿主 2 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 每次读取一次会话事件流并单次线性扫描，只克隆 `file.changed` 的路径、操作和时间戳，跳过 `before`/`after` 哈希与 `snapshotId`、不读取快照存储、不计算 diff，最后只保留最近 500 条；复杂度 O(n) 扫描 + O(500) 内存，与 Electron `readEvents` 全量扫描等价，但不会把快照字节读入内存。`ChangesPage` 已有 300ms 防抖降低刷新频率。无缓存避免大日志常驻内存和跨句柄失效问题。
+5. **主流 agent harness 是否一致？** 方向上与 ZCode 的轮次级持久化 `fileChanges`、DeepSeek 的 turn 级 workspace changes 一致：都从会话执行过程记录文件变更并通过会话读接口提供给 UI；Codex 在 turn item 里返回结构化文件变更，opencode 从快照计算 diff。Moros 的特别点是事件流是唯一事实源，`file.changed` 事件已含 `path`/`op` 和快照哈希，桌面端直接投影为摘要、再按 `seq` 调 `diffGet` 取详情，避免第二份变更索引。差异：不提供轮次分组、行级增删统计、Git checkpoint ID 或实时工作区对比；这些属于后续 `sessionsChangeStats`/`diffGet`/checkpoint 命令。可选 `id` 缺省暂返回 `No session is active`，与 Electron 无当前会话行为一致但 Tauri 暂无“当前会话”可返回。
+6. **功能设计是否合理？** 合理：`id` 缺省返回无 code `No session is active`（不猜测会话）；`id` 提供时按 1–200 UTF-16 校验（空或超长 `invalid-request`），`session_in_project` 支持唯一前缀并校验归属当前 `task_root`（跨项目无 code `Session <id> belongs to another project`）；按事件顺序过滤 `Event::FileChanged`，输出 `{ seq, path, op, ts }`（`op` 为 `create`/`modify`/`delete`，`ts` 取事件时间戳，不输出 `before`/`after`/`snapshotId`），最多返回最近 500 条且保持升序；只读无副作用，不写事件、不发 push。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`：导入 `FileChangeOp`；新增 `MAX_FILE_CHANGES_LIMIT = 500` 与 `pub struct FileChangeSummary { seq: u64, path: String, op: FileChangeOp, ts: String }`（camelCase Serialize）；新增 `pub async fn read_session_changes(service, task_root, session_id: Option<&str>) -> Result<Vec<FileChangeSummary>, RpcError>`：`None` 返回无 code `No session is active`；`Some` 先 `validate_session_id` → `session_in_project` → `read_events` → 过滤映射 `FileChanged` → 保留末尾 500 条。宿主单测覆盖过滤/字段映射/前缀/跨项目/缺省与非法 ID，以及 502 条变更只保留最近 500 条。
+- `desktop/src-tauri/src/host/app.rs`：`AppHost::read_session_changes(&self, session_id: Option<&str>)` 转发宿主助手，导入 `FileChangeSummary`。
+- `desktop/src-tauri/src/commands/sessions.rs` + `commands/mod.rs`：新增并注册 `sessions_changes(state, id: Option<String>) -> Result<Vec<FileChangeSummary>, RpcError>`。
+- `desktop/src-tauri/tests/sessions_commands.rs`：新增 mock IPC 用例，真实会话含 `file.changed`（create/modify/delete）与普通事件，断言摘要字段与顺序、`{}` 缺省返回 `No session is active`、空 ID 返回 `invalid-request`、跨项目返回无 code 错误。
+- `desktop/src/bridge/tauri.ts`：导入 `FileChangeSummary` 类型，新增 `sessionsChanges: (id?: string) => invokeCommand<readonly FileChangeSummary[]>("sessions_changes", id === undefined ? {} : { id })`（显式映射 38/118）；`desktop/tests/tauri-bridge.test.ts` 新增带 id 与省略 id 的透传用例。
+- **完成结果**：已完成 `sessionsChanges` 的 Tauri 宿主、命令与 bridge 接线。`host/sessions.rs` 新增 `MAX_FILE_CHANGES_LIMIT = 500`、`FileChangeSummary { seq, path, op: FileChangeOp, ts }`（camelCase 序列化）和 `read_session_changes(service, task_root, session_id: Option<&str>)`：`None` 返回无 code 错误 `No session is active`；`Some(id)` 先 `validate_session_id`（空 → `invalid-request` `Session ID must not be empty`，超 200 UTF-16 → `invalid-request` `Session ID must be at most 200 characters`），再 `session_in_project`（支持唯一前缀并校验当前 `task_root`，跨项目返回无 code `Session <id> belongs to another project`），随后 `read_events` 单次扫描过滤 `Event::FileChanged` 映射为摘要，若超过 500 条用 `drain(..len - 500)` 丢弃前缀，保持 `seq` 升序且只含最近 500 条。`host/app.rs` 新增 `AppHost::read_session_changes` 转发；`commands/sessions.rs` 新增 `sessions_changes(state, id: Option<String>)` 并在 `commands/mod.rs` 注册；`bridge/tauri.ts` 导入 `FileChangeSummary` 并新增 `sessionsChanges(id?)`（带 id 传 `{ id }`，省略传 `{}`，显式映射 38/118）。实测 Tauri 对缺失可选参数可反序列化为 `None`，`{}` 按预期返回 `No session is active`。
+- **测试与校验**：新增宿主单测 2 个（`read_session_changes_maps_file_events_and_enforces_scope` 覆盖过滤排序、`op`/`path`/`ts` 映射、JSON 不含 `before`/`after`/`snapshotId`、前缀解析、缺省/空/超长 ID、跨项目；`read_session_changes_keeps_last_500_entries` 覆盖 502 条 `file.changed` 只保留 seq 4..503 的最后 500 条）、IPC 集成测试 1 个（`sessions_changes_command_returns_summaries_and_validates_through_ipc` 覆盖 create/modify/delete 摘要字段顺序与 4 键输出、`{}` 缺省、空 ID、跨项目）和 bridge 单测 1 个（带 id 与省略 id 的透传）。桌面 crate 112 passed（lib 78 + 集成 34）；全工作区 112 组 1463 passed / 0 failed / 0 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；`pnpm lint`、Prettier 检查通过；Vitest 115 文件 1075 passed（`tauri-bridge.test.ts` 36 passed）；`pnpm desktop:build` 与 `cargo build -p moros-desktop` 通过；debug exe 冒烟窗口标题 `Moros Harness`、HWND 7276464、`CloseMainWindow()` 退出码 0、stdout/stderr 均 0 字节。
+- **已知差异 / 未做**：Tauri 仍无活动会话状态，`id` 缺省固定返回无 code `No session is active`，待会话激活阶段接入真正当前会话；只输出扁平摘要 `{ seq, path, op, ts }`，未对齐 DeepSeek/ZCode 的轮次分组、行级统计、Git checkpoint，也不提供实时工作区对比（属于 `sessionsChangeStats`/`diffGet`/checkpoint 等后续命令）；成功不写事件、不发 push，ChatPage/ChangesPage 实时刷新仍待会话事件推送接线。阶段 176–183 均未提交（用户未要求 commit）。
+- **下一步**：建议迁移 `sessionsChangeStats`（按文件汇总净变更统计，Core `change_stats` 已有能力），或 `diffGet`（按 `seq` 读取单条文件变更 diff，供 ChangesPage 选中条目查看详情）；仍按单一功能先六家调研、六问判断后写“进行中”日志再实现。
+
+## 2026-12-23 · 第一百八十四条：会话净变更统计 `sessionsChangeStats`（已完成）
+
+**目标**
+
+- 按 `desktop/src/shared/contract.ts` 迁移 `sessionsChangeStats(id: string): Promise<RpcResult<ChangeStats>>`：返回当前会话按路径去重后的净变更统计 `{ files, added, removed }`，供 ChangesPage 与 ConversationPanel 的摘要条展示。
+
+**六家调研**
+
+- **Grok Build**：`crates/codegen/xai-grok-shell/src/extensions/hunk_tracker.rs` 的 `compute_file_summaries` 把 `xai-hunk-tracker` 的 hunk 按路径聚合为 `FileSummary { path, is_agent_file, staged, hunk_count, additions, deletions }`，用 hunk 的新旧文本行数累计增删；面向当前工作区 hunk 列表/摘要，不按会话事件做首个 before → 末个 after 的净统计，也不处理中间回退。
+- **Codex**：app-server 用 `PatchApplyEndEvent` 构造 `ThreadItemPayload::FileChange`；TUI 的 `branch_summary.rs` 定义 `GitBranchDiffStats { additions, deletions }`，从当前分支相对默认分支的 git diff 统计已提交变更行，属于 git 分支级统计，不是单会话事件投影。
+- **ZCode**：`packages/ui/src/lib/taskChangeSummary.ts` 的 `buildTaskChangeSummary` 遍历轮次 `fileChanges` 快照，按路径取首个 `beforeContent` 与末个 `afterContent`，调用 `@zcode/shared` 的 `computeLineChangeStat` 计算每个文件 added/removed 并汇总任务级 `ZCodeTaskChangeSummary`；与 Moros `changeStats` 的“按路径去重净变化”语义最接近，但 ZCode 还保留轮次与文件明细。
+- **DeepSeek Harness**：`packages/deliverables/workspace-changes` 按顶层轮次记录 `WorkspaceChangesSummary { turn, cwd, files, total, added, deleted, snapshot? }`，单个 `WorkspaceChangedFile` 带 `added`/`deleted` 及 `binary`/`oversized` 标记；`compareText` 统计行变化，`files` 列表可截断但 `added`/deleted 汇总包含被截断文件；粒度是 per-turn 与 per-file，不是单一会话级三个数字。
+- **opencode**：`packages/core/src/session/diff.ts` 从消息 `snapshot.start`/`snapshot.end` 调用 `Snapshot.Service.diff` 计算 diff/补丁，运行中可实时 capture；对外是快照范围 diff，未检出独立的会话级净增删行 `ChangeStats` RPC。
+- **pi**：本地 `pi-main/packages/coding-agent/src` 未检出会话级文件变更统计或 `changeStats` 接口，变更查看依赖外部 git/工作区工具；Claude Code 官方以 checkpoints/rewind 与 diff 查看为主，未提供聚合的会话级 `ChangeStats` RPC。
+- **设计基线**：契约 `desktop/src/shared/contract.ts` 定义 `sessionsChangeStats(id: string)` 与 `ChangeStats { files, added, removed }`；Electron `ipc.ts` 用 `z.tuple([z.string().min(1).max(200)])` 校验，`host.changeStats(id)` 转 `core.changeStats(sessionId)`。TS Core 打开会话后只读一次事件流，将 `file.changed` 投影为 `{ path, before, after }`，`summarizeChangeStats` 按 path 分组保留首个 `before`、末个 `after`，跳过 `before === after`，读取快照并 diff 计行，单个快照缺失/损坏则跳过；ChangesPage 与 ConversationPanel 都显式传 `current.meta.id`，失败时隐藏统计不阻塞主列表。Rust Core 已有等价 `SessionService::change_stats(&session) -> Result<ChangeSummary, SessionServiceError>`，`ChangeSummary { files, added, removed }` 以 camelCase 序列化，内部复用 `summarize_change_stats` 与快照仓库；Tauri 侧当前尚未迁移该命令。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：不新增 DTO 和算法，直接复用 Core `ChangeSummary` 与 `SessionService::change_stats`；宿主只做会话 ID 校验、项目归属校验和错误映射，命令与 bridge 各一行转发。
+2. **有没有更好方案？** ZCode/DeepSeek 提供轮次与文件级明细、binary/oversized 标记，信息更丰富；但当前契约 `ChangeStats` 只要求三个聚合数字，UI 也只用摘要条展示，引入轮次明细会改变契约与前端刷新逻辑。Grok 的 hunk 增删不处理跨事件回退，Codex 的分支级 git 统计口径不同，均不适合直接替代。独立判断后保持“会话事件 + 首个 before / 末个 after”的净变化口径，并补齐 Tauri 侧与其它会话命令一致的项目归属校验（Electron `changeStats(id)` 直接按 ID 打开，Tauri 先走 `session_in_project` 防止跨项目读取）。
+3. **能否最小代码？** 可以：`host/sessions.rs` 新增约 10 行 `read_session_change_stats`，`host/app.rs` 约 4 行转发，`commands/sessions.rs` 约 5 行命令并注册，`bridge/tauri.ts` 一行映射（显式映射 39/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 复用 Core 实现：只加载一次事件流，一次线性扫描收集 `file.changed`，按路径 HashMap 去重并保留首个 before、末个 after；`before == after` 不读快照，其余每个变化文件只读必要的 before/after 快照并做行级 diff；缺失快照直接跳过。不新增缓存，避免会话继续增长时统计过期或常驻内存；复杂度 O(事件数 + 变化文件内容 diff)，与 Electron 等价且无重复事件读取。
+5. **主流 agent harness 是否一致？** 与 ZCode 的任务级净变更汇总最一致（按路径取首个原始内容与末个最终内容计算行增删），也与 DeepSeek 的 added/deleted 汇总口径一致；Codex 只在 TUI 做 git 分支级增删、opencode 做快照范围 diff、Grok 做当前 hunk 聚合、pi 无内置接口，说明“会话级净变更三数字”并非各家统一 RPC，但作为轻量摘要条是合理的局部投影。差异：不返回轮次/文件明细、不区分 binary/oversized 标记、不统计 git 分支提交行数，也不提供实时工作区对比。
+6. **功能设计是否合理？** 合理：`id` 必填，空字符串或超过 200 UTF-16 返回 `invalid-request`（`Session ID must not be empty` / `Session ID must be at most 200 characters`）；解析支持唯一前缀并校验归属当前 `task_root`，跨项目返回无 code `Session <id> belongs to another project`；返回 `{ files, added, removed }`，其中 `files` 只计最终内容发生变化且快照可读的文件，回退到原样或缺失快照的文件不计；只读无副作用、不写事件、不发 push。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`：导入 `moros_core::diff::ChangeSummary`；新增 `pub async fn read_session_change_stats(service: &SessionService, task_root: &str, session_id: &str) -> Result<ChangeSummary, RpcError>`：`validate_session_id` → `session_in_project` → `service.change_stats(&session).await.map_err(|error| RpcError::new(error.to_string()))`。宿主单测覆盖空会话零值、按路径去重累计增删、回退到原样不计入、删除与新增、缺失快照跳过、JSON 三字段形状、唯一前缀、空/超长 ID、跨项目。
+- `desktop/src-tauri/src/host/app.rs`：导入 `ChangeSummary`，新增 `AppHost::read_session_change_stats(&self, session_id: &str)` 转发宿主助手。
+- `desktop/src-tauri/src/commands/sessions.rs` + `commands/mod.rs`：新增并注册 `sessions_change_stats(state, id: String) -> Result<ChangeSummary, RpcError>`。
+- `desktop/src-tauri/tests/sessions_commands.rs`：新增 mock IPC 用例，真实快照文件与会话事件，断言统计结果、字段形状、空/超长 ID 返回 `invalid-request`、跨项目返回无 code 错误。
+- `desktop/src/bridge/tauri.ts`：从 `../shared/contract.ts` 导入 `ChangeStats` 类型，新增 `sessionsChangeStats: (id: string) => invokeCommand<ChangeStats>("sessions_change_stats", { id })`（显式映射 39/118）；`desktop/tests/tauri-bridge.test.ts` 新增透传用例。
+- **完成结果**：已完成 `sessionsChangeStats` 的 Tauri 宿主、命令与 bridge 接线。`host/sessions.rs` 新增 `read_session_change_stats(service, task_root, session_id)`：`validate_session_id` → `session_in_project` → 复用 Core `SessionService::change_stats`，直接返回 Core `ChangeSummary { files, added, removed }`（camelCase 序列化，与 TS `ChangeStats` 一致）。`host/app.rs` 新增 `AppHost::read_session_change_stats` 转发；`commands/sessions.rs` 新增 `sessions_change_stats(state, id: String)` 并在 `commands/mod.rs` 注册；`bridge/tauri.ts` 导入 `ChangeStats` 并新增 `sessionsChangeStats(id)`（显式映射 39/118）。实现时发现 Core `summarize_change_stats` 的 `AsyncFn(&str)` 回调生成的 Future 不满足 `Send`，导致 Tauri 命令 Future 无法通过 `Send` 检查；将 `core/src/diff/line_diff.rs` 中该回调约束调整为 `F: Fn(&'a str) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + Send + 'a>>`，并同步 `core/src/services/session.rs::change_stats` 与 `core/tests/line_diff.rs` 的回调写法（Box::pin async move），语义不变，仅每个快照读取多一次 `Box::pin` 的极小堆分配，换取 Tauri 命令 Future 可满足 `Send`。
+- **测试与校验**：新增宿主单测 1 个（`read_session_change_stats_aggregates_net_changes_and_enforces_scope`：空会话 `{0,0,0}` 与 JSON 三字段形状、按路径去重累计、回退到原样不计入、删除/新增、缺失快照跳过、唯一前缀解析、空/超长 ID 返回 `invalid-request`、跨项目返回无 code 错误）、IPC 集成测试 1 个（`sessions_change_stats_command_returns_stats_and_validates_through_ipc`：真实快照文件与事件流聚合为 `{files:3,added:3,removed:2}`、字段数为 3、空/超长 ID、跨项目）、bridge 单测 1 个（`session-1` 透传）。桌面 crate 114 passed（lib 79 + 集成 35）；全工作区 112 组 1465 passed / 0 failed / 0 ignored；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；`pnpm lint`、Prettier 检查通过；Vitest 115 文件 1076 passed（`tauri-bridge.test.ts` 37 passed）；`pnpm desktop:build` 与 `cargo build -p moros-desktop` 通过；debug exe 冒烟窗口标题 `Moros Harness`、HWND 9439238、`CloseMainWindow()` 退出码 0、stdout/stderr 均 0 字节。
+- **已知差异 / 未做**：统计口径复用 Core：`files` 只计最终内容变化且快照可读的文件，回退到原样或快照缺失/损坏的文件不计；二进制文件计为 1 个文件但增删行数为 0，超大文本按 Core `decode_diff_text` 现有上限截断比较；不返回轮次/文件明细、binary/oversized 标记或 git 分支提交统计，不带缓存，也不写事件、不发 push。安全边界上比 Electron 更严格：Electron `changeStats(id)` 直接按 ID 打开会话，Tauri 先 `session_in_project` 校验归属当前 `task_root`，支持唯一前缀；跨项目返回无 code 错误。阶段 176–184 均未提交（用户未要求 commit）。
+- **下一步**：建议迁移 `diffGet`（按 `seq` 读取单条文件变更 diff，供 ChangesPage 选中文件查看详情，Core `file_change_diff`/`read_file_change` 已具备能力），之后可继续 checkpoint / Git 工作区相关只读命令；仍按单一功能先六家调研、六问判断后写“进行中”日志再实现。
+
+## 2026-12-23 · 第一百八十五条：工作区生效默认值 `workspaceDefaults`（已完成）
+
+**目标与前置判断**
+
+- 按 `desktop/src/shared/contract.ts` 迁移 `workspaceDefaults(target: WorkspaceTarget): Promise<RpcResult<ProjectConfigView>>`：只读返回目标工作区经 project > global 合并与信任门控后的生效默认 `{ provider?, model?, reasoningEffort, approval }`，供新建任务页草稿显示项目默认模型/档位，不切换工作区。
+- 上一阶段建议的 `diffGet(seq)` 经核对依赖 Electron 活动会话 `#requireCurrent()`，而 Tauri 尚未迁移 `sessionsActivate`/当前会话状态，若现在迁移只会恒定返回 `No session is active`，无法被 ChangesPage/TurnChangesCard 真实使用；因此本阶段先迁移不依赖活动会话、前端 Composer 草稿页已直接调用的 `workspaceDefaults`，`diffGet` 延后到活动会话阶段之后，避免产出空壳命令。
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-config/src/config_layers.rs` 的 `ConfigLayers` 由低到高合并 `system_managed`、`managed`、`user`、`GROK_CONFIG`/`GROK_CONFIG_PATH` overlay 与 requirements，最终经 `effective_config_base`/`effective_config_with_campaigns` 得到有效配置；MDM requirements 优先级最高，overlay 只允许软设置且 fail-closed 丢弃 trust/auth/egress 等表。它是“多层合并得到 effective config”的配置架构，没有按工作区目标读取四项 UI 默认值的独立 RPC。
+- **pi**：`packages/coding-agent/src/core/settings-manager.ts` 的 `SettingsManager` 同时加载全局 `agentDir/settings.json` 与项目 `cwd/.pi/settings.json`，构造时用 `deepMergeSettings(globalSettings, projectSettings)` 合并；`loadFromStorage` 在 `scope === "project" && !projectTrusted` 时直接跳过项目设置，只有项目被信任才读项目层，`getEffectiveSettings` 返回合并结果副本。与 Moros 的“project > global + 信任门控”最一致。
+- **Codex**：`codex-config` 使用 `ConfigLayerStack`/`ConfigLayerSource::Project { dot_codex_folder }` 叠加 User、Project、Managed/Requirements 等配置层，项目配置来自 `.codex/config.toml`，且项目层不能移除继承的凭据文件遮罩等安全约束；app-server 按 thread/cwd 解析有效配置。它是完整配置栈按 cwd 生效，不是只返回 provider/model/effort/approval 的轻量投影。
+- **ZCode**：`packages/ui/src/workspace-config-catalog/*` 按目标项目读取配置目录，`packages/services/src/zcode-session/zcodeSessionService.ts` 与 `session-control` 测试明确任务使用目标项目配置；面向配置目录与目标项目服务绑定，范围大于四项默认值，没有等价的简单 `workspaceDefaults` RPC。
+- **DeepSeek Harness**：`packages/boot/remote-config/src/controller.ts` 暴露当前 `effective` 配置快照与变更观察，`packages/boot/app-boot/src/config-schema/projector.ts` 与 `client/modules/src/config-projection.ts` 把配置投影为可同步/可展示字段；强调运行时有效配置及其投影，不按工作区目标单独提供草稿默认值读取接口。
+- **opencode**：`packages/core/src/config/discovery.ts` 按 managed、global、项目 `.opencode` 目录及全局目录下的项目个人配置分层发现配置，`config.get({ location: { directory } })` 返回该位置的有效配置条目；managed 策略优先，用户/项目配置可覆盖普通设置。它是“按 location 读取生效配置”，与 Moros 按 target root 读生效配置的方向一致，但返回全量配置而非四项投影。
+- **设计基线**：契约 `workspaceDefaults(target)` 参数由 Electron `ipc.ts` 的 `WorkspaceTargetSchema` 校验（`tasks` 或 `project { root, roots? }`，root 1–4096、roots 1–16 项），`host.workspaceDefaults(target)` 先 `#resolveTarget(target)`（项目走 `assertProjectDirectory(target.root, taskRoot)`，tasks 校验稳定任务根），再 `core.getConfigSummary(root)`，最后 `toProjectConfigView` 只取非空 `provider`/`model`、`reasoningEffort`（缺省 `off`）与 `approval`（缺省 `ask`）。Rust Core 已有 `SessionService::get_config_summary(Some(root))`，内部复用配置缓存、project/global 合并与工作区信任门控；Tauri 已有 `ProjectConfigView` DTO（camelCase，`Option` 字段省略）与宿主 `resolve_target`（tasks 校验任务根、project 校验可访问工作区根并拒绝任务根作为项目，错误 `task-workspace-error`/`invalid-project`），当前 Tauri 未迁移该命令。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：不新增 Config 解析、缓存或 DTO，只在 `AppHost` 组合已有的 `resolve_target` 与 Core `get_config_summary`，再把 `ConfigSummary` 的四个字段投影到已有 `ProjectConfigView`。
+2. **有没有更好方案？** 最优就是复用 Core：宿主若自行读 `project.toml`/`config.toml` 会绕过 Core 的信任门控、缓存、未知字段 skipped、供应商模型校验与错误格式。pi/opencode/Codex 均把合并和信任交给配置层/服务端，客户端只取有效结果；本命令保持只读、不切换工作区、不触发 `StateChanged`/配置失效，与 Electron `workspaceDefaults` 一致。
+3. **能否最小代码？** 可以：`host/sessions.rs` 只把现有 `resolve_target` 提为 `pub(crate)`；`host/app.rs` 新增约 15 行 `workspace_defaults`；`commands/workspace.rs` 约 5 行命令并注册；`bridge/tauri.ts` 一行映射（显式映射 40/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** `resolve_target` 仅做一次工作区根校验（项目根 canonicalize/accessible 检查），Core `get_config_summary` 复用 `SessionService` 的 `loaded_configs` 缓存（首次按需读盘，之后同根命中缓存且受信任状态变更/失效路径维护）；只返回四个标量字段，不复制完整 `ConfigSummary`/providers/MCP 列表，不触发配置写入或 MCP 准备。
+5. **主流 agent harness 是否一致？** 与 pi 的 global + project 合并及项目信任门控最一致，与 opencode 的按 location 取有效配置、Codex 的按 cwd 配置层栈、ZCode 的目标项目配置方向一致；Grok 的配置层含 system/managed/MDM 等更高权限层，DeepSeek 侧重运行时 effective 配置投影。Moros 额外把结果投影为 UI 草稿需要的四项，这是桌面契约的轻量视图，不影响底层合并语义。差异：不返回完整配置、MCP、skill、provider 列表或配置来源/skipped 详情，不做工作区切换或配置热更新通知。
+6. **功能设计是否合理？** 合理：`target` 必填；`tasks` 校验稳定任务根并读取任务根生效配置（实际仅 global 层）；`project` 校验 root 可访问且不是任务根，只有 Core 判定项目受信任时才应用 `.moros/project.toml`，否则回退 global；`provider`/`model` 为空字符串时由 Core 侧 `Option` 保持缺省并省略，`reasoningEffort`/`approval` 始终输出且 camelCase；只读、不写盘、不发 push；错误码沿用 `task-workspace-error`/`invalid-project`。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/sessions.rs`：将 `resolve_target` 提升为 `pub(crate)` 供 `AppHost` 复用，行为不变。
+- `desktop/src-tauri/src/host/app.rs`：新增 `pub async fn workspace_defaults(&self, target: WorkspaceTarget) -> Result<ProjectConfigView, RpcError>`：`resolve_target(&self.task_root, Some(&target))` → `self.service.get_config_summary(Some(Path::new(&root)))`（错误映射 `RpcError::new(error.to_string())`）→ 映射 `ProjectConfigView { provider, model, reasoning_effort, approval }`。宿主测试覆盖受信任项目应用 `.moros/project.toml`、未受信任项目回退 global、tasks 目标返回 global、不可访问项目根与任务根作为项目返回 `invalid-project`，以及 JSON 字段形状。
+- `desktop/src-tauri/src/commands/workspace.rs` + `commands/mod.rs`：新增并注册 `workspace_defaults(state, target: WorkspaceTarget) -> Result<ProjectConfigView, RpcError>`。
+- `desktop/src-tauri/tests/workspace_commands.rs`：新增 mock IPC 用例，真实 `config.toml`/`providers.json`/`project.toml`，断言项目默认与 global 回退、JSON 四字段 camelCase、非法目标错误码。
+- `desktop/src/bridge/tauri.ts`：从 `../shared/contract.ts` 导入 `ProjectConfigView`、`WorkspaceTarget`，新增 `workspaceDefaults: (target: WorkspaceTarget) => invokeCommand<ProjectConfigView>("workspace_defaults", { target })`（显式映射 40/118）；`desktop/tests/tauri-bridge.test.ts` 新增 `tasks` 与 `project` 两种 target 的透传用例。
+- **完成结果**：已按设计实现并完成接线。
+  - `desktop/src-tauri/src/host/sessions.rs`：`resolve_target` 提升为 `pub(crate)`，沿用原有 tasks 校验任务根、project 校验可访问工作区根并拒绝任务根作为项目的逻辑与 `task-workspace-error`/`invalid-project` 错误码，行为不变。
+  - `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::workspace_defaults`：`resolve_target(&self.task_root, Some(&target)).await?` 得到目标根，调用 `self.service.get_config_summary(Some(Path::new(&root))).await`（错误映射 `RpcError::new(error.to_string())`），将 `provider`/`model`/`reasoning_effort`/`approval` 原样映射为 `ProjectConfigView`；不写盘、不切工作区、不发 push。
+  - `desktop/src-tauri/src/commands/workspace.rs` 与 `commands/mod.rs`：新增并注册 `workspace_defaults(state, target: WorkspaceTarget) -> Result<ProjectConfigView, RpcError>`，经 `state.host()?.workspace_defaults(target).await` 转发；宿主未就绪沿用 `host-not-ready`。
+  - `desktop/src/bridge/tauri.ts`：导入 `ProjectConfigView`、`WorkspaceTarget`，新增 `workspaceDefaults: (target) => invokeCommand<ProjectConfigView>("workspace_defaults", { target })`；显式映射 **40 / 118**，其余 78 个仍由 Proxy 返回 `not-implemented`。
+  - 实际行为：受信任项目 `.moros/project.toml`（`fake` / `fake-model-2` / `high` / `auto`）返回项目层值；同内容但未信任项目忽略项目配置并回退 global（`fake` / `fake-model` / `off` / `yolo`）；`tasks` 目标返回任务根生效配置（global）；不可访问项目根与任务根作为项目分别返回 `invalid-project` `"The project folder is not accessible"` 与 `"The tasks workspace cannot be selected as a project"`。
+- **测试与校验**：
+  - 新增宿主单测 `workspace_defaults_merges_project_config_with_trust_and_resolves_targets`（受信任/未受信任项目、tasks、JSON 四字段 camelCase、不存在项目与任务根作为项目错误）；新增 IPC 集成测试 `workspace_defaults_command_returns_effective_config_and_validates_targets`（`desktop/src-tauri/tests/workspace_commands.rs`，真实 `providers.json`/`config.toml`/`project.toml`）；新增 bridge 测试 `workspaceDefaults 调用 workspace_defaults 并透传工作区目标`（`tasks` 与 `project` 两种 target）。
+  - 桌面 crate：**116 passed**（lib 80 + 集成 36）；全工作区：**113 组，1467 passed / 0 failed / 0 ignored**。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+  - `pnpm lint`、Prettier 检查通过；Vitest：**115 文件，1077 passed**（`desktop/tests/tauri-bridge.test.ts` 38 passed）；`pnpm desktop:build` 通过。
+  - `cargo build -p moros-desktop --quiet` 通过；debug exe 冒烟：窗口标题 `Moros Harness`、HWND 2164506、`CloseMainWindow()` 后 5 秒内退出、退出码 0、stdout/stderr 均 0 字节。
+  - 未扩大处理既有的 `pnpm typecheck` / `pnpm format:check` 基线问题，与阶段 184 口径一致。
+- **已知差异 / 未做**：
+  - `roots` 数组沿用现有 Tauri `WorkspaceTarget` 反序列化与 `resolve_target` 口径，只使用并校验 `root`；未额外限制 `roots` 元素个数/长度（Electron 由 `WorkspaceTargetSchema` zod 在 IPC 边界限制）。`root` 为空、超长或不可访问会经 `assert_workspace_root` 失败映射为 `invalid-project`，而非 zod 的 `invalid-request`。
+  - 仅返回四项 UI 默认值；不返回完整配置树、provider/model 列表、MCP/skills 配置、配置来源或 skipped 字段；不切换工作区、不登记项目、不写盘、不触发 `StateChanged`/配置热更新。
+  - 首次读取按目标根经 Core `get_config_summary` 读盘并受其配置缓存影响；外部在进程运行中直接改 `.moros/project.toml` 后，若缓存未失效可能读到旧值，与 Core/Electron 既有缓存语义一致。
+  - `diffGet` 仍暂缓：契约不带 sessionId，Electron 依赖活动会话 `#requireCurrent()`，Tauri 尚无活动会话状态/`sessionsActivate`，待活动会话链路迁移后再实现。
+  - 活动会话事件推送、`messageFeedback` 实时高亮等差异同阶段 184，未新增。
+- **下一步**：建议优先补齐“活动会话状态 + 会话激活/事件推送”链路（可解锁 `diffGet`、ChangesPage/TurnChangesCard 文件 diff 详情与 `messageFeedback` 实时高亮）；或继续评估不依赖活动会话的只读命令（如 checkpoint / Git 相关只读能力，需先核实契约与 Electron 依赖）；仍按单一功能六家调研、六问判断后先写“进行中”日志再实现。
+
+## 2026-12-23 · 第一百八十六条：用户级个性化指令读取 `userInstructionsGet`（已完成）
+
+**目标**
+
+- 迁移 `desktop/src/shared/contract.ts` 的 `userInstructionsGet(): Promise<RpcResult<UserInstructionsSnapshot>>`：读取 `~/.moros/AGENTS.md`（用户级个性化指令）的可编辑快照 `{ content, revision, oversized, maxBytes }`，供设置页“个性化”面板加载、编辑与保存前冲突检测；只读，不创建文件、不写盘、不发 push。
+- 本阶段只迁移读取命令；`userInstructionsSave` 留到下一阶段单独迁移，避免一次做两个命令。
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-config/src/compat.rs` 定义 `INSTRUCTION_FILENAMES`（`Agents.md`、`Claude.md`、`CLAUDE.md`、`CLAUDE.local.md`、`AGENT.md`、`AGENTS.md`），`agents_home_dirs()` 按 vendor compat 扫描 `~/.claude`、`~/.cursor` 等家目录；`xai-grok-compaction`/`xai-chat-state` 将 AGENTS.md 作为 project instructions 注入并在压缩后原样重注入。它是运行时只读上下文装配，没有桌面编辑器所需的原文快照 + revision 乐观锁接口。
+- **pi**：`packages/coding-agent/src/core/resource-loader.ts` 的 `loadContextFileFromDir` 按 `AGENTS.override.md` → `AGENTS.md` → `AGENTS.MD` → `CLAUDE.md` → `CLAUDE.MD` 取每目录首个文件并 `stripBom`；`loadProjectContextFiles` 先读 `agentDir` 的全局用户指令，再从 cwd 向上逐目录收集项目指令（去重，worktree 阴影文件跳过）。文档 `docs/configuration.md` 明确 `<agent-dir>/AGENTS.md` 是跨工作目录生效的用户指令；项目上下文读取会按真实路径去重；没有编辑冲突协议。
+- **Codex**：`codex-rs/core/src/agents_md.rs` 将 user-level `AGENTS.md` 与项目级发现结果拼装为模型可见指令；项目级按 `project_root_markers`（默认 `.git`）确定根后从根到 cwd 逐目录取 `AGENTS.override.md`/`AGENTS.md`/fallback，不越过项目根；`config.project_doc_max_bytes`（默认 32 KiB，`config/defaults.toml` 与 `DEFAULT_PROJECT_DOC_MAX_BYTES`）控制预算，`0` 禁用读取，未信任项目 `is_untrusted()` 直接返回空；用户与项目文档用固定分隔符拼接。仍是运行时上下文，不是编辑器读写协议。
+- **ZCode**：`apps/zcode-cli/docs/design/agents-user-instructions-merge.md` 明确把 `~/.zcode/AGENTS.md` 作为用户默认指令文件，与工作区 `AGENTS.md` 合并（先用户、后项目），`DEFAULT_PRIORITY_FILES = ["AGENTS.md"]`、`DEFAULT_MAX_BYTES = 100 * 1024`，`adapters/src/context/index.ts` 只在 `priorityFiles` 含 `AGENTS.md` 时加载用户文件；文档说明当前不默认叠加父目录 `AGENTS.md`、不自动导入其他产品文件名。没有设置页编辑/revision 冲突协议。
+- **DeepSeek Harness**：`packages/context/agent-instructions` 在 `render.ts` 定义 `USER_GLOBAL_FILE = 'AGENTS.md'`，发现 `$DSH_HOME/AGENTS.md` 与项目级 `AGENTS.md`/`CLAUDE.md` 链，按 `maxBytes` 预算渲染（用户全局链与项目链分别预算、超限截断/省略并生成说明），属于模型上下文层的只读装配。
+- **opencode**：`packages/core/src/config/plugin/instruction.ts` 加载全局 `~/.config/opencode/AGENTS.md`（缺失时用 `~/.claude/CLAUDE.md` 兜底）与项目上溯链上的指令文件及配置 `instructions` glob，并订阅文件 watcher 重扫；`packages/core/src/session/instructions.ts` 定义 `MAX_BYTES = 512 * 1024`，超限文件跳过读取。仍是上下文发现层，不是桌面设置编辑器接口。
+- **设计基线**：Moros 桌面把用户级指令放在 `<home>/.moros/AGENTS.md`，设置页“个性化”通过 `window.moros.userInstructionsGet()` 获取快照：`SettingsApp.tsx` 用 `content` 填草稿、`revision` 传给 `userInstructionsSave` 做乐观锁、`oversized` 时显示不可编辑提示、`maxBytes` 做字节计数与前端预检；Electron 主进程 `core-host.ts::userInstructions()` 直接转发 `core.getUserInstructions()`，Core Rust 已有 `SessionService::get_user_instructions()`（`core/src/instructions/mod.rs`）：固定路径 `<home>/.moros/AGENTS.md`，缺失返回空内容/无 revision/非超限/`max_bytes=32768`；非普通文件（含符号链接）拒绝；仅 stat 判断超过 32 KiB 即返回 `oversized=true`、不整份读入；UTF-8 非法报错；读取前获取 Core 内部 `user_instructions_write` 异步锁，保证保存后立即读取看到新值；返回结构已 `camelCase` 序列化。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：命令只是 `AppHost` 对 Core `get_user_instructions()` 的薄转发，不在宿主重做路径拼接、大小检查、UTF-8 解码或 SHA-256 revision。
+2. **有没有更好方案？** 复用 Core 是唯一正确方案：主流程的 prompt/workspace 指令加载与设置页读取必须共享同一路径、同一 32 KiB 口径、同一锁，否则设置页显示“已保存”但运行时仍读旧值或另一份文件。六家主流都把用户级 AGENTS.md 作为统一指令来源；Moros 的差异只是桌面可编辑，需要附带 `revision`/`oversized`/`maxBytes` 元数据，由 Core 统一产生最合理。
+3. **能否最小代码？** 可以：`host/app.rs` 约 5 行转发；`commands/settings.rs` 约 5 行命令并注册；`bridge/tauri.ts` 一行映射（显式映射 41/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 是：只对 `<home>/.moros/AGENTS.md` 做一次 `symlink_metadata` + 小文件读取（≤32 KiB）；文件不存在直接返回空快照；超过 32 KiB 只读元数据、不把大文件载入内存；不加载 config/providers/MCP/会话；读锁只与在途用户指令保存串行，不影响其他命令。
+5. **主流 agent harness 是否一致？** 服务对象一致：Grok、pi、Codex、ZCode、DeepSeek 都从产品家目录读用户级 `AGENTS.md`，opencode 读全局 config 目录的 `AGENTS.md`，并都将其作为跨工作区生效的用户指令。字节上限主流不一：Codex 默认 32 KiB、ZCode 100 KiB、opencode 512 KiB、DeepSeek 可配置预算；Moros 固定 32 KiB 与 Codex 默认一致，对“个性化指令”这一设置页编辑场景足够且能防上下文膨胀。差异：Moros 固定文件名 `AGENTS.md`、不做多文件名回退/厂商兼容、本命令只读用户级文件（项目级由 Core 的 workspace 指令加载链路处理），并额外暴露编辑器所需的 `revision`/`oversized`/`maxBytes`；这些差异属于桌面设置产品的合理设计，不为对齐 CLI 兼容文件名而扩大范围。
+6. **功能设计是否合理？** 合理：固定只读用户级文件，缺失返回空草稿且不创建文件；超限不返回正文和 revision，前端据此禁用编辑；非普通文件与非法 UTF-8 返回可读错误；读取与保存共用 Core 互斥锁，避免并发保存后读到旧版本；`revision` 为内容 SHA-256，保存时用于乐观锁；不读取项目级指令、不做信任判断（用户自己的文件直接生效，符合“用户自己的全局偏好”定位）。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：导入 `moros_core::instructions::UserInstructionsSnapshot`；新增 `pub async fn user_instructions(&self) -> Result<UserInstructionsSnapshot, RpcError>`：调用 `self.service.get_user_instructions().await`，错误映射 `RpcError::new(error.to_string())`（无 code，与 Electron 返回普通 message 一致）。
+- `desktop/src-tauri/src/commands/settings.rs` + `commands/mod.rs`：新增并注册 `user_instructions_get(state: State<'_, AppState>) -> Result<UserInstructionsSnapshot, RpcError>`，经 `state.host()?.user_instructions().await` 转发。
+- `desktop/src-tauri/src/host/app.rs` 测试：新增宿主单测覆盖缺失文件空快照与 JSON 四字段 camelCase、写入后读取 `content`/64 位十六进制 `revision`/`maxBytes=32768`、超 32 KiB 文件 `oversized=true` 且 `content=""`/`revision=None`、非法 UTF-8 报错且 `code=None`。
+- `desktop/src-tauri/tests/settings_commands.rs`：新增 IPC 用例，mock app 经真实 `user_instructions_get` 验证正常快照、超限快照与非法 UTF-8 错误（`code` 缺省 + 消息）。
+- `desktop/src/bridge/tauri.ts`：导入 `UserInstructionsSnapshot`，新增 `userInstructionsGet: () => invokeCommand<UserInstructionsSnapshot>("user_instructions_get")`（显式映射 41/118）；`desktop/tests/tauri-bridge.test.ts` 新增映射用例。
+- **完成结果**：已按设计实现并完成接线。
+  - `desktop/src-tauri/src/host/app.rs`：导入 `moros_core::instructions::UserInstructionsSnapshot`，新增 `AppHost::user_instructions`：调用 `self.service.get_user_instructions().await`，错误映射 `RpcError::new(error.to_string())`（无 code）；不创建文件、不写盘、不发 push。
+  - `desktop/src-tauri/src/commands/settings.rs` 与 `commands/mod.rs`：新增并注册 `user_instructions_get(state: State<'_, AppState>) -> Result<UserInstructionsSnapshot, RpcError>`，经 `state.host()?.user_instructions().await` 转发；宿主未就绪沿用 `host-not-ready`。
+  - `desktop/src/bridge/tauri.ts`：导入 `UserInstructionsSnapshot`，新增 `userInstructionsGet: () => invokeCommand<UserInstructionsSnapshot>("user_instructions_get")`；显式映射 **41 / 118**，其余 77 个仍由 Proxy 返回 `not-implemented`。
+  - 实际行为：`~/.moros/AGENTS.md` 缺失时返回 `{ content: "", revision: null, oversized: false, maxBytes: 32768 }` 且不创建文件；存在时返回原文与 64 位小写十六进制 SHA-256 `revision`；文件大于 32 KiB 时不整份读入，返回 `content: ""`、`revision: null`、`oversized: true`、`maxBytes: 32768`；非法 UTF-8 返回无 code 错误 `个性化指令文件不是有效的 UTF-8 文本`；JSON 字段为 `content`/`revision`/`oversized`/`maxBytes` 四字段；读取前与保存共用 Core 的 `user_instructions_write` 异步锁。
+- **测试与校验**：
+  - 新增宿主单测 `user_instructions_returns_empty_snapshot_and_preserves_oversized_status`（缺失空快照且不建文件、写入后原文与 64 位 revision、JSON 四字段 camelCase、32 KiB+1 超限状态、非法 UTF-8 错误且 `code=None`）。
+  - 新增 IPC 测试 `user_instructions_get_command_returns_snapshot_and_maps_errors`（`desktop/src-tauri/tests/settings_commands.rs`，真实文件读取、超限快照、非法 UTF-8 错误信封 `code` 缺省）。
+  - 新增 bridge 测试 `userInstructionsGet 调用 user_instructions_get 并返回快照`（`desktop/tests/tauri-bridge.test.ts`）。
+  - 桌面 crate：**117 passed**（lib 81 + 集成 36）；全工作区：**113 组，1469 passed / 0 failed / 0 ignored**。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+  - `pnpm lint`、Prettier 检查通过；Vitest：**115 文件，1078 passed**（`desktop/tests/tauri-bridge.test.ts` 39 passed）；`pnpm desktop:build` 通过。
+  - `cargo build -p moros-desktop --quiet` 通过；debug exe 冒烟：窗口标题 `Moros Harness`、HWND 1771524、`CloseMainWindow()` 后 5 秒内退出、退出码 0、stdout/stderr 均 0 字节。
+  - 未扩大处理既有的 `pnpm typecheck` / `pnpm format:check` 基线问题，与阶段 184/185 口径一致。
+- **已知差异 / 未做**：
+  - 本阶段只迁移读取 `userInstructionsGet`；`userInstructionsSave` 尚未迁移，设置页“个性化”能加载现有内容与状态，但点击保存仍会命中 bridge Proxy 的 `not-implemented`，保存/冲突/字节上限校验留到下一阶段单独迁移。
+  - 仅读取用户级 `<home>/.moros/AGENTS.md`（`MOROS_HOME` 存在时以解析后的 home 为准）；项目级指令、工作区多根指令与 `CLAUDE.md` 兼容读取不在本命令范围，由 Core 的 workspace 指令装配链路独立处理。
+  - 不做 `AGENTS.override.md` 或其他产品文件名回退，不做厂商兼容；固定 32 KiB 上限（与 Codex 默认 `project_doc_max_bytes` 一致，ZCode 默认 100 KiB、opencode 512 KiB、DeepSeek 可配置预算），超限时不返回正文与 revision，不截断。
+  - 缺失文件与空文件都会得到 `content=""`；本命令不暴露文件路径、mtime/大小或来源字段，只返回契约规定的四字段。
+  - 读取错误无 `code`；保存冲突的 `UserInstructionsConflictError` 专门映射留待 `userInstructionsSave` 阶段核对 Electron `ipc.ts` 错误信封后实现。
+- **下一步**：建议下一阶段迁移紧邻的 `userInstructionsSave`（`content`/`expectedRevision` 校验、复用 Core `save_user_instructions`、冲突错误映射与 bridge 接线），补齐设置页“个性化”完整读写闭环；仍按单一功能六家调研、六问判断后先写“进行中”日志再实现。
+
+## 2026-12-23 · 第一百八十七条：用户级个性化指令保存 `userInstructionsSave`（已完成）
+
+**目标**
+
+- 迁移 `desktop/src/shared/contract.ts` 的 `userInstructionsSave(content: string, expectedRevision: string | null): Promise<RpcResult<UserInstructionsSnapshot>>`，补齐设置页“个性化”面板的读写闭环：只有磁盘文件当前 revision 与编辑起点 `expectedRevision` 一致时才原子保存 `~/.moros/AGENTS.md`，否则返回 `user-instructions-conflict` 让界面提示重新加载。
+- 复用 Core `SessionService::save_user_instructions` 与 `write_user_instructions`，宿主不自行写文件、不做第二套 revision 计算。
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-agent/src/prompt/agents_md.rs` 与 `xai-grok-config/src/compat.rs` 负责发现并注入用户/项目 `AGENTS.md`；`xai-grok-pager` 教程建议直接让 agent 写 AGENTS.md。没有桌面设置页的“读取-编辑-保存”RPC，也没有基于内容哈希的保存乐观锁；用户或 agent 通过普通文件编辑写入，下一次上下文装配重新读取。
+- **pi**：`resource-loader.ts` 每次装配从 `agentDir` 与 cwd 上溯读取 AGENTS.md；仓库内未找到面向用户指令文件的专用保存/冲突 API，文件由用户或 agent 的写工具直接修改，下一次加载生效。无 revision 协议、无原子保存封装。
+- **Codex**：TUI 的 `/init` 是内置 prompt 命令（启动页描述 `/init - create an AGENTS.md file with instructions for Codex`），由模型/工具创建或更新 `AGENTS.md`；`agents_md.rs` 只负责只读发现，`project_doc_max_bytes` 默认 32 KiB。没有设置页保存 RPC 或乐观锁，外部改动通过下次读取自然生效。
+- **ZCode**：`apps/zcode-cli/docs/design/agents-user-instructions-merge.md` 把 `~/.zcode/AGENTS.md` 当用户默认指令，`zcode-configuration-guide` 技能说明 `/init` 目标是当前工作区 AGENTS.md、onboarding 可能把 `~/.claude/CLAUDE.md` 迁到 `~/.zcode/AGENTS.md`；未发现用户级 AGENTS.md 的桌面保存/版本冲突协议，仍是文件即真相。
+- **DeepSeek Harness**：`packages/context/agent-instructions/src/digest.ts` 用 SHA-1 对指令内容/token 去重，`state.ts` 维护 visible session state + digest/version 缓存，`write`/`edit`/`read` 工具触及新目录后下一请求对新增/内容变化/删除生成新增、替换或移除消息；没有面向用户设置页的保存锁，只有上下文投影的一致性对账。
+- **opencode**：`config/plugin/instruction.ts` 对全局 `AGENTS.md`、项目上溯链和配置 `instructions` glob 订阅 `Watcher`，文件变更触发重扫；单个指令文件 `MAX_BYTES = 512 * 1024`，超限跳过。写入由用户或 agent 文件工具完成，没有 revision 检查/冲突码的桌面保存接口。
+- **设计基线**：Electron `ipc.ts` 对 `userInstructionsSave` 做 zod 校验：`content` 为字符串且 `.max(40_000)`，`expectedRevision` 为 null 或匹配 `^[a-f0-9]{64}$` 的字符串；非法输入映射 `invalid-request`；`UserInstructionsConflictError` 映射 `{ message, code: "user-instructions-conflict" }`，设置页 `SettingsApp.tsx` 依据该 code 显示“草稿有未保存更改/重新加载”状态。Core `SessionService::save_user_instructions` 在 `user_instructions_write` 异步锁内调用 `write_user_instructions`：先按 UTF-8 字节检查 `content` 是否超过 32 KiB（超限报“个性化指令不能超过 32 KiB”）；再读取当前文件（不整份读入超限文件，现有文件超 32 KiB 报“现有个性化指令超过 32 KiB，请在外部缩减后重新载入”）；当前 `revision` 与 `expectedRevision` 不一致返回 `InstructionsError::Conflict`（消息“个性化指令文件已在其他位置修改，请重新加载后再保存”）；一致则 `atomic_write_file` 原子落盘并返回新内容/新 SHA-256 revision/`maxBytes=32768`。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：宿主只做两层必要校验（对齐 Electron IPC 的 `content` 长度与 `expectedRevision` 格式）和错误码映射，其余字节上限、revision 比较、原子写入、并发串行全部复用 Core。
+2. **有没有更好方案？** 复用 Core 最优。宿主若自行 `fs::write` 会绕过 Core 的 32 KiB 字节限制、现有超限保护、SHA-256 revision 计算、原子写和串行锁，还会与运行时指令读取产生竞态。乐观锁并非多余：桌面设置页是长寿命编辑器，文件可能被外部编辑器或另一个窗口改动，无锁保存会静默覆盖用户的修改；Electron 契约与设置页已依赖 `user-instructions-conflict`，保留 compare-and-swap 是正确产品语义。
+3. **能否最小代码？** 可以：`host/app.rs` 新增一个输入校验函数与约 15 行保存方法；`commands/settings.rs` 约 8 行命令并注册；`bridge/tauri.ts` 一行映射（显式映射 42/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个（宿主与 IPC 各覆盖多组边界）。
+4. **性能是否最好？** 是：一次保存只做一次入参 UTF-16 计数、一次当前文件 `symlink_metadata` + ≤32 KiB 读取 + SHA-256、一次原子写（临时文件 + rename，由 Core 实现）和一次新内容 SHA-256；不加载配置/模型/MCP；锁只与同类指令读写串行。超限 content 在字符校验后由 Core 按字节立即拒绝，不触碰磁盘。
+5. **主流 agent harness 是否一致？** 六家都把 AGENTS.md 当普通文件，由用户/agent 写、运行时重新发现或通过 digest/watcher 感知变化，没有桌面设置接口；Moros 桌面提供编辑保存是对主流能力的合理产品扩展，复用 Core 后“文件即真相、运行时读取同一路径”的语义与主流一致。差异：Moros 保存前做 SHA-256 乐观锁与原子写（比 CLI 无锁覆盖更稳），限制 32 KiB（与 Codex 默认预算一致，ZCode 100 KiB、opencode 512 KiB），并保留 40,000 UTF-16 字符的 IPC 输入上限（与 Electron zod 对齐，中文/emoji 场景下先于 32 KiB 字节限制触发时返回 `invalid-request`，反之由 Core 返回 32 KiB 业务错误）。不需要为对齐 CLI 而移除乐观锁或放宽字节上限。
+6. **功能设计是否合理？** 合理：`content` 可为空（清空指令），`expectedRevision = null` 只在文件不存在/版本为空时成功，文件已存在时传 null 返回冲突；格式非法或超 40,000 UTF-16 由宿主返回 `invalid-request`；字节超 32 KiB、现有文件超限、损坏写入由 Core 返回无 code 的可读消息；冲突返回 `user-instructions-conflict` 与 Electron/前端一致；保存成功后返回新快照，前端直接刷新内容与 revision；不触发 push（设置页本地更新，后续回合自然读取新指令）。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：导入 `InstructionsError`、`SessionServiceError`；新增常量 `MAX_USER_INSTRUCTIONS_CONTENT_UTF16_UNITS = 40_000`；新增私有校验 `validate_user_instructions_input(content, expected_revision)`（content UTF-16 计数 >40000 → `invalid-request` `"content must be at most 40000 characters"`；expectedRevision 非 null 时要求 64 位小写十六进制 → `invalid-request` `"expectedRevision must be a 64-character lowercase hex string"`）；新增 `pub async fn user_instructions_save(&self, content: &str, expected_revision: Option<&str>) -> Result<UserInstructionsSnapshot, RpcError>`：校验后调用 Core `save_user_instructions`，仅 `SessionServiceError::Instructions(InstructionsError::Conflict)` 映射为 `RpcError::coded("user-instructions-conflict", InstructionsError::Conflict.to_string())`，其余错误 `RpcError::new(error.to_string())`。
+- `desktop/src-tauri/src/commands/settings.rs` + `commands/mod.rs`：新增并注册 `user_instructions_save(state, content: String, expected_revision: Option<String>) -> Result<UserInstructionsSnapshot, RpcError>`（Tauri 自动将 JS `expectedRevision` 映射到 `expected_revision`），转发 `state.host()?.user_instructions_save(&content, expected_revision.as_deref()).await`。
+- 宿主测试：覆盖首次保存 `expectedRevision=None` 创建文件与 64 位 revision、用正确 revision 更新、用过期/错误 revision 保存返回 `user-instructions-conflict` 且原文件不变、传 null 覆盖已有文件返回冲突、content 40,001 UTF-16 与非法 `expectedRevision` 返回 `invalid-request`、content 32 KiB+1 字节（如 11,000 个中文字符，UTF-16 未超 40,000）由 Core 拒绝且文件不变、现有文件超 32 KiB 时保存被拒绝。
+- IPC 测试：`settings_commands.rs` 新增保存/冲突/非法输入/超限链路，验证真实落盘与 `user_instructions_get` 读回。
+- bridge：`userInstructionsSave: (content, expectedRevision) => invokeCommand<UserInstructionsSnapshot>("user_instructions_save", { content, expectedRevision })`（显式映射 42/118）；新增 bridge 单测覆盖字符串 revision 与 null。
+- **完成结果**：已按设计实现并完成接线，设置页“个性化”面板的读取/保存闭环已打通。
+  - `desktop/src-tauri/src/host/app.rs`：导入 `InstructionsError`、`SessionServiceError`；新增常量 `MAX_USER_INSTRUCTIONS_CONTENT_UTF16_UNITS = 40_000` 与 `validate_user_instructions_input`（`content.encode_utf16().count() > 40000` → `invalid-request` `"content must be at most 40000 characters"`；`expectedRevision` 非 null 时必须为 64 位小写十六进制 → `invalid-request` `"expectedRevision must be a 64-character lowercase hex string"`）；新增 `AppHost::user_instructions_save(&self, content: &str, expected_revision: Option<&str>)`：校验后调用 `self.service.save_user_instructions(content, expected_revision).await`，仅 `SessionServiceError::Instructions(InstructionsError::Conflict)` 映射为 `RpcError::coded("user-instructions-conflict", InstructionsError::Conflict.to_string())`，其余错误映射 `RpcError::new(error.to_string())`。
+  - `desktop/src-tauri/src/commands/settings.rs` 与 `commands/mod.rs`：新增并注册 `user_instructions_save(state, content: String, expected_revision: Option<String>) -> Result<UserInstructionsSnapshot, RpcError>`，转发 `state.host()?.user_instructions_save(&content, expected_revision.as_deref()).await`；Tauri 命令参数由 JS `{ content, expectedRevision }` 自动映射到 `content`/`expected_revision`。
+  - `desktop/src/bridge/tauri.ts`：新增 `userInstructionsSave: (content, expectedRevision) => invokeCommand<UserInstructionsSnapshot>("user_instructions_save", { content, expectedRevision })`；显式映射 **42 / 118**，其余 76 个仍由 Proxy 返回 `not-implemented`。
+  - 实际行为：文件不存在时 `expectedRevision = null` 可保存并创建 `<home>/.moros/AGENTS.md`，返回新内容、64 位 SHA-256 revision、`oversized: false`、`maxBytes: 32768`；带正确 revision 可更新且 revision 变化；带过期 revision 或对已有文件传 null 返回 `{ code: "user-instructions-conflict", message: "个性化指令文件已在其他位置修改，请重新加载后再保存" }` 且原文件不变；`content` 超过 40,000 UTF-16 单元返回 `invalid-request`；`expectedRevision` 格式非法返回 `invalid-request`；`content` UTF-8 字节超过 32 KiB（如 11,000 个中文字符，UTF-16 未超 40,000）返回无 code `"个性化指令不能超过 32 KiB"` 且原文件不变；现有文件已超 32 KiB 时保存返回无 code `"现有个性化指令超过 32 KiB，请在外部缩减后重新载入"` 且不覆盖。
+- **测试与校验**：
+  - 新增宿主单测 `user_instructions_save_enforces_revision_and_ipc_input_bounds`（首次保存创建文件、正确 revision 更新、过期/错误 revision 与已有文件传 null 返回 `user-instructions-conflict` 且文件不变、11,000 中文字符超字节限制、40,001 字符 `invalid-request`、四种非法 revision 格式、现有超限文件拒绝）。
+  - 新增 IPC 测试 `user_instructions_save_command_roundtrips_and_maps_conflict`（`desktop/src-tauri/tests/settings_commands.rs`，真实 IPC 保存/冲突/更新/非法输入/字节超限/读回校验）。
+  - 新增 bridge 测试 `userInstructionsSave 调用 user_instructions_save 并透传内容与期望版本`（`desktop/tests/tauri-bridge.test.ts`，覆盖字符串 revision 与 null）。
+  - 桌面 crate：**118 passed**（lib 82 + 集成 36）；全工作区：**113 组，1471 passed / 0 failed / 0 ignored**。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（修正了 `validate_user_instructions_input` 的 `collapsible_if`，改用 let-chain）。
+  - `pnpm lint`、Prettier 检查通过；Vitest：**115 文件，1079 passed**（`desktop/tests/tauri-bridge.test.ts` 40 passed）；`pnpm desktop:build` 通过。
+  - `cargo build -p moros-desktop --quiet` 通过；debug exe 冒烟：窗口标题 `Moros Harness`、HWND 89063856、`CloseMainWindow()` 后 5 秒内退出、退出码 0、stdout/stderr 均 0 字节。
+  - 未扩大处理既有的 `pnpm typecheck` / `pnpm format:check` 基线问题，与阶段 184–186 口径一致。
+- **已知差异 / 未做**：
+  - Electron 通过 zod 对 `content` 做 `max(40_000)`、对 `expectedRevision` 做正则校验，错误消息为 zod 的英文结构；Tauri 宿主按相同 UTF-16 长度与 64 位小写十六进制规则校验并返回 `invalid-request`，但消息为自定义的 `"content must be at most 40000 characters"` / `"expectedRevision must be a 64-character lowercase hex string"`。
+  - 参数缺失或 JSON 类型不匹配（如 `content` 不是字符串、`expectedRevision` 不是字符串或 null）由 Tauri 命令反序列化层报错，不包装成 `RpcError` 的 `invalid-request` code（bridge 会得到无 code 的消息），这与既有 Tauri 命令一致；Electron zod 会统一映射 `invalid-request`。
+  - 保存成功后只返回新快照供当前设置页本地刷新，不发送 push；其他已打开窗口不会实时看到新指令，需重新调用 `userInstructionsGet` 或重新打开设置页。
+  - 乐观锁是读前检查 revision + Core 内部异步锁串行 + 原子写（临时文件 + rename），不是跨进程文件锁；极端情况下外部进程在 revision 检查与 rename 之间写入仍可能被覆盖，与 Core/Electron 既有语义一致。
+  - 现有文件超过 32 KiB 时不允许通过本命令清空或保存，必须先由外部编辑器缩减；非法 UTF-8/路径不是普通文件等错误沿用 Core 的无 code 消息。
+- **下一步**：建议下一阶段迁移同属设置读写的 `settingsUpdate`（全局设置补丁 `SettingsPatch` 校验、写回 `config.toml`、配置缓存失效与返回完整 `SettingsSnapshot`），继续补齐设置页写链路；它比用户指令保存复杂，需先核对 Core `update_settings`、Electron zod 校验与 `SettingsPatch` 多字段契约并完成六家调研、六问判断后写“进行中”日志再实现。
+
+## 2026-12-23 · 第一百八十八条：全局设置补丁更新 `settingsUpdate`（已完成）
+
+**目标**
+
+- 迁移 `desktop/src/shared/contract.ts` 的 `settingsUpdate(patch: SettingsPatch): Promise<RpcResult<SettingsSnapshot>>`，把设置页与草稿期模型选择发出的补丁写回 `~/.moros/config.toml`，返回最新 `SettingsSnapshot`。
+- 复用 Core `parse_settings_patch`、`SessionService::update_settings` 与 `SessionService::list_models`：宿主不维护第二套设置 schema、不自行解析/重写 TOML、不做独立锁或缓存失效。
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-config/src/config_layers.rs` 用多层配置（system managed/managed/user/env overlay/requirements）合并出生效配置，`fs_atomic.rs` 提供原子落盘；未找到面向桌面的“整份设置补丁 RPC”，配置由文件/分层策略管理。
+- **pi**：`settings-manager.ts` 维护 global 与 project 两份设置并深度合并为生效设置；`enqueueWrite` 以串行链排队写入，`persistScopedSettings` 在 `storage.withLock` 下重新读磁盘当前文件、只合并本次修改的字段与嵌套字段，避免覆盖其他字段；project 层写入前有 `assertProjectTrustedForWrite` 信任门控。
+- **Codex**：app-server 协议提供 `config/value/write` 与 `config/batchWrite`，由 `config_manager_service.rs` 把显式 `ConfigEdit` 批量写入对应配置层并返回写入状态、随后刷新配置；桌面/TUI 发的是按键编辑（replace/clear），不是整份设置对象。
+- **ZCode**：CLI 通过 `runtime.updateConfig({ mode })` 更新运行时配置、通过 `modelSelectionConfigRepository.saveConfiguredDefault` 保存默认模型选择；仓库内未核到与 Moros 等价的桌面全局设置补丁 RPC。
+- **DeepSeek Harness**：`packages/boot/remote-config/src/controller.ts` 的 `ConfigController` 维护不可变 `RemoteConfigSnapshot` 与订阅者，负责远端配置的缓存/拉取/失败回退；客户端有配置投影，但它是启动/远端配置链路，不是用户设置编辑器的写回接口。
+- **opencode**：客户端暴露 `experimental.config.update`，只接受窄补丁（`shell`、`agents`、部分 `experimental` 开关）并触发 `config.updated` 事件让运行中的 location 失效重读；覆盖面比 Moros 的设置补丁小，但“更新后发失效通知”的思路一致。
+- **设计基线**：Electron `ipc.ts` 用 `z.tuple([z.unknown()])` 接收补丁并以 `SettingsPatchSchema.parse` 校验，顶层 `.strict()` 拒绝未知键，嵌套对象保持 zod 默认的剥离未知键语义；校验失败由 `toRpcError` 映射为 `invalid-request`。`core-host.ts::updateSettings` 在写入前额外检查：只要补丁含 `provider` 或 `model` 就必须两者同时提供（否则 `provider and model must be updated together`）；随后调 `core.listModels(this.#projectRoot ?? "")` 按当前模型目录验证 provider 存在（否则 `Unknown provider: <name>`）和 model 存在（否则 `Unknown model: <provider>/<model>`）；最后 `core.updateSettings(patch)`，更新 `#languageChoice`、刷新模型目录并视当前会话推送设置。Core Rust `parse_settings_patch` 已对齐顶层严格键校验、非空字符串、枚举、可空字符串（`null` 表示删除）、整数/浮点范围与 http/https URL 校验，输出带 `SettingEdit::Set/Delete` 的 `SettingsPatch`；`SessionService::update_settings` 在共用设置写串行队列 `with_settings_write` 中调用 `write_settings`（校验 → 按行局部补写 `config.toml` → 原子替换 → 重新读取快照）并 `invalidate_config_cache()`；`list_models` 按 `load_config_for_project` 读取当前目录模型目录。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：校验与写回全部复用 Core，宿主只补 Electron `core-host` 的两条业务规则（provider/model 成对、默认模型必须已在注册目录中），不重写 TOML、不重复实现 schema。
+2. **有没有更好方案？** 复用 Core `parse_settings_patch` + `update_settings` 是最优方案：它已完整覆盖 TS `SettingsPatchSchema` 的字段与范围校验，并保持 `null` 删除键、按行保留注释排版、原子写、与其他设置写串行、失效配置缓存等既有语义；若让 Tauri 直接反序列化 `SettingsPatch`，还需额外为 `SettingEdit` 定义 serde 来区分“缺省/删除/设置”，反而增加一套容易与 zod 漂移的解析层。
+3. **能否最小代码？** 可以：`host/app.rs` 约 25 行（解析 + 成对/目录校验 + 转发）；`commands/settings.rs` 约 6 行命令并注册；`bridge/tauri.ts` 一行映射（显式映射 43/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 是：一次补丁解析只遍历顶层键与少量字段；仅补丁含 provider/model 时额外调用一次 `list_models`（复用配置缓存，未失效时不重新读盘）；Core 写回仅改动目标行并一次原子替换，最后读一次快照；不序列化整份 TOML、不触碰会话/技能/MCP。
+5. **主流 agent harness 是否一致？** 主流都把配置视为分层文件、按窄键修改并保证并发写安全：pi 用写队列 + 只合并本次修改字段，Codex 用批量 `ConfigEdit` 写配置层并刷新，opencode 更新后发 `config.updated` 失效通知；Moros 复用 Core 的全局补丁、局部补行写回、串行队列和缓存失效，语义与 pi/Codex 一致。Moros 额外在写默认模型前做注册表校验，与 Electron 契约一致，能避免写入幽灵 provider/model（设计优于只写不校验）；差异在于 Moros 返回完整 `SettingsSnapshot` 而非 Codex 的写入状态、且 Tauri 暂无活动会话与 `config.updated` 类推送，设置页与 Composer 通过返回快照本地刷新。
+6. **功能设计是否合理？** 合理：顶层未知键拒绝、非法字段/范围返回 `invalid-request`；provider/model 单边提供、未注册 provider/model 返回无 code 可读错误且不写盘；合法补丁一次写回并失效配置缓存，后续 `settingsGet`/`modelsList`/`configSummary` 立即读到新值；嵌套未知键与 zod 默认行为一致被忽略；本阶段不引入活动会话、不推送设置变更，避免伪造尚未迁移的会话状态。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：导入 `moros_core::config::SettingEdit` 与 `parse_settings_patch`；新增 `AppHost::update_settings(&self, patch: &serde_json::Value) -> Result<SettingsSnapshot, RpcError>`：`parse_settings_patch` 错误映射 `invalid-request`；若 `provider` 或 `model` 任一存在，则要求两者都为 `SettingEdit::Set`，否则返回无 code `"provider and model must be updated together"`；调用 `list_models(Some(Path::new(&self.task_root)))` 后依次核对 provider 与 model，缺失返回 `"Unknown provider: <name>"` / `"Unknown model: <provider>/<model>"`；最后调用 `self.service.update_settings(&patch)` 并返回快照。
+- `commands/settings.rs` + `commands/mod.rs`：新增并注册 `settings_update(state, patch: serde_json::Value) -> Result<SettingsSnapshot, RpcError>`，转发 `state.host()?.update_settings(&patch).await`。
+- 测试：宿主覆盖非法补丁（未知顶层键/越界值）`invalid-request`、单边 provider/model、未知 provider/model 不落盘，以及合法多段补丁写回 `config.toml`、返回新快照并通过 `config_summary` 验证配置缓存已失效；IPC 覆盖 `invalid-request`、无 code 业务错误与写入后 `settings_get` 读回；bridge 覆盖补丁透传。
+- bridge：导入 `SettingsPatch`、`SettingsSnapshot`，新增 `settingsUpdate: (patch) => invokeCommand<SettingsSnapshot>("settings_update", { patch })`（显式映射 43/118）。
+- **完成结果**：已按设计实现并完成接线，设置页与草稿期模型选择的全局设置写回链路已打通。
+  - `desktop/src-tauri/src/host/app.rs`：导入 `SettingEdit` 与 `parse_settings_patch`；新增 `AppHost::update_settings(&self, patch: &serde_json::Value) -> Result<SettingsSnapshot, RpcError>`：先用 `parse_settings_patch` 校验并转换为 `SettingsPatch`，错误映射为 `invalid-request`；若补丁含 `provider` 或 `model` 任一字段，要求两者均为 `SettingEdit::Set`，否则返回无 code `"provider and model must be updated together"`；调用 `self.list_models()`（当前任务根模型目录）核对 provider 与 model，缺失分别返回无 code `"Unknown provider: <name>"` / `"Unknown model: <provider>/<model>"`；最后调用 `self.service.update_settings(&parsed)`（Core 共用设置写串行队列 + 局部补写 `config.toml` + 原子替换 + 配置缓存失效）并返回完整 `SettingsSnapshot`。
+  - `desktop/src-tauri/src/commands/settings.rs` 与 `commands/mod.rs`：新增并注册 `settings_update(state, patch: serde_json::Value) -> Result<SettingsSnapshot, RpcError>`，转发 `state.host()?.update_settings(&patch).await`；宿主未就绪沿用 `host-not-ready`。
+  - `desktop/src/bridge/tauri.ts`：导入 `SettingsPatch`、`SettingsSnapshot`，新增 `settingsUpdate: (patch) => invokeCommand<SettingsSnapshot>("settings_update", { patch })`；显式映射 **43 / 118**，其余 75 个仍由 Proxy 返回 `not-implemented`。
+  - 实际行为：非法顶层键（如 `{ bogus: 1 }`）与越界/非法字段（如 `limits.maxParallelToolCalls: 0`、`ui.theme: "blue"`）返回 `invalid-request` 且不写盘；仅提供 `provider` 或仅提供 `model` 返回无 code `"provider and model must be updated together"`；未注册 provider/model 返回无 code `"Unknown provider: <name>"` / `"Unknown model: <provider>/<model>"` 且不写盘；合法多段补丁（provider/model/reasoningEffort/approval/ui/limits/retry/memory/lsp/compaction）一次写回 `config.toml` 并返回最新快照，`settingsGet` 立即读到新值，`configSummary` 在缓存失效后立即反映新的 provider/model/推理强度/审批策略；`patch: null` 返回 `invalid-request` `"Invalid input: expected object"`。
+- **测试与校验**：
+  - 新增宿主单测 `update_settings_validates_patch_model_reference_and_invalidates_config_cache`（未知顶层键与越界值 `invalid-request`、单边 provider/model、未知 provider/model 错误且 `config.toml` 不创建、合法多段补丁写入与全部字段断言、`config.toml` 内容校验、`config_summary` 验证配置缓存失效、密钥脱敏快照仍为 `***`）。
+  - 新增 IPC 测试 `settings_update_command_validates_patch_and_roundtrips_through_ipc`（`desktop/src-tauri/tests/settings_commands.rs`，覆盖 `invalid-request`、`patch: null`、无 code 未知 provider、单边字段、合法补丁经 IPC 返回快照并落盘、`settings_get` 读回与密钥脱敏）。
+  - 新增 bridge 测试 `settingsUpdate 调用 settings_update 并透传设置补丁`（`desktop/tests/tauri-bridge.test.ts`）。
+  - 桌面 crate：**122 passed**（lib 83 + 集成 39，16 组）；全工作区：**113 组，1473 passed / 0 failed / 0 ignored**。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+  - `pnpm lint`、Prettier 检查通过；Vitest：**115 文件，1080 passed**（`desktop/tests/tauri-bridge.test.ts` 41 passed）；`pnpm desktop:build` 通过。
+  - `cargo build -p moros-desktop --quiet` 通过；debug exe 冒烟：窗口标题 `Moros Harness`、HWND 6031316、`CloseMainWindow()` 后 5 秒内退出、退出码 0、stdout/stderr 均 0 字节。
+  - 未扩大处理既有的 `pnpm typecheck` / `pnpm format:check` 基线问题，与阶段 184–187 口径一致。
+- **已知差异 / 未做**：
+  - Tauri 命令参数 `patch` 缺省或不是合法 JSON 值时，由 Tauri 命令反序列化层直接报错，不包装成 `invalid-request` code；bridge 始终发送 `{ patch }`，正常调用不会触发；`patch: null` 与数组等已由宿主 `parse_settings_patch` 映射为 `invalid-request`。Electron 通过 `z.tuple([z.unknown()])` + zod 统一映射 `invalid-request`。
+  - 顶层 `.strict()` 未知键校验与嵌套对象剥离未知键语义由 Core `parse_settings_patch` 提供（与 TS zod schema 对齐）；数值整数拒绝超过 JS `MAX_SAFE_INTEGER` 的值，比 zod 的普通整数检查更严格，属于 Core 既有校验口径。
+  - Electron `core-host.updateSettings` 以 `this.#projectRoot ?? ""` 的模型目录校验 provider/model，并在成功后更新 `#languageChoice`、调用 `#refreshCatalog()` 与 `#pushViewIfCurrent()`；Tauri 当前没有活动项目/会话注册表，使用 `AppHost::list_models()` 的当前任务根目录（provider 注册表在用户 home，校验结果一致），不更新 native 语言状态（界面由前端语言状态管理），不主动发送设置 push（设置页通过返回值与本地 `refreshDerived` 刷新，Composer 草稿选择 `dispatch({ type: "settings", settings })` 更新本地状态），其它已打开窗口需重新 `settingsGet` 获取。
+  - 并发写保护与配置缓存失效依赖 Core `SessionService::update_settings` 的串行队列、原子替换与 `invalidate_config_cache()`，不是跨进程文件锁；极端情况下外部进程在写入期间修改同一文件仍可能与 Core/Electron 既有语义一致地互相覆盖，不扩大范围加文件锁。
+  - 本阶段不迁移供应商新增/编辑/删除/重命名及密钥显示命令，设置页相应按钮仍会命中 bridge Proxy 的 `not-implemented`。
+- **下一步**：建议下一阶段迁移紧邻设置写链路的 `settingsUpsertProvider`（供应商新增/更新草稿：Electron IPC 校验、复用 Core `parse_provider_draft` 与 `SessionService::upsert_provider`、`***` 保留原密钥、返回新 `SettingsSnapshot` 与 bridge 接线），继续补齐设置页供应商管理；仍先完成六家调研、六问判断并写“进行中”日志后再实现。
+
+## 2026-12-23 · 第一百八十九条：供应商新增/更新 `settingsUpsertProvider`（已完成）
+
+**目标**
+
+- 迁移 `desktop/src/shared/contract.ts` 的 `settingsUpsertProvider(name: string, draft: ProviderDraft): Promise<RpcResult<SettingsSnapshot>>`，让设置页供应商表单可以新增、局部编辑、清空模型列表并通过 `***` 占位符保留原密钥。
+- 复用 Core `parse_provider_draft` 与 `SessionService::upsert_provider`：宿主只做 Electron IPC 对齐的名称边界校验和错误码映射，不自行合并 JSON、不自行写 `providers.json`、不做缓存失效。
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-config/src/config_layers.rs` 通过分层配置（system managed/managed/user/env overlay/requirements）形成生效配置，`fs_atomic.rs` 负责原子持久化；`compat.rs` 做历史指令文件名/家目录兼容发现。仓库中未核到面向桌面的供应商草稿 upsert RPC，供应商与模型配置属于配置文件/配置层，而不是独立注册表编辑接口。
+- **pi**：`models.json` 保存自定义供应商/模型定义，`auth.json` 由 `auth-storage.ts` 的 `FileAuthStorageBackend` 持久化凭据；写操作通过 `withLock` / `withLockAsync` 锁定解析后的文件、读取当前内容、只合并修改项后写回，避免并发覆盖；凭据与模型定义分文件存放。
+- **Codex**：app-server 新增专用 `model_provider_config_write`（`config_manager_service_provider_write.rs`），把 `ModelProviderConfigWriteParams` 转成字段级 `ApiConfigEdit` 交给 `batch_write` 写配置层；先检查字段是否可写、内置 ID 是否被占用、只读层是否覆盖，不改变当前选中 provider，也不读取/改写隐藏凭据；写入后返回汇总后的 provider 视图。
+- **ZCode**：`packages/services/src/model-provider/providerRuntime.ts` 提供供应商运行时注册表与快照（含 `registry.revision`），`node.ts` 用 `providerRuntime.registryService.getSnapshot()` 读取注册表与校验选择；模型选择通过独立的 `modelSelectionConfigRepository.saveConfiguredDefault` 持久化，未核到桌面“草稿 upsert + `***` 保留密钥”RPC。
+- **DeepSeek Harness**：`packages/api/settings-controller` 把模型设置与凭据拆成两个远程面：`models.ts` 管模型页面设置，`credentials.ts` 的 `CredentialsController` 只暴露 `describe`（configured/source/writable/masked）与 `set`/`unset`，凭据单向写入、任何读路径不返回明文；请求先过 zod 校验（如 `credentialRef` 正则、`value` 非空）。
+- **opencode**：`packages/core/src/config/normalize.ts` 把 `providers` 作为配置文档的一部分归一化，`config/plugin/provider.ts` 将配置里的 provider/model 覆盖到运行时 provider 集合；集成文档中的 `apiKey`/`authToken`/`accessToken` 在 settings 视图投影时被过滤，不随配置快照返回；配置更新通过 `config.updated` 让运行中的配置失效重读。
+- **设计基线**：Electron `ipc.ts` 对 `settingsUpsertProvider` 仅用 `z.tuple([z.string().min(1).max(100), z.unknown()])` 校验名称，草稿原样交给 `core-host.upsertProvider`；TS Core `upsertProvider` 内用 `ProviderDraftSchema.parse(draft)`（部分字段可选、`apiKey` 可选、`models` 可选、顶层 `.strict()`）校验草稿，zod 错误由统一 `toRpcError` 映射为 `invalid-request`。合并规则：以既有 provider 对象为底，覆盖本次给出的 `api`/`baseUrl`/`headers`/`timeoutMs`（`.partial()` 保留 `timeoutMs` 默认值 120000，因此缺省也会覆盖回 120000）；`apiKey` 缺省或为 `"***"` 保留原密钥，新 provider 没有密钥则补 `""`；`models` 给出时整体替换（`[]` 会清空，修复“删除最后一个模型后重开被恢复”的问题），缺省沿用旧数组并移到对象末尾；随后用完整 `parseProvidersFile` 验证目标 provider，失败报 `Invalid provider <name>: <reason>`；原子写入 `providers.json`，清理失效默认 provider/model 引用，返回最新 `SettingsSnapshot`。Core Rust `parse_provider_draft` 已提供与 `ProviderDraftSchema` 对齐的解析与校验，`SessionService::upsert_provider` 在设置写串行队列中调用 `upsert_provider` 并 `invalidate_config_cache()`。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：宿主只做名称 IPC 边界校验、草稿解析错误映射和一次 Core 调用；合并、密钥占位保留、模型列表替换、清理默认模型、原子写和缓存失效全部由 Core 负责。
+2. **有没有更好方案？** 复用 Core 是最优方案。Core 已把 Electron 的 TS 合并语义逐项对齐（部分更新、`***` 保留密钥、省略 `models` 沿用旧值、`models: []` 清空、未知字段保留、provider 顺序保留、`timeoutMs` 缺省重置 120000、写后清理失效默认选择），并在串行队列和原子写内完成；宿主若自行合并 JSON 会立刻产生与 Electron/TS Core 漂移的风险。
+3. **能否最小代码？** 可以：`host/app.rs` 约 20 行校验与转发；`commands/settings.rs` 约 7 行命令并注册；`bridge/tauri.ts` 一行映射（显式映射 44/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 是：一次草稿 JSON 解析与校验、一次 `providers.json` 读取、一次目标 provider 校验（复用 `parse_providers_file`）、一次原子写入、一次 `read_settings` 读回快照；仅当原默认 provider/model 因更新失效时才额外写一次 `config.toml`；不加载会话、技能、MCP，不在宿主重复校验模型目录。
+5. **主流 agent harness 是否一致？** 主流都把供应商/模型定义与凭据当作配置系统的一部分，强调“写前校验、局部合并、凭据不回显、写后让缓存失效”。pi 用文件锁合并 `models.json`/`auth.json`，Codex 用字段级配置编辑并检查可写性，DeepSeek 将 `credentials.set/unset` 设计为只写不读，opencode 投影配置时过滤密钥字段；Moros 的 `***` 保留原密钥与脱敏快照（`apiKey.display = "***"`、敏感 header 打码）同样是“密钥不回显”，局部合并与空 `models` 清空对齐 pi/Codex 的合并语义。差异：Moros 把 provider 配置与密钥表达式存在同一个 `providers.json`，而 pi/DeepSeek 分文件/独立凭据服务；Moros 无 provider 注册表 revision/乐观锁，仅靠 Core 进程内串行队列 + 原子写；无 `config.updated` 类推送，由设置页刷新读回。这些差异不影响设置页当前产品行为，无需为对齐而拆分凭据文件或新增推送。
+6. **功能设计是否合理？** 合理：名称为空或超过 100 UTF-16 由宿主返回 `invalid-request`，纯空白名称按 Electron 语义交给 Core 返回无 code `Provider name must not be empty`；草稿类型/未知顶层键/枚举/URL/超时/模型非法返回 `invalid-request`；合并后 provider 缺少必填字段（如新 provider 未给 `api`/`baseUrl`）返回无 code `Invalid provider <name>: <reason>` 且不写盘；`apiKey` 缺省或 `"***"` 保留原密钥，新 provider 缺省补空串；`models` 省略沿用旧值、`[]` 清空；成功后返回脱敏 `SettingsSnapshot`，Core 清理失效默认选择并失效配置缓存，后续 `settingsGet`/`modelsList` 立即看到更新。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：导入 `parse_provider_draft`；新增 `const MAX_PROVIDER_NAME_UTF16_UNITS: usize = 100`；新增 `AppHost::upsert_provider(&self, name: &str, draft: &serde_json::Value) -> Result<SettingsSnapshot, RpcError>`：名称空 → `invalid-request` `"Provider name must not be empty"`；名称 UTF-16 计数 >100 → `invalid-request` `"Provider name must be at most 100 characters"`；`parse_provider_draft(draft)` 错误 → `invalid-request`；最后 `self.service.upsert_provider(name, &parsed)`，错误映射 `RpcError::new(error.to_string())`。
+- `desktop/src-tauri/src/commands/settings.rs` + `commands/mod.rs`：新增并注册 `settings_upsert_provider(state, name: String, draft: serde_json::Value) -> Result<SettingsSnapshot, RpcError>`，转发 `state.host()?.upsert_provider(&name, &draft).await`。
+- 测试：宿主覆盖空名称/超长名称 `invalid-request`、纯空白名称由 Core 返回无 code 错误、草稿未知键/非法枚举/非法 URL/非对象返回 `invalid-request`、新 provider 缺必填合并失败不落盘、新增 provider 的 `apiKey.display="***"` 与 headers 打码、局部更新保留原密钥与模型、`models: []` 清空并清理失效默认选择且缓存失效后 `modelsList`/`configSummary` 反映更新；IPC 覆盖名称/草稿错误信封、新增与 `***` 局部更新落盘、`settings_get` 读回脱敏快照与模型目录；bridge 覆盖名称与草稿透传。
+- bridge：导入 `ProviderDraft`，新增 `settingsUpsertProvider: (name, draft) => invokeCommand<SettingsSnapshot>("settings_upsert_provider", { name, draft })`（显式映射 44/118）。
+- **完成结果**：已按设计实现并完成接线，设置页供应商表单的新增、局部编辑与清空模型链路已打通。
+  - `desktop/src-tauri/src/host/app.rs`：导入 `parse_provider_draft`；新增常量 `MAX_PROVIDER_NAME_UTF16_UNITS = 100`；新增 `AppHost::upsert_provider(&self, name: &str, draft: &serde_json::Value) -> Result<SettingsSnapshot, RpcError>`：名称为空 → `invalid-request` `"Provider name must not be empty"`；名称 UTF-16 计数 >100 → `invalid-request` `"Provider name must be at most 100 characters"`；`parse_provider_draft` 错误（非对象、顶层未知键、非法 api/baseUrl/headers/timeoutMs/models）→ `invalid-request`；最后调用 `self.service.upsert_provider(name, &parsed)`，Core 错误映射 `RpcError::new(error.to_string())`（无 code）。
+  - `desktop/src-tauri/src/commands/settings.rs` 与 `commands/mod.rs`：新增并注册 `settings_upsert_provider(state, name: String, draft: serde_json::Value) -> Result<SettingsSnapshot, RpcError>`，转发 `state.host()?.upsert_provider(&name, &draft).await`；宿主未就绪沿用 `host-not-ready`。
+  - `desktop/src/bridge/tauri.ts`：导入 `ProviderDraft`，新增 `settingsUpsertProvider: (name, draft) => invokeCommand<SettingsSnapshot>("settings_upsert_provider", { name, draft })`；显式映射 **44 / 118**，其余 74 个仍由 Proxy 返回 `not-implemented`。
+  - 实际行为：空名称或超过 100 UTF-16 名称返回 `invalid-request`；纯空白名称通过 IPC 名称校验后由 Core 返回无 code `"Provider name must not be empty"`；草稿非对象返回 `invalid-request` `"Invalid input: expected object"`，未知顶层键返回 `invalid-request` `"Unrecognized key: \"bogus\""`，非法 `api` 返回 `invalid-request`（`Invalid option at api...`），非 http/https `baseUrl` 返回 `invalid-request` `"baseUrl must use HTTP or HTTPS"`；新供应商缺少必填字段（如仅 `{ models: [] }`）合并校验失败返回无 code `Invalid provider unconfigured: ...` 且不创建 `providers.json`；新增合法供应商返回脱敏快照（`apiKey.display = "***"`、`Authorization` header 显示 `"***"`、普通 header 原样可见），`providers.json` 中保留明文 `apiKey` 与原始 header；局部更新 `{ apiKey: "***", timeoutMs: 45000 }` 保留原密钥与已有模型，省略 `timeoutMs` 的后续更新按 Core 规则重置为 120000；`models: []` 清空模型列表并保留原密钥；当前默认模型失效时快照中 `config.provider`/`config.model` 清空，`configSummary` 与 `modelsList` 在缓存失效后立即返回新状态。
+- **测试与校验**：
+  - 新增宿主单测 `upsert_provider_validates_name_and_draft_and_preserves_secret`（空名称/101 字符名称 `invalid-request`、纯空白名称无 code、`null`/未知键/非法 URL 返回 `invalid-request`、非法 api、缺必填字段无 code 且不落盘、新增 provider 脱敏视图与原始文件明文、header 脱敏、省略 models/带 `***` 局部更新保留密钥与模型、`models: []` 清空、默认模型清理、`configSummary`/`modelsList` 缓存失效验证）。
+  - 新增 IPC 测试 `settings_upsert_provider_command_validates_and_preserves_secret_through_ipc`（`desktop/src-tauri/tests/settings_commands.rs`，覆盖名称/草稿错误信封、缺必填字段无 code 且不写盘、真实 IPC 新增与 `***` 清空模型、`providers.json` 密钥保留、`settings_get` 读回脱敏快照、`models_list` 返回空模型列表）。
+  - 新增 bridge 测试 `settingsUpsertProvider 调用 settings_upsert_provider 并透传名称与草稿`（`desktop/tests/tauri-bridge.test.ts`）。
+  - 桌面 crate：**124 passed**（lib 84 + 集成 40，16 组）；全工作区：**113 组，1475 passed / 0 failed / 0 ignored**。
+  - `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+  - `pnpm lint`、Prettier 检查通过；Vitest：**115 文件，1081 passed**（`desktop/tests/tauri-bridge.test.ts` 42 passed）；`pnpm desktop:build` 通过。
+  - `cargo build -p moros-desktop --quiet` 通过；debug exe 冒烟：窗口标题 `Moros Harness`、HWND 31918040、`CloseMainWindow()` 后 5 秒内退出、退出码 0、stdout/stderr 均 0 字节。
+  - 未扩大处理既有的 `pnpm typecheck` / `pnpm format:check` 基线问题，与阶段 184–188 口径一致。
+- **已知差异 / 未做**：
+  - Electron IPC 用 zod 校验 `name`（空串与 >100 UTF-16 由 zod 报错后映射 `invalid-request`），Tauri 宿主用自定义消息 `"Provider name must not be empty"` / `"Provider name must be at most 100 characters"`，错误码一致但 message 文案不同；纯空白名称两边都先通过名称检查，再由 Core 以无 code 的 `"Provider name must not be empty"` 拒绝。
+  - `name` 缺失/非字符串或 `draft` 参数缺省时由 Tauri 命令反序列化层报错，不包装为 `invalid-request`；bridge 始终发送 `{ name, draft }`；`draft: null` 等已由宿主 `parse_provider_draft` 映射为 `invalid-request`。Electron zod 对参数缺失/类型错误统一映射 `invalid-request`。
+  - 草稿字段校验错误消息采用 Core `parse_provider_draft` 的 zod 风格文案（如 `Unrecognized key: "bogus"`、`Invalid model at models[0]: ...`），与 Electron 的 ZodError 聚合消息结构和格式不完全相同，但同一类错误均映射 `invalid-request`；整数安全范围沿用 Core 的 `MAX_SAFE_INTEGER` 上限，比 zod 普通整数检查更严格。
+  - Electron `core-host.upsertProvider` 成功后调用 `#refreshCatalog()` 与 `#pushViewIfCurrent()`；Tauri 无活动会话与宿主模型目录缓存，只返回 Core 最新脱敏 `SettingsSnapshot`（Core 已 `invalidate_config_cache()`），设置页通过 `onRefresh()` 重取设置/模型目录，不向其它窗口推送。
+  - 不新增 provider 注册表 revision/乐观锁；合并与写入由 Core `with_settings_write` 串行队列和原子替换保护，不是跨进程文件锁，与 Core/Electron 既有语义一致。
+  - Core 合并规则保持既有语义：省略 `timeoutMs` 会重置为 120000；省略 `models` 沿用旧模型数组；`models: []` 清空；`apiKey` 省略或 `"***"` 保留原密钥，新 provider 缺省补空串；合并后的 `providers.json` 保留未知字段与 provider 顺序。
+  - 本阶段只迁移 `settingsUpsertProvider`；`settingsDeleteProvider`、`settingsRenameProvider`、`settingsRevealProviderSecret`、模型发现/测试等仍由 bridge Proxy 返回 `not-implemented`。
+- **下一步**：建议下一阶段迁移紧邻供应商管理的 `settingsDeleteProvider`（名称 1–100 UTF-16 校验、复用 Core `delete_provider` 删除并清理失效默认模型/失效缓存、返回最新 `SettingsSnapshot`、`settings_delete_provider` 命令与 bridge 接线），继续补齐供应商增删改闭环；仍先完成六家调研、六问判断并写“进行中”日志后再实现。
+
+## 2026-12-23 · 第一百九十条：供应商删除 `settingsDeleteProvider`（已完成）
+
+**目标**
+
+- 迁移 `desktop/src/shared/contract.ts` 的 `settingsDeleteProvider(name: string): Promise<RpcResult<SettingsSnapshot>>`，支持设置页删除供应商（连同该供应商的模型与密钥配置）。
+- 复用 Core `SessionService::delete_provider`：宿主只做与 Electron IPC 对齐的名称边界校验和一次转发，不自行修改 `providers.json`、不自行清理默认模型或缓存。
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-config` 以分层配置（`config_layers.rs`）和配置文件为真相，原子写通过 `fs_atomic.rs`；未核到面向桌面的供应商删除 RPC，删除/覆盖由配置层文件管理。
+- **pi**：`auth-storage.ts::AuthStorage.delete(provider)` 在 `withLockAsync` 文件锁内重读 `auth.json`、`delete currentData[provider]` 后写回；`models-store.ts::FileModelsStore.delete(providerId)` 同样通过文件锁删除动态模型目录条目。模型定义与凭据分开删除，各自保证并发写安全。
+- **Codex**：app-server 提供 `modelProvider/config/write` 的字段级补丁写入，TUI 通过 `config/value/write` 的 replace/clear 编辑配置键；删除/清空字段走配置层编辑与可写层校验，不提供隐式“删除供应商并自动清理其它文件”的桌面 RPC，也不读取隐藏凭据。
+- **ZCode**：`packages/provider/src/config-service.ts::deletePersonalProvider` 先校验 `providerId` 非空，再从 personal providers 删除 provider、调用 `models.deleteExactForProvider(providerId)` 删除该供应商的专属模型、从 `providerOrder` 过滤，并经 `#updatePersonal` 持久化配置层；`providerFacadeServices.ts` 的 `deletePersonalProvider` 包装该变更并返回最新 `ProviderSettingsView`。
+- **DeepSeek Harness**：凭据通过 `settings-controller/src/credentials.ts::unset(ref)` 删除，请求用 zod 校验引用名；模型/供应商设置由 `models.ts` 管理。其 settings-controller 测试覆盖默认选择对账：默认 provider 被移除时在“替换失效默认”与“另有可用 API key 时保留”之间判定，与 Moros 删除后清理失效默认模型的目的一致。
+- **opencode**：provider 定义来自配置文档归一化与 `config/plugin/provider.ts` 的配置覆盖，凭据在 `credential` 模块单独存储；配置更新经 `config.updated` 事件让运行时失效重读，未核到独立的供应商删除 RPC。
+- **设计基线**：Electron `ipc.ts` 对 `settingsDeleteProvider` 用 `z.tuple([z.string().min(1).max(100)])` 校验名称，zod 错误映射 `invalid-request`；`core-host.deleteProvider` 调用 `core.deleteProvider(name)` 后 `refreshCatalog()` 与 `pushViewIfCurrent()` 并返回 `SettingsSnapshot`。TS Core `deleteProvider`：读取 `providers.json`（缺失或形状不符按空表）；`!raw.providers[name]` 抛 `Unknown provider: ${name}`；否则删除该 key 后原子写回，调用 `clearInvalidDefaultSelection`（若 `config.provider`/`config.model` 不再指向已注册模型，则从 `config.toml` 删除这两个键，回到“未选择”），最后 `readSettings` 返回脱敏快照。Core Rust `delete_provider` 已对齐上述存在性判断、保序删除、原子写、清理失效默认选择和读回快照；`SessionService::delete_provider` 在共用设置写串行队列 `with_settings_write` 中执行并 `invalidate_config_cache()`。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：宿主只做名称边界校验并转发 Core，删除、默认模型清理、缓存失效全部复用 Core；把名称校验抽成与 `upsert_provider` 共用的小函数即可，无需额外状态。
+2. **有没有更好方案？** 复用 Core `SessionService::delete_provider` 最优：它保证存在性判断与实际删除在同一串行写队列内，写后清理失效默认选择并失效配置缓存；宿主自行读取/删除 JSON 会有竞态、破坏格式或遗漏幽灵默认模型的风险。
+3. **能否最小代码？** 可以：抽取 `validate_provider_name` 约 12 行（`upsert_provider` 改为复用）；`host/app.rs` 新增删除方法约 6 行；`commands/settings.rs` 约 5 行命令并注册；`bridge/tauri.ts` 一行映射（显式映射 45/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 是：一次名称 UTF-16 计数、一次 `providers.json` 读取、一次保序 key 删除与一次原子写入；仅当默认模型失效时额外读写一次 `config.toml`，最后读一次设置快照；不加载模型目录/会话/技能/MCP，不重复校验 provider 内容。
+5. **主流 agent harness 是否一致？** 主流都遵循“删除供应商即删除其专属模型/凭据，同时保证后续配置与视图不指向已删除对象”：ZCode 删 provider 时同步删专属模型并过滤顺序；pi 分别删除 models 与 auth 条目并用文件锁保护；DeepSeek 把默认选择与可用 catalog 对账；Codex/opencode 通过配置层编辑与失效通知刷新。Moros 删除 `providers.json` 中的条目（模型数组和密钥表达式随条目移除），保留其他供应商与顺序，清理失效默认 provider/model，返回最新脱敏快照并失效缓存，语义与 ZCode/pi 一致。差异：Moros 无 provider revision/乐观锁；`providers.json` 删除与可能的 `config.toml` 默认清理不是跨文件原子事务（沿用 Core/Electron 既有顺序）；无 `config.updated` 类推送，由设置页 `onRefresh()` 重新读取。
+6. **功能设计是否合理？** 合理：空名称或超过 100 UTF-16 由宿主返回 `invalid-request`；纯空白名称通过 IPC 校验后按 Core/Electron 语义返回无 code `Unknown provider:    `；不存在的供应商返回无 code `Unknown provider: <name>` 且不修改任何文件；合法删除后该供应商从 `providers` 数组消失，其他供应商不变；若当前默认 provider/model 指向被删除供应商则 `config.provider`/`config.model` 清空；`settingsGet`/`modelsList`/`configSummary` 因 Core 缓存失效立即可见；重复删除返回 `Unknown provider`，与 Electron 一致，不静默成功。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：抽取私有 `validate_provider_name(name) -> Result<(), RpcError>`（空 → `invalid-request` `"Provider name must not be empty"`；UTF-16 >100 → `invalid-request` `"Provider name must be at most 100 characters"`），`upsert_provider` 复用；新增 `AppHost::delete_provider(&self, name: &str) -> Result<SettingsSnapshot, RpcError>`：先校验名称，再调用 `self.service.delete_provider(name)`，错误映射 `RpcError::new(error.to_string())`。
+- `desktop/src-tauri/src/commands/settings.rs` + `commands/mod.rs`：新增并注册 `settings_delete_provider(state, name: String) -> Result<SettingsSnapshot, RpcError>`。
+- 测试：宿主覆盖空名称/超长名称 `invalid-request`、纯空白与未知名称无 code 错误且不写盘、删除已设默认模型的供应商后快照和 `config.toml` 均清理默认值、其他供应商与顺序保留、`modelsList`/`configSummary` 缓存失效后立即反映、重复删除返回 `Unknown provider`；IPC 覆盖名称错误信封、未知供应商无 code、合法删除后 `settings_get`/`models_list` 读回；bridge 覆盖名称透传。
+- bridge：新增 `settingsDeleteProvider: (name) => invokeCommand<SettingsSnapshot>("settings_delete_provider", { name })`（显式映射 45/118）。
+
+#### 完成结果与校验
+
+- 已落地文件：`desktop/src-tauri/src/host/app.rs`（抽取并复用 `validate_provider_name`、新增 `AppHost::delete_provider`、宿主单测 `delete_provider_validates_name_and_clears_stale_default`）、`desktop/src-tauri/src/commands/settings.rs`（`settings_delete_provider`）、`desktop/src-tauri/src/commands/mod.rs`（注册）、`desktop/src-tauri/tests/settings_commands.rs`（`settings_delete_provider_command_validates_and_roundtrips_through_ipc`）、`desktop/src/bridge/tauri.ts`（`settingsDeleteProvider`）、`desktop/tests/tauri-bridge.test.ts`（`settingsDeleteProvider 调用 settings_delete_provider 并透传名称`）。
+- 实际行为：空名称/超过 100 UTF-16 返回 `invalid-request` 及对应文案；纯空白名称和未知名称由 Core 返回无 code `Unknown provider: <name>` 且不修改磁盘；删除成功返回最新脱敏 `SettingsSnapshot`（`providers` 仅余其他供应商、`apiKey.display="***"`），`providers.json` 保序移除目标条目及模型与密钥，`config.toml` 清理失效的 `provider`/`model` 默认键；Core 配置缓存失效后 `configSummary`/`modelsList` 立即反映；重复删除返回无 code `Unknown provider: fixture`。宿主测试同时覆盖删除失败后 `providers.json` 顺序不变，以及 `config.toml` 不存在时的容忍。
+- 测试与全量校验：桌面 crate **126 passed**（lib 85 + 集成 41，17 组），全工作区 **113 组 1477 passed / 0 failed / 0 ignored**；`cargo fmt --all -- --check` 通过，`cargo clippy --workspace --all-targets -- -D warnings` 通过；`pnpm exec prettier --check desktop/src/bridge/tauri.ts desktop/tests/tauri-bridge.test.ts` 通过，`pnpm lint` 通过，Vitest **115 文件 1082 passed**（bridge 单文件 **43 passed**）；`pnpm desktop:build` 通过，`cargo build -p moros-desktop` 通过；debug exe 冒烟 `Moros Harness`、HWND 131918、关闭后 5 秒内退出码 0、stdout/stderr 均 0 字节。
+- 已知差异与未做：Tauri 名称空/超长文案为自定义英文文案，与 zod 聚合错误文案不同但 `invalid-request` code 一致；参数缺失/类型错误由 Tauri 反序列化层报错；Core 删除名称不 trim（与 Electron `raw.providers[name]` 一致），纯空白按未知供应商处理；删除成功不调用 `refreshCatalog`/不推送，设置页经 `onRefresh()` 重取快照；无 provider revision/跨进程锁，`providers.json` 与 `config.toml` 默认清理非跨文件原子事务（沿用 Core/Electron 顺序）；`settingsRenameProvider`、`settingsRevealProviderSecret`、模型发现/测试等仍由 bridge Proxy 返回 `not-implemented`。
+- **下一步**：建议下一阶段迁移紧邻供应商管理的 `settingsRenameProvider` 或 `settingsRevealProviderSecret`（按六家调研与六问先判定是否需迁移，再写“进行中”日志、实现与全量校验）。
+
+## 2026-12-23 · 第一百九十一条：供应商重命名 `settingsRenameProvider`（已完成）
+
+**目标**
+
+- 迁移 `desktop/src/shared/contract.ts` 的 `settingsRenameProvider(from: string, to: string): Promise<RpcResult<SettingsSnapshot>>`，支持设置页对选中供应商行内重命名（`ProvidersTab.tsx` 在 trim 后调用并用返回的新名称重新选中）。
+- 复用 Core `SessionService::rename_provider`：宿主只做与 Electron IPC 对齐的 `from`/`to` 名称边界校验和转发，不自行修改 `providers.json` 或 `config.toml`。
+
+**六家调研**
+
+- **Grok Build**：provider 注册表来自 `xai-grok-config` 分层配置，变更经配置层与原子写文件落地；未核到独立的桌面供应商重命名 RPC。
+- **pi**：`auth-storage.ts` 与 `models-store.ts` 以 providerId 为 key 各自提供 `read`/`write`/`delete`，没有 `rename(provider)` API；providerId 是凭据与动态模型目录的联接键，改名需按旧 id 删除再按新 id 写入，模型与凭据分开维护。
+- **Codex**：app-server 仅提供 `modelProvider/config/write` 字段级补丁，TUI 通过 `config/value/write` 的 replace/clear 编辑 `model_providers` 下的键；没有独立重命名 RPC，重命名等价于改写配置键并同步引用它的 `model_provider`，由配置层校验。
+- **ZCode**：provider-refactor 设计文档把 `renamePersonalProvider(oldId, newId)` 定义为“纯身份移动”：ProviderConfig 对象原样保留（`label`/`visibility`/`enabled`/`access`/`api`/模型列表等），同时迁移归属该 provider 的精确 Model Rules，保持 provider 顺序，拒绝覆盖 Official 或已存在的 Personal 身份，设置页导航跟随新 ID；但当前仓库 `packages/provider/src/config-service.ts` 快照中只有 `deletePersonalProvider`、`renamePersonalModel` 等，未见 `renamePersonalProvider` 实现。
+- **DeepSeek Harness**：`docs/user/guide/providers.md` 明确规定 Provider ID 永久：请求、历史会话、默认模型和凭据引用都使用它；要重命名供应商必须新增一个再删除旧的，可编辑的是 display name、base URL、协议、凭据和模型列表。凭据经 `credentials` 命名空间按独立引用名管理。
+- **opencode**：provider 身份由配置归一化与目录生成，凭据独立存储；桌面端 `SettingsRequest::RenameAccount`/`credential_rename` 重命名的是账户 `label` 而非 provider ID，未核到 provider ID 重命名 RPC，配置更新仍靠 `config.updated` 刷新。
+- **设计基线**：Electron `ipc.ts` 对 `settingsRenameProvider` 用 `z.tuple([z.string().min(1).max(100), z.string().min(1).max(100)])` 校验 `from`/`to`（zod 错误映射 `invalid-request`）；`core-host.renameProvider` 调用 Core `renameProvider(from, to)` 后 `refreshCatalog()`、`pushViewIfCurrent()` 并返回 `SettingsSnapshot`。TS Core `renameProvider`：`to` 先 `trim()`，空则抛 `Provider name must not be empty`；`from` 未找到抛 `Unknown provider: <from>`；`from !== nextName` 且 `nextName` 已存在抛 `Provider <nextName> already exists`；随后删除旧键、以新键写回（保留原对象全部字段与模型/密钥/headers），校验目标 provider；原子写 `providers.json`；若当前激活 provider 等于 `from` 则更新 `config.toml` 的 `provider` 为新名（保留 model），最后清理失效默认选择并返回脱敏快照。Core Rust `rename_provider` 与 `SessionService::rename_provider` 已对齐该流程，并在共用设置写串行队列中执行、失效配置缓存。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：宿主只做两次名称边界校验并调用 Core，重命名、防冲突、配置迁移、激活引用同步、默认清理与缓存失效全部复用 Core。
+2. **有没有更好方案？** 复用 Core `SessionService::rename_provider` 最优：读取、校验、删旧键插新键、写盘、更新激活引用、清理默认选择和失效缓存在同一设置写队列内完成；宿主自行改写 JSON/TOML 会有竞态并可能留下幽灵默认模型。
+3. **能否最小代码？** 可以：`host/app.rs` 新增约 7 行方法复用 `validate_provider_name`；`commands/settings.rs` 约 7 行命令并注册；`bridge/tauri.ts` 一行映射（显式映射 46/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 是：两次名称 UTF-16 计数、一次 `providers.json` 读取、一次保序 map 删旧键插新键、一次目标校验、一次原子写；仅当激活 provider 正好是被改名项时额外一次 `config.toml` 更新，随后一次默认选择检查与一次快照读取；不加载模型目录/会话/技能/MCP。
+5. **主流 agent harness 是否一致？** 主流差异较大：DeepSeek/opencode 把 provider ID 视为不可变身份，重命名 ID 需新增再删除或只改账户 label；pi 的凭据与模型目录没有 rename API；Codex/Grok 通过配置键编辑间接实现。Moros 的“同文件内迁移 provider 条目并保留全部配置（apiKey/headers/models），同步激活引用并清理失效默认”与 ZCode 设计文档的“纯身份移动、配置原样保留”方向一致。已知差异：Moros 用 `to.trim()` 作为新键，且删旧键后插入会把被改名条目移动到 `providers` 对象末尾（其他供应商相对顺序不变，与 Electron/Core 既有测试一致），ZCode 设计要求保持原顺序；Moros 不迁移历史会话/工作区引用（与 DeepSeek 认为 ID 被历史引用不同，Moros 的会话只存模型 ID，不存 provider 归属），无 provider revision/跨文件事务/推送。
+6. **功能设计是否合理？** 合理：`from`/`to` 为空或超 100 UTF-16 返回 `invalid-request`；纯空白 `to` 通过宿主边界后按 Core/Electron 语义返回无 code `Provider name must not be empty`；未知 `from` 返回无 code `Unknown provider: <from>`；目标名与已有其他供应商冲突返回无 code `Provider <name> already exists`，且不改盘；`to` 裁剪后等于 `from` 仍按 Core 语义先删后加（回到末尾）并返回成功；合法改名保留密钥、headers、模型列表和脱敏显示，当前激活 provider 指向旧名时 `config.provider` 同步为新名并保留 `model`；新名对应模型不存在时默认选择被清理；`settingsGet`/`modelsList`/`configSummary` 因缓存失效立即可见。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::rename_provider(&self, from: &str, to: &str) -> Result<SettingsSnapshot, RpcError>`：先后调用 `validate_provider_name(from)?`、`validate_provider_name(to)?`，再调用 `self.service.rename_provider(from, to)`，错误映射 `RpcError::new(error.to_string())`。
+- `desktop/src-tauri/src/commands/settings.rs` + `commands/mod.rs`：新增并注册 `settings_rename_provider(state, from: String, to: String) -> Result<SettingsSnapshot, RpcError>`。
+- `desktop/src/bridge/tauri.ts`：新增 `settingsRenameProvider: (from, to) => invokeCommand<SettingsSnapshot>("settings_rename_provider", { from, to })`（显式映射 46/118）。
+- 测试：宿主覆盖 `from`/`to` 空与超长 `invalid-request`、纯空白 `to`/未知 `from`/重名冲突无 code 错误且不写盘、合法改名保留密钥/headers/模型与脱敏显示、激活默认同步更新且保留 model、改名后 `configSummary`/`modelsList` 缓存失效立即可见、裁剪后同名回到末尾；IPC 覆盖错误信封、非法请求不落盘、合法改名后 `settings_get`/`models_list`/`config_summary` 读回；bridge 覆盖 `from`/`to` 透传。
+
+#### 完成结果与校验
+
+- 已落地文件：`desktop/src-tauri/src/host/app.rs`（新增 `AppHost::rename_provider` 复用 `validate_provider_name`、宿主单测 `rename_provider_validates_and_migrates_active_provider`）、`desktop/src-tauri/src/commands/settings.rs`（`settings_rename_provider`）、`desktop/src-tauri/src/commands/mod.rs`（注册）、`desktop/src-tauri/tests/settings_commands.rs`（`settings_rename_provider_command_validates_and_roundtrips_through_ipc`）、`desktop/src/bridge/tauri.ts`（`settingsRenameProvider`，显式映射 46/118）、`desktop/tests/tauri-bridge.test.ts`（`settingsRenameProvider 调用 settings_rename_provider 并透传新旧名称`）。
+- 实际行为：`from`/`to` 为空或超过 100 UTF-16 返回 `invalid-request` 及对应文案；纯空白 `to` 由 Core 返回无 code `Provider name must not be empty`；未知 `from` 返回无 code `Unknown provider: <from>`；目标名与已有其他供应商冲突（含前后空白）返回无 code `Provider <name> already exists`，这些失败均不修改 `providers.json`/`config.toml`；合法改名以 trim 后的新名为键，保留 apiKey、headers、timeoutMs 与模型列表，原始 `providers.json` 移除旧键并在末尾写入新键（其他供应商相对顺序不变），脱敏快照中密钥与敏感 header 显示 `***`、普通 header 与模型可见；当前激活 provider 等于 `from` 时 `config.toml` 的 `provider` 同步改为新名并保留 `model`；Core 配置缓存失效后 `settingsGet`/`configSummary`/`modelsList` 立即返回新名称；`to` 裁剪后等于 `from` 时按 Core 语义先删后加、原始键移动到末尾并成功返回。另确认 `SettingsSnapshot.providers` 数组按名称排序（Core 由 `BTreeMap` 投影），与原始 `providers.json` 的保序键序不同，测试已按此断言。
+- 测试与全量校验：桌面 crate **128 passed**（lib 86 + 集成 42，17 组），全工作区 **113 组 1479 passed / 0 failed / 0 ignored**；`cargo fmt --all -- --check` 通过，`cargo clippy --workspace --all-targets -- -D warnings` 通过；`pnpm exec prettier --check desktop/src/bridge/tauri.ts desktop/tests/tauri-bridge.test.ts` 通过，`pnpm lint` 通过，Vitest **115 文件 1083 passed**（bridge 单文件 **44 passed**）；`pnpm desktop:build` 通过，`cargo build -p moros-desktop` 通过；debug exe 冒烟 `Moros Harness`、HWND 197514、关闭后 5 秒内退出码 0、stdout/stderr 均 0 字节。
+- 已知差异与未做：Tauri 名称校验自定义英文文案与 zod 聚合文案不同但 `invalid-request` code 一致；参数缺失/类型错误由 Tauri 反序列化层报错；`to` 仅由 Core 在服务内 trim，`from` 不 trim（与 Electron/Core 一致）；原始 `providers.json` 中改名条目移到末尾，ZCode 设计要求保持原位置，但 Electron/Core 既有测试已锁定移到末尾，本阶段保持迁就既有契约；`SettingsSnapshot.providers` 数组排序与原始文件顺序不同为既有投影行为；改名成功不调用 `refreshCatalog`/不推送，设置页经 `onRefresh()` 重取；无 provider revision/跨进程锁，`providers.json` 与 `config.toml` 激活引用更新非跨文件原子事务；`settingsRevealSecret`、模型发现/测试/元数据查找等仍由 bridge Proxy 返回 `not-implemented`。
+- **下一步**：建议下一阶段迁移紧邻供应商管理的 `settingsRevealSecret`（按 Electron IPC 校验供应商名 1–100 UTF-16、复用 Core `reveal_provider_secret` 读取原始密钥表达式并返回字符串，注意不刷新模型目录、不推送；先写“进行中”日志再实现与全量校验）。
+
+## 2026-12-23 · 第一百九十二条：供应商密钥表达式查看 `settingsRevealSecret`（已完成）
+
+**目标**
+
+- 迁移 `desktop/src/shared/contract.ts` 的 `settingsRevealSecret(name: string): Promise<RpcResult<string>>`，支持设置页点击“显示密钥”时回填已保存供应商的原始 `apiKey` 配置表达式（`ProvidersTab.tsx::toggleReveal` 调用后将返回值写入表单并显示）。
+- 复用 Core `SessionService::reveal_provider_secret`：宿主只做名称边界校验与转发；只读 `providers.json`，不解析 `${ENV}`、不执行 `!command`，不刷新模型目录、不推送、不改缓存。
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-secrets` 负责密钥脱敏（`redact_secrets`/日志与 JSON 清洗）；`xai-grok-auth` 的 `AuthProvider` 对 API Key 只暴露 `api_key_id`（`uuidv5` 派生标识）而非明文；未核到向桌面返回原始密钥或表达式的 RPC。
+- **pi**：`auth-storage.ts::AuthStorage.list` 明确“List credential metadata without resolving configured key values”，只返回 `{ providerId, type }`；`read(providerId)` 会通过 `resolveConfigValue` 解析 key，但服务于运行时模型请求，不是设置页读取原始表达式的桌面 IPC；没有独立 reveal RPC。
+- **Codex**：app-server 的 `ModelProviderSummary` 只返回 `id`、`name`、`can_edit`、`base_url` 与 `ProviderSettings`/`GatewayAuth`（如 `EnvironmentVariable { env_key }` 的环境变量名、AWS profile、GCP 项目/凭据文件路径），不返回 bearer token 或原始密钥；也没有 reveal secret 方法。
+- **ZCode**：`packages/provider/src/config/provider-config.ts` 的 `ApiKeyAccessConfig` 在配置层保存 `apiKey`，`provider-data-schema.ts` 允许 `apiKey` 可空字符串；桌面数据同步 UI 用 `maskDataSyncApiKey` 展示脱敏值；`packages/provider/src` 未核到独立 reveal secret RPC。
+- **DeepSeek Harness**：`settings-controller/src/credentials.ts` 明确“Full secret values cross the wire in this direction only: no read path returns it.”；`describe` 只返回 `configured`/`source`/`writable`/`masked` 投影，`set` 写入、`unset` 删除，没有任何读取明文路径。
+- **opencode**：`packages/desktop/features/settings/src/pages/secrets.rs` 模块注释写明列表是 write-only environment secret metadata，支持新增、轮换、删除；不提供读取已存密钥的路径。provider 账户凭据同样只暴露连接/账户元数据。
+- **设计基线**：Electron `ipc.ts` 对 `settingsRevealSecret` 用 `z.tuple([z.string().min(1).max(100)])` 校验名称（zod 错误映射 `invalid-request`）；`core-host.revealSecret` 直接返回 `core.revealProviderSecret(name)`，不调用 `refreshCatalog`/`pushViewIfCurrent`。TS Core `revealProviderSecret`：读取原始 `providers.json`（缺失/形状不符视为空表，损坏抛 `Cannot read provider registry <path>`）；未找到或假值 provider 抛 `Unknown provider: <name>`；返回 `provider.apiKey ?? ""`（字符串原样返回，不展开 `${ENV}`、不执行 `!command`）。Core Rust `reveal_provider_secret` 已对齐该流程：provider 非对象返回空串，`apiKey` 缺失/`null` 返回空串，字符串原样返回，其他 JSON 值序列化为紧凑文本；`SessionService::reveal_provider_secret` 直接转发（只读，不进入设置写队列、不改缓存）。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：宿主只做一次名称边界校验并转发 Core，读取与错误语义全部复用 Core，不增加状态。
+2. **有没有更好方案？** 复用 Core `reveal_provider_secret` 最优：与 Electron/Core 的损坏文件、缺失 provider、空 `apiKey` 和非对象条目语义一致；宿主自行读 JSON 会重复实现并可能破坏“不展开/不执行表达式”的边界。
+3. **能否最小代码？** 可以：`host/app.rs` 新增约 5 行方法复用 `validate_provider_name`；`commands/settings.rs` 约 5 行命令并注册；`bridge/tauri.ts` 一行映射（显式映射 47/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 是：只读一次 `providers.json` 并解析 JSON，然后 O(1) 取单个供应商的 `apiKey`；不加载 `config.toml`、模型目录、会话、技能、MCP，不失效缓存、不写盘、不执行命令。
+5. **主流 agent harness 是否一致？** 不一致：DeepSeek 与 opencode 将已存凭据视为 write-only，只返回脱敏/元数据；Codex 只返回环境变量名/凭据文件路径等配置引用；Grok Build 对密钥做脱敏并仅暴露派生 `api_key_id`；pi 仅在运行时模型调用中解析 key，不提供设置页读取原始表达式的 IPC；ZCode 未核到独立 reveal RPC。Moros 的契约与设置页“显示密钥”编辑交互明确需要拿回原始配置表达式（可能只是 `${ENV}`/`!command`，也可能是明文字面量），与主流 write-only 方向相反。**独立判断**：从安全边界看主流 write-only 更合理，尤其返回字面量密钥会把明文暴露给渲染进程；但本阶段目标是迁移既有桌面契约，若改为只返回来源/脱敏信息必须同步改 contract、Electron 与 `ProvidersTab` 交互，超出单命令迁移范围。因此先按契约迁移并明确记录为安全差异/待收紧项，不静默改行为。
+6. **功能设计是否合理？** 在当前契约下合理：名称为空或超 100 UTF-16 返回 `invalid-request`；纯空白名称按 Core/Electron 语义返回无 code `Unknown provider:    `；未知或假值 provider 返回无 code `Unknown provider: <name>`；已有供应商无 `apiKey` 或为 `null` 返回空串；`${ENV}` 与 `!command` 原样返回且不执行命令；`providers.json` 语法损坏返回无 code `Cannot read provider registry <path>`；成功不刷新目录、不推送、不修改任何文件或缓存。待评估：后续可改为只返回“是否存在/来源类型/脱敏值”，不再把明文密钥回传渲染进程。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `AppHost::reveal_provider_secret(&self, name: &str) -> Result<String, RpcError>`：先调用 `validate_provider_name(name)?`，再调用 `self.service.reveal_provider_secret(name)`，错误映射 `RpcError::new(error.to_string())`。
+- `desktop/src-tauri/src/commands/settings.rs` + `commands/mod.rs`：新增并注册 `settings_reveal_secret(state, name: String) -> Result<String, RpcError>`。
+- `desktop/src/bridge/tauri.ts`：新增 `settingsRevealSecret: (name: string) => invokeCommand<string>("settings_reveal_secret", { name })`（显式映射 47/118）。
+- 测试：宿主覆盖空/超长名称 `invalid-request`、纯空白/未知名称无 code 错误、返回字面量密钥、`${ENV}` 与 `!command` 原样返回不展开不执行、无 `apiKey` 供应商返回空串、只读不改写 `providers.json`；IPC 覆盖错误信封、字符串返回与文件原样；bridge 覆盖名称透传与字符串结果。
+
+#### 完成结果与校验
+
+- 已落地文件：`desktop/src-tauri/src/host/app.rs`（新增 `AppHost::reveal_provider_secret` 复用 `validate_provider_name`、宿主单测 `reveal_provider_secret_validates_and_returns_raw_expression`）、`desktop/src-tauri/src/commands/settings.rs`（`settings_reveal_secret`）、`desktop/src-tauri/src/commands/mod.rs`（注册）、`desktop/src-tauri/tests/settings_commands.rs`（`settings_reveal_secret_command_validates_and_returns_expression_through_ipc`）、`desktop/src/bridge/tauri.ts`（`settingsRevealSecret`，显式映射 47/118）、`desktop/tests/tauri-bridge.test.ts`（`settingsRevealSecret 调用 settings_reveal_secret 并透传名称`）。
+- 实际行为：名称为空或超过 100 UTF-16 返回 `invalid-request` 及对应文案；纯空白名称按 Core/Electron 语义返回无 code `Unknown provider:    `；未知供应商返回无 code `Unknown provider: missing`；已有供应商分别返回 `${MOROS_TEST_KEY}`（环境变量表达式原样）、`sk-literal-secret`（字面量原样）、`!printf token`（命令表达式原样且不执行）、空串（空密钥）；所有读取前后 `providers.json` 内容逐字节不变；随后 `settings_get` 仍返回脱敏/表达式投影（环境变量表达式显示 `${MOROS_TEST_KEY}`、字面量显示 `***`，为 Core 既有 `describe_secret` 行为）；不创建/修改 `config.toml`、不刷新目录、不推送。
+- 测试与全量校验：桌面 crate **130 passed**（lib 87 + 集成 43，17 组），全工作区 **113 组 1481 passed / 0 failed / 0 ignored**；`cargo fmt --all -- --check` 通过，`cargo clippy --workspace --all-targets -- -D warnings` 通过；`pnpm exec prettier --check desktop/src/bridge/tauri.ts desktop/tests/tauri-bridge.test.ts` 通过，`pnpm lint` 通过，Vitest **115 文件 1084 passed**（bridge 单文件 **45 passed**）；`pnpm desktop:build` 通过，`cargo build -p moros-desktop` 通过；debug exe 冒烟 `Moros Harness`、HWND 262976、关闭后 5 秒内退出码 0、stdout/stderr 均 0 字节。
+- 已知差异与未做：**安全设计差异（重点）**：主流 harness 对已存凭据普遍 write-only（DeepSeek 只回 `configured/source/writable/masked`；opencode 仅列 write-only 元数据；Codex 只回 `env_key` 等引用；Grok 只暴露派生 `api_key_id`；pi 仅在运行时解析），而 Moros 契约 `settingsRevealSecret` 会把原始配置表达式（含可能的明文字面量）返回渲染进程供设置页回填编辑；本阶段按既有契约迁移并记录为待收紧项，建议后续评估改为只返回来源/是否已配置/脱敏值，并同步调整 contract、Electron 与 `ProvidersTab`。其余差异：Tauri 名称自定义文案与 zod 聚合文案不同但 `invalid-request` code 一致；参数缺失/类型错误由 Tauri 反序列化层报错；`settingsDiscoverModels`、`settingsTestModel`、`settingsLookupModelMetadata` 等仍由 bridge Proxy 返回 `not-implemented`。
+- **下一步**：建议下一阶段迁移 `settingsLookupModelMetadata`（Electron IPC 校验 `id` 1–200 UTF-16、复用 Core `lookup_model_metadata` 只读查询内置/目录模型元数据并返回 `CatalogModelMetadata | null`，不写盘、不推送；先六家调研与六问后写“进行中”日志再实现与全量校验）。
+
+## 2026-12-23 · 第一百九十三条：模型元数据查询 `settingsLookupModelMetadata`（已完成）
+
+**目标**
+
+- 迁移 `desktop/src/shared/contract.ts` 的 `settingsLookupModelMetadata(id: string): Promise<RpcResult<CatalogModelMetadata | null>>`，供设置页在发现模型或手动输入模型 ID 失焦时按 ID 查询 models.dev 元数据并回填模型表单默认字段（`name`/`contextWindow`/`maxTokens`/`input`/`reasoningEfforts`）。
+- 复用 Core `SessionService::lookup_model_metadata`：宿主只做模型 ID 1–200 UTF-16 边界校验与转发；查询优先读新鲜 `~/model-catalog.json` 缓存并与内置快照合并，缓存缺失/过期时本次用内置快照应答并触发后台刷新；未命中返回 `null`，不返回错误、不涉及供应商配置/会话。
+
+**六家调研**
+
+- **Grok Build**：未核到按模型 ID 查外部模型元数据的桌面 RPC；`xai-grok-config::endpoints` 用 `endpoints.models_list_url`（默认 `{models_base_url}/models`）获取上游模型列表，`config_requirements::ModelRequirements` 有 `allowed_models` 白名单；`xai-chat-state` 的 `ModelMetadata` 只是“最后一次 assistant 消息的模型/时间戳”聊天状态，不是 models.dev 能力元数据。
+- **pi**：`core/model-registry.ts` 的 `ModelRegistry.find(provider, modelId)`/`getAll()` 从运行时注册表同步读取 `Model`（含 `contextWindow`/`maxTokens`/`input`/推理能力等），数据源是内置 provider 定义叠加用户 `models.json`（`model-config.ts` 注释称其为 immutable credential-blind `models.json` snapshot，支持模型条目校验）；没有独立按 ID 查 models.dev 的 IPC，元数据随模型注册表统一提供。
+- **Codex**：`models-manager` 维护 `ModelInfo` 目录，有 bundled 种子 + 远程刷新 + 磁盘缓存（`catalog.rs::CatalogState::bundled/provider`、`ModelsCacheEntry`、`catalog_origin_tests` 校验 bundled/remote 来源），`ModelInfo` 带 `context_window`/`max_context_window`/`max_output_tokens`/输入模态与推理档位等字段；app-server 的模型列表/能力查询走统一 models manager，不是桌面端独立 `lookupModelMetadata(id)` RPC。
+- **ZCode**：未核到外部 models.dev 元数据查询 RPC；模型元数据直接保存在 provider 配置的 Model 对象中（`packages/provider/src/config/model-config.ts` 的 `contextWindow`、`maxOutputTokens` 等 `ModelPropertiesConfigInput`，`resolver.ts` 解析出 `contextWindow`/`optionSpecs.maxOutputTokens`），设置页通过 `ProviderModelMetadataDialog`/`ProviderModelMetadataFields` 手动编辑 api 格式、上下文窗口、最大输出、输入模态与推理档位。
+- **DeepSeek Harness**：`settings-controller/src/models.ts::buildModelCatalog` 从实时 LLM 注册表构建浏览器模型目录：`ctx.llm.listProviders()` → `ctx.llm.listModels(provider.id)` → `ctx.llm.resolveModelInfo(provider.id, model.id)`，投影 name/description/reasoning efforts/badge；没有独立的 models.dev 按 ID 元数据查询，模型能力来自运行时 provider 注册表。
+- **opencode**：`packages/ai/AGENTS.md` 说明 `packages/ai/src/providers/catalog/*.json` 与 Rust 副本 `packages/ai-rs/crates/opencode-ai/catalog/*.json` 由 `bun run catalog` 从 models.dev 统一生成；`packages/server/src/workerd.ts` 注明默认关闭抓取、直接服务 bundled models.dev snapshot；模型 limits/capabilities/cost 随 provider catalog 一起提供，未核到单独的按 ID 查询桌面 RPC。
+- **设计基线**：Electron `ipc.ts` 对 `settingsLookupModelMetadata` 用 `z.tuple([z.string().min(1).max(200)])` 校验 `id`（zod 错误映射 `invalid-request`）；`core-host.lookupModelMetadata` 直接返回 `core.lookupModelMetadata(id)`。TS Core `lookupModelMetadata(id, { cachePath: join(homeDir, "model-catalog.json") })`：优先读缓存（TTL 24 小时），新鲜则与内置快照合并（缓存字段优先、缺失字段由快照补齐）；缓存缺失/过期则本次返回内置快照并 `void refreshOnce(...)` 后台抓取 `https://models.dev/api.json` 原子写缓存（失败静默、同路径并发去重）；`lookupCatalogEntry` 先精确匹配，再对含 `/` 的 ID 取最后一段再查（如 `auto/deepseek-v4.1-flash-1017` 命中裸名）；未命中返回 `null`。Core Rust `lookup_model_metadata` 与此对齐，`SessionService::lookup_model_metadata` 使用 `home_dir.join("model-catalog.json")`，`ModelMetadata` 以 camelCase 序列化且省略缺失字段。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：宿主仅增加 `MAX_MODEL_ID_UTF16_UNITS = 200`、`validate_model_id` 和一次 Core 转发；缓存、TTL、合并、后台刷新、裸名回退全部复用 Core。
+2. **有没有更好方案？** 复用 Core `lookup_model_metadata` 最优：模型目录解析/快照嵌入/磁盘缓存 TTL/后台刷新去重/字段合并已集中实现，宿主自行请求 models.dev 会重复缓存逻辑并在 IPC 调用里阻塞网络；Core 返回 `Option<ModelMetadata>`，天然映射未命中为 `null`。
+3. **能否最小代码？** 可以：`host/app.rs` 新增常量、约 7 行校验函数与约 5 行查询方法；`commands/settings.rs` 约 5 行命令并注册；`bridge/tauri.ts` 增加类型导入与一行映射（显式映射 48/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个。
+4. **性能是否最好？** 是：单次调用只读一次 `model-catalog.json`（新鲜时与内存内置快照合并后 O(1)/O(log n) 查找），缓存缺失/过期时立即返回内置快照，后台刷新不阻塞本次响应且同路径并发去重；不加载 `providers.json`/`config.toml`/工作区/会话/技能/MCP，不写配置、不推送；`serde` `skip_serializing_if` 省略缺失字段减少载荷。
+5. **主流 agent harness 是否一致？** 方向一致但组织方式不同：opencode 与 Codex 都采用“内置 models.dev/模型目录快照 + 本地缓存/远程刷新 + 查询模型能力”的模式；pi 通过内置模型表 + 用户 `models.json` 注册表按 `(provider, modelId)` 提供同等元数据；DeepSeek 从实时 LLM 注册表构建模型目录；ZCode 把 `contextWindow`/`maxOutputTokens` 等元数据保存在 provider 模型配置中手动维护；Grok Build 只提供上游模型列表 URL 与允许列表，未做外部元数据补全。Moros 的“models.dev 单文件缓存 + 内置快照 + 按 ID 查询 + `/` 裸名回退”与 opencode/Codex 的快照缓存路线一致，差异是 Moros 作为独立按 ID 表单回填 RPC 暴露（主流多随模型列表一次返回），且缓存只存紧凑 `ModelMetadata`、刷新失败静默且本次不返回错误。
+6. **功能设计是否合理？** 合理：`id` 为空或超过 200 UTF-16 返回 `invalid-request`；纯空白 ID 通过边界校验后按未命中返回 `null`（与 Electron/TS Core 不 trim 一致，前端在调用前自行 trim）；200 字符边界允许；缓存新鲜时返回缓存字段并与内置快照互补；缓存缺失/过期/损坏时本次用内置快照，后台静默刷新不阻塞；`auto/glm-4.7` 这类带前缀 ID 可命中裸模型名；`unknown` 或 ID 不存在返回 JSON `null`；返回对象字段 camelCase、缺失字段不出现；不修改供应商配置、不推送、不刷新模型目录缓存。注意后台刷新仅由 Core 在缓存过期/缺失时触发，属于预期副作用。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `const MAX_MODEL_ID_UTF16_UNITS: usize = 200;` 与 `fn validate_model_id(id: &str) -> Result<(), RpcError>`（空 → `invalid-request` `"Model ID must not be empty"`；UTF-16 > 200 → `invalid-request` `"Model ID must be at most 200 characters"`）；新增 `AppHost::lookup_model_metadata(&self, id: &str) -> Result<Option<ModelMetadata>, RpcError>`：校验后调用 `self.service.lookup_model_metadata(id).await` 并返回 `Ok(...)`；导入 `moros_core::config::model_catalog::ModelMetadata`。
+- `desktop/src-tauri/src/commands/settings.rs` + `commands/mod.rs`：新增并注册 `settings_lookup_model_metadata(state, id: String) -> Result<Option<ModelMetadata>, RpcError>`。
+- `desktop/src/bridge/tauri.ts`：导入 `ModelMetadata as CatalogModelMetadata`，新增 `settingsLookupModelMetadata: (id: string) => invokeCommand<CatalogModelMetadata | null>("settings_lookup_model_metadata", { id })`（显式映射 48/118）。
+- 测试：宿主写入新鲜 `model-catalog.json`（`fetchedAt=now`）避免后台网络刷新，覆盖空/201 字符 `invalid-request`、200 字符边界合法、缓存命中 `desktop-cache-only`、带前缀 `auto/desktop-cache-only` 命中、内置快照 `glm-4.7` 字段（`name="GLM-4.7"`、`contextWindow=202752`、`maxTokens=16384`、`input=["text"]`、`reasoningEfforts=["medium"]`）、未知 ID 与纯空白 ID 返回 `None`、缓存文件不被修改；IPC 覆盖错误信封、camelCase 对象/`null`、缺失字段省略；bridge 覆盖 `id` 透传与对象/`null` 结果。
+
+#### 完成结果与校验
+
+- 已落地文件：`desktop/src-tauri/src/host/app.rs`（新增 `MAX_MODEL_ID_UTF16_UNITS=200`、`validate_model_id`、`AppHost::lookup_model_metadata`、宿主单测 `lookup_model_metadata_validates_id_and_reads_cache_and_bundled_snapshot`）、`desktop/src-tauri/src/commands/settings.rs`（`settings_lookup_model_metadata`）、`desktop/src-tauri/src/commands/mod.rs`（注册）、`desktop/src-tauri/tests/settings_commands.rs`（`settings_lookup_model_metadata_command_validates_and_returns_metadata_through_ipc`）、`desktop/src/bridge/tauri.ts`（导入 `CatalogModelMetadata` 与新增 `settingsLookupModelMetadata`，显式映射 48/118）、`desktop/tests/tauri-bridge.test.ts`（`settingsLookupModelMetadata 调用 settings_lookup_model_metadata 并透传模型 ID`）。
+- 实际行为：`id` 为空返回 `invalid-request` `"Model ID must not be empty"`；超过 200 UTF-16 返回 `invalid-request` `"Model ID must be at most 200 characters"`；200 字符边界允许查询并返回 `null`（未命中）；纯空白 ID 通过边界校验后按未命中返回 `null`（不 trim，与 Electron/TS Core 一致，前端调用前自行 `trim()`）；写入新鲜 `home/model-catalog.json` 时缓存条目 `desktop-cache-only` 返回 `{"name":"From Desktop Cache","contextWindow":4096}`（缺失 `maxTokens` 字段省略、无下划线字段），`auto/desktop-cache-only` 通过 `/` 后裸名回退命中同一对象；内置快照 `glm-4.7` 返回 `{"name":"GLM-4.7","contextWindow":202752,"maxTokens":16384,"input":["text"],"reasoningEfforts":["medium"]}`；未知模型返回 JSON `null`；测试中新鲜缓存文件内容读取前后逐字节不变（未触发后台刷新或写盘），未修改供应商配置/未推送/未刷新模型目录缓存。
+- 测试与全量校验：桌面 crate **132 passed**（lib 88 + 集成 44，17 组），全工作区 **113 组 1483 passed / 0 failed / 0 ignored**；`cargo fmt --all -- --check` 通过，`cargo clippy --workspace --all-targets -- -D warnings` 通过；`pnpm exec prettier --check desktop/src/bridge/tauri.ts desktop/tests/tauri-bridge.test.ts` 通过（先对测试文件执行 `prettier --write`），`pnpm lint` 通过，Vitest **115 文件 1085 passed**（bridge 单文件 **46 passed**）；`pnpm desktop:build` 通过，`cargo build -p moros-desktop` 通过；debug exe 冒烟 `Moros Harness`、HWND 328516、关闭后 5 秒内退出码 0、stdout/stderr 均 0 字节。
+- 已知差异与未做：Tauri 模型 ID 自定义文案与 zod 聚合文案不同但 `invalid-request` code 一致；参数缺失/类型错误由 Tauri 反序列化层报错；Core 查询不 trim ID；当缓存缺失/过期时 Core 会在本次返回内置快照的同时后台抓取 `https://models.dev/api.json` 并原子写 `home_dir/model-catalog.json`（同路径并发去重、失败静默），这是 Core 既有预期副作用，本阶段未改；缓存路径为 `home_dir/model-catalog.json`（不是 `.moros/`），与 SessionService 既有约定一致；`settingsDiscoverModels`、`settingsTestModel` 仍由 bridge Proxy 返回 `not-implemented`，模型发现/测试的请求校验与网络错误映射待后续阶段迁移。
+- **下一步**：建议按契约顺序迁移 `settingsDiscoverModels`（Electron `DiscoverModelsSchema` 校验请求 → Core `discover_provider_models` 调用上游 `/models` 返回 `DiscoveredModel[]`；需先六家调研供应商模型发现与去重/错误脱敏做法，再六问并写“进行中”日志后实现与全量校验）。
+
+## 2026-12-23 · 第一百九十四条：供应商模型发现 `settingsDiscoverModels`（已完成）
+
+**目标**
+
+- 迁移 `desktop/src/shared/contract.ts` 的 `settingsDiscoverModels(input: DiscoverModelsRequest): Promise<RpcResult<readonly DiscoveredModel[]>>`，供设置页“从供应商获取模型”弹窗调用：可携带当前表单 `apiKey` 直连上游 `/models`，或在密钥为空时通过 `providerName` 复用已保存供应商密钥。
+- 按 Electron IPC `DiscoverModelsSchema` 严格校验请求（仅允许 `api`/`baseUrl`/`apiKey`/`providerName` 四个键，不接受 `timeoutMs`，未知键拒绝为 `invalid-request`），复用 Core `SessionService::discover_models` 完成密钥解析、协议端点与认证头选择、HTTP GET、去重解析及错误文案映射。
+
+**六家调研**
+
+- **Grok Build**：`xai-grok-shell/src/cli_models.rs::list_models` 通过 ACP 初始化后请求 `x.ai/models/list` 扩展方法获取模型状态；`xai-grok-config::endpoints.models_list_url` 默认 `{models_base_url}/models`（可由 `GROK_MODELS_LIST_URL` 覆盖）并在 `remote/model_source/oai.rs` 使用；没有设置页任意 `baseUrl`+`apiKey` 拉取模型列表的桌面 RPC，也不写配置。
+- **pi**：CLI `cli/list-models.ts::listModels` 读取 `ModelRuntime.getAvailable()` 展示已注册模型（内置 provider 定义 + 用户 `models.json` + 扩展），不是上游 `/models` 拉取；仅 `extensions/llama` 对本地 llama.cpp 调 `/models` 获取服务端模型；没有通用供应商模型发现 IPC。
+- **Codex**：`models-manager` 维护远程模型目录：按 `cache.rs` 的 `ModelsCacheEntry` 保存 `etag`/`fetched_at`、`identity` 与目录，向 models endpoint 做条件刷新并在身份变化时重新校验，失败回退 bundled 种子；面向已配置 provider 的模型预设刷新，不是设置表单按任意 `baseUrl`/`apiKey` 发现模型，也不修改用户配置。
+- **ZCode**：设置页 `ModelProviderSection` 的刷新是重读 provider 设置视图，模型元数据由 provider 配置手动维护（`ContextWindow`/`maxOutputTokens` 等）；未核到通用上游 `/models` 发现 RPC，也未核到自动回填模型的网络调用。
+- **DeepSeek Harness**：LLM 服务提供 `llm/discoverModels` 接口，`llm-pi-ai/src/discovery.ts` 按协议构造列表 URL：OpenAI 兼容为 `{baseURL}/models`、Anthropic 为 `{root}/v1/models?limit=...`、Gemini 为 `{baseURL}/models?pageSize=...`；认证头分别为 `Authorization: Bearer`、`x-api-key` + `anthropic-version`、`x-goog-api-key`；解析 `data` 数组或 Gemini `models` 对象，支持已保存凭据/键入密钥，只做发现不写配置，错误面向用户提示。
+- **opencode**：`packages/core/src/plugin/provider/discovery.ts::fetchModels` 按 provider format 发现：OpenAI 分页 `/models`、OpenRouter 分页 `/models`、LiteLLM `/v1/model/info` 失败回退 `/models`；15 秒超时，仅同源 URL 携带凭据，401/403 解码错误原因，其他非 2xx 失败；合并 models.dev 的 limits/capabilities 并过滤不兼容模型；不写配置。
+- **设计基线**：Electron `ipc.ts` 的 `DiscoverModelsSchema` 为 `z.object({ api: z.enum([...4 个协议]), baseUrl: z.string().min(1).max(4096), apiKey: z.string().max(8192).optional(), providerName: z.string().min(1).max(100).optional() }).strict()`，transform 丢弃未声明字段（严格模式实际直接拒绝未知键 `timeoutMs`）；zod 错误映射 `invalid-request`。`core-host.discoverModels` 直接返回 `core.discoverModels(input)`。TS Core `discoverModels`：`apiKey` 先 trim，空则无 `providerName` 抛 `请先填写 API Key`，有 `providerName` 则调用 `revealProviderSecret` 并 trim，仍空抛同错；随后 `discoverProviderModels` 做 URL 校验（`google-generative-ai` 先规范 Google base URL）、密钥表达式解析、协议认证头、15 秒超时、最多 20 次重定向、去重并保留上游顺序。Core Rust `SessionService::discover_models` / `discover_provider_models` 已对齐，错误 `DiscoverModelsError` 文案为中文且无 code。
+
+**六问判断**
+
+1. **是否做复杂了？** 不复杂：宿主按 Electron 严格 schema 解析 JSON 对象（四个键、枚举与长度边界）后调用 Core；网络、密钥解析、端点规则、解析去重与错误文案全部复用 Core。
+2. **有没有更好方案？** 复用 Core `SessionService::discover_models` 最优：已支持直接密钥 trim/回退已保存供应商密钥、`${ENV}`/`!command` 解析、四种协议端点与认证头、Google 端点规范化、去重保序与全部错误文案；宿主自写 HTTP 会重复网络与脱敏逻辑。注意不能直接把 JSON 反序列化为 `DiscoverModelsRequest`，因为 Core 请求类型带 `timeoutMs` 且忽略未知键，会破坏 Electron strict schema；需手工严格解析。
+3. **能否最小代码？** 可以：`host/app.rs` 新增两个长度常量、约 55 行 `parse_discover_models_request` 与约 5 行转发方法；`commands/settings.rs` 约 6 行命令并注册；`bridge/tauri.ts` 导入 `DiscoverModelsRequest`/`DiscoveredModel` 与一行映射（显式映射 49/118）；测试为宿主 1 个 + IPC 1 个 + bridge 1 个（测试内各带一个极简本地 TCP HTTP 服务器）。
+4. **性能是否最好？** 是：校验为 O(对象键数) 的字符串长度检查；直传密钥时仅一次上游 HTTP GET（15 秒默认超时、复用 Core 全局 HTTP 客户端与连接），无本地配置读写；回退已保存密钥时额外读一次 `providers.json`；不加载配置摘要/模型目录/会话/技能/MCP，不写盘、不推送；返回数组去重保留上游顺序、缺失能力字段省略。
+5. **主流 agent harness 是否一致？** 方向一致但细节各异：DeepSeek/opencode 都有明确的“按协议构造 `/models` + 协议认证头 + 错误面向用户 + 不写配置”，opencode 额外做分页、15 秒超时与 models.dev 能力合并；DeepSeek 支持不同协议列表 URL/参数。Codex 将远程模型目录缓存/ETag 刷新用于已配置 provider 的模型预设；Grok Build 用固定 `models_list_url` + ACP `x.ai/models/list`；pi 的模型列表来自注册表/本地 llama，不是任意供应商发现；ZCode 手动维护模型。Moros 对齐了四协议认证头、Google 端点规范化、15 秒超时、去重保序、错误脱敏与“发现不写配置”；差异是 Moros 不做分页（Anthropic/OpenAI 取单页）、不做发现结果与 models.dev 合并（前端发现后对缺失字段并发调 `settingsLookupModelMetadata` 补齐）、未像 opencode 单独解码 401/403 错误体（仅截断正文 300 字符），且接受设置表单任意 `baseUrl`（受协议白名单与 URL scheme 校验约束）。
+6. **功能设计是否合理？** 合理：请求必须是对象，非对象返回 `invalid-request`；未知键（含 `timeoutMs`）返回 `invalid-request` `Unrecognized key: "<key>"`；`api` 必须为四个协议之一；`baseUrl` 1–4096 UTF-16；`apiKey` 可选字符串 ≤8192 UTF-16（空串允许并触发保存密钥回退）；`providerName` 可选 1–100 UTF-16；直传密钥 trim 后为空且无 `providerName` 返回无 code `请先填写 API Key`；`providerName` 未知返回无 code `Unknown provider: <name>`；非法 URL/非 http(s) scheme、密钥表达式失败、超时、HTTP 非 2xx、非 JSON、无模型均由 Core 返回对应无 code 中文错误；成功直接返回数组且不改写 `providers.json`/`config.toml`、不推送。后台无缓存写入，发现结果由前端自行决定是否回填表单。
+
+#### 实现设计
+
+- `desktop/src-tauri/src/host/app.rs`：新增 `MAX_DISCOVER_BASE_URL_UTF16_UNITS=4096`、`MAX_DISCOVER_API_KEY_UTF16_UNITS=8192`；新增 `fn parse_discover_models_request(input: &serde_json::Value) -> Result<DiscoverModelsRequest, RpcError>`：非对象 `Invalid input: expected object`；仅允许 `api`/`baseUrl`/`apiKey`/`providerName`，未知键 `Unrecognized key: "<key>"`；`api` 枚举映射 `ProviderApi`；`baseUrl` 非空/≤4096；`apiKey` 可选字符串 ≤8192（`null`/非字符串 → `Invalid input: expected string at apiKey`）；`providerName` 可选 1–100；构造 `DiscoverModelsRequest { timeout_ms: None }`。新增 `AppHost::discover_models(&self, input: &serde_json::Value) -> Result<Vec<DiscoveredModel>, RpcError>`：解析后调用 `self.service.discover_models(&request)`，错误映射 `RpcError::new(error.to_string())`。
+- `desktop/src-tauri/src/commands/settings.rs` + `commands/mod.rs`：新增并注册 `settings_discover_models(state, input: serde_json::Value) -> Result<Vec<DiscoveredModel>, RpcError>`。
+- `desktop/src/bridge/tauri.ts`：导入 `DiscoveredModel`/`DiscoverModelsRequest`，新增 `settingsDiscoverModels: (input: DiscoverModelsRequest) => invokeCommand<readonly DiscoveredModel[]>("settings_discover_models", { input })`（显式映射 49/118）。
+- 测试：宿主与 IPC 各用本地 `TcpListener` 一次性 HTTP 服务返回模型 JSON，覆盖非对象/未知键/非法 api/空或超长 baseUrl/非字符串与超长 apiKey/空或超长 providerName 的 `invalid-request`、缺密钥 `请先填写 API Key`、未知 provider、非法 URL scheme 错误、直传密钥（chat-completions Bearer 与 anthropic-messages `x-api-key` + `anthropic-version`）返回 camelCase 模型字段并校验请求头；复用已保存供应商密钥路径校验 Bearer 为保存密钥；验证 `providers.json` 前后不变、无配置写入；bridge 覆盖 `input` 透传与数组结果。
+- 完成结果：上述宿主解析/转发、命令注册与 bridge 映射已全部落地，`settingsDiscoverModels` 成为显式映射第 49/118 项；宿主测试 `discover_models_validates_input_and_uses_direct_or_saved_key` 与 IPC 测试 `settings_discover_models_command_validates_and_returns_models_through_ipc` 均通过，覆盖严格 schema 校验、缺密钥/未知供应商错误、直传密钥与回退保存密钥两条上游请求（含协议认证头）及不写配置断言；bridge 新增 `settingsDiscoverModels` 透传测试。
+- 校验数据：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-desktop --quiet` 桌面 crate **134 passed**（lib 89 + 集成 45，`settings_commands` 11 项）；`cargo test --workspace --quiet` 全工作区 **113 组 1485 passed / 0 failed / 0 ignored**；Prettier 校验通过；`pnpm lint` 通过；Vitest 全量 **115 文件 1086 passed**（`desktop/tests/tauri-bridge.test.ts` **47 passed**）；`pnpm desktop:build` 通过；`cargo build -p moros-desktop --quiet` 通过；debug exe 冒烟 `Moros Harness`、HWND 328510、退出码 0、stdout/stderr 均为 0 字节。
+- 已知差异与未做：不做分页（Anthropic/OpenAI 取单页）；发现结果不与 models.dev 合并（由前端对缺失字段并发调用 `settingsLookupModelMetadata`）；未像 opencode 单独解码 401/403 错误体，仅返回截断正文 300 字符；接受设置表单任意 `baseUrl`（受协议白名单与 URL scheme 校验约束）。
+- 下一步建议：按计划迁移 `settingsTestModel`（设置页模型连通性测试，沿用 Core 侧 HTTP/协议认证与严格请求解析，先做六家调研与六问并写日志再实现）。
+
+---
+
+## 2026-12-23 · 第一百九十五条：桌面契约剩余命令批量闭环（已完成）
+
+**目标**
+
+- 按用户“把剩下全部完成了，闭环，再汇总”的要求，一次补齐 `desktop/src/shared/contract.ts` 的 `DesktopBridge` 中尚未在 `desktop/src/bridge/tauri.ts` 显式映射的 69 个方法，使 Tauri bridge 达到 **118/118** 显式映射，不再落到 `not-implemented` 兜底。
+- 范围仅限 Rust 宿主/命令层 + Tauri bridge；不改渲染层契约、不删除 Electron/旧 TS 参考实现（用户此前明确“其他都不变”，阶段 5 清理不在本次范围）。
+
+**六家调研（对照 `E:\Projects\reference` 与 Electron `desktop/src/main` 参考实现）**
+
+- **Electron 参考（行为 oracle）**：`desktop/src/main/core-host.ts` 的项目/会话/聊天/队列/审批/技能/信任/诊断逻辑，`ipc.ts` 的 `TestModelSchema` 与 IPC 注册，`_git.ts` 的非仓库空列表/脏工作区错误码/只读 diff，`_workspace.ts` 的目录校验/项目名校验，`trace.ts` 的回合→步骤轨迹投影。
+- **Grok Build / pi / Codex / ZCode / DeepSeek Harness / opencode**：会话运行采用 `runSession` 回调流（文本/推理/重试/警告/子代理/工具输出/输入消费）驱动前端推送；审批与提问走 broker 等待前端响应；输入队列在同会话运行中排队、结束后自动续跑；Git/工作区命令均为只读查询或显式系统调用，不越权写入未登记目录。Moros 以 Core 已迁移的 `SessionService`、`ApprovalBroker`/`QuestionBroker`、`run_session`、`enqueue_session_input` 等接口为主干，不再重复实现核心逻辑。
+
+**六问判断**
+
+1. **是否做复杂了？** 未做复杂：宿主只做参数校验、工作区上下文解析、系统集成与推送桥接；会话/运行/审批/技能/诊断均复用 Core 现有 API，不在桌面层重写业务。
+2. **有没有更好方案？** 复用 Core 的 `SessionService`、`ApprovalBroker`/`QuestionBroker` 与 `run_session` 回调，比桌面层自造运行循环更小且行为一致；`chat::launch` 返回装箱 future 以断开递归自调用造成的 `Send` 推导环；工作区解析/登记/切换合并为 `project.rs` 单一实现，避免与 `sessions_ext.rs` 重复。
+3. **能否最小代码？** 可以：新增 `host/project.rs`（工作区/Git/系统集成）、`host/sessions_ext.rs`（会话生命周期/技能/信任/诊断）、`host/chat.rs`（运行/队列/审批提问桥），命令层仅 `commands/project.rs`、`commands/sessions_ext.rs`、`commands/chat.rs` 薄包装并集中注册；`bridge/tauri.ts` 仅补导入和 69 个透传映射。
+4. **性能是否最好？** 符合最小实现：不新增后台轮询或缓存；会话运行流式回调直接推送；队列/运行态用 `Arc<Mutex<...>>` 内存表；Git/系统命令按需 spawn 且不开 shell；窗口事件仅在 `Resized` 时推送当前状态。
+5. **主流 agent harness 是否一致？** 一致方向：运行中以队列承载后续输入、完成后自动续跑；审批/提问由 broker 挂起等待用户并推送卡片；会话/项目/技能/信任/诊断走显式命令；与 Electron 参考的差异主要是宿主并发模型改为 `Arc<SessionService>` + `tokio::spawn` 串行会话运行、窗口状态经 Tauri `WindowEvent` 推送。
+6. **功能设计是否合理？** 合理：运行时校验活跃会话与工作区信任，避免切会话瞬间写错会话；图片附件消费走 `PreparedImageStore`，过期报错；`chat_replace_user_message`/`chat_retry` 运行或排队中拒绝；审批决策沿用 Core `ApprovalDecision`（allow/deny/allow-session）；项目对话框先校验项目名再弹窗；`openProjectDialog` 取消返回 `null`；技能导入取消返回 `null`。
+
+**实现设计**
+
+- `desktop/src-tauri/src/host/project.rs`：项目名校验、单/多根目录校验、任务根排除、工作区切换与最近项目登记、`ProjectSnapshot` 组装、打开/准备/登记/创建/忘记项目、文件管理器/终端/剪贴板/外链（仅 http/https）/工作区文件定位、Git 分支/状态/diff/切换、`validate_picked_directories`、`forget_project`。
+- `desktop/src-tauri/src/host/sessions_ext.rs`：活跃根/活跃会话读取、`session_view` 投影、会话创建/激活/重命名/归档/删除及目标根版本、fork/export/openWorkspace/checkpoint/rollback/rollbackTask/restore/compact/review、模型/推理强度/审批/计划/规格控制、技能 upsert/remove/detail/import、信任 accept/deny、doctor/audit/diff/trace、`settingsTestModel` 严格解析与转发。
+- `desktop/src-tauri/src/host/chat.rs`：运行态与队列内存状态、审批/提问回调桥、`chat_send`（同会话运行中入队否则启动）、`chat_replace_user_message`、`chat_abort`、`chat_retry`、`chat_live`、队列 get/edit/delete/reorder/sendNow/clear、`approval_respond`、`user_question_respond/decline`；`run_session` 回调映射为 `Stream/ToolOutput/Retry/Subagent/Run/Event/InlineNotice` 推送并在结束后自动续跑队列。
+- `desktop/src-tauri/src/host/app.rs`：`service` 改为 `Arc<SessionService>`；新增 `ActiveWorkspace`、`ChatRuntime`、`ApprovalBroker`、`QuestionBroker` 字段并在构造时注入 `request_approval`/`request_user_input`；`ProjectSnapshot` 增加可选 `session`。
+- `desktop/src-tauri/src/events.rs`：`PushMessage` 扩展 `project/session-view/session-activated/session-cleared/trust/queue/event/stream/tool-output/retry/subagent/run/inline-notice/approval/approval-cleared/question/question-cleared/review/window-state`；`lib.rs` 监听窗口 `Resized` 推送 `window-state`。
+- `desktop/src-tauri/src/commands/{project,sessions_ext,chat}.rs` + `commands/mod.rs`：新增并注册 69 个 Tauri 命令；`Cargo.toml` 增加 `tokio-util` 依赖。
+- `desktop/src/bridge/tauri.ts`：补齐 69 个显式透传映射（总计 118/118 契约方法）；新增条件参数省略规则（`roots`/`name`/`path`/`grep`/`sessionId`/`uptoSeq` 等）。
+- 测试：新增 `desktop/src-tauri/tests/end_to_end_commands.rs` 3 个 IPC 端到端测试（项目登记/准备/Git/forget/非法项目名拒绝；会话创建/激活/重命名/fork/export/checkpoint/live/空消息拒绝；技能增查删/信任/doctor/audit/`settingsTestModel` 非法输入）；更新 `desktop/tests/tauri-bridge.test.ts` 新增 5 个透传测试并替换“未迁移方法”测试为“未知方法兜底”。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1490 passed / 0 failed / 0 ignored**（桌面 crate 含新增 3 个 IPC 端到端测试）。
+- Prettier（`tauri.ts`、`tauri-bridge.test.ts`）通过；`pnpm lint` 通过；Vitest 全量 **115 文件 1091 passed**（`tauri-bridge.test.ts` **52 passed**）；`pnpm desktop:build` 通过。
+- `cargo build -p moros-desktop --quiet` 通过；debug exe 冒烟窗口标题 `Moros Harness`、HWND 525092、退出码 0、stdout/stderr 均 0 字节。
+- 契约映射检查：`DesktopBridge` 118 个方法，`implemented` 118 个键，无遗漏。
+
+**已知差异与未做**
+
+- 阶段 5 清理（删除 `desktop/src/main`、`desktop/src/preload`、Electron 依赖与旧 `packages/`）按用户“其他都不变”的要求未执行；旧代码仍作为参考实现保留。
+- 本轮按用户要求做批量闭环，未逐命令回填六家调研与六问的独立小节，已在本文汇总调研方向与六问结论。
+- 未做真实模型流式对话端到端手测（需要真实 API Key）；聊天运行/队列/审批/提问路径已通过编译、单元/桥接测试与空输入/活跃会话校验测试，完整 LLM 往返留待有密钥时冒烟。
+- `settingsRevealSecret` 仍按契约返回原始密钥表达式，历史安全差异仍待后续拍板收紧。

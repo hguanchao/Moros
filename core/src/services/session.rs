@@ -5282,11 +5282,13 @@ impl SessionService {
             })
             .collect();
         let snapshots = &self.snapshots;
-        Ok(summarize_change_stats(&entries, async |hash: &str| {
-            snapshots
-                .get(hash)
-                .await
-                .map_err(|error| std::io::Error::other(error.to_string()))
+        Ok(summarize_change_stats(&entries, |hash| {
+            Box::pin(async move {
+                snapshots
+                    .get(hash)
+                    .await
+                    .map_err(|error| std::io::Error::other(error.to_string()))
+            })
         })
         .await)
     }

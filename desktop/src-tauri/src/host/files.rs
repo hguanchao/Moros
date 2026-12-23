@@ -9,6 +9,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::host::images::PreparedImage;
 
+/// 与旧 IPC `fileReadPicked` 参数校验 `z.string().max(4096)` 对齐（按 UTF-16 码元计数）。
+pub const MAX_PICKED_PATH_UTF16_UNITS: usize = 4096;
+
+/// 未通过系统对话框挑选过的外部文件拒绝文案。
+pub const NOT_PICKED_FILE_MESSAGE: &str =
+    "File was not picked in this session; pick it again to attach it";
+
 /// 「上传文件」的挑选结果：图片已预处理成附件，其余文件返回路径供引用内联。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]

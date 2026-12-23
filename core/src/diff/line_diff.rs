@@ -4,7 +4,9 @@
 //! `binary`。结果按统一 diff 习惯切成带 3 行上下文的 hunk。
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::io;
+use std::pin::Pin;
 
 use serde::{Deserialize, Serialize};
 use similar::{ChangeTag, TextDiff};
@@ -150,9 +152,9 @@ pub fn diff_lines(before: Option<&str>, after: Option<&str>, options: DiffOption
 /// 汇总会话级净变更：按 path 去重（首个 before → 末个 after），逐文件计算增删行并累加。
 ///
 /// 单个文件快照缺失/损坏时跳过，不影响整体；最终内容回到原样（before == after）的文件不计入。
-pub async fn summarize_change_stats<F>(entries: &[FileChangeEntry], get: F) -> ChangeSummary
+pub async fn summarize_change_stats<'a, F>(entries: &'a [FileChangeEntry], get: F) -> ChangeSummary
 where
-    F: AsyncFn(&str) -> io::Result<Vec<u8>>,
+    F: Fn(&'a str) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + Send + 'a>>,
 {
     let mut grouped: HashMap<&str, (Option<&str>, Option<&str>)> = HashMap::new();
     for entry in entries {

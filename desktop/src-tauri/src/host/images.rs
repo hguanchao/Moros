@@ -113,7 +113,7 @@ pub fn system_prefers_chinese() -> bool {
     sys_locale::get_locale().is_some_and(|locale| locale.to_ascii_lowercase().starts_with("zh"))
 }
 
-fn media_type_mime(media_type: ImageMediaType) -> &'static str {
+pub(crate) fn media_type_mime(media_type: ImageMediaType) -> &'static str {
     match media_type {
         ImageMediaType::Png => "image/png",
         ImageMediaType::Jpeg => "image/jpeg",

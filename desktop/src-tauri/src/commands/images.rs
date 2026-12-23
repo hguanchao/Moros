@@ -1,5 +1,7 @@
-//! Tauri 命令：从原生文件对话框选择图片并交给 Core 预处理。
+//! Tauri 命令：图片选择、工作区图片与原始字节图片的附件预处理。
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use tauri::{Runtime, Window};
 use tauri_plugin_dialog::DialogExt;
 
@@ -28,4 +30,26 @@ pub async fn images_pick<R: Runtime>(
         .into_path()
         .map_err(|error| RpcError::new(error.to_string()))?;
     host.prepare_image_path(&path).await.map(Some)
+}
+
+#[tauri::command]
+pub async fn images_from_workspace(
+    state: tauri::State<'_, AppState>,
+    path: String,
+) -> Result<PreparedImage, RpcError> {
+    state.host()?.prepare_workspace_image(&path).await
+}
+
+#[tauri::command]
+pub async fn images_from_bytes(
+    state: tauri::State<'_, AppState>,
+    bytes_base64: String,
+    media_type: Option<String>,
+) -> Result<PreparedImage, RpcError> {
+    let bytes = STANDARD
+        .decode(bytes_base64)
+        .map_err(|_| RpcError::invalid_request("Image bytes must be valid base64"))?;
+    state
+        .host()?
+        .prepare_image_bytes(&bytes, media_type.as_deref())
 }

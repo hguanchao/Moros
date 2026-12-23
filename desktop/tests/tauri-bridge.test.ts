@@ -36,6 +36,30 @@ describe("Tauri 桌面桥接", () => {
 		expect(invokeMock).toHaveBeenNthCalledWith(2, "workspace_list", { path: "src" });
 	});
 
+	it("workspaceDefaults 调用 workspace_defaults 并透传工作区目标", async () => {
+		const bridge = createTauriBridge();
+		const defaults = { provider: "fixture", model: "sample", reasoningEffort: "high", approval: "ask" };
+		invokeMock.mockResolvedValueOnce(defaults).mockResolvedValueOnce({
+			reasoningEffort: "off",
+			approval: "ask",
+		});
+
+		await expect(bridge.workspaceDefaults({ kind: "project", root: "E:\\work\\demo" })).resolves.toEqual({
+			ok: true,
+			value: defaults,
+		});
+		await expect(bridge.workspaceDefaults({ kind: "tasks" })).resolves.toEqual({
+			ok: true,
+			value: { reasoningEffort: "off", approval: "ask" },
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "workspace_defaults", {
+			target: { kind: "project", root: "E:\\work\\demo" },
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "workspace_defaults", {
+			target: { kind: "tasks" },
+		});
+	});
+
 	it("workspace 读文本与二进制命令映射", async () => {
 		const bridge = createTauriBridge();
 		invokeMock.mockResolvedValueOnce({ path: "a.txt", text: "hi", binary: false, truncated: false });
@@ -118,6 +142,168 @@ describe("Tauri 桌面桥接", () => {
 
 		await expect(bridge.settingsGet()).resolves.toEqual({ ok: true, value: snapshot });
 		expect(invokeMock).toHaveBeenNthCalledWith(1, "settings_get");
+	});
+
+	it("settingsUpdate 调用 settings_update 并透传设置补丁", async () => {
+		const bridge = createTauriBridge();
+		const patch = {
+			provider: "fake",
+			model: "sample",
+			reasoningEffort: "high" as const,
+			ui: { theme: "dark" as const, fontSize: 16 },
+			limits: { maxTurns: 7 },
+		};
+		const snapshot = {
+			config: { provider: "fake", model: "sample", ui: { theme: "dark", fontSize: 16 } },
+			providers: [],
+			skipped: [],
+			configPath: "/home/.moros/config.toml",
+			providersPath: "/home/.moros/providers.json",
+		};
+		invokeMock.mockResolvedValueOnce(snapshot);
+
+		await expect(bridge.settingsUpdate(patch)).resolves.toEqual({ ok: true, value: snapshot });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "settings_update", { patch });
+	});
+
+	it("settingsUpsertProvider 调用 settings_upsert_provider 并透传名称与草稿", async () => {
+		const bridge = createTauriBridge();
+		const draft = {
+			api: "chat-completions" as const,
+			baseUrl: "https://fixture.example/v1",
+			apiKey: "***",
+			models: [],
+		};
+		const snapshot = {
+			config: {},
+			providers: [{ name: "fixture", apiKey: { display: "***", source: "literal" }, models: [] }],
+			skipped: [],
+			configPath: "/home/.moros/config.toml",
+			providersPath: "/home/.moros/providers.json",
+		};
+		invokeMock.mockResolvedValueOnce(snapshot);
+
+		await expect(bridge.settingsUpsertProvider("fixture", draft)).resolves.toEqual({
+			ok: true,
+			value: snapshot,
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "settings_upsert_provider", { name: "fixture", draft });
+	});
+
+	it("settingsDeleteProvider 调用 settings_delete_provider 并透传名称", async () => {
+		const bridge = createTauriBridge();
+		const snapshot = {
+			config: {},
+			providers: [],
+			skipped: [],
+			configPath: "/home/.moros/config.toml",
+			providersPath: "/home/.moros/providers.json",
+		};
+		invokeMock.mockResolvedValueOnce(snapshot);
+
+		await expect(bridge.settingsDeleteProvider("fixture")).resolves.toEqual({ ok: true, value: snapshot });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "settings_delete_provider", { name: "fixture" });
+	});
+
+	it("settingsRenameProvider 调用 settings_rename_provider 并透传新旧名称", async () => {
+		const bridge = createTauriBridge();
+		const snapshot = {
+			config: { provider: "renamed" },
+			providers: [{ name: "renamed", apiKey: { display: "***", source: "literal" }, models: [] }],
+			skipped: [],
+			configPath: "/home/.moros/config.toml",
+			providersPath: "/home/.moros/providers.json",
+		};
+		invokeMock.mockResolvedValueOnce(snapshot);
+
+		await expect(bridge.settingsRenameProvider("fixture", "renamed")).resolves.toEqual({
+			ok: true,
+			value: snapshot,
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "settings_rename_provider", {
+			from: "fixture",
+			to: "renamed",
+		});
+	});
+
+	it("settingsRevealSecret 调用 settings_reveal_secret 并透传名称", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce("${MOROS_TEST_KEY}");
+
+		await expect(bridge.settingsRevealSecret("fixture")).resolves.toEqual({
+			ok: true,
+			value: "${MOROS_TEST_KEY}",
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "settings_reveal_secret", { name: "fixture" });
+	});
+
+	it("settingsLookupModelMetadata 调用 settings_lookup_model_metadata 并透传模型 ID", async () => {
+		const bridge = createTauriBridge();
+		const metadata = {
+			name: "GLM-4.7",
+			contextWindow: 202752,
+			maxTokens: 16384,
+			input: ["text"],
+			reasoningEfforts: ["medium"],
+		};
+		invokeMock.mockResolvedValueOnce(metadata);
+
+		await expect(bridge.settingsLookupModelMetadata("glm-4.7")).resolves.toEqual({ ok: true, value: metadata });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "settings_lookup_model_metadata", { id: "glm-4.7" });
+
+		invokeMock.mockResolvedValueOnce(null);
+		await expect(bridge.settingsLookupModelMetadata("unknown-model")).resolves.toEqual({ ok: true, value: null });
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "settings_lookup_model_metadata", { id: "unknown-model" });
+	});
+
+	it("settingsDiscoverModels 调用 settings_discover_models 并透传请求", async () => {
+		const bridge = createTauriBridge();
+		const input = { api: "chat-completions" as const, baseUrl: "https://example.test/v1", apiKey: "sk-test" };
+		const models = [{ id: "model-a", name: "Model A", contextWindow: 64000, reasoning: true }];
+		invokeMock.mockResolvedValueOnce(models);
+
+		await expect(bridge.settingsDiscoverModels(input)).resolves.toEqual({ ok: true, value: models });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "settings_discover_models", { input });
+	});
+
+	it("userInstructionsGet 调用 user_instructions_get 并返回快照", async () => {
+		const bridge = createTauriBridge();
+		const snapshot = {
+			content: "Use concise answers.\n",
+			revision: "a".repeat(64),
+			oversized: false,
+			maxBytes: 32768,
+		};
+		invokeMock.mockResolvedValueOnce(snapshot);
+
+		await expect(bridge.userInstructionsGet()).resolves.toEqual({ ok: true, value: snapshot });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "user_instructions_get");
+	});
+
+	it("userInstructionsSave 调用 user_instructions_save 并透传内容与期望版本", async () => {
+		const bridge = createTauriBridge();
+		const saved = {
+			content: "Use concise answers.\n",
+			revision: "b".repeat(64),
+			oversized: false,
+			maxBytes: 32768,
+		};
+		const cleared = { content: "", revision: null, oversized: false, maxBytes: 32768 };
+		invokeMock.mockResolvedValueOnce(saved).mockResolvedValueOnce(cleared);
+
+		await expect(bridge.userInstructionsSave("Use concise answers.\n", "a".repeat(64))).resolves.toEqual({
+			ok: true,
+			value: saved,
+		});
+		await expect(bridge.userInstructionsSave("", null)).resolves.toEqual({ ok: true, value: cleared });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "user_instructions_save", {
+			content: "Use concise answers.\n",
+			expectedRevision: "a".repeat(64),
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "user_instructions_save", {
+			content: "",
+			expectedRevision: null,
+		});
 	});
 
 	it("modelsList 调用 models_list 并返回模型目录", async () => {
@@ -263,6 +449,56 @@ describe("Tauri 桌面桥接", () => {
 		expect(invokeMock).toHaveBeenNthCalledWith(2, "images_pick");
 	});
 
+	it("imagesFromWorkspace 调用 images_from_workspace 并透传预览", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce({
+			id: "image-1",
+			mediaType: "image/png",
+			width: 10,
+			height: 20,
+			bytes: 24,
+			dataUrl: "data:image/png;base64,AA==",
+		});
+
+		await expect(bridge.imagesFromWorkspace("shots/photo.png")).resolves.toEqual({
+			ok: true,
+			value: {
+				id: "image-1",
+				mediaType: "image/png",
+				width: 10,
+				height: 20,
+				bytes: 24,
+				dataUrl: "data:image/png;base64,AA==",
+			},
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "images_from_workspace", { path: "shots/photo.png" });
+	});
+
+	it("imagesFromBytes 将字节编码为 base64 并透传带或不带媒体类型的预览", async () => {
+		const bridge = createTauriBridge();
+		const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+		const preview = {
+			id: "image-1",
+			mediaType: "image/png",
+			width: 10,
+			height: 20,
+			bytes: 24,
+			dataUrl: "data:image/png;base64,AA==",
+		};
+		invokeMock.mockResolvedValueOnce(preview);
+		invokeMock.mockResolvedValueOnce(preview);
+
+		await expect(bridge.imagesFromBytes(bytes, "image/png")).resolves.toEqual({ ok: true, value: preview });
+		await expect(bridge.imagesFromBytes(bytes)).resolves.toEqual({ ok: true, value: preview });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "images_from_bytes", {
+			bytesBase64: "iVBORw0KGgo=",
+			mediaType: "image/png",
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "images_from_bytes", {
+			bytesBase64: "iVBORw0KGgo=",
+		});
+	});
+
 	it("filesPick 调用 files_pick 并透传取消、图片附件与文件引用结果", async () => {
 		const bridge = createTauriBridge();
 		invokeMock.mockResolvedValueOnce(null);
@@ -309,6 +545,31 @@ describe("Tauri 桌面桥接", () => {
 		expect(invokeMock).toHaveBeenNthCalledWith(1, "files_pick");
 		expect(invokeMock).toHaveBeenNthCalledWith(2, "files_pick");
 		expect(invokeMock).toHaveBeenNthCalledWith(3, "files_pick");
+	});
+
+	it("fileReadPicked 调用 file_read_picked 并透传读取结果", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce({
+			path: "C:/tmp/notes.txt",
+			bytes: 5,
+			mtimeMs: 1700000000000,
+			text: "hello",
+			binary: false,
+			truncated: false,
+		});
+
+		await expect(bridge.fileReadPicked("C:/tmp/notes.txt")).resolves.toEqual({
+			ok: true,
+			value: {
+				path: "C:/tmp/notes.txt",
+				bytes: 5,
+				mtimeMs: 1700000000000,
+				text: "hello",
+				binary: false,
+				truncated: false,
+			},
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "file_read_picked", { path: "C:/tmp/notes.txt" });
 	});
 
 	it("sessionsList 调用 sessions_list 并透传查询对象", async () => {
@@ -362,6 +623,87 @@ describe("Tauri 桌面桥接", () => {
 		expect(invokeMock).toHaveBeenNthCalledWith(1, "session_pin", { id: "session-1", pinned: true });
 	});
 
+	it("attachmentRead 调用 attachment_read 并透传附件内容", async () => {
+		const bridge = createTauriBridge();
+		const result = {
+			attachmentId: "img_1",
+			mediaType: "image/png" as const,
+			width: 10,
+			height: 20,
+			dataUrl: "data:image/png;base64,iVBORw==",
+		};
+		invokeMock.mockResolvedValueOnce(result);
+
+		await expect(bridge.attachmentRead("session-1", "img_1")).resolves.toEqual({ ok: true, value: result });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "attachment_read", {
+			sessionId: "session-1",
+			attachmentId: "img_1",
+		});
+	});
+
+	it("sessionsEvents 调用 sessions_events 并仅在提供时传递分页参数", async () => {
+		const bridge = createTauriBridge();
+		const page = {
+			events: [],
+			revisionSeq: 0,
+			lastSeq: 3,
+		};
+		invokeMock.mockResolvedValueOnce(page).mockResolvedValueOnce(page);
+
+		await expect(bridge.sessionsEvents("session-1")).resolves.toEqual({ ok: true, value: page });
+		await expect(bridge.sessionsEvents("session-1", 4, 200)).resolves.toEqual({ ok: true, value: page });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "sessions_events", { id: "session-1" });
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "sessions_events", {
+			id: "session-1",
+			beforeSeq: 4,
+			limit: 200,
+		});
+	});
+
+	it("sessionsChanges 调用 sessions_changes 并透传可选会话 ID", async () => {
+		const bridge = createTauriBridge();
+		const changes = [{ seq: 2, path: "src/a.ts", op: "modify", ts: "2026-12-23T00:00:00.000Z" }];
+		invokeMock.mockResolvedValueOnce(changes).mockResolvedValueOnce([]);
+
+		await expect(bridge.sessionsChanges("session-1")).resolves.toEqual({ ok: true, value: changes });
+		await expect(bridge.sessionsChanges()).resolves.toEqual({ ok: true, value: [] });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "sessions_changes", { id: "session-1" });
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "sessions_changes", {});
+	});
+
+	it("sessionsChangeStats 调用 sessions_change_stats 并返回净变更统计", async () => {
+		const bridge = createTauriBridge();
+		const stats = { files: 3, added: 4, removed: 2 };
+		invokeMock.mockResolvedValueOnce(stats);
+
+		await expect(bridge.sessionsChangeStats("session-1")).resolves.toEqual({ ok: true, value: stats });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "sessions_change_stats", { id: "session-1" });
+	});
+
+	it("sessionsReplay 调用 sessions_replay 并返回原始事件", async () => {
+		const bridge = createTauriBridge();
+		const events = [{ seq: 1, ts: "2026-12-23T00:00:00.000Z", type: "session.created", payload: { title: "Replay" } }];
+		invokeMock.mockResolvedValueOnce(events);
+
+		await expect(bridge.sessionsReplay("session-1")).resolves.toEqual({ ok: true, value: events });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "sessions_replay", { id: "session-1" });
+	});
+
+	it("messageFeedback 调用 message_feedback 并透传会话、目标序号与评分", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce(undefined);
+
+		await expect(bridge.messageFeedback("session-1", 7, "up")).resolves.toEqual({
+			ok: true,
+			value: undefined,
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "message_feedback", {
+			sessionId: "session-1",
+			targetSeq: 7,
+			rating: "up",
+		});
+	});
+
 	it("sidebarSetWidth 调用 sidebar_set_width 并返回钳制后的宽度", async () => {
 		const bridge = createTauriBridge();
 		invokeMock.mockResolvedValueOnce(360);
@@ -378,14 +720,96 @@ describe("Tauri 桌面桥接", () => {
 		expect(invokeMock).toHaveBeenNthCalledWith(1, "panel_set_width", { width: 420 });
 	});
 
-	it("未迁移方法返回 not-implemented 且不发 IPC", async () => {
+	it("openProjectDialog 调用 open_project_dialog 并返回项目快照", async () => {
 		const bridge = createTauriBridge();
-		const result = await bridge.openProjectDialog();
+		const snapshot = { root: "E:\\demo", roots: ["E:\\demo"], name: "demo" };
+		invokeMock.mockResolvedValueOnce(snapshot);
+
+		await expect(bridge.openProjectDialog()).resolves.toEqual({ ok: true, value: snapshot });
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "open_project_dialog");
+	});
+
+	it("openProject 按需透传 roots，prepareWorkspace 透传目标", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce({ root: "E:\\demo" });
+		invokeMock.mockResolvedValueOnce({ root: "E:\\tasks" });
+		const target = { kind: "tasks" as const };
+
+		await expect(bridge.openProject("E:\\demo")).resolves.toEqual({ ok: true, value: { root: "E:\\demo" } });
+		await expect(bridge.prepareWorkspace(target)).resolves.toEqual({
+			ok: true,
+			value: { root: "E:\\tasks" },
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "open_project", { path: "E:\\demo" });
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "prepare_workspace", { target });
+	});
+
+	it("sessionsCreate 与 sessionsFork 透传输入并可省略 uptoSeq", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce({ project: {}, session: {} });
+		invokeMock.mockResolvedValueOnce({ meta: { id: "session-2" } });
+		const input = { target: { kind: "tasks" as const } };
+
+		await expect(bridge.sessionsCreate(input)).resolves.toEqual({
+			ok: true,
+			value: { project: {}, session: {} },
+		});
+		await expect(bridge.sessionsFork("session-1")).resolves.toEqual({
+			ok: true,
+			value: { meta: { id: "session-2" } },
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "sessions_create", { input });
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "sessions_fork", { id: "session-1" });
+	});
+
+	it("chatSend、chatQueueReorder 与 approvalRespond 透传运行控制参数", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce({ mode: "queued" });
+		invokeMock.mockResolvedValueOnce(undefined);
+		invokeMock.mockResolvedValueOnce(undefined);
+		const input = { sessionId: "session-1", text: "hi" };
+
+		await expect(bridge.chatSend(input)).resolves.toEqual({ ok: true, value: { mode: "queued" } });
+		await expect(bridge.chatQueueReorder("session-1", ["a", "b"])).resolves.toEqual({
+			ok: true,
+			value: undefined,
+		});
+		await expect(bridge.approvalRespond("approval-1", "allow-session")).resolves.toEqual({
+			ok: true,
+			value: undefined,
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "chat_send", { input });
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "chat_queue_reorder", {
+			sessionId: "session-1",
+			ids: ["a", "b"],
+		});
+		expect(invokeMock).toHaveBeenNthCalledWith(3, "approval_respond", {
+			id: "approval-1",
+			decision: "allow-session",
+		});
+	});
+
+	it("skillUpsert 与 settingsTestModel 走显式 Tauri 命令", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce({ name: "demo", description: "", scope: "user", path: "p" });
+		invokeMock.mockResolvedValueOnce({ ok: true, durationMs: 12, text: "pong" });
+		const draft = { name: "demo", description: "", body: "body" };
+		const request = { api: "openai-completions", baseUrl: "https://example.test/v1", modelId: "m" };
+
+		await bridge.skillUpsert(draft);
+		await bridge.settingsTestModel(request as never);
+		expect(invokeMock).toHaveBeenNthCalledWith(1, "skill_upsert", { draft });
+		expect(invokeMock).toHaveBeenNthCalledWith(2, "settings_test_model", { input: request });
+	});
+
+	it("未知方法返回 not-implemented 且不发 IPC", async () => {
+		const bridge = createTauriBridge() as unknown as {
+			unknownFeature: () => Promise<{ ok: boolean; error?: { code?: string; message?: string } }>;
+		};
+		const result = await bridge.unknownFeature();
 		expect(result.ok).toBe(false);
-		if (!result.ok) {
-			expect(result.error.code).toBe("not-implemented");
-			expect(result.error.message).toContain("openProjectDialog");
-		}
+		expect(result.error?.code).toBe("not-implemented");
+		expect(result.error?.message).toContain("unknownFeature");
 		expect(invokeMock).not.toHaveBeenCalled();
 	});
 

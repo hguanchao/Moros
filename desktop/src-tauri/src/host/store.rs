@@ -122,6 +122,43 @@ impl DesktopStore {
         Ok(self.state.pinned_session_ids.clone())
     }
 
+    /// 登记或更新最近项目：按规范化根去重并置顶，保留可选附加根，写盘失败返回错误。
+    pub fn remember_project(
+        &mut self,
+        root: &str,
+        name: &str,
+        roots: Option<&[String]>,
+    ) -> Result<(), String> {
+        let normalized = normalize_key(root);
+        self.state
+            .recent_projects
+            .retain(|project| normalize_key(&project.root) != normalized);
+        self.state.recent_projects.insert(
+            0,
+            RecentProject {
+                root: root.to_owned(),
+                name: name.to_owned(),
+                roots: roots.map(|items| items.to_vec()),
+                last_opened_at: iso8601_now(),
+            },
+        );
+        self.save()
+    }
+
+    /// 从最近项目列表移除指定根；不存在时无变化。
+    pub fn forget_project(&mut self, root: &str) -> Result<bool, String> {
+        let normalized = normalize_key(root);
+        let before = self.state.recent_projects.len();
+        self.state
+            .recent_projects
+            .retain(|project| normalize_key(&project.root) != normalized);
+        if self.state.recent_projects.len() == before {
+            return Ok(false);
+        }
+        self.save()?;
+        Ok(true)
+    }
+
     /// 持久化侧栏宽度：取整并钳制到允许范围，非有限值返回当前宽度，无变化不写盘。
     pub fn set_sidebar_width(&mut self, width: f64) -> Result<u32, String> {
         let Some(clamped) = clamp_width(width, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH) else {
@@ -187,6 +224,38 @@ impl DesktopStore {
     pub fn panel_width(&self) -> u32 {
         self.state.panel_width
     }
+}
+
+fn normalize_key(path: &str) -> String {
+    let trimmed = path.trim_end_matches(['/', '\\']);
+    if cfg!(windows) {
+        trimmed.replace('/', "\\").to_ascii_lowercase()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+pub(crate) fn iso8601_now() -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let seconds = now.as_secs();
+    let millis = now.subsec_millis();
+    let days = seconds / 86_400;
+    let secs = seconds % 86_400;
+    let (hours, minutes, second) = (secs / 3_600, (secs % 3_600) / 60, secs % 60);
+    // 公历日期换算（Howard Hinnant civil_from_days）。
+    let z = days as i64 + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let year = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { year + 1 } else { year };
+    format!("{year:04}-{month:02}-{day:02}T{hours:02}:{minutes:02}:{second:02}.{millis:03}Z")
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
