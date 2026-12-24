@@ -1,44 +1,19 @@
 {
 	"name": "moros-harness",
 	"version": "0.1.0",
-	"description": "Local-first agent harness for the terminal and desktop.",
+	"description": "Local-first agent harness: Rust core, Tauri/TS desktop, Rust CLI and TUI.",
 	"private": true,
 	"author": "Moros",
 	"license": "MIT",
-	"type": "module",
-	"engines": {
-		"node": ">=22.18"
-	},
 	"scripts": {
-		"dev": "pnpm --filter @moros/terminal dev",
 		"desktop:dev": "pnpm --filter @moros/desktop dev",
 		"desktop:build": "pnpm --filter @moros/desktop build",
-		"desktop:package": "pnpm --filter @moros/desktop package",
-		"desktop:smoke": "pnpm --filter @moros/desktop smoke",
-		"typecheck": "tsc --noEmit",
-		"lint": "eslint packages desktop/src desktop/tests",
-		"format:check": "prettier --check .",
-		"test": "vitest run",
-		"check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm desktop:build"
-	},
-	"prettier": {
-		"semi": true,
-		"singleQuote": false,
-		"trailingComma": "all",
-		"useTabs": true,
-		"printWidth": 120,
-		"endOfLine": "lf"
-	},
-	"devDependencies": {
-		"@eslint/js": "^9.39.4",
-		"@moros/core": "workspace:*",
-		"@moros/desktop": "workspace:*",
-		"@moros/terminal": "workspace:*",
-		"@types/node": "^22.19.0",
-		"eslint": "^9.39.4",
-		"prettier": "^3.6.2",
-		"typescript": "~5.9.3",
-		"typescript-eslint": "^8.74.0",
-		"vitest": "^3.2.4"
+		"desktop:tauri:dev": "pnpm --filter @moros/desktop tauri:dev",
+		"desktop:tauri:build": "pnpm --filter @moros/desktop tauri:build",
+		"typecheck": "pnpm --filter @moros/desktop typecheck",
+		"lint": "pnpm --filter @moros/desktop lint",
+		"format:check": "pnpm --filter @moros/desktop format:check",
+		"test": "pnpm --filter @moros/desktop test",
+		"check": "pnpm --filter @moros/desktop check"
 	}
 }

@@ -8,3 +8,13 @@ publish = false
 [[bin]]
 name = "moros-tui"
 path = "src/main.rs"
+
+[dependencies]
+crossterm = "0.28"
+moros-core = { path = "../core" }
+ratatui = "0.29"
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std", "signal", "rt-multi-thread"] }
+tokio-util.workspace = true
+unicode-segmentation = "1"
+unicode-width = "0.2"

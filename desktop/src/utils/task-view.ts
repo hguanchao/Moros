@@ -7,7 +7,7 @@
  */
 
 /** TODO 条目状态；与 core 的 todo 工具 schema 保持一致（4 态）。 */
-import { isRecord } from "@moros/core/guards.ts";
+import { isRecord } from "./guards.ts";
 
 import { t } from "../i18n/index.tsx";
 

@@ -8,3 +8,9 @@ publish = false
 [[bin]]
 name = "moros"
 path = "src/main.rs"
+
+[dependencies]
+moros-core = { path = "../core" }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-std", "signal", "rt-multi-thread"] }
+tokio-util.workspace = true

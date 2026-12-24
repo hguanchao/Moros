@@ -12817,3 +12817,94 @@
 - 本轮按用户要求做批量闭环，未逐命令回填六家调研与六问的独立小节，已在本文汇总调研方向与六问结论。
 - 未做真实模型流式对话端到端手测（需要真实 API Key）；聊天运行/队列/审批/提问路径已通过编译、单元/桥接测试与空输入/活跃会话校验测试，完整 LLM 往返留待有密钥时冒烟。
 - `settingsRevealSecret` 仍按契约返回原始密钥表达式，历史安全差异仍待后续拍板收紧。
+
+---
+
+## 2026-12-23 · 第一百九十六条：阶段 5 与阶段 6 收尾闭环（已完成）
+
+**目标**
+
+- 阶段 5：默认入口切到 Tauri 2 + TS/Vite 渲染层；删除 Electron 主进程/preload/构建脚本/旧测试与 Electron 依赖；删除旧 TS `packages/core`；JS 工程配置与依赖收拢到 `desktop/`，根只保留 Cargo workspace 与转发脚本；更新 CI、README、AGENTS。
+- 阶段 6：用 Rust 实现 `cli/` 子命令与 `tui/`（`moros-core` + ratatui/crossterm），迁移原 terminal 测试覆盖的纯逻辑断言，删除 `packages/terminal`，最终根目录只保留 `core/`、`cli/`、`tui/`、`desktop/` 四个代码目录。
+
+**调研与六问判断**
+
+1. **是否做复杂了？** 未做复杂：桌面端只保留渲染层 + `desktop/src-tauri` 宿主；CLI/TUI 直接复用 `SessionService`、`run_session`、hooks/lease/overview/doctor 等 Core 能力，不在入口层重写会话逻辑。
+2. **有没有更好方案？** 有：渲染层剩余的 `@moros/core` 类型依赖通过旧 TS 源码一次性生成纯 `.d.ts` 镜像（`desktop/src/shared/core-types/`），不保留第二套运行时代码；两个唯一运行时小工具 `isRecord`、`applyModelMetadata` 内联到 `desktop/src/utils/`。TUI 流式/审批/提问采用回调 + 通道 + oneshot 与 `tokio::select!` 驱动，避免多线程共享 UI 状态。
+3. **能否最小代码？** 可以：CLI 单文件实现参数解析、exec/doctor/sessions/恢复；TUI 按 `app/`（面板纯函数与问答状态）、`ui/`（ratatui 渲染）、`term/`（宽度/折行/裁剪）分层，不引入额外抽象。
+4. **性能是否最好？** 符合最小实现：桌面渲染层为纯 Vite 静态资源；CLI 仅按需构建 `SessionService`；TUI 事件循环 50ms tick + 同步通道 drain，无轮询后台任务；会话事件订阅只在 exec 运行期间存在。
+5. **主流 agent harness 是否一致？** 一致：Tauri 宿主 + Web 渲染层是主流桌面形态；CLI 采用 `exec/-p`、退出码 0/1/130、stdout 最终答复/stderr 进度、JSON 结果；TUI 提供流式文本、审批卡、提问卡、Esc 中止、`/sessions`、`/resume`、`/model`、`/approval` 等主流终端交互。
+6. **功能设计是否合理？** 合理：CLI 与 TUI 共享 `~/.moros` 数据目录（`MOROS_HOME` 可覆盖），会话 lease/hooks/审批模式沿用 Core；删除 Electron 后桌面端只依赖 Tauri 与前端静态产物；`packages/` 与旧 TS Core 运行时代码全部移除，类型声明仅用于 TypeScript 检查。
+
+**实现内容**
+
+- 阶段 5：
+  - 删除 `desktop/src/main/`、`desktop/src/preload/`、`desktop/scripts/`、`desktop/electron.vite.config.ts`、`desktop/electron-builder.yml`、旧 main 单元测试（`core-host/git/store/trace/workspace.test.ts`）以及 `packages/core/`、`packages/terminal/`、整个 `packages/`。
+  - 从旧 TS Core 生成 `desktop/src/shared/core-types/**/*.d.ts`（纯类型声明，ESLint/Prettier 忽略），本地新增 `desktop/src/utils/guards.ts`（`isRecord`）与 `desktop/src/utils/model-metadata.ts`（`applyModelMetadata`），更新 `ProvidersTab.tsx`、`task-view.ts` 运行时导入；`contract.ts` 导出 `ChangeStats` 修复类型检查。
+  - 新增 `desktop/vite.config.ts`（root=`desktop`、base=`./`、outDir=`out/renderer`）、`desktop/tsconfig.json`、`desktop/vitest.config.ts`、`desktop/eslint.config.js`、`desktop/.prettierignore`；增补 `desktop/package.json` 脚本（dev/build/tauri:dev/tauri:build/typecheck/lint/format:check/test/check），移除 Electron/electron-vite/electron-builder/playwright-core 与 `@moros/core` 依赖，补入 ESLint/Prettier/Vitest/TS 等前端工具依赖。
+  - 根 `package.json` 改为仅转发脚本；`pnpm-workspace.yaml` 仅含 `desktop`；删除根 `tsconfig.json`、`vitest.config.ts`、`eslint.config.js`、`.prettierignore`。
+  - `.github/workflows/rust.yml` 改为 CI 双 job（Rust fmt/clippy/test + desktop-web `pnpm check`/`pnpm typecheck`），并扩展触发路径到 `desktop/**` 与 JS 配置/锁文件；更新 `README.md`、`AGENTS.md`。
+- 阶段 6：
+  - `cli/src/main.rs`：手写参数解析（`exec/-p/--print`、`doctor`、`sessions`、`--session`、`--resume [id]`、`--last`、`--format text|json`、`--approval ask|auto|yolo`、`--` 字面提示词），错误文案对齐原 TS；`exec` 打开/新建会话、lease、SessionStart/SessionEnd hooks、事件进度到 stderr、最终答复到 stdout 或 JSON、warning 回调、Ctrl+C 中止（130）、信号与错误退出码；`doctor`/`sessions` 子命令；交互式审批/提问回调；3 个参数解析测试。
+  - `tui/src/term/text.rs`：字素簇显示宽度（宽字符/组合字符/变体选择符/emoji/ZWJ/国旗）、ANSI 剥离、截断、按字符与按词折行、行宽归一；迁移 `text-layout.test.ts` 全部断言（7 组测试）。
+  - `tui/src/app/{approval,question,spec}.rs`：审批风险徽标与窄屏让位；提问面板题号/选项/勾选/Other 编辑/提示/宽度截断与 `build_question_answers`；规格审批页标题/动作条宽窄标签；迁移 `approval-panel/question-panel/spec-page.test.ts` 全部断言。
+  - `tui/src/ui.rs` + `tui/src/main.rs`：ratatui/crossterm 全屏终端应用，历史回放、流式输出、工具 warning 提示、审批卡（y/s/n）、提问卡（数字/多选/o 自定义/Enter 下一题或提交/Esc 拒绝）、Esc 中止运行、Ctrl+C 退出；斜杠命令 `/help`、`/doctor`、`/sessions`、`/new`、`/resume <id|前缀>`、`/model <provider> <model>`、`/approval ask|auto|yolo`、`/settings`。
+  - `tui/Cargo.toml` 增加 ratatui 0.29、crossterm 0.28、unicode-segmentation、unicode-width；`cli/Cargo.toml` 增加 moros-core、serde_json、tokio、tokio-util。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1515 passed / 0 failed / 0 ignored**（新增 CLI 3 + TUI 22）。
+- 桌面端：`pnpm format:check` 通过；`pnpm lint` 通过；`pnpm typecheck` 通过；Vitest **42 文件 416 passed**；`pnpm build`（Vite）通过；`pnpm check` 全通过。
+- `cargo build -p moros-desktop -p moros-cli -p moros-tui` 通过；`moros --version` 输出 `0.1.0`，`moros --help`/`moros-tui --help` 正常，`moros doctor`（临时 `MOROS_HOME`）退出码 0 并输出版本/配置/工具诊断。
+- Tauri debug exe 冒烟：窗口标题 `Moros Harness`、HWND 656196、关闭请求成功、退出码 0。
+- 根目录确认仅 `core/`、`cli/`、`tui/`、`desktop/` 四个代码目录（另有 `docs/`、`.github/` 等工程配置），`packages/` 已不存在，`pnpm-lock.yaml` 已移除 Electron 依赖。
+
+**已知差异与未做**
+
+- TUI 为精简重写：覆盖对话流式、审批/提问、会话列表/恢复/新建、模型切换、审批模式、诊断与配置位置；未逐像素复刻原 2 万余行 TS TUI 的全部渲染细节（如完整 Markdown 高亮、复杂滚动/复制面板、设置表单 UI、规格审批页交互接线）；规格页纯渲染函数已迁移并通过测试。
+- 原 terminal 测试迁移为 Rust 单测对齐行为断言（排版 7、审批 3、提问 6、规格 4、CLI 参数 3、TUI 历史 1、CLI/TUI 其他 2 等），并非逐文件逐用例机械搬运。
+- `doctor` 输出为精简版（Environment 以 Debug 结构展示）；未做真实 API Key 流式对话手测（与阶段 195 同一未决项）。
+- 本轮改动尚未提交 git（用户未明确要求提交）。
+
+---
+
+## 2026-12-24 · 第一百九十七条：TUI 完整复刻（交互、鼠标选区、信任页、异步审查与空闲重绘优化）
+
+**目标**
+
+- 撤回此前“精简重写”的处理方式，按原 TS `packages/terminal`（git `42c8af1`）的行为完整复刻到 `tui/`；参考 `E:\Projects\reference\grok-build-main` 的 TUI 分层与事件循环做法，仍保持 `core/ cli/ tui/ desktop/` 目录不变。
+
+**调研与六问判断**
+
+1. **是否做复杂了？** 没有引入额外框架：仍在 ratatui/crossterm 上补齐原版交互，新增能力集中在 `app/paste.rs`（粘贴折叠与图片附件）和 `app/state.rs`（选区、布局快照），未新增第二套状态机。
+2. **有没有更好方案？** 有，已采用：空闲循环由“每 33ms 无条件重绘”改为 dirty 标记驱动，无状态变化时 `event::poll(250ms)` 且不重绘；只有审查运行、状态提示存活、拖选自动滚动或滚动条拖动时才恢复 33ms tick。拖选自动滚动抽成 `update_drag_scroll()`，在运行循环与空闲循环统一调用。
+3. **能否用最小代码？** 可以：选区复用 `transcript_plain_lines()`（由同一渲染函数输出纯文本），点击命中复用 `RenderLayout` 快照；剪贴板复用系统 PowerShell/wl-copy/xclip，不新增 crate；审查沿用 Core `review_session` 的 `CancellationToken` 与 `on_text` 回调。
+4. **性能是否最好？** 空闲态从约 30 FPS 全量重绘降为事件/状态变化才绘制，待机 CPU 显著下降；运行态保持 33ms 刷新 spinner 与流式内容；布局快照只保存行号/列范围，不复制整屏缓冲。
+5. **主流 agent harness 是否一致？** 一致：Grok Build pager 与主流终端 harness 都是“状态 -> 纯渲染视图 -> 事件循环”分层，输入焦点、审批/提问面板、鼠标选区与剪贴板复制、可展开工具/思考详情属于标准交互；审查作为后台任务并阻塞写会话操作（导出/切会话/分叉）也与主流做法一致。
+6. **功能设计是否合理？** 合理：审查运行期间禁止新建/删除/切换/分叉会话与导出，避免审查子代理写当前会话时发生并发读写；切换/新建/分叉会话统一清理队列、附件、粘贴存储、选区并从输入框剥离图片标记。
+
+**实现内容**
+
+- `tui/src/app/paste.rs`（新增）：粘贴折叠（4 行或 10KB 折叠为 `[Pasted #id: ...]`、同标记展开）、`sanitize_paste_text`、图片路径/URL 识别、`image_limit_error`、`unique_image_name`、`images_in_prompt`、`strip_image_markers` 等，并新增 4 个单测。
+- `tui/src/app/state.rs`：`QueuedMessage{text, images}`、`TextPoint/Selection/RenderLayout`、`TrustAnswer/TrustPrompt`、`RuntimeStatus::expire_notice/warning/error`、图片附件状态与粘贴输入辅助方法。
+- `tui/src/app/input.rs`：`Ctrl+V` 剪贴板读取、`Enter` 提交展开与图片附件、运行中入队 `QueuedMessage`、审查运行中拦截提交、信任页完整按键、会话菜单 `f` 分叉、`Esc` 优先清除选区再走清草稿逻辑。
+- `tui/src/app/runtime.rs`：新增 `ReviewProgress/ReviewDone/ReviewFailed` 事件并写回 `/review` 命令回合。
+- `tui/src/app/copy.rs`：补齐原版文案与格式化函数（模型/推理强度/审查/图片超限/粘贴标记/会话提示等）。
+- `tui/src/ui.rs`：重写审批面板为原版六行布局（标题嵌横线、工具与风险徽标、参数、展开详情、三档动作行 `y/a/n` 及窄屏降级）；重写信任页（介绍、文件与技能目录、三档选择、滚动窗口）；绘制文本选区高亮、滚动条与置底按钮；记录 `RenderLayout`（主区域尺寸/滚动、菜单行、审批动作行/列范围、滚动条滑块与置底按钮）供鼠标命中。
+- `tui/src/main.rs`：鼠标交互（滚轮、悬停、审批动作点击、菜单点击、滚动条拖动、置底按钮、对话区拖选与释放复制、边缘自动滚动、双击折叠最近可展开项）；`Alt+Up` 恢复队列文本；异步 `/review` 子任务与 `CancelReview`；`review_blocks` 拦截新建/删除/切换/分叉会话与导出；会话切换统一清理附件与临时状态；空闲循环改为 dirty 重绘 + 250ms 轮询。
+- 清理 `tui/` 全量 Clippy 告警（折叠 `if`、重复分支、手写 checked division、无需分配/转换等 72 项）。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1523 passed / 0 failed / 0 ignored**（`moros-tui` 30 passed，含新增粘贴/图片 4 项）。
+
+**尚未完成的原版细节**
+
+- 鼠标双击目前只切换“最近可展开项”，尚未按点击行精确定位思考段/工具组/待办/子代理卡/计划卡/规格卡；单击工具行设为 `Ctrl+G` 目标、输入框失焦/聚焦模型、双击粘贴标记展开、富文本按列选区宽字符边界仍需继续对齐。
+- 帮助/技能/会话整页滚动状态、提问面板鼠标交互、审批无 `saveShort` 时两动作模式待补。
+- Windows 剪贴板图片读取（`powershell.exe -Sta` + `System.Windows.Forms`）已编译但尚未实机冒烟。
+

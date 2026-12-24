@@ -1,9 +1,0 @@
-# Static reference captures (external HTML/Markdown kept byte-for-byte)
-docs/reference/
-
-# Build outputs and lockfiles (generated)
-out/
-dist-desktop/
-pnpm-lock.yaml
-desktop/out/
-desktop/src-tauri/gen/

@@ -1,4 +1,4 @@
-name: Rust
+name: CI
 
 on:
   push:
@@ -6,7 +6,10 @@ on:
       - "core/**"
       - "cli/**"
       - "tui/**"
-      - "desktop/src-tauri/**"
+      - "desktop/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -18,7 +21,10 @@ on:
       - "core/**"
       - "cli/**"
       - "tui/**"
-      - "desktop/src-tauri/**"
+      - "desktop/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
@@ -30,7 +36,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
+  rust:
     strategy:
       fail-fast: false
       matrix:
@@ -46,3 +52,18 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  desktop-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm typecheck

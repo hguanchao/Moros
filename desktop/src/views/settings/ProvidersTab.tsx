@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
-import { applyModelMetadata, type ModelMetadata } from "@moros/core/config/model-catalog/fill.ts";
+import type { ModelMetadata } from "@moros/core/config/model-catalog/fill.ts";
 import type { ModelCapability, ModelInputType } from "@moros/core/config/schema.ts";
 import type { SettingsSnapshot, ProviderDraft, ProviderView } from "@moros/core/config/settings.ts";
 import { call, errorMessage } from "../../api/api.ts";
 import { Dropdown } from "../../components/Dropdown.tsx";
+import { applyModelMetadata } from "../../utils/model-metadata.ts";
 import { MultiSelect, type MultiSelectOption } from "../../components/MultiSelect.tsx";
 import { Modal } from "../../components/Modal.tsx";
 import { TruncatedText } from "../../components/TruncatedText.tsx";

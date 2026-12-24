@@ -18,3 +18,20 @@
 
 1. 提交信息遵循 Conventional Commits 规范：`<type>(<scope>): <message>`。
 2. 单次提交保持职责单一：一个提交只解决一个问题，不混入无关改动。
+
+## 仓库结构与分工
+
+1. 顶层只保留 `core/`、`cli/`、`tui/`、`desktop/` 四个代码目录 + Cargo workspace；不再新增 `packages/` 或第二套 Core 实现。
+2. `core/` 是唯一业务逻辑实现；`cli/`、`tui/`、`desktop/src-tauri/` 只做入口、终端/桌面适配与展示，不复制领域逻辑。
+3. 桌面渲染层在 `desktop/src/`，只通过 `desktop/src/bridge/tauri.ts` 的 Tauri IPC 契约访问 Rust；`desktop/src/shared/core-types/` 是旧 TS 类型生成的纯声明镜像，仅用于类型检查，不写运行时逻辑。
+4. JS 配置与依赖全部位于 `desktop/`，根 `package.json` 只做脚本转发。
+
+## 常用校验
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+pnpm check
+pnpm typecheck
+```

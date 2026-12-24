@@ -1,0 +1,4 @@
+out/
+src-tauri/
+node_modules/
+pnpm-lock.yamlsrc/shared/core-types/

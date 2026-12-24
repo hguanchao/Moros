@@ -18,6 +18,8 @@ import type { ConversationEventsPage } from "@moros/core";
 import type { QuestionAnswer, QuestionItem } from "@moros/core/harness/types.ts";
 import type { EventRecord } from "@moros/core/events/schema.ts";
 import type { ReasoningEffort } from "@moros/core/llm/types.ts";
+
+export type { ChangeStats } from "@moros/core/core.ts";
 import type { McpStatus } from "@moros/core/mcp/types.ts";
 import type { SessionMeta } from "@moros/core/session/session-manager.ts";
 import type { SessionExportResult } from "@moros/core/session/session-export.ts";
