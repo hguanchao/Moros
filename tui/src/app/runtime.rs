@@ -26,6 +26,8 @@ pub enum RuntimeEvent {
     Text(String),
     Reasoning(String),
     Warning(String),
+    /// Core 会话服务级诊断（如租约心跳失败）：进入顶部持久 notice 区并提示状态行。
+    ServiceWarning(String),
     Retry,
     Approval(moros_core::harness::ApprovalRequest),
     Question(QuestionPromptState),
@@ -34,6 +36,17 @@ pub enum RuntimeEvent {
         aborted: bool,
         error: Option<String>,
     },
+    CompactionStart {
+        messages: usize,
+        tokens_before: u64,
+    },
+    CompactionEnd {
+        tokens_before: u64,
+        tokens_after: u64,
+        degraded: bool,
+    },
+    CompactionSkipped(String),
+    CompactionFailed(String),
     ReviewProgress(String),
     ReviewDone {
         report: String,
@@ -339,6 +352,10 @@ fn handle_subagent_end(app: &mut App, call_id: &str, payload: &Value) {
     }
 }
 
+pub fn is_core_runtime_event(event: &RuntimeEvent) -> bool {
+    matches!(event, RuntimeEvent::Core(_))
+}
+
 pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
     match event {
         RuntimeEvent::Text(delta) => {
@@ -353,6 +370,9 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
                 crate::app::transcript::NoteKind::Warning,
             );
         }
+        RuntimeEvent::ServiceWarning(message) => {
+            app.push_runtime_warning(&message);
+        }
         RuntimeEvent::Retry => {
             close_text(app);
             close_thinking(app);
@@ -362,15 +382,71 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
             );
         }
         RuntimeEvent::Approval(request) => {
+            let first = app.approval.is_none();
+            let label = request.tool.clone();
             app.approval = Some(crate::app::state::ApprovalPrompt::new(request));
+            if first {
+                crate::app::notify::notify(app, &crate::app::notify::approval_required(&label));
+            }
         }
         RuntimeEvent::Question(state) => {
+            let first = app.question.is_none();
+            let header = state
+                .request
+                .questions
+                .first()
+                .map(|question| question.header.clone())
+                .unwrap_or_default();
             app.question = Some(state);
+            if first {
+                crate::app::notify::notify(app, &crate::app::notify::question_from_agent(&header));
+            }
         }
         RuntimeEvent::Notice(message) => {
             app.status.notice(message);
         }
         RuntimeEvent::Core(record) => apply_core_event(app, record),
+        RuntimeEvent::CompactionStart {
+            messages,
+            tokens_before,
+        } => {
+            app.append_line(TranscriptLine::Markdown {
+                text: format!("Compacting context · {messages} messages · ~{tokens_before} tokens"),
+                streaming: false,
+            });
+            app.status.set(crate::app::copy::COMPACTING, None);
+        }
+        RuntimeEvent::CompactionEnd {
+            tokens_before,
+            tokens_after,
+            degraded,
+        } => {
+            if degraded {
+                app.append_line(TranscriptLine::Note {
+                    text: format!(
+                        "Context compacted by dropping older messages · ~{tokens_before} → ~{tokens_after} tokens (summary failed)"
+                    ),
+                    kind: crate::app::transcript::NoteKind::Warning,
+                });
+            } else {
+                app.append_line(TranscriptLine::Markdown {
+                    text: format!("Context compacted · ~{tokens_before} → ~{tokens_after} tokens"),
+                    streaming: false,
+                });
+            }
+        }
+        RuntimeEvent::CompactionSkipped(message) => {
+            app.append_line(TranscriptLine::Markdown {
+                text: format!("  {message}"),
+                streaming: false,
+            });
+        }
+        RuntimeEvent::CompactionFailed(message) => {
+            app.append_line(TranscriptLine::Note {
+                text: format!("Error: {message}"),
+                kind: crate::app::transcript::NoteKind::Error,
+            });
+        }
         RuntimeEvent::ReviewProgress(line) => {
             if app.review_running {
                 app.status.set(line, None);
@@ -411,7 +487,7 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
             app.status.error(crate::app::copy::REVIEW_FAILED);
             app.command_note(
                 "/review",
-                format!("Review failed: {error}"),
+                format!("Error: review failed · {error}"),
                 crate::app::transcript::NoteKind::Error,
             );
         }
@@ -469,16 +545,18 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
                 && !aborted
             {
                 app.page = Some(crate::app::state::PageState::Plan(
-                    crate::app::state::PlanReview { plan, scroll: 0 },
+                    crate::app::state::PlanReview { plan },
                 ));
+                app.page_scroll = 0;
                 app.status.notice(STATUS_PLAN_READY);
             }
             if let Some(spec) = app.pending_spec.take()
                 && !aborted
             {
                 app.page = Some(crate::app::state::PageState::Spec(
-                    crate::app::state::SpecReview { spec, scroll: 0 },
+                    crate::app::state::SpecReview { spec },
                 ));
+                app.page_scroll = 0;
                 app.status.notice(SPEC_READY);
             }
         }

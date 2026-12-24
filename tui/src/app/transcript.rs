@@ -213,6 +213,8 @@ pub enum NoteKind {
 
 #[derive(Debug, Clone)]
 pub enum TranscriptLine {
+    /// 原版对话流里的纯字符串行（插件命令输出）：不参与 Markdown 排版。
+    Plain(String),
     Markdown {
         text: String,
         streaming: bool,
@@ -665,6 +667,196 @@ pub fn attach_tool_failure(
     lines.push(TranscriptLine::Tool(tool));
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranscriptHitTarget {
+    Plan {
+        turn: usize,
+        line: usize,
+    },
+    Spec {
+        turn: usize,
+        line: usize,
+    },
+    Thinking {
+        turn: usize,
+        line: usize,
+    },
+    ToolGroup {
+        turn: usize,
+        line: usize,
+    },
+    Tool {
+        turn: usize,
+        line: usize,
+    },
+    ToolMember {
+        turn: usize,
+        line: usize,
+        member: usize,
+    },
+    Todo {
+        turn: usize,
+        line: usize,
+    },
+    SubagentGroup {
+        turn: usize,
+        line: usize,
+    },
+    SubagentMember {
+        turn: usize,
+        line: usize,
+        member: usize,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TranscriptHit {
+    pub target: TranscriptHitTarget,
+    /// 该视觉行若是工具标题行，记录其 call_id 作为 Ctrl+G 查看目标。
+    pub tool_header: Option<String>,
+}
+
+impl TranscriptHit {
+    pub fn new(target: TranscriptHitTarget) -> Self {
+        Self {
+            target,
+            tool_header: None,
+        }
+    }
+
+    pub fn with_tool_header(mut self, call_id: &str) -> Self {
+        if !call_id.is_empty() {
+            self.tool_header = Some(call_id.to_owned());
+        }
+        self
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum TranscriptToggle {
+    Ignored,
+    Handled,
+    OpenPlan(TranscriptPlan),
+    OpenSpec(TranscriptSpec),
+}
+
+fn hit_tool_mut(line: &mut TranscriptLine, member: Option<usize>) -> Option<&mut TranscriptTool> {
+    match (line, member) {
+        (TranscriptLine::Tool(tool), None) => Some(tool),
+        (TranscriptLine::ToolGroup { members, .. }, Some(index)) => members.get_mut(index),
+        _ => None,
+    }
+}
+
+fn toggle_tool_expansion(tool: &mut TranscriptTool) {
+    let open = tool.detail_expanded || tool.result_expanded;
+    tool.detail_expanded = !open;
+    tool.result_expanded = !open && tool.full_detail.is_none() && tool.result.is_some();
+}
+
+/// 按渲染行命中目标精确切换可展开块或返回需要打开的页面。
+pub fn toggle_transcript_at(
+    turns: &mut [TranscriptTurn],
+    target: TranscriptHitTarget,
+) -> TranscriptToggle {
+    let Some(TranscriptTurn { response, .. }) = turns.get_mut(match target {
+        TranscriptHitTarget::Plan { turn, .. }
+        | TranscriptHitTarget::Spec { turn, .. }
+        | TranscriptHitTarget::Thinking { turn, .. }
+        | TranscriptHitTarget::ToolGroup { turn, .. }
+        | TranscriptHitTarget::Tool { turn, .. }
+        | TranscriptHitTarget::Todo { turn, .. }
+        | TranscriptHitTarget::SubagentGroup { turn, .. } => turn,
+        TranscriptHitTarget::ToolMember { turn, .. }
+        | TranscriptHitTarget::SubagentMember { turn, .. } => turn,
+    }) else {
+        return TranscriptToggle::Ignored;
+    };
+    match target {
+        TranscriptHitTarget::Plan { line, .. } => match response.get(line) {
+            Some(TranscriptLine::Plan(plan)) => TranscriptToggle::OpenPlan(plan.clone()),
+            _ => TranscriptToggle::Ignored,
+        },
+        TranscriptHitTarget::Spec { line, .. } => match response.get(line) {
+            Some(TranscriptLine::Spec(spec)) => TranscriptToggle::OpenSpec(spec.clone()),
+            _ => TranscriptToggle::Ignored,
+        },
+        TranscriptHitTarget::Thinking { line, .. } => match response.get_mut(line) {
+            Some(TranscriptLine::Thinking(block)) => {
+                block.expanded = !block.expanded;
+                TranscriptToggle::Handled
+            }
+            _ => TranscriptToggle::Ignored,
+        },
+        TranscriptHitTarget::ToolGroup { line, .. } => match response.get_mut(line) {
+            Some(TranscriptLine::ToolGroup { members, expanded }) => {
+                *expanded = !*expanded;
+                if !*expanded {
+                    for member in members {
+                        member.detail_expanded = false;
+                        member.result_expanded = false;
+                    }
+                }
+                TranscriptToggle::Handled
+            }
+            _ => TranscriptToggle::Ignored,
+        },
+        TranscriptHitTarget::Tool { line, .. } => {
+            let Some(line) = response.get_mut(line) else {
+                return TranscriptToggle::Ignored;
+            };
+            match hit_tool_mut(line, None) {
+                Some(tool) => {
+                    toggle_tool_expansion(tool);
+                    TranscriptToggle::Handled
+                }
+                None => TranscriptToggle::Ignored,
+            }
+        }
+        TranscriptHitTarget::ToolMember { line, member, .. } => {
+            let Some(line) = response.get_mut(line) else {
+                return TranscriptToggle::Ignored;
+            };
+            match hit_tool_mut(line, Some(member)) {
+                Some(tool) => {
+                    toggle_tool_expansion(tool);
+                    TranscriptToggle::Handled
+                }
+                None => TranscriptToggle::Ignored,
+            }
+        }
+        TranscriptHitTarget::Todo { line, .. } => match response.get_mut(line) {
+            Some(TranscriptLine::Todo(todo)) => {
+                todo.collapsed = !todo.collapsed;
+                TranscriptToggle::Handled
+            }
+            _ => TranscriptToggle::Ignored,
+        },
+        TranscriptHitTarget::SubagentGroup { line, .. } => match response.get_mut(line) {
+            Some(TranscriptLine::SubagentGroup(group)) => {
+                group.expanded = !group.expanded;
+                if !group.expanded {
+                    for member in &mut group.members {
+                        member.expanded = false;
+                    }
+                }
+                TranscriptToggle::Handled
+            }
+            _ => TranscriptToggle::Ignored,
+        },
+        TranscriptHitTarget::SubagentMember { line, member, .. } => match response.get_mut(line) {
+            Some(TranscriptLine::SubagentGroup(group)) => match group.members.get_mut(member) {
+                Some(entry) => {
+                    entry.expanded = !entry.expanded;
+                    TranscriptToggle::Handled
+                }
+                None => TranscriptToggle::Ignored,
+            },
+            _ => TranscriptToggle::Ignored,
+        },
+    }
+}
+
 pub fn toggle_last_expandable(turns: &mut [TranscriptTurn]) -> bool {
     for turn in turns.iter_mut().rev() {
         for line in turn.response.iter_mut().rev() {
@@ -762,5 +954,106 @@ pub fn format_age(age: Duration) -> String {
         format!("{} hours ago", seconds / 3600)
     } else {
         format!("{} days ago", seconds / 86_400)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tool(call_id: &str, result: &str) -> TranscriptTool {
+        TranscriptTool {
+            name: "read_file".to_owned(),
+            detail: "src/main.rs".to_owned(),
+            full_detail: None,
+            detail_kind: "path",
+            link_target: None,
+            detail_expanded: false,
+            metric: None,
+            is_error: false,
+            duration_ms: None,
+            started_at: None,
+            call_id: call_id.to_owned(),
+            group: None,
+            result: Some(result.to_owned()),
+            result_expanded: false,
+        }
+    }
+
+    fn turn(response: Vec<TranscriptLine>) -> TranscriptTurn {
+        TranscriptTurn {
+            prompt: "prompt".to_owned(),
+            response,
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: TurnOutcome::Done,
+        }
+    }
+
+    #[test]
+    fn precise_toggle_expands_clicked_tool_only() {
+        let mut turns = vec![turn(vec![
+            TranscriptLine::Tool(tool("a", "first")),
+            TranscriptLine::Tool(tool("b", "second")),
+        ])];
+        let clicked =
+            toggle_transcript_at(&mut turns, TranscriptHitTarget::Tool { turn: 0, line: 0 });
+        assert!(matches!(clicked, TranscriptToggle::Handled));
+        let TranscriptLine::Tool(first) = &turns[0].response[0] else {
+            unreachable!()
+        };
+        let TranscriptLine::Tool(second) = &turns[0].response[1] else {
+            unreachable!()
+        };
+        assert!(first.detail_expanded);
+        assert!(first.result_expanded);
+        assert!(!second.detail_expanded);
+        assert!(!second.result_expanded);
+
+        toggle_transcript_at(&mut turns, TranscriptHitTarget::Tool { turn: 0, line: 0 });
+        let TranscriptLine::Tool(first) = &turns[0].response[0] else {
+            unreachable!()
+        };
+        assert!(!first.detail_expanded);
+        assert!(!first.result_expanded);
+    }
+
+    #[test]
+    fn collapsing_tool_group_resets_member_expansion() {
+        let mut first = tool("a", "first");
+        first.detail_expanded = true;
+        first.result_expanded = true;
+        let mut turns = vec![turn(vec![TranscriptLine::ToolGroup {
+            members: vec![first],
+            expanded: true,
+        }])];
+        toggle_transcript_at(
+            &mut turns,
+            TranscriptHitTarget::ToolGroup { turn: 0, line: 0 },
+        );
+        let TranscriptLine::ToolGroup { members, expanded } = &turns[0].response[0] else {
+            unreachable!()
+        };
+        assert!(!*expanded);
+        assert!(!members[0].detail_expanded);
+        assert!(!members[0].result_expanded);
+    }
+
+    #[test]
+    fn plan_hit_returns_clicked_plan() {
+        let mut turns = vec![turn(vec![
+            TranscriptLine::Plan(TranscriptPlan {
+                text: "first plan".to_owned(),
+            }),
+            TranscriptLine::Plan(TranscriptPlan {
+                text: "second plan".to_owned(),
+            }),
+        ])];
+        let outcome =
+            toggle_transcript_at(&mut turns, TranscriptHitTarget::Plan { turn: 0, line: 0 });
+        match outcome {
+            TranscriptToggle::OpenPlan(plan) => assert_eq!(plan.text, "first plan"),
+            _ => panic!("expected clicked plan"),
+        }
     }
 }

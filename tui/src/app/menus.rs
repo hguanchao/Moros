@@ -157,11 +157,18 @@ pub fn builtin_commands(enabled: impl Fn(&str) -> bool) -> Vec<CommandItem> {
 
 pub fn filter_commands(query: &str) -> Vec<CommandItem> {
     let needle = query.trim_start_matches('/').to_ascii_lowercase();
-    builtin_commands(|_| true)
+    let commands = builtin_commands(|_| true);
+    let prefix: Vec<CommandItem> = commands
+        .iter()
+        .filter(|item| item.name.to_ascii_lowercase().starts_with(&needle))
+        .cloned()
+        .collect();
+    if !prefix.is_empty() {
+        return prefix;
+    }
+    commands
         .into_iter()
-        .filter(|item| {
-            needle.is_empty() || item.name.starts_with(&needle) || item.name.contains(&needle)
-        })
+        .filter(|item| item.description.to_ascii_lowercase().contains(&needle))
         .collect()
 }
 

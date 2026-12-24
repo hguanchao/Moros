@@ -15,7 +15,7 @@ use crate::app::question::render_question_lines;
 use crate::app::state::{App, PageState, StatusTone};
 use crate::app::style::{self, Role};
 use crate::app::transcript::{
-    NoteKind, SpecStage, SubagentStatus, TodoStatus, TranscriptLine, TranscriptTodo, TurnOutcome,
+    NoteKind, SpecStage, SubagentStatus, TodoStatus, TranscriptTodo, TurnOutcome,
 };
 use crate::term::text::{display_width, truncate_to_width, wrap_text, wrap_words};
 
@@ -35,6 +35,13 @@ impl Span {
 }
 
 type StyledLine = Vec<Span>;
+type FooterRender = (
+    Vec<StyledLine>,
+    bool,
+    Option<(usize, usize)>,
+    usize,
+    Vec<String>,
+);
 
 fn md_style(style: MdStyle) -> Style {
     let mut result = Style::default().fg(style::fg(style.role));
@@ -450,11 +457,11 @@ fn render_spec_card(stage: SpecStage, text: &str) -> Vec<StyledLine> {
     ]]
 }
 
-fn render_subagent_group(
+fn render_subagent_group_segments(
     group: &crate::app::transcript::TranscriptSubagentGroup,
     width: usize,
     tick: u64,
-) -> Vec<StyledLine> {
+) -> Vec<(Option<usize>, Vec<StyledLine>)> {
     let (mut running, mut done, mut failed) = (0, 0, 0);
     for member in &group.members {
         match member.status {
@@ -465,20 +472,27 @@ fn render_subagent_group(
     }
     let arrow = if group.expanded { "▾" } else { "▸" };
     let counts = copy::count_segments(running, done, failed, 0);
-    let mut lines = vec![vec![
-        Span::new(format!("  {arrow} "), role_style(Role::Subtle)),
-        Span::new("Subagents", style::bold(Role::Accent)),
-        Span::new(format!("  {counts}"), role_style(Role::Subtle)),
-        Span::new(
-            copy::format_duration(
-                group
-                    .duration_ms
-                    .unwrap_or_else(|| group.started_at.elapsed().as_millis() as u64),
+    let mut segments = vec![(
+        None,
+        vec![vec![
+            Span::new(format!("  {arrow} "), role_style(Role::Subtle)),
+            Span::new("Subagents", style::bold(Role::Accent)),
+            Span::new(format!("  {counts}"), role_style(Role::Subtle)),
+            Span::new(
+                copy::format_duration(
+                    group
+                        .duration_ms
+                        .unwrap_or_else(|| group.started_at.elapsed().as_millis() as u64),
+                ),
+                role_style(Role::Subtle),
             ),
-            role_style(Role::Subtle),
-        ),
-    ]];
-    for member in &group.members {
+        ]],
+    )];
+    if !group.expanded {
+        return segments;
+    }
+    for (member_index, member) in group.members.iter().enumerate() {
+        let mut lines = Vec::new();
         let (symbol, color) = match member.status {
             SubagentStatus::Running => (
                 match tick % 4 {
@@ -521,16 +535,107 @@ fn render_subagent_group(
             }
         }
         spans.clear();
+        segments.push((Some(member_index), lines));
     }
-    lines
+    segments
 }
 
-fn transcript_lines(app: &App, width: usize, tick: u64) -> Vec<StyledLine> {
-    let mut output: Vec<StyledLine> = Vec::new();
+fn has_expandable_detail(tool: &crate::app::transcript::TranscriptTool) -> bool {
+    tool.full_detail.is_some()
+        || tool
+            .result
+            .as_deref()
+            .is_some_and(|result| !result.trim().is_empty())
+}
+
+#[derive(Default)]
+struct TranscriptRender {
+    lines: Vec<StyledLine>,
+    hits: Vec<Option<crate::app::transcript::TranscriptHit>>,
+}
+
+impl TranscriptRender {
+    fn push_line(&mut self, line: StyledLine) {
+        self.lines.push(line);
+        self.hits.push(None);
+    }
+
+    fn push_lines(&mut self, lines: Vec<StyledLine>) {
+        for line in lines {
+            self.push_line(line);
+        }
+    }
+
+    fn push_block(
+        &mut self,
+        lines: Vec<StyledLine>,
+        target: Option<crate::app::transcript::TranscriptHitTarget>,
+        header_only: bool,
+        tool_header: Option<&str>,
+    ) {
+        for (index, line) in lines.into_iter().enumerate() {
+            let hit = target.map(|target| crate::app::transcript::TranscriptHit {
+                target,
+                tool_header: if index == 0 {
+                    tool_header.map(str::to_owned)
+                } else {
+                    None
+                },
+            });
+            self.lines.push(line);
+            self.hits.push(if index == 0 || !header_only {
+                hit
+            } else {
+                None
+            });
+        }
+    }
+}
+
+fn notice_lines(text: &str, width: usize) -> Vec<StyledLine> {
+    let lines = wrap_text(text, width.saturating_sub(4));
+    lines
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let prefix = if index == 0 { "  ! " } else { "    " };
+            vec![
+                Span::new(prefix, Style::default().fg(style::WARNING)),
+                Span::new(line, Style::default().fg(style::WARNING)),
+            ]
+        })
+        .collect()
+}
+
+#[cfg(test)]
+fn transcript_view(
+    turns: &[crate::app::transcript::TranscriptTurn],
+    width: usize,
+    tick: u64,
+) -> TranscriptRender {
+    transcript_view_with_notice(turns, width, tick, None)
+}
+
+fn transcript_view_with_notice(
+    turns: &[crate::app::transcript::TranscriptTurn],
+    width: usize,
+    tick: u64,
+    notice: Option<&str>,
+) -> TranscriptRender {
+    use crate::app::transcript::{TranscriptHitTarget, TranscriptLine};
+    let mut output = TranscriptRender::default();
     let width = width.max(1);
-    for (turn_index, turn) in app.turns.iter().enumerate() {
+    if let Some(notice) = notice.filter(|text| !text.is_empty()) {
+        for line in notice_lines(notice, width) {
+            output.push_line(line);
+        }
+        if !turns.is_empty() {
+            output.push_line(Vec::new());
+        }
+    }
+    for (turn_index, turn) in turns.iter().enumerate() {
         if turn_index > 0 {
-            output.push(Vec::new());
+            output.push_line(Vec::new());
         }
         if !turn.prompt.is_empty() {
             let prompt_lines = wrap_text(
@@ -550,16 +655,24 @@ fn transcript_lines(app: &App, width: usize, tick: u64) -> Vec<StyledLine> {
                     ]
                 };
                 spans = pad_line(spans, width, Some(style::SURFACE));
-                output.push(spans);
+                output.push_line(spans);
             }
-            output.push(Vec::new());
+            output.push_line(Vec::new());
         }
-        for line in &turn.response {
+        for (line_index, line) in turn.response.iter().enumerate() {
             match line {
+                TranscriptLine::Plain(text) => {
+                    for raw in wrap_text(text, width.saturating_sub(2).max(1)) {
+                        output.push_line(vec![
+                            Span::new("  ", role_style(Role::Primary)),
+                            Span::new(raw, role_style(Role::Primary)),
+                        ]);
+                    }
+                }
                 TranscriptLine::Markdown { text, streaming } => {
                     if *streaming {
                         for raw in wrap_text(text, width.max(1)) {
-                            output.push(vec![Span::new(raw, role_style(Role::Primary))]);
+                            output.push_line(vec![Span::new(raw, role_style(Role::Primary))]);
                         }
                     } else {
                         for md in render_markdown(text, width.max(1)) {
@@ -571,24 +684,29 @@ fn transcript_lines(app: &App, width: usize, tick: u64) -> Vec<StyledLine> {
                             if md.indent > 0 {
                                 spans.insert(0, Span::new(" ".repeat(md.indent), Style::default()));
                             }
-                            output.push(spans);
+                            output.push_line(spans);
                         }
                     }
                 }
                 TranscriptLine::Note { text, kind } => {
-                    let (color, prefix) = match kind {
-                        NoteKind::Error => (style::ERROR, "Error: "),
-                        NoteKind::Warning => (style::WARNING, "Warning: "),
-                        NoteKind::Info => (style::SUBTLE, ""),
+                    let (color, marker) = match kind {
+                        NoteKind::Error => (style::ERROR, "  × "),
+                        NoteKind::Warning => (style::WARNING, "  ! "),
+                        NoteKind::Info => (style::SUBTLE, "  · "),
                     };
-                    let display = text.strip_prefix(prefix).unwrap_or(text);
-                    for raw in wrap_text(display, width.saturating_sub(2).max(1)) {
-                        output.push(vec![
+                    let display = match kind {
+                        NoteKind::Warning if !text.starts_with("Warning: ") => {
+                            format!("Warning: {text}")
+                        }
+                        _ => text.clone(),
+                    };
+                    for (index, raw) in wrap_text(&display, width.saturating_sub(4))
+                        .into_iter()
+                        .enumerate()
+                    {
+                        output.push_line(vec![
                             Span::new(
-                                match kind {
-                                    NoteKind::Info => "  ",
-                                    _ => "  ! ",
-                                },
+                                if index == 0 { marker } else { "    " },
                                 Style::default().fg(color),
                             ),
                             Span::new(raw, Style::default().fg(color)),
@@ -596,36 +714,124 @@ fn transcript_lines(app: &App, width: usize, tick: u64) -> Vec<StyledLine> {
                     }
                 }
                 TranscriptLine::Thinking(block) => {
-                    output.extend(render_thinking_lines(block, width, tick));
+                    output.push_block(
+                        render_thinking_lines(block, width, tick),
+                        Some(TranscriptHitTarget::Thinking {
+                            turn: turn_index,
+                            line: line_index,
+                        }),
+                        false,
+                        None,
+                    );
                 }
                 TranscriptLine::Tool(tool) => {
-                    output.extend(render_tool_lines(tool, width));
+                    let expandable = has_expandable_detail(tool);
+                    output.push_block(
+                        render_tool_lines(tool, width),
+                        expandable.then_some(TranscriptHitTarget::Tool {
+                            turn: turn_index,
+                            line: line_index,
+                        }),
+                        false,
+                        expandable.then_some(tool.call_id.as_str()),
+                    );
                 }
                 TranscriptLine::ToolGroup { members, expanded } => {
                     let arrow = if *expanded { "▾" } else { "▸" };
                     let summary = tool_group_summary(members);
-                    output.push(vec![
-                        Span::new(format!("  {arrow} "), role_style(Role::Subtle)),
-                        Span::new("▸ ", role_style(Role::Subtle)),
-                        Span::new(summary, role_style(Role::Secondary)),
-                    ]);
+                    output.push_block(
+                        vec![vec![
+                            Span::new(format!("  {arrow} "), role_style(Role::Subtle)),
+                            Span::new("▸ ", role_style(Role::Subtle)),
+                            Span::new(summary, role_style(Role::Secondary)),
+                        ]],
+                        Some(TranscriptHitTarget::ToolGroup {
+                            turn: turn_index,
+                            line: line_index,
+                        }),
+                        true,
+                        None,
+                    );
                     if *expanded {
-                        for member in members {
-                            output.extend(render_tool_lines(member, width));
+                        for (member_index, member) in members.iter().enumerate() {
+                            let expandable = has_expandable_detail(member);
+                            output.push_block(
+                                render_tool_lines(member, width),
+                                expandable.then_some(TranscriptHitTarget::ToolMember {
+                                    turn: turn_index,
+                                    line: line_index,
+                                    member: member_index,
+                                }),
+                                false,
+                                expandable.then_some(member.call_id.as_str()),
+                            );
                         }
                     }
                 }
                 TranscriptLine::SubagentGroup(group) => {
-                    output.extend(render_subagent_group(group, width, tick));
+                    for (member, lines) in render_subagent_group_segments(group, width, tick) {
+                        match member {
+                            None => output.push_block(
+                                lines,
+                                Some(TranscriptHitTarget::SubagentGroup {
+                                    turn: turn_index,
+                                    line: line_index,
+                                }),
+                                true,
+                                None,
+                            ),
+                            Some(member_index)
+                                if group.members.get(member_index).is_some_and(|entry| {
+                                    entry.status == crate::app::transcript::SubagentStatus::Failed
+                                }) =>
+                            {
+                                output.push_block(
+                                    lines,
+                                    Some(TranscriptHitTarget::SubagentMember {
+                                        turn: turn_index,
+                                        line: line_index,
+                                        member: member_index,
+                                    }),
+                                    false,
+                                    None,
+                                );
+                            }
+                            Some(_) => output.push_lines(lines),
+                        }
+                    }
                 }
                 TranscriptLine::Todo(todo) => {
-                    output.extend(render_todo_card(todo, width));
+                    output.push_block(
+                        render_todo_card(todo, width),
+                        Some(TranscriptHitTarget::Todo {
+                            turn: turn_index,
+                            line: line_index,
+                        }),
+                        true,
+                        None,
+                    );
                 }
                 TranscriptLine::Plan(plan) => {
-                    output.extend(render_plan_card(&plan.text));
+                    output.push_block(
+                        render_plan_card(&plan.text),
+                        Some(TranscriptHitTarget::Plan {
+                            turn: turn_index,
+                            line: line_index,
+                        }),
+                        true,
+                        None,
+                    );
                 }
                 TranscriptLine::Spec(spec) => {
-                    output.extend(render_spec_card(spec.stage, &spec.text));
+                    output.push_block(
+                        render_spec_card(spec.stage, &spec.text),
+                        Some(TranscriptHitTarget::Spec {
+                            turn: turn_index,
+                            line: line_index,
+                        }),
+                        true,
+                        None,
+                    );
                 }
             }
         }
@@ -633,13 +839,16 @@ fn transcript_lines(app: &App, width: usize, tick: u64) -> Vec<StyledLine> {
             // 错误行已经由事件写入，避免重复。
         }
     }
-    if output.is_empty() {
+    if output.lines.is_empty() {
         // 启动画面留空，与原实现一致。
-        output.push(Vec::new());
+        output.push_line(Vec::new());
     }
     output
 }
 
+fn transcript_lines(app: &App, width: usize, tick: u64) -> Vec<StyledLine> {
+    transcript_view_with_notice(&app.turns, width, tick, app.notice_text().as_deref()).lines
+}
 // ── 菜单 ──────────────────────────────────────────────────────────────────
 
 fn render_menu_lines(menu: &Menu, width: usize, max_visible: usize) -> Vec<StyledLine> {
@@ -931,47 +1140,87 @@ fn approval_panel_height(
     APPROVAL_BASE_HEIGHT + preview.len().min(capacity)
 }
 
-fn approval_action_options(width: usize, tool: &str) -> (Vec<(usize, String)>, bool) {
+/// 当前展开状态下的详情可视行数；收起或放不下时为 0。
+pub(crate) fn approval_detail_capacity(
+    prompt: &crate::app::state::ApprovalPrompt,
+    width: usize,
+    rows: usize,
+    expanded: bool,
+) -> usize {
+    approval_panel_height(prompt, width.max(1), rows.max(1), expanded)
+        .saturating_sub(APPROVAL_BASE_HEIGHT)
+}
+
+/// 展开详情滚动上限：总预览行数减当前可视行数。
+pub(crate) fn approval_preview_scroll_limit(
+    prompt: &crate::app::state::ApprovalPrompt,
+    width: usize,
+    rows: usize,
+) -> usize {
+    let width = width.max(1);
+    let total = approval_preview_lines(prompt, width).len();
+    total.saturating_sub(approval_detail_capacity(prompt, width, rows.max(1), true))
+}
+
+/// 按可用宽度从「带作用域完整文案」逐级降级；返回值第二项表示是否已退到无选中槽位的 bare 档。
+fn approval_action_options(width: usize, scope: Option<&str>) -> (Vec<(usize, String)>, bool) {
     let available = width.saturating_sub(2);
-    let once_full = "[y] Yes, proceed";
-    let deny_full = "[n] No, deny";
-    let always_full = format!("Yes, always allow \"{tool}\" for this session");
+    let marker = "› ";
+    let once_full = format!("{marker}[y] {}", copy::APPROVAL_PROCEED);
+    let deny_full = format!("{marker}[n] {}", copy::APPROVAL_DENY);
     let row_width = |options: &[String]| -> usize {
         options
             .iter()
-            .map(|label| display_width(label) + 2)
+            .map(|label| display_width(label))
             .sum::<usize>()
             + 3 * options.len().saturating_sub(1)
     };
-    let full = vec![
-        format!("› {once_full}"),
-        format!("› [a] {always_full}"),
-        format!("› {deny_full}"),
-    ];
+    let remember = scope
+        .filter(|scope| !scope.is_empty())
+        .map(copy::always_allow_scope);
+    if let Some(remember) = remember {
+        let full = vec![
+            once_full.clone(),
+            format!("{marker}[a] {remember}"),
+            deny_full.clone(),
+        ];
+        if row_width(&full) <= available {
+            return (full.into_iter().enumerate().collect(), false);
+        }
+        let compact = vec![
+            format!("{marker}[y] {}", copy::APPROVAL_PROCEED_SHORT),
+            format!("{marker}[a] {}", copy::APPROVAL_ALWAYS_SHORT),
+            format!("{marker}[n] {}", copy::APPROVAL_DENY_SHORT),
+        ];
+        if row_width(&compact) <= available {
+            return (compact.into_iter().enumerate().collect(), false);
+        }
+        return (
+            vec![
+                (0, "[y]".to_owned()),
+                (1, "[a]".to_owned()),
+                (2, "[n]".to_owned()),
+            ],
+            true,
+        );
+    }
+    let full = vec![once_full, deny_full];
     if row_width(&full) <= available {
         return (full.into_iter().enumerate().collect(), false);
     }
     let compact = vec![
-        "› [y] Yes".to_owned(),
-        "› [a] Always".to_owned(),
-        "› [n] No".to_owned(),
+        format!("{marker}[y] {}", copy::APPROVAL_PROCEED_SHORT),
+        format!("{marker}[n] {}", copy::APPROVAL_DENY_SHORT),
     ];
-    if row_width(&compact) <= available {
-        return (compact.into_iter().enumerate().collect(), false);
-    }
-    (
-        vec![
-            (0, "[y]".to_owned()),
-            (1, "[a]".to_owned()),
-            (2, "[n]".to_owned()),
-        ],
-        true,
-    )
+    (compact.into_iter().enumerate().collect(), false)
 }
 
-/// 审批动作行的列命中范围：起列、止列、动作下标。
-pub fn approval_action_ranges(width: usize, tool: &str) -> Vec<(usize, usize, usize)> {
-    let (options, bare) = approval_action_options(width.max(1), tool);
+/// 审批动作行的列命中范围：起列、止列、当前可用动作下标。
+pub fn approval_action_ranges(
+    width: usize,
+    prompt: &crate::app::state::ApprovalPrompt,
+) -> Vec<(usize, usize, usize)> {
+    let (options, bare) = approval_action_options(width.max(1), prompt.save_short_scope());
     let mut start = if bare { 0 } else { 2 };
     let mut ranges = Vec::new();
     for (action, label) in options {
@@ -1083,19 +1332,24 @@ fn approval_lines(app: &App, width: usize, rows: usize) -> Vec<StyledLine> {
         columns,
         Some(style::SURFACE),
     ));
-    let (options, bare) = approval_action_options(columns, &prompt.request.tool);
+    let (options, bare) = approval_action_options(columns, prompt.save_short_scope());
     let mut action_spans = Vec::new();
     if !bare {
         action_spans.push(Span::new("  ", surface));
     }
+    let selection = prompt
+        .selection
+        .min(prompt.action_count().saturating_sub(1));
     for (index, (action, label)) in options.iter().enumerate() {
         if index > 0 {
             action_spans.push(Span::new("   ", surface));
         }
-        let selected = *action == prompt.selection.min(2);
+        let selected = *action == selection;
         let has_marker = label.starts_with("› ");
         if selected {
-            let color = if *action == 2 {
+            let color = if prompt.decision_for_selection(*action)
+                == moros_core::harness::ApprovalDecision::Deny
+            {
                 style::ERROR
             } else {
                 style::ACCENT
@@ -1105,14 +1359,10 @@ fn approval_lines(app: &App, width: usize, rows: usize) -> Vec<StyledLine> {
                 surface.fg(color).add_modifier(Modifier::BOLD),
             ));
         } else {
-            let text = if has_marker {
-                &label[3..]
-            } else {
-                label.as_str()
-            };
             if has_marker {
                 action_spans.push(Span::new("  ", surface));
             }
+            let text = label.strip_prefix("› ").unwrap_or(label.as_str());
             action_spans.push(Span::new(text.to_owned(), surface.fg(style::PRIMARY)));
         }
     }
@@ -1197,6 +1447,10 @@ fn page_action_bar(app: &App, width: usize) -> Option<String> {
     }
 }
 
+/// 供输入层计算页面最大滚动量：当前宽度下整屏页正文总行数。
+pub fn page_total_lines(app: &App, width: usize) -> usize {
+    page_lines(app, width.max(1)).len()
+}
 fn page_lines(app: &App, width: usize) -> Vec<StyledLine> {
     let Some(page) = app.page.as_ref() else {
         return Vec::new();
@@ -1429,11 +1683,68 @@ fn queue_lines(app: &App, width: usize) -> Vec<StyledLine> {
     lines
 }
 
+fn input_frame_color(app: &App) -> Color {
+    if !app.focused {
+        return style::BORDER;
+    }
+    match app.approval_mode {
+        moros_core::harness::ApprovalMode::Auto => style::WARNING,
+        moros_core::harness::ApprovalMode::Yolo => style::ERROR,
+        moros_core::harness::ApprovalMode::Ask => style::ACCENT,
+    }
+}
+
+/// 把一行输入正文切成普通正文、图片附件标记（引用蓝）与折叠粘贴标记（强调青）。
+fn push_marked_spans(spans: &mut Vec<Span>, text: &str, base: Style) {
+    if text.is_empty() {
+        return;
+    }
+    let mut scan = 0;
+    let mut plain = 0;
+    loop {
+        let image = text[scan..].find("[image:").map(|index| scan + index);
+        let paste = text[scan..].find("[Pasted #").map(|index| scan + index);
+        let next = match (image, paste) {
+            (None, None) => break,
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (Some(a), Some(b)) => a.min(b),
+        };
+        let (start, end, color) = if image == Some(next) {
+            match text[next + 7..].find(']') {
+                Some(close) => (next, next + 7 + close + 1, style::PATH),
+                None => {
+                    scan = next + 1;
+                    continue;
+                }
+            }
+        } else {
+            match crate::app::paste::paste_marker_end(text, next) {
+                Some(end) => (next, end, style::ACCENT),
+                None => {
+                    scan = next + 1;
+                    continue;
+                }
+            }
+        };
+        if plain < start {
+            spans.push(Span::new(&text[plain..start], base));
+        }
+        spans.push(Span::new(&text[start..end], Style::default().fg(color)));
+        plain = end;
+        scan = end;
+    }
+    if plain < text.len() {
+        spans.push(Span::new(&text[plain..], base));
+    }
+}
+
 fn input_rows_and_cursor(
     input: &crate::app::state::InputBuffer,
     width: usize,
     prefix: &str,
-) -> (Vec<StyledLine>, (usize, usize)) {
+    frame_color: Color,
+) -> (Vec<StyledLine>, (usize, usize), Vec<String>) {
     let width = width.max(1);
     let prefix_width = display_width(prefix);
     let budget = width.saturating_sub(prefix_width).max(1);
@@ -1465,22 +1776,20 @@ fn input_rows_and_cursor(
                     .collect::<String>();
                 cursor_col = prefix_width + display_width(&col);
             }
-            let mut spans = vec![Span::new(row_prefix, Style::default().fg(style::ACCENT))];
+            let mut spans = vec![Span::new(row_prefix, Style::default().fg(frame_color))];
             if input.text.starts_with('/') && line_index == 0 && row_index == 0 {
-                if let Some((command, rest)) = row.split_once(' ') {
+                if let Some(space) = row.find(' ') {
+                    let (command, rest) = row.split_at(space);
                     spans.push(Span::new(
                         command.to_owned(),
-                        Style::default().fg(style::ACCENT),
+                        Style::default().fg(frame_color),
                     ));
-                    spans.push(Span::new(
-                        format!(" {rest}"),
-                        Style::default().fg(style::PRIMARY),
-                    ));
+                    push_marked_spans(&mut spans, rest, Style::default().fg(style::PRIMARY));
                 } else {
-                    spans.push(Span::new(row.clone(), Style::default().fg(style::ACCENT)));
+                    spans.push(Span::new(row.clone(), Style::default().fg(frame_color)));
                 }
             } else {
-                spans.push(Span::new(row.clone(), Style::default().fg(style::PRIMARY)));
+                push_marked_spans(&mut spans, &row, Style::default().fg(style::PRIMARY));
             }
             rows.push(spans);
         }
@@ -1489,7 +1798,7 @@ fn input_rows_and_cursor(
     if rows.is_empty() {
         rows.push(vec![Span::new(
             prefix.to_owned(),
-            Style::default().fg(style::ACCENT),
+            Style::default().fg(frame_color),
         )]);
         cursor_row = 0;
         cursor_col = prefix_width;
@@ -1502,82 +1811,125 @@ fn input_rows_and_cursor(
         rows = rows.into_iter().skip(start).take(MAX_VISIBLE).collect();
         cursor_row = cursor_row.saturating_sub(start);
     }
-    (rows, (cursor_row, cursor_col))
+    let texts = rows
+        .iter()
+        .map(|spans| {
+            spans
+                .iter()
+                .skip(1)
+                .map(|span| span.text.as_str())
+                .collect::<String>()
+        })
+        .collect();
+    (rows, (cursor_row, cursor_col), texts)
+}
+
+const INFO_RIGHT_MARGIN: usize = 2;
+const BADGE_GAP: usize = 2;
+const BADGE_INNER_GAP: usize = 2;
+
+fn approval_badge(mode: moros_core::harness::ApprovalMode) -> (&'static str, Color) {
+    match mode {
+        moros_core::harness::ApprovalMode::Ask => ("ASK", style::ACCENT),
+        moros_core::harness::ApprovalMode::Auto => ("AUTO", style::WARNING),
+        moros_core::harness::ApprovalMode::Yolo => ("YOLO", style::ERROR),
+    }
+}
+
+fn badges_width(badges: &[(&str, Color)]) -> usize {
+    let text: usize = badges.iter().map(|(text, _)| display_width(text)).sum();
+    text + badges.len().saturating_sub(1) * BADGE_INNER_GAP
+}
+
+fn format_footer_context(used: u64, window: Option<u64>) -> String {
+    let current = copy::format_compact_tokens(used);
+    match window {
+        Some(total) => format!("{current} / {}", copy::format_compact_tokens(total)),
+        None => current,
+    }
+}
+
+fn footer_cache_percent(rate: f64) -> u64 {
+    if !rate.is_finite() {
+        return 0;
+    }
+    (rate * 100.0 + 0.5).floor().max(0.0) as u64
 }
 
 fn info_line(app: &App, width: usize) -> StyledLine {
     let info = &app.info;
-    let mut left: Vec<Span> = Vec::new();
-    left.push(Span::new(
-        format!(" 📁 {} ", info.project),
-        role_style(Role::Secondary),
-    ));
-    if let Some(branch) = &info.branch
-        && !branch.is_empty()
-    {
-        left.push(Span::new(
-            format!(" 🌿 {branch} "),
-            role_style(Role::Secondary),
-        ));
-    }
-    if !info.model.is_empty() {
-        left.push(Span::new(
-            format!(" 🤖 {} ", info.model),
-            role_style(Role::Secondary),
-        ));
-    }
-    left.push(Span::new(
-        format!(" 🧠 {} ", info.effort),
-        role_style(Role::Secondary),
-    ));
-    if info.context_used > 0 || info.context_window.is_some() {
-        let used = copy::format_compact_tokens(info.context_used);
-        let text = match info.context_window {
-            Some(window) => format!(" 📊 {used}/{window} "),
-            None => format!(" 📊 {used} "),
-        };
-        left.push(Span::new(text, role_style(Role::Secondary)));
-    }
-    if info.cache_hit_rate > 0.0 {
-        left.push(Span::new(
-            format!(" ⚡ {:.0}% ", info.cache_hit_rate * 100.0),
-            role_style(Role::Secondary),
-        ));
-    }
-    let mut right: Vec<Span> = Vec::new();
+    let mut badges: Vec<(&str, Color)> = Vec::new();
     if info.plan_mode {
-        right.push(Span::new(
-            " PLAN ",
-            Style::default()
-                .fg(style::WARNING)
-                .add_modifier(Modifier::BOLD),
-        ));
+        badges.push(("PLAN", style::PATH));
     }
-    if let Some(spec) = &info.spec {
-        right.push(Span::new(
-            " SPEC ",
-            Style::default()
-                .fg(style::ACCENT)
-                .add_modifier(Modifier::BOLD),
-        ));
-        let _ = spec;
+    if info.spec.is_some() {
+        badges.push(("SPEC", style::PATH));
     }
-    right.push(Span::new(
-        format!(" {} ", app.approval_badge()),
-        Style::default()
-            .fg(style::ACCENT)
-            .add_modifier(Modifier::BOLD),
-    ));
-    let left_width: usize = left.iter().map(|span| display_width(&span.text)).sum();
-    let right_width: usize = right.iter().map(|span| display_width(&span.text)).sum();
-    if left_width + right_width > width {
-        left = truncate_spans(&left, width);
-        return left;
+    if let Some(approval) = info.approval {
+        badges.push(approval_badge(approval));
     }
-    let gap = width - left_width - right_width;
-    left.push(Span::new(" ".repeat(gap), Style::default()));
-    left.extend(right);
-    left
+
+    let mut shown = badges.clone();
+    let mut badge_width = badges_width(&shown);
+    if badge_width > 0 && width < INFO_RIGHT_MARGIN + badge_width + 1 && shown.len() > 1 {
+        shown.retain(|(text, _)| *text == "PLAN" || *text == "SPEC");
+        badge_width = badges_width(&shown);
+    }
+    let show_badges = !shown.is_empty() && width > INFO_RIGHT_MARGIN + badge_width;
+    if !show_badges {
+        shown.clear();
+        badge_width = 0;
+    }
+    let badge_column = width.saturating_sub(INFO_RIGHT_MARGIN + badge_width);
+    let available = if show_badges {
+        width.saturating_sub(INFO_RIGHT_MARGIN + badge_width + BADGE_GAP)
+    } else {
+        width.saturating_sub(INFO_RIGHT_MARGIN)
+    };
+
+    let location = match &info.branch {
+        Some(branch) => format!("📁 {} · 🌿 {branch}", info.project),
+        None => format!("📁 {}", info.project),
+    };
+    let model = format!("🤖 {} · 🧠 {}", info.model, info.effort);
+    let context = format!(
+        "📊 {}",
+        format_footer_context(info.context_used, info.context_window)
+    );
+    let cache = format!("⚡ {}%", footer_cache_percent(info.cache_hit_rate));
+    let candidates = [
+        format!("{location} | {model} | {context} | {cache}"),
+        format!("{model} | {context} | {cache}"),
+        format!("{context} | {cache}"),
+        context.clone(),
+    ];
+    let mut text = String::new();
+    for candidate in &candidates {
+        if display_width(candidate) <= available {
+            text = candidate.clone();
+            break;
+        }
+    }
+    if text.is_empty() && available > 0 {
+        text = truncate_to_width(&context, available).trim_end().to_owned();
+    }
+
+    let mut spans = Vec::new();
+    if !text.is_empty() {
+        spans.push(Span::new(text.clone(), role_style(Role::Secondary)));
+    }
+    if !show_badges {
+        return spans;
+    }
+    let gap = badge_column.saturating_sub(display_width(&text)).max(1);
+    spans.push(Span::new(" ".repeat(gap), Style::default()));
+    for (index, (badge, color)) in shown.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::new(" ".repeat(BADGE_INNER_GAP), Style::default()));
+        }
+        spans.push(Span::new(*badge, Style::default().fg(*color)));
+    }
+    spans
 }
 
 fn todo_panel_lines(
@@ -1726,22 +2078,12 @@ pub fn render(frame: &mut Frame, app: &App) {
         let body_height = height.saturating_sub(action_height);
         let content = page_lines(app, width.saturating_sub(1).max(1));
         let total = content.len();
-        let scroll = app
-            .page
-            .as_ref()
-            .and_then(|page| match page {
-                PageState::Plan(review) => Some(review.scroll),
-                PageState::Spec(review) => Some(review.scroll),
-                PageState::Viewer(viewer) => Some(viewer.scroll),
-                _ => None,
-            })
-            .unwrap_or(0);
-        let scroll = scroll.min(total.saturating_sub(body_height));
         let title = page_title(app);
         canvas.fill(0, Style::default());
         canvas.text(0, 0, &format!("  {title}"), style::bold(Role::Accent));
         let content_top = 1usize;
         let body_rows = body_height.saturating_sub(content_top);
+        let scroll = app.page_scroll.min(total.saturating_sub(body_rows));
         for row in 0..body_rows {
             let y = (content_top + row) as u16;
             if let Some(line) = content.get(scroll + row) {
@@ -1943,11 +2285,19 @@ pub fn render(frame: &mut Frame, app: &App) {
 
     // 计算底部占用高度：审批/提问面板独占底部；普通模式是页脚 + 菜单 + 任务面板。
     let mut menu_line_items: Vec<(usize, usize)> = Vec::new();
-    let (bottom_lines, is_modal, footer_cursor): (Vec<StyledLine>, bool, Option<(usize, usize)>) =
+    let (bottom_lines, is_modal, footer_cursor, input_lines, input_row_texts): FooterRender =
         if app.approval.is_some() {
-            (approval_lines(app, width, height), true, None)
+            // 审批卡只是底部面板：对话流、滚动条与置底按钮仍保留；
+            // footer_cursor 为 None，所以输入光标仍隐藏。
+            (
+                approval_lines(app, width, height),
+                false,
+                None,
+                0,
+                Vec::new(),
+            )
         } else if app.question.is_some() {
-            (question_lines(app, width), true, None)
+            (question_lines(app, width), true, None, 0, Vec::new())
         } else {
             let menu_open = app.menu.is_some();
             let mut footer: Vec<StyledLine> = Vec::new();
@@ -1956,9 +2306,11 @@ pub fn render(frame: &mut Frame, app: &App) {
                 footer.extend(status_lines(app, width, tick));
                 footer.extend(queue_lines(app, width));
             }
-            let border = role_style(Role::Accent);
+            let frame_color = input_frame_color(app);
+            let border = Style::default().fg(frame_color);
             footer.push(vec![Span::new("─".repeat(width), border)]);
-            let (input_rows, cursor) = input_rows_and_cursor(&app.input, width, app.input_prefix());
+            let (input_rows, cursor, input_row_texts) =
+                input_rows_and_cursor(&app.input, width, app.input_prefix(), frame_color);
             let input_row_count = input_rows.len();
             footer.extend(input_rows);
             footer.push(vec![Span::new("─".repeat(width), border)]);
@@ -2005,18 +2357,29 @@ pub fn render(frame: &mut Frame, app: &App) {
                     cursor_final.0 += todo_height;
                 }
             }
-            (lines, false, Some(cursor_final))
+            (
+                lines,
+                false,
+                Some(cursor_final),
+                input_row_count,
+                input_row_texts,
+            )
         };
 
     let bottom_height = bottom_lines.len().min(height.saturating_sub(1));
     let main_height = height.saturating_sub(bottom_height);
     let transcript_width = main_height;
     let transcript = if is_modal {
-        Vec::new()
+        TranscriptRender::default()
     } else {
-        transcript_lines(app, width.saturating_sub(1).max(1), tick)
+        transcript_view_with_notice(
+            &app.turns,
+            width.saturating_sub(1).max(1),
+            tick,
+            app.notice_text().as_deref(),
+        )
     };
-    let total = transcript.len();
+    let total = transcript.lines.len();
     let max_scroll = total.saturating_sub(main_height);
     let scroll = if is_modal {
         0
@@ -2028,7 +2391,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     let selection = app.selection.as_ref();
     for row in 0..main_height {
         let y = row as u16;
-        if let Some(line) = transcript.get(scroll + row) {
+        if let Some(line) = transcript.lines.get(scroll + row) {
             canvas.styled_line(y, line, width.saturating_sub(1).max(1));
             if let Some(selection) = selection {
                 paint_selection(
@@ -2071,6 +2434,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     layout.main_width = width.saturating_sub(1).max(1);
     layout.scroll = scroll;
     layout.transcript_total = total;
+    layout.transcript_hits = transcript.hits;
     if !is_modal && max_scroll.saturating_sub(scroll) >= 8 && main_height > 0 {
         // 置底按钮：离开底部较远时覆盖在对话流右下角。
         let label = " ↓ Latest ";
@@ -2093,6 +2457,13 @@ pub fn render(frame: &mut Frame, app: &App) {
     let bottom_start = height.saturating_sub(target_height);
     // 底部区域可能比可见高度多：从顶部截断，优先保留输入行与状态。
     let hidden = bottom_lines.len().saturating_sub(target_height);
+    layout.input_top = if is_modal {
+        None
+    } else {
+        footer_cursor.map(|(row, _)| (bottom_start + row).saturating_sub(hidden) as u16)
+    };
+    layout.input_lines = input_lines;
+    layout.input_rows = input_row_texts;
     for (row, line) in bottom_lines
         .iter()
         .skip(hidden)
@@ -2107,7 +2478,7 @@ pub fn render(frame: &mut Frame, app: &App) {
     if let Some((cursor_row, cursor_col)) = footer_cursor {
         let row_in_footer = cursor_row.saturating_sub(hidden);
         let y = bottom_start + row_in_footer;
-        if y < height && !is_modal {
+        if app.focused && y < height && !is_modal {
             let x = cursor_col.min(width.saturating_sub(1));
             frame.set_cursor_position((area.x + x as u16, area.y + y as u16));
         }
@@ -2126,11 +2497,637 @@ pub fn render(frame: &mut Frame, app: &App) {
         let action_line = bottom_lines.len().saturating_sub(2);
         if action_line >= hidden {
             layout.approval_action_row = Some((bottom_start + action_line - hidden) as u16);
-            layout.approval_actions = approval_action_ranges(width, &prompt.request.tool);
+            layout.approval_actions = approval_action_ranges(width, prompt);
         }
     }
     *app.layout.borrow_mut() = layout;
     let _ = transcript_width;
     let _ = line_text(&[]);
     let _ = truncate_spans(&[], 0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::transcript::{
+        TranscriptHitTarget, TranscriptLine, TranscriptPlan, TranscriptThinking, TranscriptTool,
+        TranscriptTurn,
+    };
+    use std::time::Instant;
+
+    fn tool(call_id: &str, expanded: bool) -> TranscriptTool {
+        TranscriptTool {
+            name: "read_file".to_owned(),
+            detail: "src/main.rs".to_owned(),
+            full_detail: None,
+            detail_kind: "path",
+            link_target: None,
+            detail_expanded: expanded,
+            metric: None,
+            is_error: false,
+            duration_ms: None,
+            started_at: None,
+            call_id: call_id.to_owned(),
+            group: None,
+            result: Some("line one\nline two".to_owned()),
+            result_expanded: expanded,
+        }
+    }
+
+    #[test]
+    fn input_frame_color_and_layout_track_focus_and_approval_mode() {
+        let app_meta = moros_core::session::SessionMeta {
+            id: "s".to_owned(),
+            title: String::new(),
+            project_root: ".".to_owned(),
+            workspace_root: None,
+            roots: None,
+            created_at: "2026-01-01T00:00:00Z".to_owned(),
+            updated_at: "2026-01-01T00:00:00Z".to_owned(),
+            mode: moros_core::events::Mode::Creator,
+            archived: false,
+            forked_from: None,
+        };
+        let mut app = App::new(
+            "s".to_owned(),
+            std::path::PathBuf::from("."),
+            app_meta,
+            std::path::PathBuf::from("."),
+        );
+        assert_eq!(input_frame_color(&app), style::ACCENT);
+        app.approval_mode = moros_core::harness::ApprovalMode::Auto;
+        assert_eq!(input_frame_color(&app), style::WARNING);
+        app.approval_mode = moros_core::harness::ApprovalMode::Yolo;
+        assert_eq!(input_frame_color(&app), style::ERROR);
+        app.focused = false;
+        assert_eq!(input_frame_color(&app), style::BORDER);
+
+        let backend = ratatui::backend::TestBackend::new(40, 10);
+        let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+        terminal.draw(|frame| render(frame, &app)).expect("draw");
+        let layout = app.layout.borrow();
+        let top = layout.input_top.expect("input row recorded");
+        assert_eq!(layout.input_lines, 1);
+        assert_eq!(layout.input_rows, vec![String::new()]);
+        assert!(usize::from(top) > 0 && usize::from(top) < 10);
+    }
+
+    #[test]
+    fn input_rows_color_image_and_paste_markers_without_changing_text() {
+        let text = "看 [image: 猫.png] 和 [Pasted #2: 12.5 KB] 完";
+        let input = crate::app::state::InputBuffer {
+            text: text.to_owned(),
+            cursor: text.chars().count(),
+            ..Default::default()
+        };
+        let prefix = " ❯ ";
+        let (rows, cursor, texts) = input_rows_and_cursor(&input, 80, prefix, style::ACCENT);
+        assert_eq!(texts, vec![text.to_owned()]);
+        assert_eq!(cursor, (0, display_width(prefix) + display_width(text)));
+        let spans = &rows[0];
+        assert_eq!(spans[0].style.fg, Some(style::ACCENT));
+        let styled: Vec<(&str, Option<Color>)> = spans
+            .iter()
+            .map(|span| (span.text.as_str(), span.style.fg))
+            .collect();
+        assert!(styled.contains(&("[image: 猫.png]", Some(style::PATH))));
+        assert!(styled.contains(&("[Pasted #2: 12.5 KB]", Some(style::ACCENT))));
+        assert!(styled.contains(&("看 ", Some(style::PRIMARY))));
+        assert!(styled.contains(&(" 和 ", Some(style::PRIMARY))));
+        assert!(styled.contains(&(" 完", Some(style::PRIMARY))));
+        for (row, plain) in rows.iter().zip(&texts) {
+            let joined: String = row.iter().skip(1).map(|span| span.text.as_str()).collect();
+            assert_eq!(&joined, plain);
+        }
+    }
+
+    #[test]
+    fn input_rows_keep_command_focus_color_and_reject_invalid_paste_marker() {
+        let text = "/cmd [image: a.png] [Pasted #x: 2 lines] [Pasted #1: 2 lines]";
+        let input = crate::app::state::InputBuffer {
+            text: text.to_owned(),
+            cursor: text.chars().count(),
+            ..Default::default()
+        };
+        let frame = style::WARNING;
+        let (rows, _, texts) = input_rows_and_cursor(&input, 100, "› ", frame);
+        assert_eq!(texts, vec![text.to_owned()]);
+        let spans = &rows[0];
+        let styled: Vec<(&str, Option<Color>)> = spans
+            .iter()
+            .map(|span| (span.text.as_str(), span.style.fg))
+            .collect();
+        assert!(styled.contains(&("/cmd", Some(frame))));
+        assert!(styled.contains(&("[image: a.png]", Some(style::PATH))));
+        assert!(styled.contains(&("[Pasted #1: 2 lines]", Some(style::ACCENT))));
+        assert!(
+            !styled
+                .iter()
+                .any(|(text, color)| text.contains("[Pasted #x:") && *color == Some(style::ACCENT))
+        );
+
+        let command_only = crate::app::state::InputBuffer {
+            text: "/help".to_owned(),
+            cursor: 5,
+            ..Default::default()
+        };
+        let (rows, _, _) = input_rows_and_cursor(&command_only, 40, "› ", frame);
+        assert_eq!(rows[0].len(), 2);
+        assert_eq!(rows[0][1].text, "/help");
+        assert_eq!(rows[0][1].style.fg, Some(frame));
+
+        // 窄屏软换行后，标记所在的任意一行仍保持颜色，文本快照与各 Span 拼接一致。
+        let wrapped = crate::app::state::InputBuffer {
+            text: "前文 [image: a.png] 后文很长".to_owned(),
+            cursor: 0,
+            ..Default::default()
+        };
+        let (rows, _, texts) = input_rows_and_cursor(&wrapped, 22, "› ", frame);
+        assert!(rows.len() > 1);
+        assert!(
+            rows.iter().flatten().any(|span| {
+                span.text == "[image: a.png]" && span.style.fg == Some(style::PATH)
+            })
+        );
+        for (row, plain) in rows.iter().zip(&texts) {
+            let joined: String = row.iter().skip(1).map(|span| span.text.as_str()).collect();
+            assert_eq!(&joined, plain);
+        }
+    }
+
+    #[test]
+    fn transcript_hits_align_with_rendered_lines() {
+        let turn = TranscriptTurn {
+            prompt: "hello".to_owned(),
+            response: vec![
+                TranscriptLine::Thinking(TranscriptThinking {
+                    header: "Thought for 1s".to_owned(),
+                    started_at: None,
+                    body: Vec::new(),
+                    partial: String::new(),
+                    running: false,
+                    expanded: false,
+                }),
+                TranscriptLine::Tool(tool("call-1", true)),
+                TranscriptLine::Plan(TranscriptPlan {
+                    text: "line one\nline two".to_owned(),
+                }),
+            ],
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: TurnOutcome::Done,
+        };
+        let view = transcript_view(&[turn], 80, 0);
+        assert_eq!(view.lines.len(), view.hits.len());
+        // 0 提示、1 空行、2 推理头、3 工具头、4-5 工具结果、6 计划卡
+        assert_eq!(view.hits[0], None);
+        assert_eq!(view.hits[1], None);
+        assert_eq!(
+            view.hits[2].as_ref().map(|hit| hit.target),
+            Some(TranscriptHitTarget::Thinking { turn: 0, line: 0 })
+        );
+        let header = view.hits[3].as_ref().expect("tool header hit");
+        assert_eq!(
+            header.target,
+            TranscriptHitTarget::Tool { turn: 0, line: 1 }
+        );
+        assert_eq!(header.tool_header.as_deref(), Some("call-1"));
+        for body in &view.hits[4..6] {
+            let hit = body.as_ref().expect("tool body hit");
+            assert_eq!(hit.target, TranscriptHitTarget::Tool { turn: 0, line: 1 });
+            assert_eq!(hit.tool_header, None);
+        }
+        assert_eq!(
+            view.hits[6].as_ref().map(|hit| hit.target),
+            Some(TranscriptHitTarget::Plan { turn: 0, line: 2 })
+        );
+    }
+
+    #[test]
+    fn tool_hits_require_expandable_detail_for_viewer_and_toggle() {
+        let mut pending = tool("call-pending", false);
+        pending.result = None;
+        let mut whitespace = tool("call-whitespace", false);
+        whitespace.result = Some("  \n\t ".to_owned());
+        let mut full_only = tool("call-full-only", false);
+        full_only.result = None;
+        full_only.full_detail = Some(String::new());
+        let mut group_empty = tool("call-group-empty", true);
+        group_empty.result = None;
+
+        let turn = TranscriptTurn {
+            prompt: "hello".to_owned(),
+            response: vec![
+                TranscriptLine::Tool(pending),
+                TranscriptLine::Tool(whitespace),
+                TranscriptLine::Tool(full_only),
+                TranscriptLine::ToolGroup {
+                    members: vec![group_empty, tool("call-group-ready", true)],
+                    expanded: true,
+                },
+            ],
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: TurnOutcome::Done,
+        };
+        let view = transcript_view(&[turn], 80, 0);
+
+        let tool_hits: Vec<(usize, Option<String>)> = view
+            .hits
+            .iter()
+            .flatten()
+            .filter_map(|hit| match &hit.target {
+                TranscriptHitTarget::Tool { line, .. } => Some((*line, hit.tool_header.clone())),
+                _ => None,
+            })
+            .collect();
+        assert!(!tool_hits.is_empty());
+        assert!(
+            tool_hits.iter().all(|(line, _)| *line == 2),
+            "only full_detail tool registers a hit: {tool_hits:?}"
+        );
+        assert!(
+            tool_hits
+                .iter()
+                .any(|(_, header)| header.as_deref() == Some("call-full-only"))
+        );
+
+        let member_hits: Vec<(usize, Option<String>)> = view
+            .hits
+            .iter()
+            .flatten()
+            .filter_map(|hit| match &hit.target {
+                TranscriptHitTarget::ToolMember { member, .. } => {
+                    Some((*member, hit.tool_header.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            member_hits.iter().all(|(member, _)| *member == 1),
+            "empty group member must not register hits: {member_hits:?}"
+        );
+        assert!(member_hits.iter().any(|(_, header)| header.is_none()));
+        assert!(
+            member_hits
+                .iter()
+                .any(|(_, header)| header.as_deref() == Some("call-group-ready"))
+        );
+    }
+
+    fn approval_prompt(tool: &str, args: serde_json::Value) -> crate::app::state::ApprovalPrompt {
+        crate::app::state::ApprovalPrompt::new(moros_core::harness::ApprovalRequest {
+            id: "req".to_owned(),
+            tool: tool.to_owned(),
+            args,
+            reason: String::new(),
+            risk: moros_core::events::Risk::Medium,
+        })
+    }
+
+    #[test]
+    fn approval_actions_degrade_with_scope_and_two_action_mode() {
+        let prompt = approval_prompt("bash", serde_json::json!({"command": "git status"}));
+        assert_eq!(prompt.save_short_scope(), Some("git status"));
+        let scope = prompt.save_short_scope();
+        let (full, bare) = approval_action_options(120, scope);
+        assert!(!bare);
+        assert_eq!(full.len(), 3);
+        assert_eq!(full[0].0, 0);
+        assert_eq!(full[1].0, 1);
+        assert_eq!(full[2].0, 2);
+        assert_eq!(
+            full[1].1,
+            "› [a] Yes, always allow \"git status\" for this session"
+        );
+        let (compact, bare) = approval_action_options(50, scope);
+        assert!(!bare);
+        assert_eq!(compact[1].1, "› [a] Always");
+        let (shortest, bare) = approval_action_options(20, scope);
+        assert!(bare);
+        assert_eq!(
+            shortest
+                .iter()
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>(),
+            vec!["[y]", "[a]", "[n]"]
+        );
+
+        let mut two = approval_prompt("bash", serde_json::json!({"command": "git status"}));
+        two.save_short = None;
+        assert!(!two.can_always());
+        assert_eq!(
+            two.decision_for_selection(0),
+            moros_core::harness::ApprovalDecision::Allow
+        );
+        assert_eq!(
+            two.decision_for_selection(1),
+            moros_core::harness::ApprovalDecision::Deny
+        );
+        let ranges = approval_action_ranges(100, &two);
+        assert_eq!(
+            ranges
+                .iter()
+                .map(|(_, _, action)| *action)
+                .collect::<Vec<_>>(),
+            vec![0, 1]
+        );
+        let lines = approval_lines_for_test(&two, 100, 24);
+        assert!(lines_text(&lines).contains("[y] Yes, proceed"));
+        assert!(lines_text(&lines).contains("[n] No, deny"));
+        assert!(!lines_text(&lines).contains("[a]"));
+
+        two.selection = 1;
+        let lines = approval_lines_for_test(&two, 100, 24);
+        let action_line = &lines[lines.len() - 2];
+        assert!(
+            action_line.iter().any(|span| {
+                span.text.contains("[n] No, deny") && span.style.fg == Some(style::ERROR)
+            }),
+            "selected deny action should use error color: {action_line:?}"
+        );
+    }
+
+    fn approval_lines_for_test(
+        prompt: &crate::app::state::ApprovalPrompt,
+        width: usize,
+        height: usize,
+    ) -> Vec<StyledLine> {
+        let mut app = App::new(
+            "s".to_owned(),
+            std::path::PathBuf::from("."),
+            moros_core::session::SessionMeta {
+                id: "s".to_owned(),
+                title: String::new(),
+                project_root: ".".to_owned(),
+                workspace_root: None,
+                roots: None,
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                mode: moros_core::events::Mode::Creator,
+                archived: false,
+                forked_from: None,
+            },
+            std::path::PathBuf::from("."),
+        );
+        app.approval = Some(prompt.clone());
+        approval_lines(&app, width, height)
+    }
+
+    fn lines_text(lines: &[StyledLine]) -> String {
+        lines
+            .iter()
+            .flat_map(|line| line.iter().map(|span| span.text.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn approval_detail_capacity_and_scroll_limit_follow_expanded_geometry() {
+        let prompt = approval_prompt("bash", serde_json::Value::String("line\n".repeat(20)));
+        assert_eq!(approval_detail_capacity(&prompt, 80, 24, false), 0);
+        assert_eq!(approval_detail_capacity(&prompt, 80, 24, true), 15);
+        assert_eq!(approval_preview_scroll_limit(&prompt, 80, 24), 6);
+        // 终端高度不足 9 行时撑不开详情（max(6, rows-3) - 6 == 0）。
+        assert_eq!(approval_detail_capacity(&prompt, 80, 8, true), 0);
+        assert_eq!(approval_preview_scroll_limit(&prompt, 80, 8), 21);
+    }
+
+    #[test]
+    fn approval_render_keeps_transcript_scrollbar_and_hits_visible() {
+        let mut app = App::new(
+            "s".to_owned(),
+            std::path::PathBuf::from("."),
+            moros_core::session::SessionMeta {
+                id: "s".to_owned(),
+                title: String::new(),
+                project_root: ".".to_owned(),
+                workspace_root: None,
+                roots: None,
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                mode: moros_core::events::Mode::Creator,
+                archived: false,
+                forked_from: None,
+            },
+            std::path::PathBuf::from("."),
+        );
+        app.turns.push(TranscriptTurn {
+            prompt: "hello".to_owned(),
+            response: (0..30)
+                .map(|index| TranscriptLine::Note {
+                    text: format!("line {index}"),
+                    kind: crate::app::transcript::NoteKind::Info,
+                })
+                .collect(),
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: TurnOutcome::Done,
+        });
+        app.approval = Some(approval_prompt(
+            "bash",
+            serde_json::json!({"command": "ls"}),
+        ));
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = ratatui::Terminal::new(backend).expect("terminal");
+        terminal.draw(|frame| render(frame, &app)).expect("draw");
+        let layout = app.layout.borrow().clone();
+        assert_eq!(layout.main_height, 18);
+        assert!(!layout.transcript_hits.is_empty());
+        assert!(
+            layout.scrollbar.is_some(),
+            "total={} main={} hits={}",
+            layout.transcript_total,
+            layout.main_height,
+            layout.transcript_hits.len()
+        );
+        assert!(layout.input_top.is_none());
+        assert_eq!(layout.approval_actions.len(), 3);
+    }
+
+    #[test]
+    fn plugin_plain_lines_render_indented_without_markdown() {
+        let turn = TranscriptTurn {
+            prompt: "/diff".to_owned(),
+            response: vec![
+                crate::app::transcript::TranscriptLine::Plain("--- a/x".to_owned()),
+                crate::app::transcript::TranscriptLine::Plain("# keep literal".to_owned()),
+            ],
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: TurnOutcome::Done,
+        };
+        let view = transcript_view(&[turn], 80, 0);
+        let rendered: Vec<String> = view.lines.iter().map(|line| line_text(line)).collect();
+        assert!(rendered.iter().any(|line| line == "  --- a/x"));
+        assert!(rendered.iter().any(|line| line == "  # keep literal"));
+    }
+
+    #[test]
+    fn top_notice_lines_render_before_turns_with_continuation_indent() {
+        let turn = crate::app::transcript::TranscriptTurn {
+            prompt: "hi".to_owned(),
+            response: Vec::new(),
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: TurnOutcome::Done,
+        };
+        let view = transcript_view_with_notice(&[turn], 80, 0, Some("Warning: one\nWarning: two"));
+        let rendered: Vec<String> = view.lines.iter().map(|line| line_text(line)).collect();
+        assert_eq!(rendered[0], "  ! Warning: one");
+        assert_eq!(rendered[1], "    Warning: two");
+        assert_eq!(rendered[2], "");
+        assert!(rendered[3].contains("hi"));
+
+        let empty = transcript_view_with_notice(&[], 80, 0, Some("Warning: one"));
+        assert_eq!(empty.lines.len(), 1);
+        assert_eq!(line_text(&empty.lines[0]), "  ! Warning: one");
+    }
+
+    fn footer_app() -> App {
+        App::new(
+            "s".to_owned(),
+            std::path::PathBuf::from("Moros"),
+            moros_core::session::SessionMeta {
+                id: "s".to_owned(),
+                title: String::new(),
+                project_root: "Moros".to_owned(),
+                workspace_root: None,
+                roots: None,
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                mode: moros_core::events::Mode::Creator,
+                archived: false,
+                forked_from: None,
+            },
+            std::path::PathBuf::from("."),
+        )
+    }
+
+    #[test]
+    fn footer_info_line_groups_fields_and_aligns_badges() {
+        let mut app = footer_app();
+        app.info.project = "Moros".to_owned();
+        app.info.branch = Some("main".to_owned());
+        app.info.model = "Qwen2.5".to_owned();
+        app.info.effort = "high".to_owned();
+        app.info.context_used = 1500;
+        app.info.context_window = Some(128_000);
+        app.info.cache_hit_rate = 0.125;
+        app.info.plan_mode = true;
+        app.info.spec = Some(crate::app::state::SpecActive {
+            slug: "x".to_owned(),
+            stage: SpecStage::Design,
+        });
+        app.info.approval = Some(moros_core::harness::ApprovalMode::Auto);
+
+        let line = info_line(&app, 120);
+        let plain = line_text(&line);
+        let body = "📁 Moros · 🌿 main | 🤖 Qwen2.5 · 🧠 high | 📊 1.5K / 128K | ⚡ 13%";
+        assert!(plain.starts_with(body), "plain={plain}");
+        assert!(plain.ends_with("PLAN  SPEC  AUTO"), "plain={plain}");
+        assert_eq!(display_width(&plain), 118);
+        assert_eq!(line[0].style.fg, Some(style::SECONDARY));
+        let badge_span = |text: &str| line.iter().find(|span| span.text == text).unwrap();
+        assert_eq!(badge_span("PLAN").style.fg, Some(style::PATH));
+        assert_eq!(badge_span("SPEC").style.fg, Some(style::PATH));
+        assert_eq!(badge_span("AUTO").style.fg, Some(style::WARNING));
+
+        app.info.branch = None;
+        app.info.context_window = None;
+        app.info.cache_hit_rate = 0.0;
+        app.info.plan_mode = false;
+        app.info.spec = None;
+        app.info.approval = None;
+        let plain = line_text(&info_line(&app, 120));
+        assert_eq!(plain, "📁 Moros | 🤖 Qwen2.5 · 🧠 high | 📊 1.5K | ⚡ 0%");
+    }
+
+    #[test]
+    fn footer_info_line_drops_groups_in_priority_order_then_truncates_context() {
+        let mut app = footer_app();
+        app.info.project = "P".to_owned();
+        app.info.model = "M".to_owned();
+        app.info.effort = "off".to_owned();
+        app.info.context_used = 100;
+        app.info.context_window = Some(1000);
+        app.info.cache_hit_rate = 0.5;
+        let location = "📁 P";
+        let model = "🤖 M · 🧠 off";
+        let context = "📊 0.1K / 1K";
+        let cache = "⚡ 50%";
+        let full = format!("{location} | {model} | {context} | {cache}");
+        let without_location = format!("{model} | {context} | {cache}");
+        let context_cache = format!("{context} | {cache}");
+
+        let width = display_width(&full) + 2;
+        assert_eq!(line_text(&info_line(&app, width)), full);
+        assert_eq!(line_text(&info_line(&app, width - 1)), without_location);
+        let width = display_width(&without_location) + 1;
+        assert_eq!(line_text(&info_line(&app, width)), context_cache);
+        let width = display_width(&context_cache) + 1;
+        assert_eq!(line_text(&info_line(&app, width)), context);
+        let truncated = line_text(&info_line(&app, 6));
+        assert!(display_width(&truncated) <= 4);
+        assert!(truncated.starts_with("📊"));
+        assert!(truncated.len() < context.len());
+        assert!(line_text(&info_line(&app, 0)).is_empty());
+    }
+
+    #[test]
+    fn footer_info_line_drops_approval_badge_before_plan_and_spec_on_narrow_width() {
+        let mut app = footer_app();
+        app.info.project = "P".to_owned();
+        app.info.model = "M".to_owned();
+        app.info.effort = "off".to_owned();
+        app.info.plan_mode = true;
+        app.info.spec = Some(crate::app::state::SpecActive {
+            slug: "x".to_owned(),
+            stage: SpecStage::Design,
+        });
+        app.info.approval = Some(moros_core::harness::ApprovalMode::Ask);
+
+        let narrow = line_text(&info_line(&app, 17));
+        assert!(narrow.ends_with("PLAN  SPEC"), "narrow={narrow}");
+        assert!(!narrow.contains("ASK"));
+        assert!(narrow.starts_with("📊"));
+
+        let too_narrow = line_text(&info_line(&app, 10));
+        assert_eq!(too_narrow, "📊 0");
+        assert!(!too_narrow.contains("PLAN"));
+        assert!(!too_narrow.contains("ASK"));
+    }
+
+    #[test]
+    fn footer_info_line_colors_approval_badges_by_mode() {
+        let mut app = footer_app();
+        app.info.project = "P".to_owned();
+        app.info.model = "M".to_owned();
+        app.info.effort = "off".to_owned();
+        for (mode, text, color) in [
+            (moros_core::harness::ApprovalMode::Ask, "ASK", style::ACCENT),
+            (
+                moros_core::harness::ApprovalMode::Auto,
+                "AUTO",
+                style::WARNING,
+            ),
+            (
+                moros_core::harness::ApprovalMode::Yolo,
+                "YOLO",
+                style::ERROR,
+            ),
+        ] {
+            app.info.approval = Some(mode);
+            let line = info_line(&app, 80);
+            let badge = line.iter().find(|span| span.text == text).unwrap();
+            assert_eq!(badge.style.fg, Some(color), "mode={mode:?}");
+            let plain: String = line.iter().map(|span| span.text.as_str()).collect();
+            assert!(
+                plain.starts_with("📁 P | 🤖 M · 🧠 off | 📊 0 | ⚡ 0%"),
+                "plain={plain}"
+            );
+            assert!(plain.ends_with(text), "plain={plain}");
+            assert_eq!(display_width(&plain), 78);
+        }
+    }
 }

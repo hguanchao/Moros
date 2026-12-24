@@ -13,7 +13,7 @@ pub mod ui;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
@@ -23,32 +23,40 @@ use crossterm::execute;
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
-use moros_core::config::ReasoningEffort;
+use moros_core::config::{ModelInputType, ReasoningEffort};
 use moros_core::events::{Mode, QuestionOutcome};
 use moros_core::harness::{
     ApprovalDecision, ApprovalMode, ApprovalRequest, HookEventName, HookTriggerInput,
     RequestApproval,
 };
 use moros_core::services::session::{
-    ApproveSpecStageResult, ReviewSessionOptions, ReviewStopReason, RunSessionOptions,
-    SessionService, SessionServiceOptions,
+    ApproveSpecStageResult, ModelCatalog, ModelCatalogModel, ReviewSessionOptions,
+    ReviewStopReason, RunSessionOptions, SelectedModel, SessionService, SessionServiceOptions,
 };
-use moros_core::session::{CreateSessionOptions, Session, SessionImageInput, SessionManager};
+use moros_core::session::{
+    CreateSessionOptions, Session, SessionImageInput, SessionManager, SessionMeta,
+};
 use moros_core::tools::{RequestUserInput, ToolError};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::input::{Action, handle_key, refresh_menu_after_input};
+use crate::app::input::{
+    Action, complete_command_menu, expand_paste_at_click, focus_from_input_click, handle_key,
+    refresh_menu_after_input,
+};
 use crate::app::menus::{ModelItem, SessionItem, SkillItem};
 use crate::app::runtime::{
-    RuntimeEvent, apply_runtime_event, load_history, question_state_from_request,
+    RuntimeEvent, apply_runtime_event, is_core_runtime_event, load_history,
+    question_state_from_request,
 };
 use crate::app::state::{
-    App, PageState, PlanReview, SpecActive, SpecReview, StatusTone, TrustPrompt,
+    App, PageState, PlanReview, SpecActive, SpecReview, StatusTone, TrustPrompt, Viewer,
 };
-use crate::app::transcript::{SpecStage, TranscriptLine, toggle_last_expandable};
+use crate::app::transcript::{
+    SpecStage, TranscriptHit, TranscriptLine, TranscriptToggle, toggle_transcript_at,
+};
 
 struct PendingApproval {
     responder: oneshot::Sender<ApprovalDecision>,
@@ -167,9 +175,13 @@ fn draw(terminal: &mut TuiTerminal, app: &App) -> io::Result<()> {
 fn terminal_action(app: &mut App, event: Event) -> Action {
     match event {
         Event::Key(key) if key.kind == KeyEventKind::Press => {
+            let is_enter = key.code == crossterm::event::KeyCode::Enter;
             let action = handle_key(app, key);
-            if matches!(action, Action::None) {
-                refresh_menu_after_input(app);
+            if matches!(action, Action::None) && !is_enter {
+                let menu_action = refresh_menu_after_input(app);
+                if !matches!(menu_action, Action::None) {
+                    return menu_action;
+                }
             }
             action
         }
@@ -179,22 +191,30 @@ fn terminal_action(app: &mut App, event: Event) -> Action {
                 && app.page.is_none()
                 && app.trust.is_none()
             {
+                app.focused = true;
                 if let Some((_, value)) =
                     crate::app::paste::pasted_image(&text, app.project_root.as_path())
                 {
-                    return Action::AttachImage(value);
+                    return Action::AttachImage {
+                        source: value,
+                        at: app.input.cursor,
+                    };
                 }
                 app.insert_paste_text(&text);
-                refresh_menu_after_input(app);
+                app.note_input_edited();
+                return refresh_menu_after_input(app);
             }
             Action::None
         }
         Event::FocusLost => {
             app.window_focused = false;
+            app.focused = false;
+            app.dragging_scrollbar = false;
             Action::None
         }
         Event::FocusGained => {
             app.window_focused = true;
+            app.focused = true;
             Action::None
         }
         Event::Mouse(mouse) => handle_mouse(app, mouse),
@@ -445,17 +465,61 @@ fn handle_menu_mouse_release(
         let state = menu.state_mut();
         state.selected = *item;
     }
+    if matches!(app.menu, Some(crate::app::menus::Menu::Command { .. })) {
+        return complete_command_menu(app, false);
+    }
     let fake = crossterm::event::KeyEvent::new(
         crossterm::event::KeyCode::Enter,
         crossterm::event::KeyModifiers::NONE,
     );
     let action = handle_key(app, fake);
     if matches!(action, Action::None) {
-        refresh_menu_after_input(app);
+        return refresh_menu_after_input(app);
     }
     action
 }
 
+fn apply_transcript_double_click(app: &mut App, hit: TranscriptHit) -> bool {
+    match toggle_transcript_at(&mut app.turns, hit.target) {
+        TranscriptToggle::Ignored => false,
+        TranscriptToggle::Handled => {
+            app.follow = false;
+            app.last_click = None;
+            true
+        }
+        TranscriptToggle::OpenPlan(plan) => {
+            if app.approval.is_none() {
+                app.latest_plan = Some(plan.clone());
+                app.menu = None;
+                app.page = Some(PageState::Plan(PlanReview { plan }));
+                app.page_scroll = 0;
+                app.last_click = None;
+            }
+            true
+        }
+        TranscriptToggle::OpenSpec(spec) => {
+            if app.approval.is_none() {
+                app.menu = None;
+                let current = app
+                    .spec_active
+                    .as_ref()
+                    .is_some_and(|active| active.stage == spec.stage);
+                if current {
+                    app.page = Some(PageState::Spec(SpecReview { spec }));
+                    app.page_scroll = 0;
+                } else {
+                    app.page = Some(PageState::Viewer(Viewer {
+                        title: format!("Spec · {}", spec.stage.title()),
+                        text: spec.text,
+                    }));
+                    app.page_scroll = 0;
+                }
+                app.last_click = None;
+            }
+            true
+        }
+    }
+}
 fn handle_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> Action {
     let layout = app.layout.borrow().clone();
     let col = mouse.column as usize;
@@ -471,25 +535,26 @@ fn handle_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> Action {
                 trust.scroll = (trust.scroll as isize + delta).max(0) as usize;
                 return Action::None;
             }
-            if let Some(page) = app.page.as_mut() {
-                if let Some(scroll) = page.scroll_mut() {
-                    *scroll = (*scroll as isize + delta * 3).max(0) as usize;
-                } else if let PageState::Mcps { entries, cursor } = page {
-                    let max = entries.len().saturating_sub(1);
-                    *cursor = (*cursor as isize + delta).clamp(0, max as isize) as usize;
-                }
+            if app.page.is_some() {
+                crate::app::input::scroll_page_by(app, delta);
                 return Action::None;
             }
             if let Some(menu) = app.menu.as_mut() {
                 menu.move_selection(delta);
                 return Action::None;
             }
-            if let Some(prompt) = app.approval.as_mut()
-                && prompt.expanded
-                && row >= layout.main_height
-                && layout.main_height > 0
-            {
-                prompt.scroll = (prompt.scroll as isize + delta * 3).max(0) as usize;
+            let preview_scrolls = app.approval.as_ref().is_some_and(|prompt| {
+                prompt.expanded
+                    && row > layout.main_height
+                    && crate::ui::approval_detail_capacity(
+                        prompt,
+                        layout.width,
+                        layout.height,
+                        true,
+                    ) > 0
+            });
+            if preview_scrolls {
+                crate::app::input::scroll_approval_preview(app, delta * 3);
                 return Action::None;
             }
             if app.question.is_some() {
@@ -528,19 +593,18 @@ fn handle_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> Action {
             Action::None
         }
         MouseEventKind::Down(MouseButton::Left) => {
-            if let Some(prompt) = app.approval.as_mut()
-                && layout.approval_action_row == Some(row as u16)
-                && let Some((_, _, action)) = layout
-                    .approval_actions
-                    .iter()
-                    .find(|(start, end, _)| col >= *start && col < *end)
-            {
-                let decision = match action {
-                    0 => ApprovalDecision::Allow,
-                    1 => ApprovalDecision::AllowSession,
-                    _ => ApprovalDecision::Deny,
-                };
-                prompt.selection = *action;
+            let action_click = app.approval.as_ref().and_then(|prompt| {
+                (layout.approval_action_row == Some(row as u16))
+                    .then(|| {
+                        layout
+                            .approval_actions
+                            .iter()
+                            .find(|(start, end, _)| col >= *start && col < *end)
+                    })
+                    .flatten()
+                    .map(|(_, _, action)| prompt.decision_for_selection(*action))
+            });
+            if let Some(decision) = action_click {
                 app.approval = None;
                 return Action::ResolveApproval(decision);
             }
@@ -556,7 +620,8 @@ fn handle_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> Action {
                 app.last_click = Some((std::time::Instant::now(), mouse.row, mouse.column));
                 return Action::None;
             }
-            if let Some((bx, by, bw)) = layout.scroll_button
+            if app.approval.is_none()
+                && let Some((bx, by, bw)) = layout.scroll_button
                 && mouse.row == by
                 && mouse.column >= bx
                 && (mouse.column as usize) < bx as usize + bw as usize
@@ -565,28 +630,55 @@ fn handle_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> Action {
                 app.scroll_top = layout.transcript_total.saturating_sub(layout.main_height);
                 return Action::None;
             }
+            let track_click = app.page.is_none() && app.question.is_none() && app.trust.is_none();
+            let is_double = if track_click {
+                let now = std::time::Instant::now();
+                let is_double = app.last_click.is_some_and(|(at, last_row, last_col)| {
+                    last_row == mouse.row
+                        && usize::from(last_col).abs_diff(col) <= 1
+                        && now.duration_since(at) <= Duration::from_millis(400)
+                });
+                app.last_click = Some((now, mouse.row, mouse.column));
+                is_double
+            } else {
+                false
+            };
             if let Some((x, _, _)) = layout.scrollbar
                 && mouse.column == x
                 && row < layout.main_height
-                && app.approval.is_none()
             {
+                focus_from_input_click(app, row);
                 app.dragging_scrollbar = true;
                 scrollbar_scroll_to(app, row);
                 return Action::None;
             }
-            if row < layout.main_height && app.approval.is_none() && app.question.is_none() {
-                let now = std::time::Instant::now();
-                let is_double = app.last_click.is_some_and(|(at, last_row, last_col)| {
-                    last_row == mouse.row
-                        && last_col == mouse.column
-                        && now.duration_since(at) < Duration::from_millis(400)
-                });
-                app.last_click = Some((now, mouse.row, mouse.column));
+            if is_double && app.approval.is_none() && expand_paste_at_click(app, row, col) {
+                app.last_click = None;
+                return Action::None;
+            }
+            if row < layout.main_height && app.question.is_none() && col < layout.main_width {
+                let hit = layout
+                    .transcript_hits
+                    .get(layout.scroll + row)
+                    .cloned()
+                    .flatten();
                 if is_double {
-                    if toggle_last_expandable(&mut app.turns) {
-                        app.follow = true;
+                    if let Some(hit) = hit
+                        && apply_transcript_double_click(app, hit)
+                    {
+                        app.selection = None;
+                        return Action::None;
                     }
-                    app.selection = None;
+                    if app.approval.is_some() {
+                        return Action::None;
+                    }
+                } else if app.approval.is_none()
+                    && let Some(hit) = hit
+                    && let Some(call_id) = hit.tool_header
+                {
+                    app.viewer_tool = Some(call_id);
+                }
+                if app.approval.is_some() {
                     return Action::None;
                 }
                 let point = selection_point(&layout, row, col);
@@ -599,6 +691,7 @@ fn handle_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> Action {
                 app.drag_mouse_row = Some(mouse.row);
                 app.drag_mouse_col = Some(mouse.column);
             }
+            focus_from_input_click(app, row);
             Action::None
         }
         MouseEventKind::Drag(MouseButton::Left) => {
@@ -659,18 +752,72 @@ fn reset_conversation_attachments(app: &mut App) {
     app.paste_store = Default::default();
     app.pending_turn_images.clear();
     app.selection = None;
+    app.viewer_tool = None;
     let text = std::mem::take(&mut app.input.text);
     app.input.text = crate::app::paste::strip_image_markers(&text);
     app.input.cursor = app.input.cursor.min(app.input.text.chars().count());
 }
 
-fn drain_events(app: &mut App, rx: &mpsc::Receiver<RuntimeEvent>) -> bool {
+fn drain_live_events(
+    app: &mut App,
+    rx: &mpsc::Receiver<RuntimeEvent>,
+    skip_core_events: bool,
+) -> bool {
     let mut any = false;
     while let Ok(event) = rx.try_recv() {
+        if skip_core_events && is_core_runtime_event(&event) {
+            continue;
+        }
         apply_runtime_event(app, event);
         any = true;
     }
     any
+}
+
+fn drain_events(app: &mut App, rx: &mpsc::Receiver<RuntimeEvent>) -> bool {
+    drain_live_events(app, rx, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn drive_live_events<F>(
+    service: &Service,
+    app: &mut App,
+    shared: &Arc<Shared>,
+    session_id: &str,
+    cancel: &CancellationToken,
+    aborted_flag: &Arc<Mutex<bool>>,
+    rx: &mpsc::Receiver<RuntimeEvent>,
+    terminal: &mut TuiTerminal,
+    deferred: &mut Vec<Action>,
+    future: F,
+    skip_core_events: bool,
+) -> Result<F::Output, String>
+where
+    F: std::future::Future,
+{
+    tokio::pin!(future);
+    loop {
+        tokio::select! {
+            result = &mut future => return Ok(result),
+            _ = tokio::time::sleep(Duration::from_millis(33)) => {
+                drain_live_events(app, rx, skip_core_events);
+                let _ = update_drag_scroll(app);
+                app.status.expire_notice();
+                draw(terminal, app).map_err(|error| error.to_string())?;
+                while event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
+                    let event = event::read().map_err(|error| error.to_string())?;
+                    let action = terminal_action(app, event);
+                    match handle_live_action(app, service, shared, session_id, cancel, aborted_flag, action, deferred).await {
+                        LiveFlow::Continue => {}
+                        LiveFlow::Quit => cancel.cancel(),
+                    }
+                }
+                if cancel.is_cancelled() && !*aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) {
+                    app.status.set(crate::app::copy::STOPPING, None);
+                }
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -728,31 +875,20 @@ async fn run_turn(
     };
     let mut deferred: Vec<Action> = Vec::new();
     let aborted_flag = Arc::new(Mutex::new(false));
-    let result = {
-        let mut run_fut = Box::pin(service.run_session(session, &prompt, options));
-        loop {
-            tokio::select! {
-                result = &mut run_fut => break result,
-                _ = tokio::time::sleep(Duration::from_millis(33)) => {
-                    drain_events(app, rx);
-                    let _ = update_drag_scroll(app);
-                    app.status.expire_notice();
-                    draw(terminal, app).map_err(|error| error.to_string())?;
-                    while event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
-                        let event = event::read().map_err(|error| error.to_string())?;
-                        let action = terminal_action(app, event);
-                        match handle_live_action(app, service, shared, &session_id, &cancel, &aborted_flag, action, &mut deferred).await {
-                            LiveFlow::Continue => {}
-                            LiveFlow::Quit => { cancel.cancel(); }
-                        }
-                    }
-                    if cancel.is_cancelled() && !*aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) {
-                        app.status.set(crate::app::copy::STOPPING, None);
-                    }
-                }
-            }
-        }
-    };
+    let result = drive_live_events(
+        service,
+        app,
+        shared,
+        &session_id,
+        &cancel,
+        &aborted_flag,
+        rx,
+        terminal,
+        &mut deferred,
+        service.run_session(session, &prompt, options),
+        false,
+    )
+    .await?;
     app.running = false;
     app.cancel = None;
     drain_events(app, rx);
@@ -761,7 +897,12 @@ async fn run_turn(
         Ok(loop_result) => (loop_result.error.clone(), Some(loop_result)),
         Err(error) => (Some(error.to_string()), None),
     };
+    let failed = error.is_some();
     apply_runtime_event(app, RuntimeEvent::RunEnd { aborted, error });
+    refresh_metrics(service, session, app).await;
+    if let Some(message) = crate::app::notify::run_end_message(aborted, failed) {
+        crate::app::notify::notify(app, message);
+    }
     if let Some(loop_result) = loop_result {
         let _ = loop_result;
     }
@@ -772,6 +913,118 @@ async fn run_turn(
             None,
         )
         .await;
+    Ok(deferred)
+}
+
+fn compact_message_count(events: &[moros_core::events::EventRecord]) -> usize {
+    events
+        .iter()
+        .filter(|record| {
+            matches!(
+                &record.event,
+                moros_core::events::Event::UserInput { .. }
+                    | moros_core::events::Event::LlmResponse { .. }
+                    | moros_core::events::Event::ToolResult { .. }
+            )
+        })
+        .count()
+}
+
+async fn run_compact_operation(
+    service: &Service,
+    session: &mut Session,
+    tx: mpsc::Sender<RuntimeEvent>,
+    signal: CancellationToken,
+) -> Result<(), String> {
+    let events = service
+        .read_conversation_events(session)
+        .await
+        .map_err(|error| error.to_string())?;
+    let messages = compact_message_count(&events);
+    let _ = tx.send(RuntimeEvent::CompactionStart {
+        messages,
+        tokens_before: 0,
+    });
+    match service.compact_session(session, Some(signal)).await {
+        Ok(result) => {
+            if result.compacted {
+                let _ = tx.send(RuntimeEvent::CompactionEnd {
+                    tokens_before: result.tokens_before,
+                    tokens_after: result.tokens_after,
+                    degraded: result.degraded,
+                });
+            } else {
+                let _ = tx.send(RuntimeEvent::CompactionSkipped(
+                    "Nothing to compact yet.".to_owned(),
+                ));
+            }
+        }
+        Err(error) => {
+            let _ = tx.send(RuntimeEvent::CompactionFailed(error.to_string()));
+        }
+    }
+    Ok(())
+}
+
+async fn run_compact(
+    service: &Service,
+    session: &mut Session,
+    app: &mut App,
+    shared: &Arc<Shared>,
+    rx: &mpsc::Receiver<RuntimeEvent>,
+    terminal: &mut TuiTerminal,
+    cancel: CancellationToken,
+) -> Result<Vec<Action>, String> {
+    app.running = true;
+    app.paused = false;
+    app.status.set(crate::app::copy::WAITING_FOR_MODEL, None);
+    app.start_turn_without_history("/compact".to_owned());
+    app.tokens_used = 0;
+    app.transcript_width = terminal
+        .size()
+        .map(|size| size.width as usize)
+        .unwrap_or(80);
+    app.page_height = terminal
+        .size()
+        .map(|size| size.height as usize)
+        .unwrap_or(24);
+    let session_id = session.meta().id.clone();
+    let sender = app
+        .events_sender
+        .clone()
+        .ok_or_else(|| "Event channel is not configured".to_owned())?;
+    let mut deferred = Vec::new();
+    let aborted_flag = Arc::new(Mutex::new(false));
+    let result = drive_live_events(
+        service,
+        app,
+        shared,
+        &session_id,
+        &cancel,
+        &aborted_flag,
+        rx,
+        terminal,
+        &mut deferred,
+        run_compact_operation(service, session, sender, cancel.clone()),
+        true,
+    )
+    .await?;
+    app.running = false;
+    app.cancel = None;
+    drain_live_events(app, rx, true);
+    let failed = result.is_err();
+    let aborted = cancel.is_cancelled();
+    apply_runtime_event(
+        app,
+        RuntimeEvent::RunEnd {
+            aborted: false,
+            error: result.err(),
+        },
+    );
+    refresh_metrics(service, session, app).await;
+    if let Some(message) = crate::app::notify::run_end_message(aborted, failed) {
+        crate::app::notify::notify(app, message);
+    }
     Ok(deferred)
 }
 
@@ -834,22 +1087,26 @@ async fn handle_live_action(
             LiveFlow::Continue
         }
         Action::ReadClipboard => {
-            attach_clipboard(app, service).await;
+            if let Some(action) = attach_clipboard(app, service).await {
+                deferred.push(action);
+            }
             LiveFlow::Continue
         }
-        Action::AttachImage(source) => {
-            attach_image(app, service, &source).await;
+        Action::AttachImage { source, at } => {
+            attach_image(app, service, &source, at).await;
             LiveFlow::Continue
         }
         Action::OpenLatestPlan => {
             if let Some(plan) = app.latest_plan.clone() {
-                app.page = Some(PageState::Plan(PlanReview { plan, scroll: 0 }));
+                app.page = Some(PageState::Plan(PlanReview { plan }));
+                app.page_scroll = 0;
             }
             LiveFlow::Continue
         }
         Action::OpenLatestSpec => {
             if let Some(spec) = app.latest_spec.clone() {
-                app.page = Some(PageState::Spec(SpecReview { spec, scroll: 0 }));
+                app.page = Some(PageState::Spec(SpecReview { spec }));
+                app.page_scroll = 0;
             }
             LiveFlow::Continue
         }
@@ -900,6 +1157,125 @@ fn collect_workspace_files(root: &Path) -> Vec<String> {
     files
 }
 
+fn find_catalog_model<'a>(
+    catalog: &'a ModelCatalog,
+    provider: &str,
+    model: &str,
+) -> Option<&'a ModelCatalogModel> {
+    catalog
+        .providers
+        .iter()
+        .find(|entry| entry.name == provider)
+        .and_then(|entry| entry.models.iter().find(|candidate| candidate.id == model))
+}
+
+#[cfg(test)]
+fn catalog_model_accepts_images(catalog: &ModelCatalog, provider: &str, model: &str) -> bool {
+    find_catalog_model(catalog, provider, model)
+        .is_some_and(|candidate| candidate.input.contains(&ModelInputType::Image))
+}
+
+fn apply_model_choice(
+    app: &mut App,
+    catalog: Option<&ModelCatalog>,
+    choice: Option<&SelectedModel>,
+) {
+    let Some(choice) = choice else {
+        app.model_label.clear();
+        app.info.model = crate::app::copy::NO_MODEL_CONFIGURED.to_owned();
+        app.info.context_window = None;
+        app.model_accepts_images = false;
+        return;
+    };
+    app.model_label = format!("{}/{}", choice.provider, choice.model);
+    let entry =
+        catalog.and_then(|catalog| find_catalog_model(catalog, &choice.provider, &choice.model));
+    app.info.model = entry
+        .and_then(|candidate| candidate.name.clone())
+        .unwrap_or_else(|| choice.model.clone());
+    app.info.context_window = entry.and_then(|candidate| candidate.context_window);
+    app.model_accepts_images =
+        entry.is_some_and(|candidate| candidate.input.contains(&ModelInputType::Image));
+}
+
+async fn refresh_session_selection(service: &Service, app: &mut App, session: &Session) {
+    let catalog = service
+        .list_models(Some(app.project_root.as_path()))
+        .await
+        .ok();
+    let selected = match service.get_selected_model(session).await {
+        Ok(Some(choice)) => Some(choice),
+        Ok(None) | Err(_) => catalog
+            .as_ref()
+            .and_then(|catalog| catalog.selected.clone()),
+    };
+    apply_model_choice(app, catalog.as_ref(), selected.as_ref());
+    if let Some(effort) = service.get_selected_effort(session) {
+        app.effort = effort_label(effort).to_owned();
+        app.info.effort = app.effort.clone();
+    } else if let Ok(summary) = service
+        .get_config_summary(Some(app.project_root.as_path()))
+        .await
+    {
+        app.effort = effort_label(summary.reasoning_effort).to_owned();
+        app.info.effort = app.effort.clone();
+    }
+}
+
+async fn refresh_metrics(service: &Service, session: &Session, app: &mut App) {
+    match service.get_session_metrics(session).await {
+        Ok(metrics) => {
+            app.info.context_used = metrics.context_used;
+            app.info.cache_hit_rate = metrics.cache_hit_rate;
+        }
+        Err(error) => {
+            let message = format!("Could not refresh session metrics: {error}");
+            app.push_runtime_warning(&message);
+        }
+    }
+}
+
+/// 启动期装载模型目录、当前选择与配置摘要；失败或空 provider 时保留界面但标记配置不可用。
+async fn refresh_catalog(service: &Service, session: &Session, app: &mut App) {
+    let (catalog, selected, summary) = match (
+        service.list_models(Some(app.project_root.as_path())).await,
+        service.get_selected_model(session).await,
+        service
+            .get_config_summary(Some(app.project_root.as_path()))
+            .await,
+    ) {
+        (Ok(catalog), Ok(selected), Ok(summary)) => (catalog, selected, summary),
+        (catalog, selected, summary) => {
+            let reason = catalog
+                .err()
+                .or_else(|| selected.err())
+                .or_else(|| summary.err())
+                .map(|error| error.to_string())
+                .unwrap_or_default();
+            app.record_config_problem(reason);
+            return;
+        }
+    };
+    app.notify_mode = summary.ui.notify;
+    for skip in &summary.skipped {
+        app.launch_warnings
+            .push(crate::app::copy::skipped_invalid_config(
+                &skip.path,
+                &skip.reason,
+            ));
+    }
+    app.effort = effort_label(summary.reasoning_effort).to_owned();
+    app.info.effort = app.effort.clone();
+    let selected = selected.or(catalog.selected.clone());
+    apply_model_choice(app, Some(&catalog), selected.as_ref());
+    if catalog.providers.is_empty() {
+        app.record_config_problem(crate::app::copy::NO_PROVIDER_CONFIGURED);
+        return;
+    }
+    app.config_ready = true;
+    app.configuration_error = None;
+}
+
 async fn refresh_models(service: &Service, app: &mut App, session: &Session) {
     match service.list_models(Some(app.project_root.as_path())).await {
         Ok(catalog) => {
@@ -908,7 +1284,8 @@ async fn refresh_models(service: &Service, app: &mut App, session: &Session) {
                 .await
                 .ok()
                 .flatten()
-                .or(catalog.selected);
+                .or(catalog.selected.clone());
+            apply_model_choice(app, Some(&catalog), selected.as_ref());
             let mut items = Vec::new();
             for provider in catalog.providers {
                 for model in provider.models {
@@ -922,10 +1299,6 @@ async fn refresh_models(service: &Service, app: &mut App, session: &Session) {
                         current,
                     });
                 }
-            }
-            if let Some(choice) = &selected {
-                app.model_label = format!("{}/{}", choice.provider, choice.model);
-                app.info.model = app.model_label.clone();
             }
             let selected_index = items.iter().position(|item| item.current).unwrap_or(0);
             app.menu = Some(crate::app::menus::Menu::Model {
@@ -1001,14 +1374,7 @@ async fn load_current_history(service: &Service, app: &mut App, session: &Sessio
         .await
         .unwrap_or_default();
     load_history(app, &events);
-    if let Ok(Some(choice)) = service.get_selected_model(session).await {
-        app.model_label = format!("{}/{}", choice.provider, choice.model);
-        app.info.model = app.model_label.clone();
-    }
-    if let Some(effort) = service.get_selected_effort(session) {
-        app.effort = effort_label(effort).to_owned();
-        app.info.effort = app.effort.clone();
-    }
+    refresh_session_selection(service, app, session).await;
     app.plan_mode = service.is_session_plan(session);
     app.info.plan_mode = app.plan_mode;
     if let Some(spec) = service.get_active_spec(session) {
@@ -1039,7 +1405,7 @@ fn effort_label(effort: ReasoningEffort) -> &'static str {
         ReasoningEffort::Low => "low",
         ReasoningEffort::Medium => "medium",
         ReasoningEffort::High => "high",
-        ReasoningEffort::Xhigh => "max",
+        ReasoningEffort::Xhigh => "xhigh",
         ReasoningEffort::Max => "max",
     }
 }
@@ -1049,7 +1415,9 @@ fn parse_effort(level: &str) -> ReasoningEffort {
         "off" => ReasoningEffort::Off,
         "minimal" => ReasoningEffort::Minimal,
         "low" => ReasoningEffort::Low,
+        "medium" => ReasoningEffort::Medium,
         "high" => ReasoningEffort::High,
+        "xhigh" => ReasoningEffort::Xhigh,
         "max" => ReasoningEffort::Max,
         _ => ReasoningEffort::Medium,
     }
@@ -1162,7 +1530,7 @@ async fn read_clipboard_image() -> Result<Vec<u8>, String> {
     .map_err(|error| error.to_string())?
 }
 
-async fn attach_image(app: &mut App, service: &Service, source: &str) {
+async fn attach_image(app: &mut App, service: &Service, source: &str, at: usize) {
     if app.image_loading {
         app.status.notice(crate::app::copy::IMAGE_STILL_READING);
         return;
@@ -1208,7 +1576,7 @@ async fn attach_image(app: &mut App, service: &Service, source: &str) {
     }
     match result {
         Ok(image) => {
-            if let Err(error) = app.insert_image_marker(&name, image) {
+            if let Err(error) = app.insert_image_marker_at(&name, image, at) {
                 app.status.warning(error);
             }
         }
@@ -1218,28 +1586,36 @@ async fn attach_image(app: &mut App, service: &Service, source: &str) {
     }
 }
 
-async fn attach_clipboard(app: &mut App, service: &Service) {
+fn insert_clipboard_text(app: &mut App, text: &str) -> Option<Action> {
+    app.insert_paste_text(text);
+    app.note_input_edited();
+    if app.status.text == crate::app::copy::READING_CLIPBOARD {
+        app.status.clear();
+    }
+    match refresh_menu_after_input(app) {
+        Action::None => None,
+        action => Some(action),
+    }
+}
+
+async fn attach_clipboard(app: &mut App, service: &Service) -> Option<Action> {
     let epoch = app.attachment_epoch;
+    let at = app.input.cursor;
     app.status.notice(crate::app::copy::READING_CLIPBOARD);
     let text = read_clipboard_text().await.unwrap_or_default();
     if epoch != app.attachment_epoch {
-        return;
+        return None;
     }
     if crate::app::paste::is_image_url(&text) {
-        attach_image(app, service, text.trim()).await;
-        return;
+        attach_image(app, service, text.trim(), at).await;
+        return None;
     }
     if !text.is_empty() {
-        app.insert_paste_text(&text);
-        if app.status.text == crate::app::copy::READING_CLIPBOARD {
-            app.status.clear();
-        }
-        refresh_menu_after_input(app);
-        return;
+        return insert_clipboard_text(app, &text);
     }
     if app.image_loading {
         app.status.notice(crate::app::copy::IMAGE_STILL_READING);
-        return;
+        return None;
     }
     app.image_loading = true;
     app.status
@@ -1247,7 +1623,7 @@ async fn attach_clipboard(app: &mut App, service: &Service) {
     let bytes = read_clipboard_image().await;
     if epoch != app.attachment_epoch {
         app.image_loading = false;
-        return;
+        return None;
     }
     let result = match bytes {
         Ok(bytes) => service
@@ -1261,11 +1637,287 @@ async fn attach_clipboard(app: &mut App, service: &Service) {
     }
     match result {
         Ok(image) => {
-            if let Err(error) = app.insert_image_marker("clipboard.png", image) {
+            if let Err(error) = app.insert_image_marker_at("clipboard.png", image, at) {
                 app.status.warning(error);
             }
         }
         Err(error) => app.status.error(crate::app::copy::image_error(&error)),
+    }
+    None
+}
+
+async fn run_menu_action(service: &Service, session: &mut Session, app: &mut App, action: Action) {
+    match action {
+        Action::RefreshModels => refresh_models(service, app, session).await,
+        Action::OpenEffortMenu => open_effort_menu(app).await,
+        Action::RefreshSessions => refresh_sessions(service, app).await,
+        _ => {}
+    }
+}
+
+enum PluginOutcome {
+    Lines(Vec<String>),
+    Switched,
+}
+
+const STALE_EMPTY_SESSION_GRACE_MS: u64 = 10 * 60 * 1000;
+
+fn current_time_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn parse_iso8601_millis(value: &str) -> Option<u64> {
+    let bytes = value.as_bytes();
+    if bytes.len() < 20
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || bytes[10] != b'T'
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return None;
+    }
+    let digits = |range: std::ops::Range<usize>| -> Option<i64> {
+        let part = bytes.get(range)?;
+        if !part.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        std::str::from_utf8(part).ok()?.parse().ok()
+    };
+    let year = digits(0..4)?;
+    let month = digits(5..7)?;
+    let day = digits(8..10)?;
+    let hour = digits(11..13)?;
+    let minute = digits(14..16)?;
+    let second = digits(17..19)?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    let millis = if bytes.len() == 20 {
+        if bytes[19] != b'Z' {
+            return None;
+        }
+        0
+    } else {
+        if bytes[19] != b'.' || bytes[bytes.len() - 1] != b'Z' {
+            return None;
+        }
+        let fraction = &bytes[20..bytes.len() - 1];
+        if fraction.is_empty() || fraction.len() > 9 || !fraction.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        let mut millis = 0i64;
+        for index in 0..3 {
+            let digit = fraction
+                .get(index)
+                .map(|byte| i64::from(byte - b'0'))
+                .unwrap_or(0);
+            millis = millis * 10 + digit;
+        }
+        millis
+    };
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days_in_month = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if day > days_in_month {
+        return None;
+    }
+    let adjusted_year = year - i64::from(month <= 2);
+    let era = if adjusted_year >= 0 {
+        adjusted_year
+    } else {
+        adjusted_year - 399
+    } / 400;
+    let year_of_era = adjusted_year - era * 400;
+    let shifted_month = month + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    let total = days * 86_400_000 + hour * 3_600_000 + minute * 60_000 + second * 1_000 + millis;
+    u64::try_from(total).ok()
+}
+
+fn is_stale_empty_candidate(meta: &SessionMeta, current_id: &str, now_ms: u64) -> bool {
+    if meta.id == current_id {
+        return false;
+    }
+    let cutoff = now_ms.saturating_sub(STALE_EMPTY_SESSION_GRACE_MS);
+    !parse_iso8601_millis(&meta.created_at).is_some_and(|created| created > cutoff)
+}
+
+async fn discard_stale_empty_sessions(
+    service: &Service,
+    current_id: &str,
+    metas: &[SessionMeta],
+    now_ms: u64,
+) {
+    for meta in metas {
+        if !is_stale_empty_candidate(meta, current_id, now_ms) {
+            continue;
+        }
+        let _ = service.discard_empty_session(&meta.id).await;
+    }
+}
+
+async fn prepare_startup_sessions(service: &Service, app: &App) {
+    let metas = service
+        .list_sessions(Some(app.project_root.as_path()))
+        .await;
+    discard_stale_empty_sessions(service, &app.session_id, &metas, current_time_millis()).await;
+}
+
+async fn refresh_skills_for_tui(service: &Service, app: &mut App) {
+    match service.list_skills(Some(&app.project_root), None).await {
+        Ok(skills) => {
+            app.skills = skills
+                .into_iter()
+                .map(|skill| SkillItem {
+                    name: skill.name.clone(),
+                    description: skill.description.clone(),
+                    scope: match skill.scope {
+                        moros_core::skills::SkillScope::User => "user".to_owned(),
+                        _ => "project".to_owned(),
+                    },
+                })
+                .collect();
+        }
+        Err(error) => {
+            let message = format!("Could not refresh skills: {error}");
+            app.push_runtime_warning(&message);
+        }
+    }
+}
+
+async fn discard_session_if_empty(service: &Service, app: &mut App, id: &str) {
+    if !app.created_session_ids.contains(id) {
+        return;
+    }
+    if service.discard_empty_session(id).await.unwrap_or(false) {
+        app.created_session_ids.remove(id);
+    }
+}
+
+async fn discard_created_sessions(service: &Service, app: &mut App) -> Vec<String> {
+    let ids: Vec<String> = app.created_session_ids.iter().cloned().collect();
+    let mut warnings = Vec::new();
+    for id in ids {
+        match service.discard_empty_session(&id).await {
+            Ok(true) => {
+                app.created_session_ids.remove(&id);
+            }
+            Ok(false) => {}
+            Err(error) => warnings.push(format!("Could not discard empty session: {error}")),
+        }
+    }
+    warnings
+}
+
+async fn dispose_tui_session(service: &Service, app: &mut App) {
+    let cleanup_warnings = discard_created_sessions(service, app).await;
+    service.release_session_lease(&app.session_id).await;
+    service.dispose().await;
+    for warning in cleanup_warnings {
+        eprintln!("Warning: {warning}");
+    }
+}
+
+async fn create_and_switch_session(
+    service: &Service,
+    session: &mut Session,
+    app: &mut App,
+) -> Result<(), String> {
+    if app.running || app.review_running {
+        return Err("Wait for the current turn to finish".to_owned());
+    }
+    let previous_id = app.session_id.clone();
+    let created = service
+        .create_session(
+            &app.project_root,
+            CreateSessionOptions {
+                mode: Some(Mode::Creator),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    service
+        .acquire_session_lease(&created, false)
+        .await
+        .map_err(|error| error.to_string())?;
+    service.release_session_lease(&previous_id).await;
+    discard_session_if_empty(service, app, &previous_id).await;
+    let new_id = created.meta().id.clone();
+    *session = created;
+    app.session_id = new_id.clone();
+    app.created_session_ids.insert(new_id);
+    app.meta = session.meta().clone();
+    app.project_root = PathBuf::from(&session.meta().project_root);
+    app.turns.clear();
+    app.current_todo = None;
+    app.latest_plan = None;
+    app.latest_spec = None;
+    app.pending_plan = None;
+    app.pending_spec = None;
+    app.spec_active = None;
+    app.plan_mode = false;
+    app.info.plan_mode = false;
+    app.info.spec = None;
+    app.queued.clear();
+    app.page = None;
+    app.page_scroll = 0;
+    app.scroll_top = 0;
+    app.follow = true;
+    reset_conversation_attachments(app);
+    app.status.clear();
+    refresh_session_selection(service, app, session).await;
+    refresh_metrics(service, session, app).await;
+    Ok(())
+}
+
+async fn run_plugin_command(
+    service: &Service,
+    session: &mut Session,
+    app: &mut App,
+    name: &str,
+    args: &str,
+) -> Result<PluginOutcome, String> {
+    match name {
+        "new" => {
+            create_and_switch_session(service, session, app).await?;
+            Ok(PluginOutcome::Switched)
+        }
+        "diff" => {
+            let Some(seq) = crate::app::plugin::parse_diff_seq(args) else {
+                return Ok(PluginOutcome::Lines(vec![
+                    crate::app::plugin::DIFF_USAGE.to_owned(),
+                ]));
+            };
+            if seq < 0 {
+                return Err(format!("No file change event at seq {seq}"));
+            }
+            let change = service
+                .read_file_change(session, seq as u64)
+                .await
+                .map_err(|error| error.to_string())?;
+            Ok(PluginOutcome::Lines(crate::app::plugin::unified_preview(
+                &change.path,
+                change.before.as_deref(),
+                change.after.as_deref(),
+            )))
+        }
+        _ => Err(format!("Unknown command: /{name}")),
     }
 }
 
@@ -1281,6 +1933,38 @@ async fn process_action(
     match action {
         Action::None => {}
         Action::Quit => {}
+        Action::PluginCommand { name, args } => {
+            app.start_turn_without_history(format!("/{name}"));
+            app.status
+                .set(crate::app::copy::command_running(&name), None);
+            match run_plugin_command(service, session, app, &name, &args).await {
+                Ok(PluginOutcome::Lines(lines)) => {
+                    if let Some(turn) = app.active_turn_mut() {
+                        for line in lines {
+                            turn.response.push(TranscriptLine::Plain(line));
+                        }
+                        turn.outcome = crate::app::transcript::TurnOutcome::Done;
+                    }
+                    app.status.clear();
+                    crate::app::notify::notify(app, &crate::app::notify::command_finished(&name));
+                }
+                Ok(PluginOutcome::Switched) => {
+                    resubscribe = true;
+                    crate::app::notify::notify(app, &crate::app::notify::command_finished(&name));
+                }
+                Err(error) => {
+                    if let Some(turn) = app.active_turn_mut() {
+                        turn.response.push(TranscriptLine::Note {
+                            text: format!("Error: {error}"),
+                            kind: crate::app::transcript::NoteKind::Error,
+                        });
+                        turn.outcome = crate::app::transcript::TurnOutcome::Error;
+                    }
+                    app.status.error(crate::app::copy::ERROR);
+                    crate::app::notify::notify(app, &crate::app::notify::command_failed(&name));
+                }
+            }
+        }
         Action::Submit { prompt, images, .. } => {
             app.input.record_history(&prompt);
             let _ = service
@@ -1291,10 +1975,17 @@ async fn process_action(
                 )
                 .await;
             app.pending_prompt = Some(prompt);
-            app.pending_turn_images = images;
+            app.pending_turn_images = images
+                .into_iter()
+                .map(|item| (*item.image).clone())
+                .collect();
         }
-        Action::ReadClipboard => attach_clipboard(app, service).await,
-        Action::AttachImage(source) => attach_image(app, service, &source).await,
+        Action::ReadClipboard => {
+            if let Some(action) = attach_clipboard(app, service).await {
+                run_menu_action(service, session, app, action).await;
+            }
+        }
+        Action::AttachImage { source, at } => attach_image(app, service, &source, at).await,
         Action::ResolveApproval(decision) => resolve_approval(shared, decision),
         Action::ResolveQuestion(outcome) => {
             let state = app.pending_question.take();
@@ -1309,10 +2000,21 @@ async fn process_action(
         Action::SelectModel { provider, model } => {
             match service.select_model(session, &provider, &model).await {
                 Ok(()) => {
-                    app.model_label = format!("{provider}/{model}");
-                    app.info.model = app.model_label.clone();
+                    let catalog = service
+                        .list_models(Some(app.project_root.as_path()))
+                        .await
+                        .ok();
+                    let choice = SelectedModel {
+                        provider: provider.clone(),
+                        model: model.clone(),
+                    };
+                    apply_model_choice(app, catalog.as_ref(), Some(&choice));
                     app.status
                         .notice(crate::app::copy::model_switched(&app.model_label));
+                    if let Err(error) = service.set_default_model(&provider, &model).await {
+                        app.status
+                            .error(format!("Could not save the model default: {error}"));
+                    }
                 }
                 Err(error) => {
                     app.command_note(
@@ -1346,10 +2048,20 @@ async fn process_action(
                     if let Some((provider, model)) = found {
                         match service.select_model(session, &provider, &model).await {
                             Ok(()) => {
-                                app.model_label = format!("{provider}/{model}");
-                                app.info.model = app.model_label.clone();
+                                let choice = SelectedModel {
+                                    provider: provider.clone(),
+                                    model: model.clone(),
+                                };
+                                apply_model_choice(app, Some(&catalog), Some(&choice));
                                 app.status
                                     .notice(crate::app::copy::model_switched(&app.model_label));
+                                if let Err(error) =
+                                    service.set_default_model(&provider, &model).await
+                                {
+                                    app.status.error(format!(
+                                        "Could not save the model default: {error}"
+                                    ));
+                                }
                             }
                             Err(error) => {
                                 app.command_note(
@@ -1381,20 +2093,32 @@ async fn process_action(
             }
         }
         Action::SelectEffort(level) => {
-            service.select_effort(session, parse_effort(&level));
+            let effort = parse_effort(&level);
+            service.select_effort(session, effort);
             app.effort = level.clone();
             app.info.effort = level.clone();
             app.status.notice(crate::app::copy::effort_set(&level));
+            if let Err(error) = service.set_default_effort(effort).await {
+                app.status.error(format!(
+                    "Could not save the reasoning effort default: {error}"
+                ));
+            }
         }
         Action::EffortCommand(target) => {
             let target = target.trim().to_owned();
             if target.is_empty() {
                 open_effort_menu(app).await;
             } else if crate::app::copy::THINKING_LEVELS.contains(&target.as_str()) {
-                service.select_effort(session, parse_effort(&target));
+                let effort = parse_effort(&target);
+                service.select_effort(session, effort);
                 app.effort = target.clone();
                 app.info.effort = target.clone();
                 app.status.notice(crate::app::copy::effort_set(&target));
+                if let Err(error) = service.set_default_effort(effort).await {
+                    app.status.error(format!(
+                        "Could not save the reasoning effort default: {error}"
+                    ));
+                }
             } else {
                 let message =
                     crate::app::copy::unknown_effort(&target, crate::app::copy::THINKING_LEVELS);
@@ -1439,47 +2163,9 @@ async fn process_action(
             Err(error) => app.status.notice(format!("Error: {error}")),
         },
         Action::Compact => {
-            app.status.set(crate::app::copy::COMPACTING, None);
-            match service.compact_session(session, None).await {
-                Ok(result) => {
-                    if result.compacted {
-                        let text = if result.degraded {
-                            format!(
-                                "Context compacted by dropping older messages · ~{} → ~{} tokens (summary failed)",
-                                result.tokens_before, result.tokens_after
-                            )
-                        } else {
-                            format!(
-                                "Context compacted · ~{} → ~{} tokens",
-                                result.tokens_before, result.tokens_after
-                            )
-                        };
-                        let kind = if result.degraded {
-                            crate::app::transcript::NoteKind::Warning
-                        } else {
-                            crate::app::transcript::NoteKind::Info
-                        };
-                        app.command_note("/compact", text, kind);
-                    } else {
-                        app.command_note(
-                            "/compact",
-                            "Nothing to compact yet.",
-                            crate::app::transcript::NoteKind::Info,
-                        );
-                    }
-                    app.status.clear();
-                }
-                Err(error) => {
-                    app.command_note(
-                        "/compact",
-                        format!("Error: compact failed · {error}"),
-                        crate::app::transcript::NoteKind::Error,
-                    );
-                    app.status.clear();
-                }
-            }
+            app.pending_compact = true;
         }
-        Action::Review => {
+        Action::Review(args) => {
             if app.running {
                 app.status
                     .notice(crate::app::copy::wait_for_turn("/review"));
@@ -1506,7 +2192,7 @@ async fn process_action(
                             let _ = progress_tx.send(RuntimeEvent::ReviewProgress(line.to_owned()));
                         }
                     }));
-                    match service.review_session(&root, "", options).await {
+                    match service.review_session(&root, &args, options).await {
                         Ok(result) => {
                             let stop_reason = match result.stop_reason {
                                 ReviewStopReason::Done => "done",
@@ -1530,7 +2216,10 @@ async fn process_action(
         Action::CancelReview => {
             if let Some(token) = app.review_cancel.take() {
                 token.cancel();
-                app.status.notice(crate::app::copy::CANCELLING_REVIEW);
+                app.status.set(
+                    crate::app::copy::CANCELLING_REVIEW,
+                    Some(StatusTone::Notice),
+                );
             }
         }
         Action::UndoCheckpoint => match service.rollback_step(session, false).await {
@@ -1690,8 +2379,7 @@ async fn process_action(
         },
         Action::PlanRevise(prefix) => {
             app.page = None;
-            app.input.text = prefix;
-            app.input.cursor = app.input.char_count();
+            app.prefill_input_if_empty(prefix);
         }
         Action::SpecStart(goal) => match service.start_spec(session, &goal).await {
             Ok(result) => {
@@ -1756,8 +2444,7 @@ async fn process_action(
         },
         Action::SpecRevise(prefix) => {
             app.page = None;
-            app.input.text = prefix;
-            app.input.cursor = app.input.char_count();
+            app.prefill_input_if_empty(prefix);
         }
         Action::ResolveTrust(answer) => {
             use crate::app::state::TrustAnswer;
@@ -1837,6 +2524,7 @@ async fn process_action(
                 }
             };
             app.page = Some(PageState::Skills { user, project });
+            app.page_scroll = 0;
         }
         Action::McpsPage => {
             let statuses = service.mcp_status(&app.project_root, None);
@@ -1846,6 +2534,7 @@ async fn process_action(
                 .collect();
             app.mcp_entries = entries.clone();
             app.page = Some(PageState::Mcps { entries, cursor: 0 });
+            app.page_scroll = 0;
         }
         Action::McpHealthCheck => {
             app.status.set(crate::app::copy::CHECKING_MCP, None);
@@ -1869,39 +2558,15 @@ async fn process_action(
                     .notice(crate::app::copy::review_blocks("/session new"));
                 return Ok(false);
             }
-            let old_id = app.session_id.clone();
-            service.release_session_lease(&old_id).await;
-            match service
-                .create_session(
-                    &app.project_root,
-                    CreateSessionOptions {
-                        mode: Some(Mode::Creator),
-                        ..Default::default()
-                    },
-                )
-                .await
-            {
-                Ok(new_session) => {
-                    if let Err(error) = service.acquire_session_lease(&new_session, false).await {
-                        app.status.notice(format!("Error: {error}"));
-                    } else {
-                        *session = new_session;
-                        app.session_id = session.meta().id.clone();
-                        app.meta = session.meta().clone();
-                        app.turns.clear();
-                        app.current_todo = None;
-                        app.latest_plan = None;
-                        app.latest_spec = None;
-                        app.pending_plan = None;
-                        app.pending_spec = None;
-                        app.spec_active = None;
-                        app.info.spec = None;
-                        app.queued.clear();
-                        app.page = None;
-                        reset_conversation_attachments(app);
-                        app.status.notice(format!("New session {}", app.session_id));
-                        resubscribe = true;
-                    }
+            if app.running {
+                app.status
+                    .notice(crate::app::copy::wait_for_turn("/session new"));
+                return Ok(false);
+            }
+            match create_and_switch_session(service, session, app).await {
+                Ok(()) => {
+                    app.status.notice(format!("New session {}", app.session_id));
+                    resubscribe = true;
                 }
                 Err(error) => app.status.notice(format!("Error: {error}")),
             }
@@ -1912,31 +2577,53 @@ async fn process_action(
                     .notice(crate::app::copy::review_blocks("/session delete"));
                 return Ok(false);
             }
+            if app.running {
+                app.status
+                    .notice(crate::app::copy::wait_for_turn("/session delete"));
+                return Ok(false);
+            }
             let old_id = app.session_id.clone();
-            service.release_session_lease(&old_id).await;
             match service.delete_session(&old_id).await {
                 Ok(()) => {
-                    app.status.notice(format!("Deleted session {old_id}"));
-                    // 删除后自动创建新会话，保证界面仍有活动会话。
-                    match service
-                        .create_session(
-                            &app.project_root,
-                            CreateSessionOptions {
-                                mode: Some(Mode::Creator),
-                                ..Default::default()
-                            },
-                        )
-                        .await
-                    {
+                    service.release_session_lease(&old_id).await;
+                    app.created_session_ids.remove(&old_id);
+                    let metas = service
+                        .list_sessions(Some(app.project_root.as_path()))
+                        .await;
+                    let mut note = format!("Deleted session {old_id}");
+                    let mut target_created = false;
+                    let target = match metas.last() {
+                        Some(next_meta) => match service.open_session(&next_meta.id).await {
+                            Ok(target) => Ok(target),
+                            Err(error) => {
+                                note = format!(
+                                    "Deleted session {old_id}; could not open {} ({error}); started a new session",
+                                    next_meta.id
+                                );
+                                target_created = true;
+                                create_tui_session(service, &app.project_root).await
+                            }
+                        },
+                        None => {
+                            target_created = true;
+                            create_tui_session(service, &app.project_root).await
+                        }
+                    };
+                    match target {
                         Ok(new_session) => {
-                            if service
-                                .acquire_session_lease(&new_session, false)
-                                .await
-                                .is_ok()
+                            if let Err(error) =
+                                service.acquire_session_lease(&new_session, false).await
                             {
+                                app.status.notice(format!("Error: {error}"));
+                            } else {
+                                let new_id = new_session.meta().id.clone();
+                                if target_created {
+                                    app.created_session_ids.insert(new_id.clone());
+                                }
                                 *session = new_session;
-                                app.session_id = session.meta().id.clone();
+                                app.session_id = new_id;
                                 app.meta = session.meta().clone();
+                                app.project_root = PathBuf::from(&session.meta().project_root);
                                 app.turns.clear();
                                 app.current_todo = None;
                                 app.latest_plan = None;
@@ -1948,6 +2635,13 @@ async fn process_action(
                                 app.queued.clear();
                                 app.page = None;
                                 reset_conversation_attachments(app);
+                                app.status.notice(note);
+                                if !target_created {
+                                    load_current_history(service, app, session).await;
+                                } else {
+                                    refresh_session_selection(service, app, session).await;
+                                }
+                                refresh_metrics(service, session, app).await;
                                 resubscribe = true;
                             }
                         }
@@ -1967,12 +2661,13 @@ async fn process_action(
             } else {
                 match service.open_session(&target).await {
                     Ok(new_session) => {
-                        let old_id = app.session_id.clone();
-                        service.release_session_lease(&old_id).await;
                         if let Err(error) = service.acquire_session_lease(&new_session, false).await
                         {
                             app.status.notice(format!("Error: {error}"));
                         } else {
+                            let old_id = app.session_id.clone();
+                            service.release_session_lease(&old_id).await;
+                            discard_session_if_empty(service, app, &old_id).await;
                             *session = new_session;
                             app.session_id = session.meta().id.clone();
                             app.meta = session.meta().clone();
@@ -1989,6 +2684,7 @@ async fn process_action(
                             reset_conversation_attachments(app);
                             app.status.clear();
                             load_current_history(service, app, session).await;
+                            refresh_metrics(service, session, app).await;
                             app.command_note(
                                 "/session",
                                 crate::app::copy::switched_session(&app.session_id),
@@ -2028,6 +2724,7 @@ async fn process_action(
                             } else {
                                 let old_id = app.session_id.clone();
                                 service.release_session_lease(&old_id).await;
+                                app.created_session_ids.insert(forked.meta().id.clone());
                                 app.session_id = forked.meta().id.clone();
                                 app.meta = forked.meta().clone();
                                 app.project_root = PathBuf::from(&forked.meta().project_root);
@@ -2044,6 +2741,7 @@ async fn process_action(
                                 reset_conversation_attachments(app);
                                 app.status.clear();
                                 load_current_history(service, app, session).await;
+                                refresh_metrics(service, session, app).await;
                                 app.command_note(
                                     "/session",
                                     format!(
@@ -2075,12 +2773,14 @@ async fn process_action(
         }
         Action::OpenLatestPlan => {
             if let Some(plan) = app.latest_plan.clone() {
-                app.page = Some(PageState::Plan(PlanReview { plan, scroll: 0 }));
+                app.page = Some(PageState::Plan(PlanReview { plan }));
+                app.page_scroll = 0;
             }
         }
         Action::OpenLatestSpec => {
             if let Some(spec) = app.latest_spec.clone() {
-                app.page = Some(PageState::Spec(SpecReview { spec, scroll: 0 }));
+                app.page = Some(PageState::Spec(SpecReview { spec }));
+                app.page_scroll = 0;
             }
         }
     }
@@ -2100,6 +2800,58 @@ async fn main() -> std::process::ExitCode {
         return std::process::ExitCode::from(1);
     }
     std::process::ExitCode::SUCCESS
+}
+
+async fn create_tui_session(service: &Service, cwd: &Path) -> Result<Session, String> {
+    service
+        .create_session(
+            cwd,
+            CreateSessionOptions {
+                mode: Some(Mode::Creator),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|error| error.to_string())
+}
+
+/// 打开首选会话并获取独占租约；恢复失败或租约被占用时降级为新会话并累积启动告警。
+async fn start_session_for_tui(
+    service: &Service,
+    cwd: &Path,
+    preferred: Option<String>,
+) -> Result<(Session, Vec<String>, bool), String> {
+    let mut warnings = Vec::new();
+    let mut created = false;
+    let mut session = match preferred {
+        Some(id) => match service.open_session(&id).await {
+            Ok(session) => session,
+            Err(error) => {
+                warnings.push(format!(
+                    "Could not open session {id} ({error}); started a new session instead."
+                ));
+                created = true;
+                create_tui_session(service, cwd).await?
+            }
+        },
+        None => {
+            created = true;
+            create_tui_session(service, cwd).await?
+        }
+    };
+    if let Err(error) = service.acquire_session_lease(&session, false).await {
+        warnings.push(format!(
+            "Session {} is busy ({error}); started a new session instead.",
+            session.meta().id
+        ));
+        created = true;
+        session = create_tui_session(service, cwd).await?;
+        service
+            .acquire_session_lease(&session, false)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    Ok((session, warnings, created))
 }
 
 async fn run() -> Result<(), String> {
@@ -2143,6 +2895,11 @@ async fn run() -> Result<(), String> {
         }
     });
 
+    let warning_tx = tx.clone();
+    let on_warning: moros_core::services::session::ServiceWarningCallback =
+        Arc::new(move |message: &str| {
+            let _ = warning_tx.send(RuntimeEvent::ServiceWarning(message.to_owned()));
+        });
     let service: Service = Arc::new(SessionService::with_options(
         SessionManager::new(home.join(".moros")),
         SessionServiceOptions {
@@ -2150,31 +2907,14 @@ async fn run() -> Result<(), String> {
             home_dir: Some(home.clone()),
             request_approval: Some(request_approval),
             request_user_input: Some(request_user_input),
+            on_warning: Some(on_warning),
             ..Default::default()
         },
     ));
 
-    let mut session = if let Some(latest) = service.latest_session_id(&cwd).await {
-        service
-            .open_session(&latest)
-            .await
-            .map_err(|error| error.to_string())?
-    } else {
-        service
-            .create_session(
-                &cwd,
-                CreateSessionOptions {
-                    mode: Some(Mode::Creator),
-                    ..Default::default()
-                },
-            )
-            .await
-            .map_err(|error| error.to_string())?
-    };
-    service
-        .acquire_session_lease(&session, false)
-        .await
-        .map_err(|error| error.to_string())?;
+    let preferred = service.latest_session_id(&cwd).await;
+    let (mut session, launch_warnings, created) =
+        start_session_for_tui(&service, &cwd, preferred).await?;
     let initial_approval = service.get_selected_approval(&session);
     if initial_approval.is_none() {
         service.set_session_approval(&session, ApprovalMode::Ask);
@@ -2184,144 +2924,1503 @@ async fn run() -> Result<(), String> {
     let meta = session.meta().clone();
     let session_id = meta.id.clone();
     let project_root = PathBuf::from(&meta.project_root);
-    let mut app = App::new(session_id, project_root, meta, home.join(".moros"));
+    let mut app = App::new(session_id.clone(), project_root, meta, home.join(".moros"));
+    if created {
+        app.created_session_ids.insert(session_id);
+    }
+    app.launch_warnings = launch_warnings;
     app.approval_mode = initial_approval;
     app.info.approval = Some(initial_approval);
     app.events_sender = Some(tx.clone());
     load_current_history(&service, &mut app, &session).await;
     app.workspace_files = collect_workspace_files(&app.project_root);
-    if let Ok(skills) = service.list_skills(Some(&app.project_root), None).await {
-        app.skills = skills
-            .into_iter()
-            .map(|skill| SkillItem {
-                name: skill.name.clone(),
-                description: skill.description.clone(),
-                scope: match skill.scope {
-                    moros_core::skills::SkillScope::User => "user".to_owned(),
-                    _ => "project".to_owned(),
-                },
-            })
-            .collect();
-    }
 
-    // 工作区信任：需要询问时展示信任页。
-    if let Ok(trust) = service.get_workspace_trust(&app.project_root, None).await
-        && trust.required
-        && trust.decision.is_none()
-    {
-        app.trust = Some(TrustPrompt::new(
-            trust
-                .files
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect(),
-            trust
-                .skill_directories
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect(),
-        ));
+    // 工作区信任判断会读全局配置；失败不停机，先记下原因交给配置状态统一处理。
+    let mut startup_error: Option<String> = None;
+    match service.get_workspace_trust(&app.project_root, None).await {
+        Ok(trust) => {
+            if trust.required && trust.decision.is_none() {
+                app.trust = Some(TrustPrompt::new(
+                    trust
+                        .files
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect(),
+                    trust
+                        .skill_directories
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect(),
+                ));
+            }
+        }
+        Err(error) => startup_error = Some(error.to_string()),
     }
+    refresh_catalog(&service, &session, &mut app).await;
+    if let Some(reason) = startup_error {
+        app.record_config_problem(reason);
+    }
+    prepare_startup_sessions(&service, &app).await;
+    refresh_skills_for_tui(&service, &mut app).await;
+    service.prepare_mcp(&app.project_root, None).await;
+    refresh_metrics(&service, &session, &mut app).await;
 
-    let _guard = TerminalGuard::enter().map_err(|error| error.to_string())?;
-    let mut terminal =
-        Terminal::new(CrosstermBackend::new(io::stdout())).map_err(|error| error.to_string())?;
+    let _guard = match TerminalGuard::enter() {
+        Ok(guard) => guard,
+        Err(error) => {
+            dispose_tui_session(&service, &mut app).await;
+            return Err(error.to_string());
+        }
+    };
+    let mut terminal = match Terminal::new(CrosstermBackend::new(io::stdout())) {
+        Ok(terminal) => terminal,
+        Err(error) => {
+            drop(_guard);
+            dispose_tui_session(&service, &mut app).await;
+            return Err(error.to_string());
+        }
+    };
     let mut event_subscription =
         service.subscribe_events(&session, make_event_listener(tx.clone()));
 
-    let mut dirty = true;
-    loop {
-        if let Some(action) = app.pending_prompt.take() {
-            // 由提交流程触发的一轮运行。
-            let cancel = CancellationToken::new();
-            app.cancel = Some(cancel.clone());
-            let turn_images = std::mem::take(&mut app.pending_turn_images);
-            let deferred = run_turn(
-                &service,
-                &mut session,
-                &mut app,
-                &shared,
-                &rx,
-                &mut terminal,
-                action,
-                turn_images,
-                cancel,
-            )
-            .await?;
-            for action in deferred {
+    let loop_result: Result<(), String> = async {
+        let mut dirty = true;
+        loop {
+            if let Some(action) = app.pending_prompt.take() {
+                // 由提交流程触发的一轮运行。
+                let cancel = CancellationToken::new();
+                app.cancel = Some(cancel.clone());
+                let turn_images = std::mem::take(&mut app.pending_turn_images);
+                let deferred = run_turn(
+                    &service,
+                    &mut session,
+                    &mut app,
+                    &shared,
+                    &rx,
+                    &mut terminal,
+                    action,
+                    turn_images,
+                    cancel,
+                )
+                .await?;
+                for action in deferred {
+                    let resubscribe =
+                        process_action(&service, &mut session, &mut app, &shared, &tx, action)
+                            .await?;
+                    if resubscribe {
+                        event_subscription =
+                            service.subscribe_events(&session, make_event_listener(tx.clone()));
+                    }
+                }
+                // 队列续发：中止时不自动发送。
+                if !app.queued.is_empty() && app.status.tone != Some(StatusTone::Error) {
+                    let next = app.queued.remove(0);
+                    app.pending_prompt = Some(next.text);
+                    app.pending_turn_images = next
+                        .images
+                        .iter()
+                        .map(|item| (*item.image).clone())
+                        .collect();
+                }
+                dirty = true;
+                continue;
+            }
+            if std::mem::take(&mut app.pending_compact) {
+                let cancel = CancellationToken::new();
+                app.cancel = Some(cancel.clone());
+                let deferred = run_compact(
+                    &service,
+                    &mut session,
+                    &mut app,
+                    &shared,
+                    &rx,
+                    &mut terminal,
+                    cancel,
+                )
+                .await?;
+                for action in deferred {
+                    let resubscribe =
+                        process_action(&service, &mut session, &mut app, &shared, &tx, action)
+                            .await?;
+                    if resubscribe {
+                        event_subscription =
+                            service.subscribe_events(&session, make_event_listener(tx.clone()));
+                    }
+                }
+                if !app.queued.is_empty() && app.status.tone != Some(StatusTone::Error) {
+                    let next = app.queued.remove(0);
+                    app.pending_prompt = Some(next.text);
+                    app.pending_turn_images = next
+                        .images
+                        .iter()
+                        .map(|item| (*item.image).clone())
+                        .collect();
+                }
+                dirty = true;
+                continue;
+            }
+            if app.exit_requested {
+                break;
+            }
+            if app.status.expire_notice() {
+                dirty = true;
+            }
+            if update_drag_scroll(&mut app) {
+                dirty = true;
+            }
+            if dirty {
+                draw(&mut terminal, &app).map_err(|error| error.to_string())?;
+                dirty = false;
+            }
+            let needs_tick = app.review_running
+                || app.status.notice_until.is_some()
+                || app
+                    .selection
+                    .as_ref()
+                    .is_some_and(|selection| selection.dragging)
+                || app.dragging_scrollbar;
+            let timeout = if needs_tick { 33 } else { 250 };
+            if !event::poll(Duration::from_millis(timeout)).map_err(|error| error.to_string())? {
+                if drain_events(&mut app, &rx) {
+                    dirty = true;
+                }
+                if update_drag_scroll(&mut app) {
+                    dirty = true;
+                }
+                continue;
+            }
+            let event = event::read().map_err(|error| error.to_string())?;
+            let mut actions = vec![terminal_action(&mut app, event)];
+            while event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
+                let event = event::read().map_err(|error| error.to_string())?;
+                actions.push(terminal_action(&mut app, event));
+            }
+            if drain_events(&mut app, &rx) {
+                dirty = true;
+            }
+            for action in actions {
+                if matches!(action, Action::Quit) {
+                    app.exit_requested = true;
+                    break;
+                }
                 let resubscribe =
                     process_action(&service, &mut session, &mut app, &shared, &tx, action).await?;
                 if resubscribe {
                     event_subscription =
                         service.subscribe_events(&session, make_event_listener(tx.clone()));
                 }
-            }
-            // 队列续发：中止时不自动发送。
-            if !app.queued.is_empty() && app.status.tone != Some(StatusTone::Error) {
-                let next = app.queued.remove(0);
-                app.pending_prompt = Some(next.text);
-                app.pending_turn_images = next.images;
-            }
-            dirty = true;
-            continue;
-        }
-        if app.exit_requested {
-            break;
-        }
-        if app.status.expire_notice() {
-            dirty = true;
-        }
-        if update_drag_scroll(&mut app) {
-            dirty = true;
-        }
-        if dirty {
-            draw(&mut terminal, &app).map_err(|error| error.to_string())?;
-            dirty = false;
-        }
-        let needs_tick = app.review_running
-            || app.status.notice_until.is_some()
-            || app
-                .selection
-                .as_ref()
-                .is_some_and(|selection| selection.dragging)
-            || app.dragging_scrollbar;
-        let timeout = if needs_tick { 33 } else { 250 };
-        if !event::poll(Duration::from_millis(timeout)).map_err(|error| error.to_string())? {
-            if drain_events(&mut app, &rx) {
                 dirty = true;
             }
-            if update_drag_scroll(&mut app) {
-                dirty = true;
-            }
-            continue;
         }
-        let event = event::read().map_err(|error| error.to_string())?;
-        let mut actions = vec![terminal_action(&mut app, event)];
-        while event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
-            let event = event::read().map_err(|error| error.to_string())?;
-            actions.push(terminal_action(&mut app, event));
-        }
-        if drain_events(&mut app, &rx) {
-            dirty = true;
-        }
-        for action in actions {
-            if matches!(action, Action::Quit) {
-                app.exit_requested = true;
-                break;
-            }
-            let resubscribe =
-                process_action(&service, &mut session, &mut app, &shared, &tx, action).await?;
-            if resubscribe {
-                event_subscription =
-                    service.subscribe_events(&session, make_event_listener(tx.clone()));
-            }
-            dirty = true;
-        }
+        Ok(())
     }
+    .await;
 
     drop(event_subscription);
     drop(_guard);
-    service.release_session_lease(&app.session_id).await;
-    service.dispose().await;
-    Ok(())
+    dispose_tui_session(&service, &mut app).await;
+    loop_result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app() -> App {
+        App::new(
+            "s".to_owned(),
+            PathBuf::from("."),
+            moros_core::session::SessionMeta {
+                id: "s".to_owned(),
+                title: String::new(),
+                project_root: ".".to_owned(),
+                workspace_root: None,
+                roots: None,
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                mode: moros_core::events::Mode::Creator,
+                archived: false,
+                forked_from: None,
+            },
+            PathBuf::from("."),
+        )
+    }
+
+    #[test]
+    fn compaction_runtime_events_match_original_lines_and_status() {
+        use crate::app::transcript::{NoteKind, TranscriptLine};
+
+        let mut app = test_app();
+        app.start_turn_without_history("/compact".to_owned());
+        assert_eq!(app.turns.last().unwrap().prompt, "/compact");
+        assert!(app.input.history.is_empty());
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::CompactionStart {
+                messages: 4,
+                tokens_before: 0,
+            },
+        );
+        assert_eq!(app.status.text, crate::app::copy::COMPACTING);
+        assert!(matches!(
+            app.turns.last().unwrap().response.last(),
+            Some(TranscriptLine::Markdown { text, streaming: false })
+                if text == "Compacting context · 4 messages · ~0 tokens"
+        ));
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::CompactionEnd {
+                tokens_before: 1200,
+                tokens_after: 300,
+                degraded: false,
+            },
+        );
+        assert!(matches!(
+            app.turns.last().unwrap().response.last(),
+            Some(TranscriptLine::Markdown { text, streaming: false })
+                if text == "Context compacted · ~1200 → ~300 tokens"
+        ));
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::CompactionEnd {
+                tokens_before: 1200,
+                tokens_after: 400,
+                degraded: true,
+            },
+        );
+        assert!(matches!(
+            app.turns.last().unwrap().response.last(),
+            Some(TranscriptLine::Note { text, kind: NoteKind::Warning })
+                if text
+                    == "Context compacted by dropping older messages · ~1200 → ~400 tokens (summary failed)"
+        ));
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::CompactionSkipped("Nothing to compact yet.".to_owned()),
+        );
+        assert!(matches!(
+            app.turns.last().unwrap().response.last(),
+            Some(TranscriptLine::Markdown { text, streaming: false })
+                if text == "  Nothing to compact yet."
+        ));
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::CompactionFailed("Operation aborted".to_owned()),
+        );
+        assert!(matches!(
+            app.turns.last().unwrap().response.last(),
+            Some(TranscriptLine::Note { text, kind: NoteKind::Error })
+                if text == "Error: Operation aborted"
+        ));
+
+        let core = RuntimeEvent::Core(
+            serde_json::from_value(serde_json::json!({
+                "seq": 1,
+                "ts": "2026-01-01T00:00:00Z",
+                "type": "compaction.start",
+                "payload": { "messageCount": 2 }
+            }))
+            .unwrap(),
+        );
+        assert!(is_core_runtime_event(&core));
+        assert!(!is_core_runtime_event(&RuntimeEvent::CompactionSkipped(
+            "Nothing to compact yet.".to_owned()
+        )));
+    }
+
+    #[test]
+    fn compact_message_count_matches_conversation_events_only() {
+        let events: Vec<moros_core::events::EventRecord> = serde_json::from_value(
+            serde_json::json!([
+                { "seq": 1, "ts": "t", "type": "user.input", "payload": { "text": "hi" } },
+                { "seq": 2, "ts": "t", "type": "llm.response", "payload": {
+                    "text": "yo", "toolCalls": [],
+                    "usage": { "inputTokens": 1, "outputTokens": 1 }, "stopReason": "stop"
+                } },
+                { "seq": 3, "ts": "t", "type": "tool.result", "payload": {
+                    "tool": "bash", "result": "ok", "isError": false, "toolCallId": "c1"
+                } },
+                { "seq": 4, "ts": "t", "type": "compaction.start", "payload": { "messageCount": 1 } },
+                { "seq": 5, "ts": "t", "type": "llm.request", "payload": {
+                    "endpoint": "e", "model": "m", "messageCount": 1
+                } }
+            ]),
+        )
+        .unwrap();
+        assert_eq!(compact_message_count(&events), 3);
+        assert_eq!(compact_message_count(&[]), 0);
+    }
+
+    #[test]
+    fn review_runtime_events_match_original_failure_and_result() {
+        use crate::app::transcript::{NoteKind, TranscriptLine, TurnOutcome};
+
+        let mut app = test_app();
+        app.review_running = true;
+        app.review_cancel = Some(CancellationToken::new());
+        apply_runtime_event(&mut app, RuntimeEvent::ReviewFailed("boom".to_owned()));
+        assert!(!app.review_running);
+        assert!(app.review_cancel.is_none());
+        assert_eq!(app.status.text, crate::app::copy::REVIEW_FAILED);
+        assert_eq!(app.status.tone, Some(StatusTone::Error));
+        assert!(app.status.notice_until.is_some());
+        let failed = app.turns.last().unwrap();
+        assert_eq!(failed.prompt, "/review");
+        assert_eq!(failed.outcome, TurnOutcome::Done);
+        assert!(matches!(
+            failed.response.as_slice(),
+            [TranscriptLine::Note {
+                text,
+                kind: NoteKind::Error
+            }] if text == "Error: review failed · boom"
+        ));
+
+        app.review_running = true;
+        app.review_cancel = Some(CancellationToken::new());
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::ReviewDone {
+                report: "# Findings".to_owned(),
+                turns: 2,
+                stop_reason: "steps".to_owned(),
+                duration_ms: 1500,
+            },
+        );
+        assert!(!app.review_running);
+        assert!(app.review_cancel.is_none());
+        assert!(app.status.text.is_empty());
+        let done = app.turns.last().unwrap();
+        assert_eq!(done.prompt, "/review");
+        assert_eq!(done.outcome, TurnOutcome::Done);
+        assert_eq!(done.response.len(), 3);
+        assert!(matches!(
+            &done.response[0],
+            TranscriptLine::Note {
+                text,
+                kind: NoteKind::Info
+            } if text == &crate::app::copy::review_result("Working tree", 2, 1500, "steps")
+        ));
+        assert!(matches!(
+            &done.response[2],
+            TranscriptLine::Markdown { text, streaming: false } if text == "# Findings"
+        ));
+    }
+
+    #[test]
+    fn command_menu_mouse_click_only_completes_command() {
+        let mut app = test_app();
+        app.set_input("/mo", usize::MAX);
+        let _ = refresh_menu_after_input(&mut app);
+        let layout = crate::app::state::RenderLayout {
+            menu_rows: vec![(0, 0)],
+            ..Default::default()
+        };
+        assert!(matches!(
+            handle_menu_mouse_release(&mut app, &layout, 0),
+            Action::None
+        ));
+        assert_eq!(app.input.text, "/model ");
+        assert!(app.menu.is_none());
+    }
+
+    #[test]
+    fn terminal_action_enter_skips_refresh_and_escape_keeps_command_menu_hidden() {
+        let mut app = test_app();
+        app.set_input("/xyz", usize::MAX);
+        let _ = refresh_menu_after_input(&mut app);
+        assert!(matches!(
+            app.menu,
+            Some(crate::app::menus::Menu::Command { .. })
+        ));
+        let enter = crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Enter,
+            crossterm::event::KeyModifiers::NONE,
+        );
+        assert!(matches!(
+            terminal_action(&mut app, Event::Key(enter)),
+            Action::None
+        ));
+        assert!(app.menu.is_none());
+        assert_eq!(
+            app.status.tone,
+            Some(crate::app::state::StatusTone::Warning)
+        );
+
+        app.set_input("/he", usize::MAX);
+        let _ = refresh_menu_after_input(&mut app);
+        assert!(matches!(
+            app.menu,
+            Some(crate::app::menus::Menu::Command { .. })
+        ));
+        let esc = crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Esc,
+            crossterm::event::KeyModifiers::NONE,
+        );
+        assert!(matches!(
+            terminal_action(&mut app, Event::Key(esc)),
+            Action::None
+        ));
+        assert!(app.menu.is_none());
+        assert!(app.command_menu_dismissed);
+    }
+
+    #[test]
+    fn catalog_model_accepts_images_matches_provider_model_and_input() {
+        let model = |id: &str, input: Vec<ModelInputType>| {
+            moros_core::services::session::ModelCatalogModel {
+                id: id.to_owned(),
+                name: None,
+                max_tokens: 4096,
+                context_window: None,
+                reasoning: false,
+                reasoning_efforts: None,
+                input,
+                capabilities: None,
+            }
+        };
+        let catalog = ModelCatalog {
+            providers: vec![moros_core::services::session::ModelCatalogProvider {
+                name: "p".to_owned(),
+                models: vec![
+                    model("text", vec![ModelInputType::Text]),
+                    model("vision", vec![ModelInputType::Text, ModelInputType::Image]),
+                ],
+            }],
+            selected: None,
+        };
+        assert!(!catalog_model_accepts_images(&catalog, "p", "text"));
+        assert!(catalog_model_accepts_images(&catalog, "p", "vision"));
+        assert!(!catalog_model_accepts_images(&catalog, "p", "missing"));
+        assert!(!catalog_model_accepts_images(&catalog, "other", "vision"));
+    }
+
+    #[test]
+    fn clipboard_text_paste_returns_secondary_menu_actions() {
+        let mut app = test_app();
+        app.input.record_history("older");
+        app.status.notice(crate::app::copy::READING_CLIPBOARD);
+        assert!(matches!(
+            insert_clipboard_text(&mut app, "/model "),
+            Some(Action::RefreshModels)
+        ));
+        assert_eq!(app.input.text, "/model ");
+        assert_eq!(app.input.cursor, 7);
+        assert!(app.menu.is_none());
+        assert!(app.status.text.is_empty());
+
+        for (text, check) in [("/effort ", "effort"), ("/session ", "session")] {
+            app.set_input("", 0);
+            app.status.notice(crate::app::copy::READING_CLIPBOARD);
+            let action = insert_clipboard_text(&mut app, text);
+            match check {
+                "effort" => assert!(matches!(action, Some(Action::OpenEffortMenu))),
+                _ => assert!(matches!(action, Some(Action::RefreshSessions))),
+            }
+            assert_eq!(app.input.text, text);
+            assert!(app.menu.is_none());
+            assert!(app.status.text.is_empty());
+        }
+
+        app.set_input("", 0);
+        app.status.notice("Keep me");
+        assert!(insert_clipboard_text(&mut app, "/help ").is_none());
+        assert_eq!(app.input.text, "/help ");
+        assert_eq!(app.status.text, "Keep me");
+        assert!(app.menu.is_none());
+
+        app.set_input("", 0);
+        assert!(insert_clipboard_text(&mut app, "hello").is_none());
+        assert_eq!(app.input.text, "hello");
+        assert!(app.menu.is_none());
+    }
+
+    #[test]
+    fn terminal_focus_events_sync_input_focus_and_paste_refocuses() {
+        let mut app = test_app();
+        assert!(app.focused && app.window_focused);
+        app.dragging_scrollbar = true;
+        let _ = terminal_action(&mut app, Event::FocusLost);
+        assert!(!app.window_focused && !app.focused);
+        assert!(!app.dragging_scrollbar);
+        let _ = terminal_action(&mut app, Event::FocusGained);
+        assert!(app.window_focused && app.focused);
+
+        app.focused = false;
+        let _ = terminal_action(&mut app, Event::Paste("hello".to_owned()));
+        assert!(app.focused);
+        assert!(app.input.text.contains("hello"));
+    }
+
+    #[test]
+    fn double_click_input_paste_marker_expands_and_blank_click_does_not() {
+        let mut app = test_app();
+        let pasted = "one\ntwo\nthree\nfour";
+        let (marker, _) = app.paste_store.insertion(pasted, "");
+        app.input.text = format!("x {marker} y");
+        app.input.cursor = app.input.char_count();
+        let prefix = crate::term::text::display_width(app.input_prefix());
+        let row = 8u16;
+        let col = (prefix + 2) as u16;
+        {
+            let mut layout = app.layout.borrow_mut();
+            layout.width = 40;
+            layout.height = 10;
+            layout.main_height = 8;
+            layout.main_width = 39;
+            layout.input_top = Some(row);
+            layout.input_lines = 1;
+            layout.input_rows = vec![app.input.text.clone()];
+        }
+        let click = |column: u16| crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        };
+        let _ = handle_mouse(&mut app, click(col));
+        assert!(app.input.text.starts_with("x [Pasted #1"));
+        let _ = handle_mouse(&mut app, click(col + 1));
+        assert_eq!(app.input.text, format!("x {pasted} y"));
+        assert_eq!(
+            app.input.cursor,
+            "x ".chars().count() + pasted.chars().count()
+        );
+        assert!(app.last_click.is_none());
+        assert!(app.focused);
+
+        let mut plain = test_app();
+        plain.input.text = "plain".to_owned();
+        {
+            let mut layout = plain.layout.borrow_mut();
+            layout.main_height = 8;
+            layout.input_top = Some(row);
+            layout.input_lines = 1;
+            layout.input_rows = vec![plain.input.text.clone()];
+        }
+        let _ = handle_mouse(&mut plain, click(col));
+        let _ = handle_mouse(&mut plain, click(col));
+        assert_eq!(plain.input.text, "plain");
+    }
+
+    #[test]
+    fn tool_click_only_updates_viewer_target_from_header_hit() {
+        let mut app = test_app();
+        {
+            let mut layout = app.layout.borrow_mut();
+            layout.width = 80;
+            layout.height = 20;
+            layout.main_height = 10;
+            layout.main_width = 79;
+            layout.transcript_hits = vec![
+                None,
+                Some(crate::app::transcript::TranscriptHit {
+                    target: crate::app::transcript::TranscriptHitTarget::Tool { turn: 0, line: 0 },
+                    tool_header: Some("call-1".to_owned()),
+                }),
+                Some(crate::app::transcript::TranscriptHit {
+                    target: crate::app::transcript::TranscriptHitTarget::Tool { turn: 0, line: 0 },
+                    tool_header: None,
+                }),
+            ];
+        }
+        let click = |row: u16| crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 5,
+            row,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        };
+        let _ = handle_mouse(&mut app, click(1));
+        assert_eq!(app.viewer_tool.as_deref(), Some("call-1"));
+        let _ = handle_mouse(&mut app, click(2));
+        assert_eq!(app.viewer_tool.as_deref(), Some("call-1"));
+    }
+
+    async fn plugin_test_setup(
+        tag: &str,
+    ) -> (
+        Arc<SessionService>,
+        Session,
+        App,
+        Arc<Shared>,
+        mpsc::Sender<RuntimeEvent>,
+        PathBuf,
+    ) {
+        let root = std::env::temp_dir().join(format!(
+            "moros-tui-plugin-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let home = root.join("home");
+        let cwd = root.join("project");
+        let _ = std::fs::create_dir_all(&home);
+        let _ = std::fs::create_dir_all(&cwd);
+        let service: Service = Arc::new(SessionService::with_options(
+            SessionManager::new(home.join(".moros")),
+            SessionServiceOptions {
+                host_kind: Some("test".to_owned()),
+                home_dir: Some(home.clone()),
+                lease_heartbeat_ms: Some(300_000),
+                lease_stale_ms: Some(600_000),
+                ..Default::default()
+            },
+        ));
+        let session = service
+            .create_session(
+                &cwd,
+                CreateSessionOptions {
+                    mode: Some(Mode::Creator),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("create session");
+        service
+            .acquire_session_lease(&session, false)
+            .await
+            .expect("acquire lease");
+        let mut app = test_app();
+        app.session_id = session.meta().id.clone();
+        app.meta = session.meta().clone();
+        app.project_root = cwd;
+        app.created_session_ids.insert(session.meta().id.clone());
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        (service, session, app, shared, tx, root)
+    }
+
+    #[tokio::test]
+    async fn plugin_diff_command_sets_usage_error_and_success_turn_states() {
+        use crate::app::transcript::{NoteKind, TranscriptLine, TurnOutcome};
+
+        let (service, mut session, mut app, shared, tx, root) = plugin_test_setup("diff").await;
+
+        let resubscribe = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PluginCommand {
+                name: "diff".to_owned(),
+                args: String::new(),
+            },
+        )
+        .await
+        .expect("usage action");
+        assert!(!resubscribe);
+        let turn = app.turns.last().expect("usage turn");
+        assert_eq!(turn.prompt, "/diff");
+        assert_eq!(turn.outcome, TurnOutcome::Done);
+        assert!(matches!(
+            turn.response.as_slice(),
+            [TranscriptLine::Plain(line)] if line == crate::app::plugin::DIFF_USAGE
+        ));
+        assert!(app.status.text.is_empty());
+
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PluginCommand {
+                name: "diff".to_owned(),
+                args: "1".to_owned(),
+            },
+        )
+        .await
+        .expect("missing seq action");
+        let turn = app.turns.last().expect("error turn");
+        assert_eq!(turn.prompt, "/diff");
+        assert_eq!(turn.outcome, TurnOutcome::Error);
+        assert!(matches!(
+            turn.response.as_slice(),
+            [TranscriptLine::Note {
+                text,
+                kind: NoteKind::Error
+            }] if text == "Error: No file change event at seq 1"
+        ));
+        assert_eq!(app.status.text, crate::app::copy::ERROR);
+        assert_eq!(app.status.tone, Some(StatusTone::Error));
+
+        service.release_session_lease(&app.session_id).await;
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn plugin_new_command_switches_session_and_clears_old_state() {
+        use crate::app::transcript::{NoteKind, TranscriptLine, TurnOutcome};
+
+        let (service, mut session, mut app, shared, tx, root) = plugin_test_setup("new").await;
+        let old_id = app.session_id.clone();
+        app.start_turn_without_history("old".to_owned());
+        app.plan_mode = true;
+        app.page = Some(PageState::Viewer(Viewer {
+            title: "old".to_owned(),
+            text: "old".to_owned(),
+        }));
+        app.queued.push(crate::app::state::QueuedMessage {
+            text: "queued".to_owned(),
+            images: Vec::new(),
+        });
+
+        let resubscribe = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PluginCommand {
+                name: "new".to_owned(),
+                args: String::new(),
+            },
+        )
+        .await
+        .expect("new action");
+        assert!(resubscribe);
+        assert_ne!(app.session_id, old_id);
+        assert_eq!(app.meta.id, app.session_id);
+        assert!(app.turns.is_empty());
+        assert!(app.queued.is_empty());
+        assert!(app.page.is_none());
+        assert!(!app.plan_mode);
+        assert!(app.status.text.is_empty());
+        assert!(service.open_session(&old_id).await.is_err());
+        assert!(!app.created_session_ids.contains(&old_id));
+        assert!(app.created_session_ids.contains(&app.session_id));
+
+        app.review_running = true;
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PluginCommand {
+                name: "new".to_owned(),
+                args: String::new(),
+            },
+        )
+        .await
+        .expect("review rejection");
+        let turn = app.turns.last().expect("review rejection turn");
+        assert_eq!(turn.outcome, TurnOutcome::Error);
+        assert!(matches!(
+            turn.response.as_slice(),
+            [TranscriptLine::Note {
+                text,
+                kind: NoteKind::Error
+            }] if text == "Error: Wait for the current turn to finish"
+        ));
+        assert_eq!(app.status.tone, Some(StatusTone::Error));
+
+        service.release_session_lease(&app.session_id).await;
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn approval_prompt(tool: &str, args: serde_json::Value) -> crate::app::state::ApprovalPrompt {
+        crate::app::state::ApprovalPrompt::new(moros_core::harness::ApprovalRequest {
+            id: "req".to_owned(),
+            tool: tool.to_owned(),
+            args,
+            reason: String::new(),
+            risk: moros_core::events::Risk::Medium,
+        })
+    }
+
+    #[test]
+    fn approval_mouse_action_uses_two_action_mapping() {
+        let mut app = test_app();
+        let mut prompt = approval_prompt("bash", serde_json::json!({"command": "git status"}));
+        prompt.save_short = None;
+        let actions = crate::ui::approval_action_ranges(100, &prompt);
+        assert_eq!(actions.len(), 2);
+        {
+            let mut layout = app.layout.borrow_mut();
+            layout.width = 100;
+            layout.height = 20;
+            layout.main_height = 12;
+            layout.approval_action_row = Some(7);
+            layout.approval_actions = actions.clone();
+        }
+        app.approval = Some(prompt);
+        let (start, _, action_index) = actions[1];
+        assert_eq!(action_index, 1);
+        let action = handle_mouse(
+            &mut app,
+            crossterm::event::MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: start as u16,
+                row: 7,
+                modifiers: crossterm::event::KeyModifiers::NONE,
+            },
+        );
+        assert!(matches!(
+            action,
+            Action::ResolveApproval(moros_core::harness::ApprovalDecision::Deny)
+        ));
+        assert!(app.approval.is_none());
+    }
+
+    #[test]
+    fn approval_mouse_wheel_scrolls_preview_only_inside_expanded_detail_and_clamps() {
+        let mut app = test_app();
+        let mut prompt = approval_prompt("bash", serde_json::Value::String("line\n".repeat(30)));
+        prompt.expanded = true;
+        {
+            let mut layout = app.layout.borrow_mut();
+            layout.width = 80;
+            layout.height = 20;
+            layout.main_height = 3;
+            // 当前布局下展开高度 17（6 + 11），可滚动上限 31 - 11 = 20。
+        }
+        app.approval = Some(prompt);
+        let wheel = |row: u16, down: bool| crossterm::event::MouseEvent {
+            kind: if down {
+                MouseEventKind::ScrollDown
+            } else {
+                MouseEventKind::ScrollUp
+            },
+            column: 0,
+            row,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        };
+        let _ = handle_mouse(&mut app, wheel(5, true));
+        assert_eq!(app.approval.as_ref().unwrap().scroll, 3);
+        for _ in 0..10 {
+            let _ = handle_mouse(&mut app, wheel(5, true));
+        }
+        assert_eq!(app.approval.as_ref().unwrap().scroll, 20);
+        // 面板顶边框行（== main_height）不属于详情，滚轮不应改预览位置。
+        let _ = handle_mouse(&mut app, wheel(3, false));
+        assert_eq!(app.approval.as_ref().unwrap().scroll, 20);
+        let _ = handle_mouse(&mut app, wheel(5, false));
+        assert_eq!(app.approval.as_ref().unwrap().scroll, 17);
+    }
+
+    #[test]
+    fn approval_waits_for_resolution_but_still_allows_transcript_double_click() {
+        let mut app = test_app();
+        app.approval = Some(approval_prompt(
+            "bash",
+            serde_json::json!({"command": "ls"}),
+        ));
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: "hello".to_owned(),
+            response: vec![crate::app::transcript::TranscriptLine::Thinking(
+                crate::app::transcript::TranscriptThinking {
+                    header: "Thought".to_owned(),
+                    started_at: None,
+                    body: vec!["deep".to_owned()],
+                    partial: String::new(),
+                    running: false,
+                    expanded: false,
+                },
+            )],
+            started_at: std::time::Instant::now(),
+            tokens_used: 0,
+            outcome: crate::app::transcript::TurnOutcome::Done,
+        });
+        {
+            let mut layout = app.layout.borrow_mut();
+            layout.width = 80;
+            layout.height = 20;
+            layout.main_height = 10;
+            layout.main_width = 79;
+            layout.transcript_hits = vec![Some(crate::app::transcript::TranscriptHit {
+                tool_header: None,
+                target: crate::app::transcript::TranscriptHitTarget::Thinking { turn: 0, line: 0 },
+            })];
+        }
+        let click = crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 0,
+            row: 0,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        };
+        let _ = handle_mouse(&mut app, click);
+        let _ = handle_mouse(&mut app, click);
+        let crate::app::transcript::TranscriptLine::Thinking(thinking) = &app.turns[0].response[0]
+        else {
+            unreachable!()
+        };
+        assert!(thinking.expanded);
+        assert!(app.approval.is_some());
+    }
+}
+
+#[cfg(test)]
+mod startup_catalog_tests {
+    use super::*;
+
+    fn temp_service(tag: &str) -> (Service, PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "moros-tui-startup-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let home = root.join("home");
+        let cwd = root.join("project");
+        std::fs::create_dir_all(home.join(".moros")).unwrap();
+        std::fs::create_dir_all(&cwd).unwrap();
+        let service: Service = Arc::new(SessionService::with_options(
+            SessionManager::new(home.join(".moros")),
+            SessionServiceOptions {
+                host_kind: Some("test".to_owned()),
+                home_dir: Some(home.clone()),
+                lease_heartbeat_ms: Some(300_000),
+                lease_stale_ms: Some(600_000),
+                ..Default::default()
+            },
+        ));
+        (service, home, cwd)
+    }
+
+    async fn new_app_for(service: &Service, cwd: &Path, home: &Path) -> (Session, App) {
+        let session = service
+            .create_session(
+                cwd,
+                CreateSessionOptions {
+                    mode: Some(Mode::Creator),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let meta = session.meta().clone();
+        let app = App::new(
+            meta.id.clone(),
+            PathBuf::from(&meta.project_root),
+            meta,
+            home.join(".moros"),
+        );
+        (session, app)
+    }
+
+    #[tokio::test]
+    async fn refresh_catalog_marks_empty_providers_unavailable_and_collects_skipped_warnings() {
+        let (service, home, cwd) = temp_service("empty");
+        std::fs::write(
+            home.join(".moros").join("providers.json"),
+            r#"{"providers":{"bad":{"api":"nope"}}}"#,
+        )
+        .unwrap();
+        std::fs::write(home.join(".moros").join("config.toml"), "").unwrap();
+        let (session, mut app) = new_app_for(&service, &cwd, &home).await;
+
+        refresh_catalog(&service, &session, &mut app).await;
+
+        assert!(!app.config_ready);
+        assert_eq!(
+            app.configuration_reason(),
+            crate::app::copy::NO_PROVIDER_CONFIGURED
+        );
+        assert_eq!(app.launch_warnings.len(), 1);
+        assert!(
+            app.launch_warnings[0].starts_with("Skipped invalid config entry at providers.bad: ")
+        );
+    }
+
+    #[tokio::test]
+    async fn refresh_catalog_loads_model_effort_notify_and_provider_readiness() {
+        let (service, home, cwd) = temp_service("ready");
+        std::fs::write(
+            home.join(".moros").join("providers.json"),
+            r#"{"providers":{"local":{"api":"chat-completions","baseUrl":"http://localhost:11434/v1","apiKey":"","models":[{"id":"qwen2.5","name":"Qwen 2.5","maxTokens":8192,"contextWindow":128000,"reasoning":false,"input":["text"]}]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".moros").join("config.toml"),
+            "provider = \"local\"\nmodel = \"qwen2.5\"\nreasoning_effort = \"xhigh\"\n\n[ui]\nnotify = \"bell\"\n",
+        )
+        .unwrap();
+        let (session, mut app) = new_app_for(&service, &cwd, &home).await;
+
+        refresh_catalog(&service, &session, &mut app).await;
+
+        assert!(app.config_ready);
+        assert_eq!(app.configuration_error, None);
+        assert_eq!(app.model_label, "local/qwen2.5");
+        assert_eq!(app.info.model, "Qwen 2.5");
+        assert_eq!(app.info.context_window, Some(128_000));
+        assert!(!app.model_accepts_images);
+        assert_eq!(app.effort, "xhigh");
+        assert_eq!(app.info.effort, "xhigh");
+        assert_eq!(app.notify_mode, moros_core::config::UiNotify::Bell);
+    }
+
+    #[tokio::test]
+    async fn start_session_falls_back_to_new_session_when_preferred_session_missing() {
+        let (service, _home, cwd) = temp_service("recovery");
+        let (session, warnings, created) =
+            start_session_for_tui(&service, &cwd, Some("missing-session".to_owned()))
+                .await
+                .unwrap();
+        assert!(created);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].starts_with("Could not open session missing-session ("));
+        assert!(warnings[0].ends_with("); started a new session instead."));
+        assert_eq!(Path::new(&session.meta().project_root), cwd.as_path());
+        assert!(service.has_session_lease(&session.meta().id));
+
+        let id = session.meta().id.clone();
+        service.release_session_lease(&id).await;
+        let (reopened, warnings, created) = start_session_for_tui(&service, &cwd, Some(id.clone()))
+            .await
+            .unwrap();
+        assert!(!created);
+        assert!(warnings.is_empty());
+        assert_eq!(reopened.meta().id, id);
+    }
+
+    #[test]
+    fn effort_round_trips_xhigh() {
+        assert_eq!(effort_label(ReasoningEffort::Xhigh), "xhigh");
+        assert_eq!(parse_effort("xhigh"), ReasoningEffort::Xhigh);
+        assert_eq!(effort_label(parse_effort("xhigh")), "xhigh");
+    }
+
+    #[test]
+    fn parse_iso8601_millis_matches_known_utc_and_rejects_invalid() {
+        assert_eq!(parse_iso8601_millis("1970-01-01T00:00:00.000Z"), Some(0));
+        assert_eq!(
+            parse_iso8601_millis("2023-11-14T22:13:20.123Z"),
+            Some(1_700_000_000_123)
+        );
+        assert_eq!(
+            parse_iso8601_millis("2026-01-01T00:00:00Z"),
+            Some(1_767_225_600_000)
+        );
+        assert_eq!(parse_iso8601_millis("not-a-date"), None);
+        assert_eq!(parse_iso8601_millis("2026-13-01T00:00:00Z"), None);
+        assert_eq!(parse_iso8601_millis("2026-02-29T00:00:00Z"), None);
+    }
+
+    #[test]
+    fn stale_empty_candidate_skips_current_and_recent_but_accepts_old_or_invalid() {
+        let meta = base_meta("s", "2026-01-01T00:00:00Z");
+        let other = base_meta("other", "2026-01-01T00:00:00Z");
+        let created = 1_767_225_600_000u64;
+        assert!(!is_stale_empty_candidate(&meta, "s", created + 60_000));
+        assert!(!is_stale_empty_candidate(&other, "s", created + 5 * 60_000));
+        assert!(is_stale_empty_candidate(
+            &other,
+            "s",
+            created + 10 * 60_000 + 1
+        ));
+        let invalid = base_meta("invalid", "not-a-timestamp");
+        assert!(is_stale_empty_candidate(&invalid, "s", created));
+    }
+
+    fn base_meta(id: &str, created_at: &str) -> SessionMeta {
+        SessionMeta {
+            id: id.to_owned(),
+            title: String::new(),
+            project_root: ".".to_owned(),
+            workspace_root: None,
+            roots: None,
+            created_at: created_at.to_owned(),
+            updated_at: created_at.to_owned(),
+            mode: Mode::Creator,
+            archived: false,
+            forked_from: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn discard_stale_empty_sessions_skips_recent_and_current_then_removes_old() {
+        let (service, _home, cwd) = temp_service("stale-cleanup");
+        let (current, _app) = new_app_for(&service, &cwd, &_home).await;
+        let candidate = service
+            .create_session(
+                &cwd,
+                CreateSessionOptions {
+                    mode: Some(Mode::Creator),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let candidate_id = candidate.meta().id.clone();
+        let metas = service.list_sessions(Some(&cwd)).await;
+        let created = parse_iso8601_millis(&candidate.meta().created_at).unwrap();
+
+        discard_stale_empty_sessions(&service, &current.meta().id, &metas, created + 5 * 60_000)
+            .await;
+        assert!(service.open_session(&candidate_id).await.is_ok());
+
+        discard_stale_empty_sessions(&service, &current.meta().id, &metas, created + 11 * 60_000)
+            .await;
+        assert!(service.open_session(&candidate_id).await.is_err());
+        assert!(service.open_session(&current.meta().id).await.is_ok());
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(_home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn refresh_skills_failure_keeps_cache_and_records_runtime_warning() {
+        let (service, home, cwd) = temp_service("skills-warning");
+        let (_, mut app) = new_app_for(&service, &cwd, &home).await;
+        app.skills = vec![SkillItem {
+            name: "existing".to_owned(),
+            description: "cached skill".to_owned(),
+            scope: "user".to_owned(),
+        }];
+        std::fs::write(home.join(".moros").join("config.toml"), "broken = [").unwrap();
+
+        refresh_skills_for_tui(&service, &mut app).await;
+
+        assert_eq!(app.skills.len(), 1);
+        assert_eq!(app.skills[0].name, "existing");
+        let warning = app.runtime_warnings.last().unwrap();
+        assert!(warning.starts_with("Warning: Could not refresh skills: "));
+        assert_eq!(app.status.tone, Some(StatusTone::Warning));
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn discard_session_if_empty_only_removes_tracked_created_sessions() {
+        let (service, home, cwd) = temp_service("discard-if-empty");
+        let (_, mut app) = new_app_for(&service, &cwd, &home).await;
+        let untracked = service
+            .create_session(
+                &cwd,
+                CreateSessionOptions {
+                    mode: Some(Mode::Creator),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let untracked_id = untracked.meta().id.clone();
+        discard_session_if_empty(&service, &mut app, &untracked_id).await;
+        assert!(service.open_session(&untracked_id).await.is_ok());
+
+        let tracked = service
+            .create_session(
+                &cwd,
+                CreateSessionOptions {
+                    mode: Some(Mode::Creator),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let tracked_id = tracked.meta().id.clone();
+        app.created_session_ids.insert(tracked_id.clone());
+        discard_session_if_empty(&service, &mut app, &tracked_id).await;
+        assert!(service.open_session(&tracked_id).await.is_err());
+        assert!(!app.created_session_ids.contains(&tracked_id));
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn discard_created_sessions_removes_empty_keeps_active_and_warns_on_error() {
+        let (service, home, cwd) = temp_service("discard-created");
+        let (current, mut app) = new_app_for(&service, &cwd, &home).await;
+        let current_id = current.meta().id.clone();
+        let mut kept = service
+            .create_session(
+                &cwd,
+                CreateSessionOptions {
+                    mode: Some(Mode::Creator),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let kept_id = kept.meta().id.clone();
+        service.rename_session(&mut kept, "kept").await.unwrap();
+        app.created_session_ids.insert(current_id.clone());
+        app.created_session_ids.insert(kept_id.clone());
+        app.created_session_ids.insert("missing-session".to_owned());
+
+        let warnings = discard_created_sessions(&service, &mut app).await;
+
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].starts_with("Could not discard empty session: "));
+        assert!(!app.created_session_ids.contains(&current_id));
+        assert!(app.created_session_ids.contains(&kept_id));
+        assert!(app.created_session_ids.contains("missing-session"));
+        assert!(service.open_session(&current_id).await.is_err());
+        assert!(service.open_session(&kept_id).await.is_ok());
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn delete_session_switches_to_latest_other_and_drops_created_marker() {
+        let (service, home, cwd) = temp_service("delete-switch");
+        let (old, mut app) = new_app_for(&service, &cwd, &home).await;
+        service.acquire_session_lease(&old, false).await.unwrap();
+        let old_id = old.meta().id.clone();
+        let target = service
+            .create_session(
+                &cwd,
+                CreateSessionOptions {
+                    mode: Some(Mode::Creator),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let target_id = target.meta().id.clone();
+        let mut session = old;
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        app.created_session_ids.insert(old_id.clone());
+
+        let resubscribe = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::DeleteSession,
+        )
+        .await
+        .unwrap();
+
+        assert!(resubscribe);
+        assert_eq!(app.session_id, target_id);
+        assert!(service.open_session(&old_id).await.is_err());
+        assert!(!app.created_session_ids.contains(&old_id));
+        assert!(!app.created_session_ids.contains(&target_id));
+        assert_eq!(app.status.text, format!("Deleted session {old_id}"));
+        service.release_session_lease(&app.session_id).await;
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn switch_session_discards_only_tracked_empty_old_session() {
+        let (service, home, cwd) = temp_service("switch-cleanup");
+        let (old, mut app) = new_app_for(&service, &cwd, &home).await;
+        service.acquire_session_lease(&old, false).await.unwrap();
+        let old_id = old.meta().id.clone();
+        let target = service
+            .create_session(
+                &cwd,
+                CreateSessionOptions {
+                    mode: Some(Mode::Creator),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let target_id = target.meta().id.clone();
+        let mut session = old;
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+
+        app.created_session_ids.insert(old_id.clone());
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SwitchSession(target_id.clone()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(app.session_id, target_id);
+        assert!(service.open_session(&old_id).await.is_err());
+        assert!(!app.created_session_ids.contains(&old_id));
+
+        let untouched = service
+            .create_session(
+                &cwd,
+                CreateSessionOptions {
+                    mode: Some(Mode::Creator),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let untouched_id = untouched.meta().id.clone();
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SwitchSession(untouched_id.clone()),
+        )
+        .await
+        .unwrap();
+        assert!(service.open_session(&target_id).await.is_ok());
+        assert_eq!(app.session_id, untouched_id);
+        service.release_session_lease(&app.session_id).await;
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    fn write_ready_catalog(home: &Path, models: &str, effort: &str) {
+        std::fs::write(
+            home.join(".moros").join("providers.json"),
+            format!(r#"{{"providers":{{"local":{{"api":"chat-completions","baseUrl":"http://localhost:11434/v1","apiKey":"","models":{models}}}}}}}"#),
+        )
+        .unwrap();
+        std::fs::write(
+            home.join(".moros").join("config.toml"),
+            format!("provider = \"local\"\nmodel = \"qwen2.5\"\nreasoning_effort = \"{effort}\"\n"),
+        )
+        .unwrap();
+    }
+
+    fn llm_response(input: u64, cache_read: u64) -> moros_core::events::Event {
+        moros_core::events::Event::LlmResponse {
+            payload: moros_core::events::LlmResponsePayload {
+                text: String::new(),
+                reasoning: None,
+                tool_calls: Vec::new(),
+                consumed_task_ids: None,
+                usage: moros_core::events::Usage {
+                    input_tokens: input,
+                    output_tokens: 10,
+                    cache_read_tokens: Some(cache_read),
+                    cache_write_tokens: None,
+                },
+                stop_reason: "stop".to_owned(),
+            },
+        }
+    }
+
+    #[tokio::test]
+    async fn refresh_metrics_reads_aggregated_usage_and_preserves_context_window() {
+        let (service, home, cwd) = temp_service("metrics");
+        write_ready_catalog(
+            &home,
+            r#"[{"id":"qwen2.5","name":"Qwen 2.5","maxTokens":8192,"contextWindow":128000,"reasoning":false,"input":["text"]}]"#,
+            "medium",
+        );
+        let (session, mut app) = new_app_for(&service, &cwd, &home).await;
+        refresh_catalog(&service, &session, &mut app).await;
+        session
+            .events()
+            .append(moros_core::session::NewEvent::new(llm_response(1000, 500)))
+            .await
+            .unwrap();
+        session
+            .events()
+            .append(moros_core::session::NewEvent::new(llm_response(2000, 1500)))
+            .await
+            .unwrap();
+
+        refresh_metrics(&service, &session, &mut app).await;
+
+        assert_eq!(app.info.context_used, 2000);
+        assert!((app.info.cache_hit_rate - 2000.0 / 3000.0).abs() < 1e-9);
+        assert_eq!(app.info.context_window, Some(128_000));
+        assert_eq!(app.info.model, "Qwen 2.5");
+        assert!(app.runtime_warnings.is_empty());
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn model_and_effort_selection_update_footer_and_global_defaults() {
+        let (service, home, cwd) = temp_service("model-defaults");
+        write_ready_catalog(
+            &home,
+            r#"[{"id":"qwen2.5","name":"Alpha","maxTokens":8192,"contextWindow":8000,"reasoning":false,"input":["text"]},{"id":"beta","name":"Beta","maxTokens":8192,"contextWindow":32000,"reasoning":true,"input":["text","image"]}]"#,
+            "high",
+        );
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        service
+            .acquire_session_lease(&session, false)
+            .await
+            .unwrap();
+        refresh_catalog(&service, &session, &mut app).await;
+        assert_eq!(app.info.model, "Alpha");
+        assert_eq!(app.info.context_window, Some(8000));
+
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SelectModel {
+                provider: "local".to_owned(),
+                model: "beta".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(app.model_label, "local/beta");
+        assert_eq!(app.info.model, "Beta");
+        assert_eq!(app.info.context_window, Some(32_000));
+        assert!(app.model_accepts_images);
+        assert_eq!(
+            app.status.text,
+            crate::app::copy::model_switched("local/beta")
+        );
+        let summary = service
+            .get_config_summary(Some(cwd.as_path()))
+            .await
+            .unwrap();
+        assert_eq!(summary.provider.as_deref(), Some("local"));
+        assert_eq!(summary.model.as_deref(), Some("beta"));
+
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SelectEffort("low".to_owned()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(app.effort, "low");
+        assert_eq!(app.info.effort, "low");
+        assert_eq!(app.status.text, crate::app::copy::effort_set("low"));
+        let summary = service
+            .get_config_summary(Some(cwd.as_path()))
+            .await
+            .unwrap();
+        assert_eq!(summary.reasoning_effort, ReasoningEffort::Low);
+
+        session
+            .events()
+            .append(moros_core::session::NewEvent::new(llm_response(1000, 500)))
+            .await
+            .unwrap();
+        refresh_metrics(&service, &session, &mut app).await;
+        assert_eq!(app.info.context_used, 1000);
+        assert_eq!(app.info.cache_hit_rate, 0.5);
+
+        create_and_switch_session(&service, &mut session, &mut app)
+            .await
+            .unwrap();
+        assert_eq!(app.info.model, "Beta");
+        assert_eq!(app.info.context_window, Some(32_000));
+        assert_eq!(app.effort, "low");
+        assert_eq!(app.info.context_used, 0);
+        assert_eq!(app.info.cache_hit_rate, 0.0);
+
+        service.release_session_lease(&app.session_id).await;
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
 }

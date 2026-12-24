@@ -16,7 +16,21 @@ pub const COMMAND_COPY: &[(&str, &str)] = &[
     ("skills", "List the skills found on disk"),
     ("mcps", "List MCP server connections and their tools"),
     ("help", "Show the commands and keys"),
+    ("new", "Create and switch to a new session"),
+    ("diff", "Preview a file change (/diff <seq>)"),
 ];
+
+pub fn command_running(name: &str) -> String {
+    format!("Running /{name}…")
+}
+
+pub fn plugin_commands_blocked(plan_mode: bool) -> &'static str {
+    if plan_mode {
+        "Plugin commands don't run in Plan mode"
+    } else {
+        "Plugin commands don't run while a spec is in progress"
+    }
+}
 
 pub fn command_description(name: &str) -> &str {
     COMMAND_COPY
@@ -46,6 +60,14 @@ pub const DOWNLOADING_IMAGE: &str = "Downloading image…";
 pub const COPYING: &str = "Copying…";
 pub const COPIED: &str = "Copied!";
 pub const NOTHING_TO_VIEW: &str = "Nothing to view yet";
+
+pub fn tool_output_title(name: &str) -> String {
+    format!("{name} output")
+}
+
+pub fn tool_details_title(name: &str) -> String {
+    format!("{name} details")
+}
 pub const PLAN_READY: &str = "Plan ready · double-click the plan card to review";
 pub const SPEC_READY: &str = "Spec document ready · double-click the spec card to review";
 pub const CLEAR_ARMED: &str = "Esc again to clear";
@@ -74,6 +96,10 @@ pub fn review_result(label: &str, steps: u64, duration_ms: u64, stop_reason: &st
 pub const IMAGE_STILL_READING: &str = "Still reading an image; try again in a moment";
 pub const IMAGE_URL_UNSUPPORTED: &str = "This build can't load images from URLs";
 pub const MAX_IMAGE_COUNT: usize = 4;
+
+pub fn attached_without_vision(name: &str) -> String {
+    format!("Attached {name} · this model can't read images, so it gets a placeholder")
+}
 
 pub fn too_many_images(max: usize) -> String {
     format!("Up to {max} images per message")
@@ -110,7 +136,15 @@ pub fn paste_marker(id: u32, label: &str) -> String {
 }
 
 pub const APPROVAL_PROCEED: &str = "Yes, proceed";
+pub const APPROVAL_PROCEED_SHORT: &str = "Yes";
+pub const APPROVAL_ALWAYS_SHORT: &str = "Always";
 pub const APPROVAL_DENY: &str = "No, deny";
+pub const APPROVAL_DENY_SHORT: &str = "No";
+
+/// 「本会话放行」完整动作文案：范围来自 broker 的 approvalScope，构造时已清洗。
+pub fn always_allow_scope(scope: &str) -> String {
+    format!("Yes, always allow \"{scope}\" for this session")
+}
 pub const QUESTION_TITLE: &str = "Question";
 pub const PERMISSION_REQUIRED: &str = "Permission required";
 pub const NO_ARGUMENTS: &str = "(no arguments)";
@@ -232,13 +266,33 @@ pub fn format_duration(ms: u64) -> String {
 }
 
 pub fn format_compact_tokens(tokens: u64) -> String {
-    if tokens < 1000 {
-        tokens.to_string()
-    } else if tokens < 1_000_000 {
-        format!("{:.1}k", tokens as f64 / 1000.0)
-    } else {
-        format!("{:.1}M", tokens as f64 / 1_000_000.0)
+    if tokens >= 1_000_000 {
+        return format!("{}M", trim_decimal(tokens as f64 / 1_000_000.0));
     }
+    if tokens >= 1_000 {
+        let thousands = js_round((tokens as f64 / 1_000.0) * 10.0) / 10.0;
+        if thousands >= 1_000.0 {
+            return format!("{}M", trim_decimal(thousands / 1_000.0));
+        }
+        return format!("{}K", trim_decimal(thousands));
+    }
+    if tokens >= 100 {
+        return format!("{}K", (tokens / 100) as f64 / 10.0);
+    }
+    tokens.to_string()
+}
+
+fn trim_decimal(value: f64) -> String {
+    let rounded = js_round(value * 10.0) / 10.0;
+    if rounded == rounded.trunc() {
+        format!("{}", rounded as u64)
+    } else {
+        format!("{rounded:.1}")
+    }
+}
+
+fn js_round(value: f64) -> f64 {
+    (value + 0.5).floor()
 }
 
 pub fn count_segments(running: usize, done: usize, failed: usize, pending: usize) -> String {
@@ -270,9 +324,22 @@ pub fn effort_description(level: &str) -> &'static str {
     }
 }
 
-pub const THINKING_LEVELS: &[&str] = &["off", "minimal", "low", "medium", "high", "max"];
+pub const THINKING_LEVELS: &[&str] = &["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 pub const NO_MODELS: &str = "No models configured · add one to providers.json";
+pub const NO_MODEL_CONFIGURED: &str = "no model configured";
+pub const NO_PROVIDER_CONFIGURED: &str =
+    "No provider configured · add one to ~/.moros/providers.json";
+pub const CONFIGURATION_INVALID: &str = "Configuration unavailable";
+pub const CONFIGURATION_FALLBACK_REASON: &str = "check config.toml and providers.json";
+
+pub fn configuration_unavailable(reason: &str) -> String {
+    format!("Configuration unavailable · {reason}")
+}
+
+pub fn skipped_invalid_config(path: &str, reason: &str) -> String {
+    format!("Skipped invalid config entry at {path}: {reason}")
+}
 pub const QUEUE_MAX_VISIBLE: usize = 3;
 
 pub fn unknown_command(name: &str) -> String {
@@ -312,4 +379,28 @@ pub fn effort_set(level: &str) -> String {
 
 pub fn switched_session(id: &str) -> String {
     format!("Switched to session {id}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn format_compact_tokens_matches_terminal_contract() {
+        let cases = [
+            (0, "0"),
+            (99, "99"),
+            (100, "0.1K"),
+            (999, "0.9K"),
+            (1_000, "1K"),
+            (1_500, "1.5K"),
+            (999_950, "1M"),
+            (1_000_000, "1M"),
+            (1_150_000, "1.2M"),
+            (1_250_000, "1.3M"),
+        ];
+        for (tokens, expected) in cases {
+            assert_eq!(format_compact_tokens(tokens), expected, "tokens={tokens}");
+        }
+    }
 }

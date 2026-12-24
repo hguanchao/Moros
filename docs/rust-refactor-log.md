@@ -12908,3 +12908,1049 @@
 - 帮助/技能/会话整页滚动状态、提问面板鼠标交互、审批无 `saveShort` 时两动作模式待补。
 - Windows 剪贴板图片读取（`powershell.exe -Sta` + `System.Windows.Forms`）已编译但尚未实机冒烟。
 
+
+---
+
+## 2026-12-24 · 第一百九十八条：TUI 完整复刻——对话区鼠标精确命中与工具查看目标
+
+**目标**
+
+- 双击按点击的视觉行精确切换对应可展开块（推理块、工具组、工具详情、任务卡、计划卡、规格卡、子代理组、失败子代理行），替代“切换最近可展开项”；单击工具标题行设为 `Ctrl+G` 的查看目标，对齐原 TS `togglingTranscriptAt` / `toolHeaderInView` / `openLatestViewer`。
+
+**调研与六问判断**
+
+1. **是否做复杂了？** 不做复杂：渲染时同步记录每个视觉行对应的命中目标（`TranscriptHit`），鼠标事件只查布局快照，不重新推断行号、不引入独立命中树。
+2. **有没有更好方案？** 有：Grok Build pager 把渲染行布局与命中测试（`hit_test_text_exact`、双击手势）绑定，避免“点击后找最后一个可展开项”的错位；本轮采用同样的渲染即产出命中映射的做法，比事件时重新遍历更简单也更准确。
+3. **能否最小代码？** 可以：在 `transcript_lines` 内用一个 `push_block` 辅助函数同时写视觉行与命中项，复用现有渲染函数；原 `toggle_last_expandable` 仅保留给 `Ctrl+E` 快捷键，不删除行为。
+4. **性能是否最好？** 是：命中映射随每帧渲染一次性生成（O(可见内容行) 的一次 Vec 写入），鼠标按下 O(1) 索引；布局快照只在渲染时更新，不在鼠标移动时重算。
+5. **主流 agent harness 是否一致？** 一致：Grok Build pager 的双击/单击命中基于具体渲染行（粘贴块、工作流行、子代理行各自命中）；pi、Codex、Claude Code、zcode、deepseek harness 的终端视图也遵循“点击命中所见行、工具展开不跳去最近项”的原则，只是部分实现以键盘展开为主。对齐方向：点击行决定目标，工具查看目标跟随用户点选或展开的最近工具。
+6. **功能设计是否合理？** 合理：点击计划/规格卡直接打开审批页（规格仅当前阶段可审批，历史阶段只读查看），审批等待时不允许再开第二个模态页；点击工具块展开时按原版互斥规则设置 `detail_expanded/result_expanded`；收起工具组/子代理组时同步收起成员展开状态；双击切换后暂停跟随以保持标题位置。
+
+**实现范围**
+
+- `app/transcript.rs`：新增命中目标类型与精确切换函数，保留 `toggle_last_expandable` 给 `Ctrl+E`。
+- `app/state.rs`：`RenderLayout` 增加每视觉行的命中映射；`App` 增加 `viewer_tool` 目标。
+- `ui.rs`：渲染对话流时同步产出命中映射（整块命中与仅标题行命中区分）。
+- `app/input.rs` / `main.rs`：双击按命中结果切换或打开计划/规格页；单击工具标题记录查看目标；`Ctrl+G` 优先打开已选工具结果/详情，否则回退最近可查看内容；切换会话时清空查看目标。
+
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1527 passed / 0 failed / 0 ignored**（`moros-tui` 34 passed，新增精确切换工具/工具组清理/计划卡/视觉行命中对齐 4 项测试）。
+- 顺带修复子代理组收起时仍渲染成员行的问题：收起后只渲染组头一行，与双击切换语义一致。
+
+
+---
+
+## 2026-12-24 · 第一百九十九条：TUI 完整复刻——整屏页统一滚动状态与翻页
+
+**目标**
+
+- 对齐原 TS `handlePageInput`：所有整屏页（帮助、技能、MCP、会话、计划、规格、查看器）共用一份页面滚动位置，键盘 ↑↓ / PgUp / PgDn 与鼠标滚轮按可见正文行数夹紧；MCP 页滚轮滚动页面而不是移动选中项；打开或切换页面时滚动归零。
+
+**调研与六问判断**
+
+1. **是否做复杂了？** 不做复杂：原先 Plan/Spec/Viewer 各自存 `scroll`，Help/Skills/Mcps/Sessions 没有滚动字段，逻辑分散且缺页。现在统一为 `App.page_scroll` 一个字段，与原版 `state.pageScrollTop` 一致。
+2. **有没有更好方案？** 有：Grok Build pager 的滚动位置也由视图状态单独维护，内容高度与视口高度统一计算最大滚动量，不在每个页面类型里各自实现；本轮直接采用全局滚动状态 + 公共 `scroll_page_by` 计算夹紧。
+3. **能否最小代码？** 可以：删除 `PageState::scroll_mut` 与三个页结构里的 `scroll` 字段，改成一个 `page_scroll`；页面渲染与输入共用 `ui::page_total_lines()` 与同一可见行数公式（终端高度减动作条占用的 1 行，再减页标题占用的 1 行）。
+4. **性能是否最好？** 是：只在按键/滚轮/打开页面时更新一个整数；渲染时读取并按当帧内容行数与可视行数夹紧，无额外缓存或后台任务。
+5. **主流 agent harness 是否一致？** 一致：Grok Build pager 的整屏视图/滚动区以统一滚动状态与最大偏移量驱动；pi、Codex、Claude Code、zcode、deepseek harness 的终端分页同样遵循“列表选择与页面滚动分离、滚动量不超过内容高度减视口高度”。MCP 页方向键移动选中项、滚轮滚动页面也与主流终端选择列表一致。
+6. **功能设计是否合理？** 合理：帮助与技能目录内容会超过一屏，必须有滚动；页面关闭或新开重置滚动避免沿用旧页偏移；滚动上限按正文可视行数计算，修复原先使用含标题区域高度导致最后一行可能滚不到的问题。
+
+**实现范围**
+
+- `app/state.rs`：`PlanReview`/`SpecReview`/`Viewer` 移除各自 `scroll`；删除 `PageState::scroll_mut`；`App` 增加 `page_scroll`。
+- `ui.rs`：整屏页统一读取 `app.page_scroll`，按正文可视行数夹紧；导出 `page_total_lines()` 供输入层计算上限。
+- `app/input.rs`：`handle_page_input` 对全部页面统一处理 ↑↓ / PgUp / PgDn（及 k/j），新增 `scroll_page_by` 夹紧到 `[0, total - rows]`；打开页面时重置滚动。
+- `main.rs` / `app/runtime.rs`：所有页面打开/自动打开入口重置 `page_scroll`；鼠标滚轮落入页面时滚动页面（MCP 也走页面滚动，不再改 cursor）。
+
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1528 passed / 0 failed / 0 ignored**（`moros-tui` 35 passed，新增 `page_scroll_is_shared_clamped_and_reset_on_close` 一项测试，覆盖通用 ↑↓ 滚动、PgDn 最大偏移夹紧、Esc 关闭归零，以及 MCP 页方向键只移动选中项不改页面滚动）。
+- 补齐 Skills/MCP 首次打开与 runtime 自动打开 Plan/Spec 时的 `page_scroll = 0`；页面关闭重置统一由 `close_page` / Ctrl+C 分支处理。
+
+---
+
+## 2026-12-24 · 第二百条：TUI 完整复刻——输入框焦点模型（点击聚焦/失焦、失焦回车夺回、焦点样式与光标）
+
+**目标**
+
+- 对齐原 TS TUI 的 `state.focused`：输入框焦点独立于终端窗口焦点。点击对话流/输入框外失焦，点击输入框（含上下边框）聚焦；失焦时回车只抢回焦点、不提交；任何真正编辑输入框的按键或粘贴都先聚焦；页脚边框/输入前缀颜色与硬件光标随焦点变化。
+
+**六家调研**
+
+- 原 TS `app/input/transcript.ts` / `dispatch.ts` / `widget/footer.ts`：`state.focused` 初始为 `true`；终端 FocusLost/FocusGained 同时改 `windowFocused` 与 `focused`，失焦时停止滚动条拖动；左键按下用 `insideInput`（输入框正文行及上下边框）设置 `focused`，补全面板上的点击不改焦点，置底按钮与菜单项点击提前返回不改焦点；失焦时单独 `Enter`/`\n` 仅设 `focused = true` 并渲染；Ctrl+V、队列撤回、历史被消费、编辑器按键都调用 `focusInput()`；Ctrl+G、滚动、丢弃队列不抢焦点。`renderFooter` 的 `frameColor` 失焦用 `BORDER`，聚焦时 ask 用强调青、auto 用琥珀、yolo 用红色；硬件光标仅在 `focused` 且非 trust/page/approval/question 时显示。
+- Grok Build pager：`actions/mod.rs` 用 `When::PromptFocused` / `ScrollbackFocused` 区分输入区与对话流上下文，快捷键按焦点域生效；`Tab` 可在 prompt 与 scrollback 间移动焦点。
+- pi：`packages/tui/src/tui.ts` 的 `setFocus(component)` 统一切换 `focusedComponent.focused`，弹层关闭后恢复到 preFocus；组件收不到焦点时不处理输入。
+- Codex：`codex-rs/config/src/tui_keymap.rs` 提供 `focus_main_composer`，`app/side_focus.rs::focus_main_composer` 显式把焦点还给主输入框。
+- ZCode：`apps/zcode-cli/packages/tui/src/app-input-pane.tsx` 由 `focused` 决定输入框 `borderColor: focused ? palette.accent : palette.border`。
+- opencode：`packages/cli-rs/crates/ui/tests/all/dialogs.rs` 验证弹层打开时输入失焦、最后一个弹层关闭后焦点恢复。
+- deepseek harness：`apps/web/tests/composer-focus.e2e.ts` 覆盖点击外部失焦、重新聚焦后编辑，输入焦点与选区独立记录。
+
+**六问判断**
+
+1. **是否做复杂了？** 不做复杂：只增加一个 `focused: bool` 与每帧已计算出的输入区行号，不新建焦点栈/事件总线。
+2. **有没有更好方案？** 有且更直接：单一布尔值驱动按键路由、页脚边框色与光标可见性，渲染层记录输入区上边界和输入行数供鼠标命中，避免在事件处理时重算文本折行。
+3. **能否最小代码？** 可以：一个焦点字段、一个点击命中 helper、一个 `focus_input` helper；颜色复用现有 `style::BORDER/WARNING/ERROR/ACCENT`，无需新主题角色。
+4. **性能是否最好？** 是：命中测试为一次整数区间比较 O(1)，渲染只多传一个颜色参数，不增加堆分配、不增加后台任务和重绘轮询。
+5. **主流 agent harness 是否一致？** 一致：Grok Build、pi、Codex、ZCode、opencode、deepseek harness 都把输入框焦点与窗口/应用状态分开，外部点击使输入失焦、编辑动作会重新取得焦点、焦点状态决定高亮与光标。差异：Grok Build/Codex 提供 Tab 或快捷键在输入框与对话流间切换焦点，Moros 原版以鼠标点击 + 编辑按键 + 失焦回车夺回焦点为主；本轮按原版完整复刻，不额外引入焦点快捷键。
+6. **功能设计是否合理？** 合理：用户点选/滚动对话流后误按回车不会直接把草稿发出，而是先聚焦输入框；边框由强调色变暗提示当前不接收编辑，重新打字/粘贴/翻历史即可恢复；审批/提问/整屏页等模态视图仍隐藏光标且不抢走底层焦点，关闭后回到原状态。
+
+**实现范围**
+
+- `app/state.rs`：`App` 新增 `focused`（初始 `true`）；`RenderLayout` 新增 `input_top`、`input_lines`。
+- `ui.rs`：页脚边框与输入前缀/命令名按焦点与审批模式着色（失焦 `BORDER`，聚焦 ask `ACCENT` / auto `WARNING` / yolo `ERROR`）；仅聚焦且非模态时 `set_cursor_position`；渲染时记录输入区起点行与输入行数。
+- `main.rs`：FocusLost/FocusGained 同步 `focused`，失焦停止滚动条拖动；左键点击输入框（含上下边框）聚焦、点击对话流/滚动条失焦，置底按钮/菜单项/审批动作不改焦点；普通粘贴文本与图片附件先聚焦。
+- `app/input.rs`：失焦时单独 Enter 只聚焦不提交；Ctrl+V、Alt+Up 撤回队列、历史被消费、输入字符与编辑键（Backspace/Delete/方向键/Home/End/Ctrl+U/Alt+Enter 换行）设置焦点；Ctrl+G、翻页、滚动与丢弃队列不抢焦点；新增单测覆盖焦点切换、失焦 Enter、编辑回车、历史/滚动、粘贴聚焦与点击命中/失焦。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1533 passed / 0 failed / 0 ignored**（`moros-tui` 40 passed，新增 5 项测试：输入区含边框点击命中与页面不改底层焦点、失焦回车只聚焦/编辑键与 Ctrl+V/Shift+Enter 重新聚焦、滚动与 Ctrl+G 不抢焦点而历史/队列撤回聚焦、终端 FocusLost/FocusGained 与粘贴聚焦、输入框配色随焦点/审批模式变化及布局输入行记录）。
+- 说明：Ctrl+Z 撤销沿用原版分支顺序，不改输入焦点；这是原 TS 行为，不额外扩展。
+
+---
+
+## 2026-12-24 · 第二百零一条：TUI 完整复刻——输入框粘贴折叠标记双击展开
+
+**目标**
+
+- 对齐原 TS `app/input/transcript.ts`、`app/paste.ts`：双击输入框中的 `[Pasted #id: N lines/bytes/KB/MB]` 标记，把该标记换回登记原文；光标落在展开内容末尾，输入框恢复聚焦、历史游标退出翻历史状态、重算斜杠/文件/技能补全菜单；保留粘贴登记以便撤销恢复标记后仍能展开提交，标记外或未登记标记不触发。
+
+**六家调研**
+
+- 原 TS：`paste.ts` 用 `MARKER_PATTERN` 按显示列在可见输入行 `line.text` 中定位标记 id，`markerAtColumn` 用 `displayWidth` 计算标记起止列；`expandPaste` 只替换该 id 对应登记的第一枚精确标记，返回新文本与 `at + entry.length` 光标，不删除 `PasteStore` 条目；`transcript.ts` 在 `doubleClick && insideInput` 时用 `view.lines[row - inputTop]` 定位，展开后 `state.focused = true`、`setInput`、`historyIndex = -1`、刷新三类补全菜单并清 `lastClick`；`trackClick` 允许 400ms、同一行、水平列漂移 ±1；未命中则继续按普通输入框点击处理焦点。
+- Grok Build pager：`prompt_widget` 把大段粘贴作为 `paste chip` 原子元素，`paste_element_at_cursor` / `expand_paste_element_at_cursor` 只展开光标所在 chip，输入与提交仍面对完整文本；说明“折叠展示 + 按需内联原文”是主流做法，手势（Enter/点击）可不同。
+- pi：`packages/tui/src/components/editor.ts` 用 paste marker 正则识别并合并为原子 segment，避免折行/光标把标记切开；`getExpandedText()` 在发送前展开，交互层按需取展开文本。
+- Codex：`codex-rs/tui` 通过 `paste_burst` 合并快速粘贴输入、保留原始换行/控制字符，不在普通聊天输入里把大段文本拆成普通按键逐个重放。
+- ZCode：本次本地源码中未检出同等粘贴 chip 实现，按官方输入框交互与主流“折叠/原子标记”原则对齐，不额外引入新状态。
+- opencode：`packages/cli-rs/crates/tui/tests/all/attach.rs` 验证长粘贴折叠成 `[Pasted ~N lines]`、再次粘贴或鼠标点击标记展开为原文、Backspace 整体删除、撤销恢复标记后再提交仍展开发送。
+- deepseek harness：web composer 把粘贴内容/目录作为 draft chip 保留而不是把整段原文塞进可见输入框，发送与草稿恢复时还原。
+
+**六问判断**
+
+1. **是否做复杂了？** 不做复杂：不引入富文本/原子编辑模型，只把“标记命中 → 替换该标记 → 设光标/刷新补全”做成三个纯函数加一个鼠标入口，和原 TS 一致。
+2. **有没有更好方案？** 有：渲染时已算出可见输入行，直接在 `RenderLayout` 保存每行纯文本，鼠标双击只读取快照做显示列扫描，不在事件线程重新折行；标记解析用确定性的手写扫描而非正则回溯，输入越长也只线性扫点击行。
+3. **能否最小代码？** 可以：`paste.rs` 增加 `marker_at_column` 与 `PasteStore::expand_paste`，`ui.rs` 回传可见行文本元数据，`handle_mouse` 复用统一双击判定后调用一个 `expand_paste_at_click` helper，无需新增依赖或状态机。
+4. **性能是否最好？** 是：折叠标记本身让输入框折行与每帧渲染只面对几十字符；每帧仅多保存最多 8 行可见纯文本，鼠标命中只扫描被双击的一行，替换用一次 `find`，无正则编译/回溯和全量文本重扫。
+5. **主流 agent harness 是否一致？** 一致：Grok Build、pi、opencode、deepseek 都把大段粘贴折叠为单个标记/原子元素并保留原文用于按需展开与发送；Codex 至少保证粘贴作为整块输入处理而不是逐字解释；ZCode 无对应实现。差异在展开手势：Grok Build 用光标处 Enter，opencode 用点击或重复粘贴，Moros 原版是双击标记；本轮按原版完整复刻双击手势，不自行换成 Enter（避免与提交冲突）。
+6. **功能设计是否合理？** 合理：大段粘贴不会把输入框与每帧折行拖慢；用户可直接双击看到的标记查看/编辑原文；展开前压入撤销快照，Ctrl+Z 可回到带标记文本；不删 `PasteStore` 条目，撤销后再次提交仍能把标记还原成原文；未登记或手打的伪造标记绝不替换，避免误解包数据。
+
+**实现范围**
+
+- `app/paste.rs`：新增 `marker_at_column(line, column)`（按显示列匹配 `[Pasted #id: 数字[(.数字)] lines/line/bytes/KB/MB]`）与 `PasteStore::expand_paste(input, id)`（只换第一枚精确登记标记，返回新文本与字符光标，不删条目）。
+- `app/state.rs`：`RenderLayout` 新增 `input_rows: Vec<String>`，保存当前可见输入行正文（不含前缀）。
+- `ui.rs`：`input_rows_and_cursor` 同步返回可见行纯文本，渲染写入布局供双击命中。
+- `main.rs`：左键在普通对话/输入模式统一记录双击（400ms、同行、列漂移 ±1），输入框内双击命中粘贴标记时调用展开 helper 并清 `last_click`；其他点击仍走焦点切换。
+- `app/input.rs`：新增 `expand_paste_at_click`：校验行/列/前缀宽度、调用 `marker_at_column` + `expand_paste`，压撤销快照、替换文本与光标、清 `history_index`、设 `focused = true`、刷新补全菜单。
+- 测试：标记列命中（中英文/边界/伪造格式）、展开取首个标记/保留登记/光标字符下标、输入框双击展开端到端与双击空白/标记外不展开。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过（页脚返回值抽取 `FooterRender` 类型别名，消除 `type_complexity`）。
+- `cargo test --workspace --quiet`：**114 组 1537 passed / 0 failed / 0 ignored**（`moros-tui` 44 passed，新增 4 项测试：按显示列匹配/边界/拒绝伪造格式、`expand_paste` 只换第一枚且保留登记与字符光标、点击 helper 校验行/前缀/未登记标记并重置历史、端到端双击粘贴标记展开及列漂移 ±1 与双击空白不展开；UI 布局测试补充断言可见输入行文本已记录）。
+- 说明：展开后保留 `PasteStore` 条目；撤销恢复带标记文本后再次提交仍会经 `expand` 还原原文。输入行标记上色为独立视觉项，本轮未混入。
+
+---
+
+## 2026-12-24 · 第二百零二条：TUI 完整复刻——输入框粘贴标记与图片附件标记着色
+
+**目标**
+
+- 对齐原 TS `widget/footer.ts` 的 `decorated` / `commandText`、`paste.ts::highlightPasteMarkers` 与 `image.ts::highlightImageMarkers`：输入框内合法粘贴标记用强调色、`[image: ...]` 图片附件标记用引用蓝（`THEME.image` = `THEME.path`），只改变前景色、不改变文本宽度、折行与光标列；命令名保持输入框焦点色，命令参数部分继续标记着色；不合法粘贴格式不着色，整行命令（无参数）保持焦点色。
+
+**六家调研**
+
+- 原 TS：`paste.ts` 的 `MARKER_PATTERN` 为精确的 `\[Pasted #\d+: \d+(?:\.\d+)? (?:lines?|bytes|KB|MB)\]`，`highlightPasteMarkers` 用 `THEME.accent` 包裹匹配；`image.ts` 的 `IMAGE_MARKER_PATTERN` 为 `\[image:[^\]\r\n]*\]`，`highlightImageMarkers` 用 `THEME.image`（与路径色相同的引用蓝）。`footer.ts::decorated` 先图片后粘贴，`commandText` 在 `commandEnd` 覆盖整行时直接整行焦点色，否则命令部分焦点色、其余走 `decorated`；全部只插颜色码不改宽度，所以光标列/折行与上一条双击命中列保持一致。
+- Grok Build pager：`views/prompt_widget/mod.rs` 给粘贴 chip 配独立 `theme.paste_bg` / `paste_fg` / `paste_dim` 徽标样式，引用类元素与普通正文强区分。
+- pi：`packages/tui/src/components/editor.ts` 把合法 paste marker 作为原子 segment 参与折行和光标移动，编辑器渲染始终把标记与普通输入文字区分对待。
+- Codex：`codex-rs/tui` 的 composer 对粘贴块/附件使用独立渲染样式，不把折叠内容与普通正文混为同一种前景色。
+- ZCode：本次本地源码未检出粘贴/图片行内标记着色实现，按主流“附件/折叠块独立视觉角色”的交互原则不额外引入新颜色。
+- opencode：`packages/cli-rs/crates/ui/tests/all/content.rs::paste_chip_text_is_the_page_color_or_a_readable_one_on_a_transparent_page` 专门验证 paste chip 前景/背景在浅色、深色、透明主题下可读，说明 paste chip 是明确着色的独立视觉元素。
+- deepseek harness：web composer 的粘贴/目录附件以独立 draft chip 渲染并保留样式角色，与普通文本区分。
+
+**六问判断**
+
+1. **是否做复杂了？** 不做复杂：仅在生成输入行 `Span` 时按区间换前景色，不引入增量 ANSI 字符串拼接、不改变输入缓冲文本、不建额外状态。
+2. **有没有更好方案？** 有：Ratatui 的天然优势是按 `Span` 分段着色，直接把输入行切成“普通正文 / 图片蓝 / 粘贴强调”三段即可，避免原 TS 在字符串里插 ANSI 转义；粘贴标记边界复用上一轮手写解析器，扫描一次确定最早命中，无正则编译。
+3. **能否最小代码？** 可以：`paste.rs` 只公开 `paste_marker_end(line, start)` 一个边界函数；`ui.rs` 新增一个 `push_marked_spans` 辅助函数，命令前缀分支与普通行分支分别调用；颜色直接复用现有 `style::PATH` 与 `style::ACCENT`。
+4. **性能是否最好？** 是：每帧只对最多 8 行可见输入各做一次字节级线性扫描（找 `[image:` / `[Pasted #` 两个子串并比较先后），命中区间直接借用切片生成 `Span`，无正则、无回溯、无整行复制（仅最终 `Span` 文本照常持有），宽度/光标计算一行不动。
+5. **主流 agent harness 是否一致？** 一致：Grok Build、pi、Codex、opencode、deepseek 都把粘贴块和图片附件做成与正文不同的视觉元素，保证用户能立刻分辨哪些内容会被折叠发送、哪些是图片引用；ZCode 本地无对应实现。配色上 Moros 原版是“图片引用蓝 + 粘贴强调青”，与自身主题契约一致，本轮按原版复刻，不照搬 Grok/opencode 的独立 chip 背景色。
+6. **功能设计是否合理？** 合理：大段粘贴折叠标记与图片标记是会被提交路径特殊解释的元数据，和普通正文同色容易误删/误解；纯前景色不改宽度与命中列，不破坏上一轮双击展开、光标定位和折行；命令首词仍用焦点色保持命令提示明确；伪造的非法粘贴格式保持正文色，不会让用户误以为可展开。
+
+**实现范围**
+
+- `app/paste.rs`：公开 `paste_marker_end(line, start)` 暴露严格标记解析的结束字节下标，供渲染着色与双击命中共用同一规则。
+- `ui.rs`：新增 `push_marked_spans(spans, text, base)`，线性扫描并切分合法图片标记（`style::PATH`）与粘贴标记（`style::ACCENT`）；`input_rows_and_cursor` 命令参数与无命令行走该函数，整行命令保持焦点色；新增单测验证颜色、伪造标记、命令分支、折行后着色及纯文本快照/光标列不变。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1539 passed / 0 failed / 0 ignored**（`moros-tui` 46 passed，新增 2 项测试：输入行将图片标记着为 `PATH` 蓝、粘贴标记着为 `ACCENT` 青且全文/光标列/输入行文本快照不变；命令首词保持焦点色、命令参数正常着色、非法粘贴格式不着强调色、整行无参数命令保持焦点色、窄屏软换行后标记仍着色且 Span 拼接与文本快照一致）。
+- 说明：与原 TS 一致，合法格式但未登记的粘贴标记仍会着色（原版高亮只按格式匹配）；双击展开仍只替换已登记条目，两条规则互不影响。
+
+---
+
+## 2026-12-24 · 第二百零三条：TUI 完整复刻——审批面板输入、动作降级与详情滚动对齐
+
+**目标**
+
+- 对齐原 TS `app/input/approval.ts`、`app/panel/approval-panel.ts`、`app/input/keys.ts`、`app/input/scroll.ts`、`app/runtime/approval.ts`、`app/runtime/state.ts`、`app/copy/panels.ts`、`app/contract/approval.ts`：
+  1. 审批动作由 `saveShort` 是否可用决定两动作（允许/拒绝）或三动作（允许一次/本会话放行/拒绝）；动作文案随宽度从「带作用域完整句」→「紧凑词」→「仅按键」降级，鼠标命中与回车/点击结论按当前动作集映射，拒绝动作高亮使用危险色。
+  2. 按键只认左右方向键移动、Enter 确认、Esc 拒绝、精确单键 y/a/n；去掉非原版的 h/l 选动作。
+  3. `d` 改为「收起永远有效，展开必须当前尺寸确实放得下」；展开详情的 ↑↓/PgUp/PgDn 按总预览行与可视容量夹紧，未展开时 PgUp/PgDn 回退滚对话流，Ctrl+E 切换最近可展开项并置 `follow=false`。
+  4. 鼠标滚轮只在展开且详情容量 > 0 且指针位于面板顶行下方时滚详情，否则滚对话流；审批打开时仍保留对话流、滚动条、置底按钮与双击展开命中（输入光标与输入区仍隐藏）。
+  5. `save_short` 直接复用 Core `moros_core::harness::approval_scope(...).label` 清洗后结果，不在 TUI 复制作用域计算逻辑。
+
+**六家调研**
+
+- 原 TS：`input/approval.ts` 顺序为「鼠标滚轮/拖拽/点击 → 应用 previewSteps → 应用 wheelSteps → 应用 dragRow → d 展开/收起 → 已展开且 detailCapacity > 0 时详情键盘滚动 → handleScrollKey/handleToggleKey → approvalKey」。`panel/approval-panel.ts` 的 `layoutActions`：无 `saveShort` 时只有 `[y] Yes, proceed` + `[n] No, deny`，宽度不足退成 `[y] Yes` + `[n] No`；有 scope 时三动作为完整 `› [y] Yes, proceed` / `› [a] Yes, always allow "{scope}" for this session` / `› [n] No, deny`，再宽不足退 `› [y] Yes` / `› [a] Always` / `› [n] No`，最窄退无槽位 `[y]` / `[a]` / `[n]`。`approvalActionAt` 返回动作身份而不是下标；`actionRow` 未选中项用两格空白替换 `› ` 槽位；`alwaysScope` 先 `sanitizeLine(saveShort).trim()`，空串视作无 scope。`input/keys.ts::approvalKey` 只认精确左右/回车/Esc/y/a/n，不存在 h/l。`input/approval.ts` 的 `d` 展开条件是 `approvalPanelHeight(prompt, true, width, rows) > 6`；详情滚动用 `approvalPreviewScrollLimit(prompt, true, width, rows) = max(0, totalPreview - visibleDetail)` 夹紧；未展开或 capacity 为 0 时 PgUp/PgDn 由 `handleScrollKey` 按 mainHeight 滚对话流；Ctrl+E 由 `handleToggleKey` 消费并令 `follow=false`。审批只是底部面板，`runtime/render.ts` 仍渲染对话流、滚动条与置底按钮，仅隐藏输入光标/页脚。
+- Grok Build pager：`app/actions.rs` 与 `acp_handler` 使用 ACP 权限选项 `AllowOnce` / `AllowAlways` / `RejectAlways`（`headless.rs` 构造 `PermissionOptionKind::AllowOnce/AllowAlways`），并由 `[ui].remember_tool_approvals` 控制是否展示“Always allow …”类持久/会话选项——说明「记住」动作是显式可选能力，不应无条件出现。
+- pi：核心权限交互走扩展 `ui.confirm(title, message)` 的二选一确认，不把「本会话放行」硬编码为所有请求都有；是否提供更宽权限由具体扩展/工具声明。
+- Codex：`codex-rs/tui/src/approval_events.rs::effective_available_decisions` 与 `bottom_pane/approval_overlay.rs` 按请求动态生成动作：网络审批可多一项策略修订，通用审批可能只有 `Accept` + `Cancel`，存在 `proposed_execpolicy_amendment` 时才多 `AcceptWithExecpolicyAmendment` / `AcceptForSession`；动作由可用选项驱动而非固定三条。
+- ZCode：`apps/zcode-cli/packages/tui/src/app-approval.ts::decisionsForApproval` 明确 `approvalMode === "user-once"` 时只给 `["allow_once", "deny"]`，否则给 `["allow_once", "allow_project", "deny"]`；`app-approval-panel.tsx` 再按宽度渲染动作与权限范围说明。
+- opencode：`packages/cli-rs/crates/tui/src/routes/session/permission.rs` 定义 `Choice::{Once, Always, Reject, View}`，标签 `Allow once` / `Always allow` / `Reject`，按请求可给出不同组合，同样不是固定动作数。
+- deepseek harness：`packages/client/remote-connection` 的配对/远端审批是按请求的 `allow` / `deny` 二选一，是否还有更多范围取决于请求类型，不默认展示“总是允许”。
+
+**六问判断**
+
+1. **是否做复杂了？** 不做复杂：TUI 不改 Core 的 `ApprovalRequest`/broker 协议，仅让 `ApprovalPrompt` 自己持有清洗后的 `save_short: Option<String>`，用 `can_always()`/`action_count()`/`decision_for_selection()` 三个纯方法统一动作数、回车确认和鼠标点击映射；几何复用现有 `approval_panel_height` 抽出两个小 helper。
+2. **有没有更好方案？** 有：动作集合和命中范围从同一份 `approval_action_options(width, scope)` 生成，避免原 TS 里渲染、命中、选色三处各写一份动作条件；详情滚动集中到 `scroll_approval_preview`，键盘与滚轮共用同一 clamp；`save_short` 在构造时一次性清洗，不让渲染路径反复 sanitize。
+3. **能否最小代码？** 可以：Core 零改动；`copy.rs` 只补 4 个文案常量与 1 个 `always_allow_scope` 函数；`ui.rs` 新增 2 个几何 helper；`input.rs` 重写一个审批按键函数；`main.rs` 动作点击改为调用 `decision_for_selection`、滚轮改调公共 helper，并把审批分支的 `is_modal` 改为 `false` 保留对话流。
+4. **性能是否最好？** 是：动作布局只在审批面板渲染时按宽度字符串宽度求和，O(动作数)；按键/滚轮路径不重算预览，只线性求已展开预览行数减可视容量（预览本身已是既有渲染开销）；滚动夹紧为一次整数运算，无正则、无额外字符串拷贝、无新增任务。
+5. **主流 agent harness 是否一致？** 一致：Grok、Codex、ZCode、opencode、deepseek 都按请求能力动态提供动作，不把所有审批都做成固定三选一；pi 更保守，默认二选一确认。Moros 原版按 `approvalScope` 生成 `saveShort`，非空才展示三动作，符合主流「可按范围记住时才提供第三项」；本轮按原版完整复刻，未自行照搬 Codex/opencode 的额外动作（如 View / 策略修订），避免扩展 Core 协议。
+6. **功能设计是否合理？** 合理：宽终端显示明确的会话放行范围（命令前缀或工具名），窄终端逐级退到 `[y]/[a]/[n]` 防止拒绝键被挤出；两动作模式下 `a` 不生效且回车第二项为拒绝，避免误放行；展开前检查终端高度，避免按 `d` 后面板溢出；滚动详情有上限、滚到边界不越界；审批等待时用户仍可看对话流、滚动历史、双击展开工具/推理，不因弹审批被迫失去上下文。
+
+**实现范围**
+
+- `app/copy.rs`：新增 `APPROVAL_PROCEED_SHORT`（`Yes`）、`APPROVAL_ALWAYS_SHORT`（`Always`）、`APPROVAL_DENY_SHORT`（`No`）与 `always_allow_scope(scope)`。
+- `app/state.rs`：`ApprovalPrompt` 新增 `save_short: Option<String>`；`new` 通过 `moros_core::harness::approval_scope(&request.tool, &request.args).label` 经 `sanitize_line` + `trim` 计算；新增 `save_short_scope()`、`can_always()`（由恒 true 改为 `save_short` 非空）、`action_count()`、`decision_for_selection(selection)`（三动作 0/1/2 → Allow/AllowSession/Deny；两动作 0/1 → Allow/Deny）。
+- `ui.rs`：`approval_panel_height` 继续作为单一几何源；新增 `approval_detail_capacity(prompt,width,rows,expanded)` 与 `approval_preview_scroll_limit(prompt,width,rows)`；`approval_action_options(width, scope)` 对齐原版两/三动作三级降级，`approval_action_ranges(width, prompt)` 接收 prompt；`approval_lines` 用 scope 渲染、选中下标按当前动作数夹紧、拒绝色按 `decision_for_selection == Deny` 判断、未选中项用 `strip_prefix("› ")` 正确替换槽位（修复原先按字节 `[3..]` 多留空格的问题）；审批底部面板不再标记 `is_modal`，保留对话流/滚动条/置底按钮渲染与 `transcript_hits`。
+- `app/input.rs`：`handle_approval_key` 重写——移除 h/l；`d` 收起无条件、展开需 expanded 容量 > 0；展开时 ↑↓ ±1、PgUp/PgDn ±detailCapacity 并夹紧到 scroll limit；未展开时 PgUp/PgDn 按 `layout.main_height` 滚对话流；Ctrl+E 切换最近可展开项并置 `follow=false`；左右移动选择、Enter 用 `decision_for_selection`、y/a/n/Esc 映射动作且排除 Ctrl/Alt，两动作时 `a` 忽略。新增 `pub(crate) scroll_approval_preview` 共用夹紧。
+- `main.rs`：滚轮在 `prompt.expanded && row > layout.main_height && detail_capacity > 0` 时调 `scroll_approval_preview(delta*3)`，否则滚对话流；审批动作点击用 `decision_for_selection` 映射而非硬编码 0/1/2；移除滚动条与双击跟踪上的 `approval.is_none()` 限制，使审批等待时仍可拖滚动条、双击展开对话流（粘贴展开仍只在审批关闭时触发）；置底按钮点击在审批时忽略，与原版一致。
+- 测试：新增 `tui` 8 项——UI 动作三级降级/两动作无 `[a]`/拒绝选中 `ERROR` 色、详情容量与滚动上限、审批渲染仍保留 transcript hits/scrollbar；输入两动作 h/l 失效/a 忽略/右移夹紧与 Enter 映射、`d` 高度保护/详情滚动夹紧/回退 PgUp/PgDn/Ctrl+E；主循环两动作鼠标点击 Deny、滚轮只在展开详情且夹紧/顶行不滚、审批中双击对话流仍切换。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1547 passed / 0 failed / 0 ignored**（较上轮 1539 增加 8 项；`moros-tui` 54 passed，较上轮 46 增加 8 项）。
+- 说明：全量测试首次运行时 Core 既有 `tests/llm_client.rs::client_and_per_call_retry_limits_compose` 在 Windows 本机遇到一次 `WouldBlock`（code 10035）偶发失败；单独重跑该测试 8/8 通过，随后全工作区重跑 114 组 1547/1547 全部通过，与本次 TUI 改动无关。
+- 差异说明：原版 `handleToggleKey` 只在切换成功时置 `follow=false` 但按键无论有无目标都消费；本轮保持一致。审批卡片内 `save_short` 直接由 Core `approval_scope` 计算，未修改 Core broker；`ApprovalRequest` 本身仍不新增字段。审批打开时保留对话流/滚动条/置底按钮是原版布局，先前 Rust 将审批当作整屏模态导致对话流被清空，本轮一并纠正。
+
+---
+
+## 2026-12-24 · 第二百零四条：TUI 完整复刻——排队消息撤回恢复图片附件与保留草稿
+
+**目标**
+
+- 对齐原 TS `app/input/transcript.ts` 的 `queuedEditKey` 与队列撤回分支、`app/runtime/submit.ts` 的排队写入、`app/runtime/run.ts` 的队列续发：
+  1. 排队消息同时保存「展开后的文本」与「带文件名/token 的图片附件」；撤回时把图片重新接回 `pending_images`，按 token 去重，删除正文里的 `[image: ...]` 标记仍能取消对应图片，重新发送时附件不丢失。
+  2. `Alt+Up` 撤回时不再覆盖当前输入草稿：草稿为空直接填入撤回文本；草稿非空则把撤回文本放在前面并以 `\n` 拼接，光标落在合并文本末尾，复用 `setInput` 压入撤销快照、聚焦输入框并刷新补全菜单。
+  3. `Alt+Down` 仍直接丢弃队尾消息且不回填输入框/不接回图片；撤回/丢弃按键只认「Alt + 上下方向键」的精确组合，不被带 Ctrl/Shift 的组合误触发。
+  4. 直接提交（非排队）仍需按文本中残留的标记取图片，行为不变；`main.rs` 队列续发与运行中受理 `Action::Submit` 都从完整附件记录映射回 `SessionImageInput`。
+
+**六家调研**
+
+- 原 TS：`runtime/types.ts::QueuedPrompt { text, images: readonly ImageAttachment[] }`，`ImageAttachment` 带 `name/mimeType/data/bytes`；`runtime/submit.ts` 在运行中 `state.queued.push({ text: expanded, images })`，先 `clearAttachments(host)` / `host.setInput("")` / `resetInputUndo(state)`，队列保存的是 attachments 而不是只有文本。`input/transcript.ts` 的 `queuedEditKey` 精确匹配 `\x1b[1;3A` / `\x1b[1;9A`（Alt+Up，Meta/Command 变体同理）与 `\x1b[1;3B` / `\x1b[1;9B`（Alt+Down）。撤回分支：`const recalled = state.queued.pop()`；对 `recalled.images` 逐个用 `imageMarker(image.name)` 生成 token，若 `pendingImages` 没有同 token 就 `push({ token, image })`；随后 `focusInput()`，`host.setInput(state.input.length === 0 ? recalled.text : `${recalled.text}\n${state.input}`)`，并更新 command/file/skill 三处补全菜单、render。`host.setInput` 在正文变化时压入包含旧正文/光标/图片的撤销快照。`Alt+Down` 则只 `pop()` 丢弃，不动输入与附件。`run.ts::drainQueue` 出队后把 `next.text` 与 `next.images` 一起交给下一轮。
+- Grok Build pager：`app/agent.rs::QueuedPrompt` 显式保存 `images: Vec<PastedImage>` 与 `chip_elements`，注释说明图片在提交时从 `PromptWidget` 排入队列并「survive queue text edits」；队列编辑/撤回不是只恢复文本。
+- pi：`coding-agent/src/core/agent-session.ts` 的排队消息是完整 `AgentMessage`（可带图片内容），`_queuedMessagesWithImages` 在投递时还会对图片做归一化，说明排队阶段必须保留图片数据；不是只留文字占位。
+- Codex：`codex-rs/tui/src/chatwidget/input_restore.rs::pop_latest_queued_composer_state` 把 `QueuedUserMessage` 还原为 `ThreadComposerState`，`composer_state_from_user_message` 明确恢复 `local_images`、`remote_image_urls`、`text_elements`、`mention_bindings`、`pending_pastes`；`image_submission.rs` 也把 `prepared_images` 随排队消息保存，撤回后图片与正文一起回到输入框。
+- ZCode：`app-queued-inputs.tsx` / `app-events.ts` 的 `QueuedInput` 主要由服务端事件驱动（`id, text` 等），本地输入附件没有与 Moros 原版等价的撤回接口；其设计仍把队列项视为完整输入条目，不退化成纯文本占位。
+- opencode：`packages/cli-rs/crates/tui/src/routes/session/queued.rs::Queued::undo` 撤回时用 `projected(payload.text, payload.files, payload.agents, payload.skills)` 还原完整提示上下文，再 `append_prompt(restored)` 回输入框，明确不是只把文本字符串塞回去。
+- deepseek harness：`ui-conversation/tests/queue-dock.client.spec.tsx` 验证排队行可同时包含文本与持久化图片缩略图，混合/图片内容行禁用文本内联编辑并提示「包含非文本内容，暂不支持编辑」，但仍保留附件在队列中；说明附件不能因撤回/编辑被静默丢弃。
+
+**六问判断**
+
+1. **是否做复杂了？** 不做复杂：不新增附件协议或 Core 类型，只把 Rust 队列里原本会丢失文件名的 `Vec<SessionImageInput>` 改为复用已有 `PendingImage`（它本来就带 `token/name/image/bytes`），再加一个按正文标记筛选并返回附件的纯函数；撤回时按 token 去重合并、按原版规则拼接草稿与压撤销快照。
+2. **有没有更好方案？** 有：Rust 迁移后 `SessionImageInput` 已不含 `name`，如果照原版从 `SessionImageInput` 推算 token 会丢失 `image-2.png` 这类去重后缀；直接把附件在入队时已有的完整 `PendingImage` 存进 `QueuedMessage` / `Action::Submit`，撤回时无需重新 sanitize/去重/编码，且 token 与正文标记天然一致。正文与附件的提取复用同一个 `pending_images_in_prompt` 排序去重结果，避免直接提交和排队走两套筛选逻辑。
+3. **能否最小代码？** 可以：`paste.rs` 把 `images_in_prompt` 改成返回 `Vec<PendingImage>` 的 `pending_images_in_prompt`（排序/去重逻辑原样保留）；`state.rs` 把 `QueuedMessage.images` 和 `images_for_prompt` 替换为 `attachments_for_prompt`；`input.rs` 的提交路径复用 `attachments_for_prompt`，撤回分支接回附件并按原版拼草稿；`main.rs` 三处队列/SessionImageInput 转换各一行 `.map(|item| item.image)`。
+4. **性能是否最好？** 是：最大图片数量远小于常量上限（个位数），队列保存附件只是入队时把已有 `PendingImage` move/clone 一份（原先也 clone `SessionImageInput`，数据量相同）；撤回按 token 线性查重 `pending_images`，无重新编码 base64、无重新扫描文件、无正则；正文提取只排序很小数组，复杂度 O(k log k)，k 为当前附件数。
+5. **主流 agent harness 是否一致？** 一致：Grok Build、pi、Codex、opencode 都把排队消息连同图片/文件上下文一起保存并在撤回/编辑时还原；deepseek 虽禁止混合内容行做纯文本内联编辑，但仍完整保留附件并展示缩略图。Moros 原版正是「队列存 expanded text + ImageAttachment，撤回恢复 pendingImages 并拼接到现有草稿前」；ZCode 本地无等价本地附件撤回，不构成相反证据。本轮按原版完整复刻。
+6. **功能设计是否合理？** 合理：排队时用户已经清空输入框，撤回若不恢复图片数据，正文里的 `[image: name]` 会变成永远找不到附件的悬空标记；恢复后删除标记即可取消该图，重新发送仍按标记顺序带图。把撤回文本拼在当前草稿前而不是覆盖，避免用户边等模型边写的新草稿被悄悄吞掉；`\n` 分隔符合原版「取回即编辑」语义，光标在末尾可继续输入。按 token 去重可防止同一附件在 `pending_images` 中出现两份导致上限误判或重复发送。
+
+**实现范围**
+
+- `app/paste.rs`：`images_in_prompt` 调整为 `pending_images_in_prompt(text, pending) -> Vec<PendingImage>`，按正文首次出现顺序排序并按 token 去重，返回完整 `PendingImage` 副本。
+- `app/state.rs`：`QueuedMessage.images` 改为 `Vec<PendingImage>`；`images_for_prompt` 改为 `attachments_for_prompt -> Vec<PendingImage>` 调用新函数。
+- `app/input.rs`：`Action::Submit.images` 改为携带 `Vec<PendingImage>`；Enter 提交先取 `attachments_for_prompt`，排队与直接提交共用同一结果并原样放入 `QueuedMessage.images` / `Action::Submit.images`；`Alt+Up` 撤回恢复 `pending_images`（按 token 去重）、按「空草稿直填 / 非空草稿 `recalled\ncurrent`」拼文本并 `snapshot()`、光标置末尾、保留 focus+菜单刷新；`Alt+Up/Down` 限制为仅 Alt（排除 Ctrl/Shift）。
+- `main.rs`：运行中 `Action::Submit` 入队直接保存 `PendingImage`；主流程 `process_action` 与队列续发把 `PendingImage` 映射回 `SessionImageInput` 供 `pending_turn_images` 使用。
+- 测试：新增 5 项 TUI 测试——排队提交保留带 name/token 的图片附件；撤回恢复附件、按顺序取附件、同 token 去重；删标记后不发送且 Ctrl+Z 恢复原草稿并过滤残留附件；非空草稿前拼并保持换行/光标；`Alt+Down` 丢弃不接回附件、带 Ctrl/Shift 的方向键不触发队列撤回/丢弃；直接提交仍只发正文残留标记对应的图片且按正文出现顺序排列。原 `scrolling_and_ctrl_g_do_not_steal_focus_but_recall_does` 的期望从覆盖改成 `queued\nrecalled` 前置拼接。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1552 passed / 0 failed / 0 ignored**（较上轮 1547 增加 5 项；`moros-tui` 59 passed，较上轮 54 增加 5 项）。
+- 差异说明：原 TS `setInput` 的撤销快照同时记录旧正文、光标与 `pendingImages`；Rust `InputBuffer` 的撤销栈目前仍只记录正文。本轮撤回已经恢复 `pending_images` 并通过「发送时按正文标记过滤」保证 Ctrl+Z 后残留的撤回附件不会误发，但不扩展输入撤销栈结构，避免把单一队列撤回功能扩大成输入快照协议改造；该缺口保留到后续「输入撤销恢复图片附件」专项处理。另：`Action::Submit` 为了不漏掉运行态边界的提交，把完整 `PendingImage` 保留到 `main.rs::process_action` 再转回 `SessionImageInput`，不改变 Core 协议。
+
+---
+
+## 2026-12-24 · 第二百零五条：TUI 完整复刻——输入撤销栈恢复图片附件、光标与连打合并
+
+**目标**
+
+- 对齐原 TS `app/input/undo.ts`、`app/input/draft.ts` 与 `app/layout.ts::setInput/undoInput`：
+  1. 输入撤销快照同时保存「旧正文 + 旧光标 + `pendingImages`」；`Ctrl+Z` 恢复正文、把光标夹紧到快照光标位置，并只接回旧正文里仍带标记的图片附件（标记被改过不留悬空附件）。清空输入（Esc 两次 / Ctrl+C）压入含图片的快照并清空待发送附件，`Ctrl+Z` 可把正文与图片一起找回。
+  2. 连续在末尾追加单个字符的输入、连续在末尾删除单个字符的退格在 600ms 窗口内合并为一个撤销步；粘贴、清空、图片插入、队列撤回等非单字符改动各自成步；超过窗口或改为中间编辑/方向不同则新开一步。
+  3. 提交（运行中排队/空闲直接发送）清空撤销栈，已发送的草稿不能通过 `Ctrl+Z` 拉回；移除原先 `cleared_draft` 的特判分支，统一由撤销栈恢复。
+  4. 撤销后刷新 input 补全菜单（command/file/skill），状态提示 `RESTORED` 不变。
+
+**六家调研**
+
+- 原 TS：`input/undo.ts` 的 `InputSnapshot { text, cursor, images }`，`UndoEntry` 带 `at` 与 `kind: "type" | "erase" | "single"`；`TYPE_RUN_WINDOW_MS = 600`、`MAX_UNDO_ENTRIES = 100`。`recordUndo` 对末尾追加 1 字符（`type`）/末尾删除 1 字符（`erase`）且栈顶同向、距上次 ≤600ms 的编辑不新增条目只刷新时间戳；其余（`single`）各自压栈。`layout.ts::setInput` 只在 `value !== state.input` 时压入旧 `{ text, cursor, images: [...pendingImages] }`；`undoInput` 弹出后恢复正文、光标夹紧到 `[0,len]`、`pendingImages = snapshot.images.filter(image => snapshot.text.includes(image.token))`、重置 `historyIndex` 并刷新三处菜单、状态 `RESTORED`。`draft.ts::clearDraft` 判断 `input.length > 0 || pendingImages.length > 0`，先 `setInput("",0)` 再 `clearAttachments`；`submit.ts` 在排队/直接提交时 `clearAttachments → setInput("") → resetInputUndo`，注释明确“发出去的草稿不属于下一次输入”。`image.ts` 规定删除标记即取消该图。
+- Grok Build pager：`prompt_widget/mod.rs` 带 `image_undo_stash`，文本区 `UndoEntry`（`textarea.rs` snapshot/restore 含文本 + 光标/选择）负责文本历史，`prompt_widget/tests.rs` 专门验证撤销把被删的 image chip 从 undo stash 拉回、`undo_image_then_drain_excludes_undone_image`（撤销掉的图不会再被提交）；`Ctrl+C` 的 `set_text("")` 会释放图片记录，所以文档/测试特别区分「撤销回无绑定的 chip」与「可继续发送的图片」。说明主流把图片记录与文本编辑历史纳入同一条撤销语义，并防止撤销后的图被误提交。
+- pi：`packages/tui/src/undo-stack.ts` 是泛型 `UndoStack<S>`（clone-on-push、上限 1000、弹出直接返回）；`components/input.ts` 的 `InputState { value, cursor }` 随文本编辑压栈/恢复，连续词字符合并为一个撤销单元、空格单独成步、退格/前删/粘贴各自可撤销；图片附件在 coding-agent 层单独管理，编辑器快照至少保证文本与光标同步恢复。与本轮「快照带 cursor + 连续输入合并」一致。
+- Codex：`bottom_pane/chat_composer.rs` 顶部说明最直接——“Ordinary prompt undo records the complete draft before each edit. Contiguous typing shares a step until a pause or cursor move; consecutive Backspaces share their own step until a pause or another edit. Paste bursts stay open until flushing classifies the input. Detected paste bursts ... form a separate step from typing. Clipboard attachments also settle buffered typing first. Undo restores text and attachments together; ... consuming a submitted draft ends its history.”；`edit_history_tests.rs` 的 `undo_and_redo_restore_deleted_image_attachment`、`normal_mode_direct_insert_and_image_attachment_are_undoable`、`bottom_pane/mod.rs::clipboard_image_undo_preserves_buffered_typing` 验证附件与文本一起撤销；`reset` 提交后清 `edit_history`。
+- opencode：`prompt/autocomplete/parts.rs` 注释说明 chip（file/agent/skill/pasted）按 mark ID 保存 parts，使 undo/redo 能恢复被删的 chip 与对应上下文；`prompt/draft.rs` 的 redo 测试验证恢复时保留未标记文件并重新对齐后续单元格；说明其文本编辑撤销不是只回滚纯字符串。
+- deepseek harness：`ui-conversation/tests/input-bar.client.spec.tsx` 用 Lexical 历史栈，验证超过合并窗口（测试推进 1100ms）后拆成新步、窗口内粘贴仍因 `PASTE_TAG` 独立成步；`input-scenarios.client.spec.tsx` 的「undoing the chip deletion restores the chip and its claim」验证撤销同时恢复 chip 及其 claim；`contract/input.ts` 明确提交后“cut undo history”，`facade.ts` 说明发送内容不能因撤销复活。
+- ZCode：在 `apps/zcode-cli/packages/tui/src` 未检索到本地输入撤销栈实现（以服务端事件/文本队列为主），无相反证据；其队列输入由服务端驱动，不涉及本地 pending 图片恢复。
+
+**六问判断**
+
+1. **是否做复杂了？** 不做复杂：只在 TUI `InputBuffer` 内把 `undo: Vec<String>` 换成轻量快照 `UndoSnapshot { text, cursor, images, at, kind }`，复用现有 `PendingImage`；不新增协议、不改 Core、不引入 redo/Vim 事务。`PendingImage` 的图片负载改为 `Arc<SessionImageInput>` 共享（类似 JS 不可变字符串引用），快照只克隆句柄，不在每次按键时深拷贝 base64。
+2. **有没有更好方案？** 有，两处优于旧 Rust/照抄原 TS：① 旧 Rust 的 `cleared_draft` 是为“撤销只存文本”打的补丁，清空后第一次 Ctrl+Z 走特判且不恢复图片，还存在 undo 栈重复条目；直接让快照带图片并删除该特判，所有撤销统一一条路径。② 原 TS `images: [...pendingImages]` 靠 JS 字符串引用共享，Rust 若直接 `Vec<PendingImage>::clone()` 会在每次输入时深拷贝数 MB base64（100 步上限 × 4 图会暴涨内存）；用 `Arc<SessionImageInput>` 让快照/队列/附件筛选 clone 变成 O(1) 引用计数，提交时才解引用克隆一份交给 Core。时间合并逻辑照原版 `undo.ts` 的 `recordUndo/editKind` 实现。
+3. **能否最小代码？** 可以：`state.rs` 定义 `UndoKind`/`UndoSnapshot`，`InputBuffer` 的 `insert/backspace/delete/clear/snapshot/undo` 改为记录/恢复快照，新增 `reset_undo`；`App` 提供几个薄封装避免借用冲突；`paste.rs` 只把 `PendingImage.image` 改 `Arc<SessionImageInput>` 并在构造/映射处解引用；`input.rs` 把 Ctrl+Z、清空、提交重置与既有 snapshot 调用点接上；不改 `main.rs` 的逻辑，只把两处 `.map(|item| item.image)` 改成解引用克隆。
+4. **性能是否最好？** 好：`PendingImage` 共享负载后单次快照 O(正文长度 + 图片数量)，不再 O(图片字节数)；600ms 合并让连续输入只占一个撤销位，栈深 100 上限；`undo` 过滤附件只做最多 4 次 `text.contains(token)` 与 `text.find`，无编码/解码/文件 IO；提交清空栈释放正文与 `Arc` 引用，已发送图片若无人引用即回收。唯一文本 clone 与原版 `[...]` 前旧正文拷贝同阶，必要且正文远小于图片。
+5. **主流 agent harness 是否一致？** 一致：Codex 明确“undo restores text and attachments together + contiguous typing/backspace 各自合并 + 粘贴独立 + 提交结束历史”；deepseek harness 有合并窗口、粘贴独立步、chip+claim 一起撤销、提交切断历史；Grok Build 有 image undo stash 且防止撤销掉的图片被 drain 提交；opencode 通过 mark ID 在 undo/redo 恢复 chip parts；pi 的 UndoStack 保存 `value+cursor` 并合并连续词输入。Moros 原版把这些组合成 `text+cursor+images` 快照 + 600ms type/erase 合并 + 提交 `resetInputUndo`；本轮按该语义完整实现，并采用 `Arc` 达到与 JS 引用共享相同的成本级别。未实现 redo/Vim 事务（Moros 原版无此交互，不在本功能范围）。
+6. **功能设计是否合理？** 合理：图片标记与二进制数据必须原子撤销，否则 Ctrl+Z 后正文出现 `[image: x]` 但附件已丢，会变成幽灵标记或把标记当普通文本发给模型；恢复时按快照正文再次过滤，避免清空前已删标记的旧附件被复活。光标随快照恢复让撤销停在编辑前位置而不是强制尾部，符合主流编辑器行为；600ms 合并避免逐字按几十次 Ctrl+Z，同时保证粘贴/清空/队列撤回各自可单独撤销；提交清栈防止已发送内容回到输入框造成误发。Esc 两次与 Ctrl+C 共用清除正文+附件路径且保留快照，Ctrl+Z 找回后仍可删除标记取消图片，语义一致。
+
+**实现范围**
+
+- `app/paste.rs`：`PendingImage.image` 改为 `Arc<SessionImageInput>`；`pending_image` 包装 `Arc::new(image)`；`pending_images_in_prompt` 仍返回完整 `PendingImage`（现在 clone 为 O(1) 共享负载）。
+- `app/state.rs`：新增 `UndoKind { Type, Erase, Single }`、`UndoSnapshot { text, cursor, images, at, kind }`；`InputBuffer.undo: Vec<UndoSnapshot>`，删除 `cleared_draft` 与 `restore_cleared`；`insert/backspace/delete` 接收 `&[PendingImage]`，修改前保存旧正文/光标/图片，修改后按 `edit_kind`（以字符长度判断末尾 +1/-1 且光标在末尾）在 600ms 内同向合并；新增 `insert_at/backspace_at/delete_at` 便于确定性测试时间窗；`snapshot_with_images` 记录 `Single`；`clear` 记录快照（1 字符清空也按 `edit_kind` 处理）；`undo(&mut Vec<PendingImage>)` 恢复正文/光标并按正文标记过滤快照附件；`reset_undo` 清栈。`App` 新增 `snapshot_input/clear_input/clear_draft/undo_input/input_insert/input_backspace/input_delete`。
+- `app/input.rs`：Esc 两次清空条件加入 `pending_images` 非空并调用 `clear_draft`（清正文+附件+epoch）；Ctrl+C 同走 `clear_draft`；Ctrl+U 走 `clear_input`（编辑语义，保留附件由标记过滤）；Ctrl+Z 走 `undo_input`，成功后刷新补全菜单；提交排队/直接发送后 `reset_undo`；Char/Enter 换行/Backspace/Delete/粘贴文本插入/图片插入/粘贴标记展开/队列撤回全部接入带附件快照。
+- `main.rs`：`process_action` 与队列续发把 `Arc<SessionImageInput>` 解引用克隆为 `SessionImageInput` 写入 `pending_turn_images`。
+- 测试：新增/更新 TUI 测试覆盖：撤销清除恢复正文+光标+图片附件；图片插入撤销移除新增附件；连续输入/退格 600ms 合并及超时拆分；中间键入不合并且恢复光标；删除标记后的附件不被撤销复活/不发送；提交与排队后撤销栈清空不能拉回已发送草稿；既有队列撤回 Ctrl+Z 后残留附件清空。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1557 passed / 0 failed / 0 ignored**（较上轮 1552 增加 5 项；`moros-tui` 64 passed，较上轮 59 增加 5 项）。
+- 新增测试：`undo_restores_text_cursor_and_image_attachments_after_clear`（Esc 两次清空正文/附件、Ctrl+Z 恢复正文+光标+图片、再撤一步撤销图片插入）、`typing_and_backspace_runs_coalesce_within_window_and_split_after_pause`（连打/连删 600ms 合并与超时拆分）、`middle_typing_keeps_separate_step_and_restores_cursor`（中间输入独立成步并恢复快照光标）、`undo_filters_snapshot_images_by_restored_text_markers`（旧快照里标记已不在正文的附件被过滤）、`submit_resets_undo_stack_and_ctrl_z_cannot_resurrect_sent_draft`（直接提交与运行中排队均清栈）。既有 `undo_restores_cleared_draft` 改为标准撤销断言，204 队列撤回 Ctrl+Z 测试补充断言 `pending_images` 为空。
+- 差异说明：原 TS 的 redo/Vim 事务在 Moros 原版本就没有，本轮不引入；菜单补全与斜杠命令路由中仍有直接写 `input.text`/`take()` 的旧入口未走快照（属于此前已存在的输入入口差异，不属本次“撤销快照内容/合并/清空/提交”专项），后续可单独收敛到统一 `setInput`。`PendingImage.image` 改 `Arc<SessionImageInput>` 后，撤销快照与队列只克隆引用，提交/续发时在 `main.rs` 解引用克隆一份给 Core，不改变 Core 数据契约。
+
+---
+
+## 2026-12-24 · 第二百零六条：TUI 完整复刻——菜单补全与斜杠命令入口统一带附件 `set_input` 快照
+
+**目标**
+
+- 对齐原 TS `layout.ts::setInput` 与 `runtime/panels.ts`、`runtime/commands.ts`、`input/transcript.ts` 中所有回填/改写输入框的入口：
+  1. 统一 `App::set_input(text, cursor)`：正文变化时压入带旧正文/旧光标/当前附件的快照，正文相同只移动光标不产生撤销步；光标夹紧到 `[0, 字符数]`。
+  2. 命令菜单 Tab/Enter 补全 `/<name> `、模型/推理等级/会话模态面板 Tab 回填 `/model provider/model`、`/effort level`、`/session id`、Enter 确认清空、Esc 取消清空、会话菜单 `f` 分叉清空，全部走 `set_input`。
+  3. 文件与技能行内补全替换 token 时走 `set_input`，并按原版补上引用后的尾随空格、光标落在空格后；Esc 关闭命令/文件/技能面板保持输入不变。
+  4. 斜杠命令 `route_command` 先像原版 `executeCommand` 一样把已识别且当前允许执行的命令规范为 `/<name> `（压快照），再按处理器清空或保留前缀输入（清空同样压快照，形成“原输入 → /name → 空”的可撤销链）；运行中拦截、未知命令等拒绝路径不改输入。
+  5. 计划/规格审批页的 `PlanRevise` / `SpecRevise` 仅当输入为空时通过 `set_input` 填入 `Revise the plan: ` / `Revise the spec: `，不覆盖已有草稿（原版 `revisePlan` / `reviseSpec` 的 `if input.length === 0` 约束）。
+  6. 这些入口只改正文与光标，不清空 `pending_images`；撤销时沿用 205 的按正文标记过滤，保证图片与正文一起恢复/丢弃。
+
+**六家调研**
+
+- 原 TS：`layout.ts::setInput` 在 `value !== state.input` 时记录旧 `{text, cursor, images}`，随后写值与夹紧光标（不因光标移动产生撤销步）。`panels.ts`：`completeCommandMenu` `host.setInput(\`/${chosen.name} \`)`；`completeMenu` 对 model/effort/session 分别写 `/model provider/model`、`/effort level`、`/session id` 并置 focused；`confirmMenu` 三个模态分支先 `closeAllMenus` 再 `host.setInput("")`；`cancelMenu`（模态 Esc）同样清空输入；`forkSelectedSession` 清空后分叉；`insertFileReference` / `insertSkillReference` 写回 `reference + " "` 且光标在 `token.start + reference.length + 1`（引用后留一空格）；文件/技能/命令面板 Esc 仅关闭行内面板保留输入。`commands.ts::executeCommand` 首行 `host.setInput(\`/${command.name} \`)`，各处理器（help/skills/mcps/model 带参/effort 带参/session 带参/plan/spec/compact/review/undo/export）用 `host.setInput("")`，无参 model/effort/session 保留 `/model ` 等前缀并打开面板；`revisePlan` / `reviseSpec` 只在 `input.length === 0` 时 `setInput(prefix)`。
+- Codex：`chat_composer.rs` 顶部说明“Ordinary prompt undo records the complete draft before each edit”；补全替换后明确“completion leaves the cursor after one horizontal separator… inserts a space… Existing whitespace stays part of the draft”，与文件/技能引用后补空格一致；`edit_history_tests.rs::deferred_command_preserves_undo_until_consumed` 验证延迟执行的 `/review`、`/fork` 命令清空草稿时撤销历史仍保留到消费完成，说明命令入口必须接入统一草稿快照而不是绕过。
+- pi：`components/input.ts::setValue` 注释明确“Replace the value and put the cursor after it… The change is one undo step, and typing, kills and yank-pop after it do not continue edits from before it”；`test/input.test.ts` 验证 `setValue("")` 一步撤销且后续输入另起新步，和 `App::set_input` 的“不同正文压一步、同正文只移光标”一致；`autocomplete.ts` 的补全在 token 边界替换并留空格。
+- deepseek harness：Lexical 编辑器的 `insertReference` / slash 输入插入命令按一个原子编辑进入历史栈；`composer-history.client.spec.ts` 验证提交、命令与编辑的历史切分；`input-scenarios.client.spec.tsx` 验证撤销恢复引用 chip，说明菜单/命令回填作为完整草稿步骤参与撤销，而不是直接改 DOM/文本逃逸历史。
+- opencode：`prompt/autocomplete/parts.rs` 的 mention/file/agent/skill parts 以 mark ID 原子保存，补全替换 token 时由 extmark 重新对齐；`prompt/draft.rs` 测试保证 redo 恢复时保留未标记文件并重新对齐后续单元格；`prompt/editor.rs` 的 slash 参数与补全都通过同一 `textarea` 编辑通道，和“补全走统一输入写入”一致。
+- Grok Build：`xai-ratatui-textarea` 的 `UndoState` 统一记录文本/光标编辑；pager 的 slash 补全与命令分派通过 prompt controller 改 textarea/记录，图片 chip 走 undo stash；说明补全与命令修改不是旁路写状态，而应进入同一撤销/附件恢复语义。
+- ZCode：本地 `apps/zcode-cli/packages/tui/src` 未见独立输入撤销栈（输入/队列主要服务端事件驱动），无相反证据。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：新增一个 `App::set_input` 薄封装复用 205 的 `snapshot_input`，把菜单/命令/修订前缀约十余处直接赋值或 `take()` 改为统一写入；不新增 Action 类型、不改 Core，也不动菜单布局与布局渲染。
+2. **有没有更好方案？** 有：不要在每个入口手工 `clone pending_images`/写光标/判断是否变化，而是统一由 `set_input` 判断正文是否变化、压快照、夹紧光标；这样以后新增补全或命令入口不会再漏撤销。文件/技能补全顺手修正 Rust 原先漏掉的尾随空格与光标位置，和原版及 Codex 的补全分隔符语义一致。
+3. **能否最小代码？** 可以：`state.rs` 增加 `pub fn set_input` 约 10 行；`input.rs` 替换 `complete_menu_selection`、`handle_menu_key`、`route_command` 三处直接赋值；`main.rs` 仅把 `PlanRevise`/`SpecRevise` 两个前缀赋值改为空输入守卫 + `set_input`。其余状态/文件插入逻辑不动。
+4. **性能是否最好？** 是：`set_input` 只比较正文（不比较图片负载）、必要时做一次 O(正文长度 + 附件数) 的浅快照（附件负载已是 `Arc` 共享），光标夹紧 O(1)；菜单/命令入口本来就是用户显式操作，无热路径损耗；不再出现绕过快照导致 `Ctrl+Z` 失效或无意义空步骤。
+5. **主流 agent harness 是否一致？** 一致：Codex 的延迟命令保留撤销直到消费、补全后留一个分隔空格并将整个补全作为草稿步骤；pi 的 `setValue` 一步撤销且后续输入另起新步；deepseek/opencode 的引用与 chip 插入都纳入编辑器历史；Grok 共用 textarea undo/attachment stash。Moros 原版把这些入口全部收口到 `host.setInput`；本轮让 Rust 同样只有统一入口写正文。
+6. **功能设计是否合理？** 合理：菜单补全和斜杠命令是对用户草稿的自动改写，必须可 Ctrl+Z 退回，否则误补全/误执行命令只能手删；同一文本的刷新/重设（例如菜单再次写 `/model `）不应产生冗余撤销步，因此只在正文变化时压栈；模态菜单 Esc 清空是原版 `cancelMenu` 行为，清空本身也可撤销，避免误按 Esc 丢整段草稿；文件/技能补全追加空格保证光标不会紧贴引用继续拼出错误 token；修订前缀不覆盖已有输入保护用户草稿；附件保留在 `pending_images` 中并在撤销时按正文过滤，和 205 的数据契约闭合。
+
+**实现范围**
+
+- `app/state.rs`：新增 `App::set_input(&mut self, text: impl Into<String>, cursor: usize)`：正文变化时 `snapshot_input()`，写入正文并把光标夹紧到字符数；正文不变只更新光标不进撤销栈。
+- `app/input.rs`：
+  - `complete_menu_selection`：命令补全写 `/<name> `；Model/Effort/Session Tab 回填写 `/model ...`、`/effort ...`、`/session ...`，Enter 确认先 `set_input("",0)` 清空；File/Skill 替换 token 为 `reference + " "` 并把光标放在空格后；全部改为 `set_input`。
+  - `handle_menu_key`：模态菜单（Model/Effort/Session）Esc 关闭时 `set_input("",0)` 清空，行内菜单（Command/File/Skill）Esc 保持输入不变；会话菜单 `f` 分叉走 `set_input("",0)`；命令菜单 Enter 先写 `/<name> ` 再路由。
+  - `route_command`：已知且允许执行的命令首行 `set_input(format!("/{name} "), end)`；help/skills/mcps、带参 model/effort/session、plan/spec/compact/review/undo/export 用 `set_input("",0)` 清空；无参 model/effort/session 保留规范化后的命令前缀。
+- `main.rs`：`Action::PlanRevise(prefix)` / `Action::SpecRevise(prefix)` 只在 `app.input.text.is_empty()` 时调用 `app.set_input(prefix, usize::MAX)`，不覆盖非空草稿。
+- 测试：新增菜单/命令撤销测试覆盖：命令菜单 Tab 补全压快照并可 Ctrl+Z 回退；模型/推理/会话模态 Tab 回填可撤销、Enter 确认清空可撤销、Esc 取消清空可撤销；文件/技能补全带尾随空格且 Ctrl+Z 恢复原 token；斜杠命令 `/help` 与带参 `/model` 的输入快照链可逐步撤销；`set_input` 相同正文只移光标不压栈；修订前缀仅空草稿预填且可撤销。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1563 passed / 0 failed / 0 ignored**（较上轮 1557 增加 6 项；`moros-tui` 70 passed，较上轮 64 增加 6 项）。
+- 新增测试：`set_input_snapshots_images_only_when_text_changes_and_clamps_cursor`（`set_input` 正文变化压入带图片附件快照、同正文只移动光标不压栈、光标夹到末尾）、`command_menu_completion_and_modal_tab_fill_are_undoable`（命令菜单 Tab 补全 `/<name> ` 与模型/推理等级/会话模态 Tab 回填均可 Ctrl+Z 恢复旧文本与光标）、`modal_confirm_escape_and_session_fork_snapshot_input_while_inline_escape_keeps_it`（模态 Esc 清空可撤销、命令/文件/技能行内 Esc 保留输入不压空步、模态 Enter 确认清空可撤销、会话菜单 `f` 分叉清空可撤销）、`file_and_skill_completion_insert_trailing_space_and_can_undo`（文件/技能引用补尾随空格且光标落在空格后、撤销恢复原 token 与光标）、`slash_command_route_snapshots_typed_input_and_cleared_prefix`（`/help` 两步快照链、带参 `/model` 两步链、无参 `/model` 保留前缀、运行中 `/compact` 拦截不改输入不压栈）、`revision_prefix_prefills_only_empty_draft_and_is_undoable`（`prefill_input_if_empty` 不覆盖非空草稿，空草稿预填一步可撤销）。
+- 差异说明：本轮补齐了原版 `cancelMenu`（模态 Esc 清空输入）与文件/技能补全尾随空格 + 光标后移这一此前存在的 Rust 缺口；`set_input` 与原版一致，不修改 `pending_images`、不重置 `history_index`/`esc_clear_armed`（光标移动不加撤销步）。命令菜单 Enter 仍沿用 Rust 现有的拦截并直接路由（原 TS 命令菜单不拦截 Enter 而走表单提交），以及 `@` 图片路径插入回调尚未实现，留作后续单独核对项；文件补全后仍返回既有 `Action::RefreshFiles` 刷新机制，不改变菜单刷新路径。
+
+---
+
+## 2026-12-24 · 第二百零七条：TUI 完整复刻——`@` 图片路径补全的删除 token、定位读取与标记插入
+
+**目标**
+
+- 对齐原 TS `runtime/panels.ts::insertFileReference` 的图片分支、`input/attachments.ts::readAndInsertImage` / `attachImagePath` 与 `insertImageMarker`：
+  1. `@` 文件补全选中图片扩展名路径时，不写 `@路径 `，而是先通过统一 `set_input` 删掉 `@query` token 并把光标放到 `token.start`（一步可撤销），关闭文件菜单，返回携带 `{ source, at }` 的 `Action::AttachImage` 异步读取图片。
+  2. 读取开始时就固定字符位置 `at = token.start`（夹紧到输入长度），读取期间沿用 `image_loading` 阻止发送；读完即使光标已被移动、正文已变化，标记仍插入读取开始时的位置，而不是当前光标处。
+  3. 逐字符对齐原版 `insertImageMarker(host, image, at)`：清理正文中已不存在的附件；按限制校验张数/单张/总量；同名图片加 `-2` 序号；按插入点前后字符是否空白补首尾空格；通过 `set_input` 压带附件快照、调整光标；追加附件并关闭菜单。
+  4. 读取完成仍检查 `attachment_epoch`（清空草稿/切换会话后晚到结果不落进新草稿）、只在状态行仍是本次读取提示时清除状态、失败走 `image_error` 错误状态、`image_loading` 在 finally 语义下必复位。
+  5. 粘贴图片路径 / 剪贴板图片 URL / 剪贴板图片也共享“读取开始位置 `at`”，与 `readAndInsertImage` 的统一位置语义一致。
+
+**六家调研**
+
+- 原 TS：`panels.ts::insertFileReference` 图片分支先 `state.input.slice(0, token.start) + state.input.slice(token.end)` 并 `host.setInput(next, token.start)`，随后 `closeFileMenu`、`updateCommandMenu`、`attachImage(path, token.start)`；`attachments.ts::readAndInsertImage` 在读取开始夹紧并固定 `position`、置 `imageLoading=true`、记 `epoch`，完成时若 `finished`/epoch 不符则丢弃，成功时仅当状态仍是自己的 `status` 才清空，再 `insertImageMarker(host, image, position)`，`catch` 报错误状态，`finally` 无条件复位 `imageLoading`；`attachImagePath` 直接把 `at` 传入；`attachClipboard` 也在开始时固定 `position`，文本 URL/图片分支都传该位置；`insertImageMarker` 先按现存 token 过滤失效附件、按 `uniqueImageName` 去重命名、`imageLimitError` 校验，再在 `at` 前是非空白时补前置空格、在 `at` 后为空或非空白时补后置空格，`setInput` 写入并把光标放到插入段末尾，最后 push 附件并关闭文件菜单。
+- Codex：`chat_composer.rs::insert_selected_file_path` 明确处理 `@` 选中 `is_image_path` 且文件存在的情况：删除 `token_range`、`textarea.set_cursor(start_idx)`、`self.attach_image(full_path)`、再 `advance_past_completion_separator()`；文件解码 `image_dimensions` 失败时回退为文字 `@path` 插入。`attach_images_at` 支持在指定编辑目标位置插附件，`chat_composer.rs` 顶部约定“placeholders 只在展开后仍存活时发送”，与 Moros 以正文标记保留/删图即去图一致。Codex 选择先做同步尺寸校验再删 token，Moros 原 TS 为异步 Core 读图所以先删 token 再读，失败通过状态行报错；本轮按 Moros 原 TS 完整复刻，不引入同步读盘分叉。
+- Grok Build：`prompt_widget/mod.rs::accept_file_search_result_inner` 对 `@` 文件补全用 `begin_undo_group` / `replace_range_with_element` / `end_undo_group` 把“替换 token + 尾随空格 + 文件引用 chip”作为一个完整撤销步；图片不是文件引用 chip，而走 `KIND_IMAGE` 独立元素和附件表，且 `prompt_widget/tests.rs` 明确接受 `@` 文件补全的收缩不是清空草稿（不触发 undo tip），附件随 chip 存亡；Moros 原版采用正文 `[image: name]` 标记+待发送清单，等价于“替换文字 token 为图片标记 + 附件存活绑定”，统一步骤可撤销是关键一致点。
+- pi：`packages/tui/src/autocomplete.ts` / `components/editor.ts` 的 `@` 文件补全只做文本路径替换并留尾随空格，图片附件由粘贴/拖入的独立图片输入路径 `processImage` 处理；没有把 `@` 图片路径直接变附件的内建语义，但同样保证补全整体一步撤销、后续输入不并入前一步（`Input.setValue` 测试）；Moros 原版是显式支持 `@` 图片路径附件的超集，按原版复刻即可。
+- deepseek harness：`input/editor/runtime.ts::insertReference` 把检测范围替换为一个引用 chip，并按“范围内原 tail 已是空格则不补，否则补一个空格”的尾随空格规则处理，整个替换走 `applyEdit` 一次历史记录；`insertFileReferences` 在已有前文非空白时先补前置空格，且每个引用后补空格；图片由独立图片管线管理（`client/image-labels.ts` 校验格式/张数/大小/模型支持）。这与原版 `insertImageMarker` 的首尾空格、独立附件限制校验、`setInput` 单步快照高度一致。
+- opencode：`prompt/editor_context.rs::insert_mention` 通过 `parts::insert(prompt, start, name, Kind::File, …)` 替换 `mention_start(cursor)..cursor` 的触发区间，由 autocomplete 的 mention 起点决定替换范围、整段作为一次编辑；`prompt/draft.rs` 验证 redo/恢复时 `mention` parts 按范围重对齐并保留仍有效的媒体附件，`prompt/attach.rs` 以 `data:image/` 文件条目作为独立附件而不是正文文本；说明“文件引用替换范围固定”与“图片作为附件随正文一起恢复”是主流一致模式。
+- ZCode：本地 `apps/zcode-cli/packages/tui/src` 未见独立 `@` 文件补全→图片附件 TUI 通道（`apps/dev-docs/.../productCapabilityMap.ts` 仅把附件体验描述为桌面 Renderer attachment draft + prompt 引用/vision gating）；无相反证据，按其产品定义图片属于独立附件草稿。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新建附件管理器，不新建事件通道，复用现有 `Action::AttachImage`、`image_loading`、`attachment_epoch`、`insert_image_marker` 与 `set_input`。只做三处小改动：Action 携带 `at`、`insert_image_marker` 增加 `at` 参数版本、文件补全图片分支先删 token 再派发异步读取。
+2. **有没有更好方案？** 有：把 `insert_image_marker` 抽成 `insert_image_marker_at(name, image, at)`，原 `insert_image_marker` 变成以当前光标为 `at` 的薄封装，统一一份去重/限额/首尾空格/快照/光标逻辑，避免为 `@` 图片路径再复制一套插入算法；同时让 `attach_image` / 剪贴板图片共享读取开始位置，消除“读到一半用户移动光标导致标记插错位置”的竞态。
+3. **能否最小代码？** 可以：`state.rs` 仅把现有插入函数参数化为 `at`（约 10 行差异）；`input.rs` 枚举 `AttachImage` 多带 `at`、File 分支约 10 行判断 `is_image_path` 后走删除+返回；`main.rs` 三处 `Action::AttachImage` 解构传递和 `attach_image` 多一个 `at` 参数、完成处调用 `insert_image_marker_at`；粘贴与剪贴板各记录一次起始光标。不改 Core、不改布局渲染、不新增依赖。
+4. **性能是否最好？** 是：`at` 是字符下标，插入时 `char_indices().nth(position)` 一次 O(n) 定位（与原版 JS UTF-16 切片同阶），随后一次字符串插入 + 一次附件浅拷贝（`Arc` 负载）+ 一次快照；图片读取本来异步且一次，竞态保护只用现有 epoch 比较，无轮询、无额外克隆或后台任务。
+5. **主流 agent harness 是否一致？** 一致：Codex 对 `@` 选中图片路径采用“删除 token → 光标落到 token 起点 → 在起点附图片”的完全同构流程；Grok 用原子 `KIND_FILE_REF`/`KIND_IMAGE` + undo group 保证“替换 token+插入图片”一步撤销并绑定 chip 与附件存储；deepseek/opencode 用原子引用替换配尾随空格规则、图片独立附件随草稿恢复；pi 虽无 `@` 图片直转附件，但其补全/图片管线同样遵守“替换范围固定、单步撤销、图片附件独立”。Moros 原版与本轮实现和 Codex 的 `@` 图片路径直转附件语义最接近，并与 Grok/deepseek 的原子撤销与空格规则一致。
+6. **功能设计是否合理？** 合理：`@` 补全选中的是图片文件时，用户意图是附图而不是把路径当普通文本发给模型；删掉触发 token 避免正文残留无意义的 `@foo.png`；读取期间钉住 token 起点，即使读完前继续打字/移动光标也不会把图插到错误位置；首尾空格保证连续文字或再插一张图不会与 `[image: ...]` 粘连；同名去重、限额和失败提示防止附件清单与正文标记失配；`set_input` 快照让误选图片可 Ctrl+Z 退回原 `@query` 草稿，失败/清空草稿后的晚到结果由 epoch 丢弃，不会污染新输入；读取期间禁止发送避免“半轮消息缺图”。与 Codex 的同步校验后回退文字相比，原版异步路径失败后 token 已被删除，但会显示明确错误并保留撤销一步，符合 TUI 异步读图架构。
+
+**实现范围**
+
+- `app/state.rs`：新增 `App::insert_image_marker_at(name, image, at)`，按固定字符位置夹紧插入，复用既有去重命名、限额校验、失效附件清理、`set_input` 快照、首尾空白补空格与 `menu=None`；原 `insert_image_marker` 改为以当前光标调用它。
+- `app/input.rs`：`Action::AttachImage { source: String, at: usize }`；`complete_menu_selection` 的 `Menu::File` 分支检测 `is_image_path(&path)`，先 `set_input(before+after, start)` 删除 token 并关闭菜单，再返回 `Action::AttachImage { source: path, at: start }`；非图片仍走文字引用分支。
+- `main.rs`：
+  - `terminal_action` 的 `Event::Paste` 识别图片路径/URL 时记录触发时的 `app.input.cursor` 作为 `at`。
+  - `attach_image(app, service, source, at)` 在异步读取完成且 epoch 未变、状态仍匹配时调用 `insert_image_marker_at(&name, image, at)`。
+  - `attach_clipboard` 在开始读取剪贴板时固定 `at`，图片 URL 转 `attach_image(..., at)`，剪贴板图片插入 `insert_image_marker_at("clipboard.png", image, at)`。
+  - LiveFlow 与 `process_action` 解构新的 `Action::AttachImage { source, at }`。
+- 测试：图片路径补全删 token/关闭菜单/返回正确 `at` 且可撤销；`insert_image_marker_at` 在光标已移动后仍插在原 `at`、前后非空白自动补空格、光标落在插入段末尾、快照可撤销；空输入/超出长度夹紧、同名序号与已有附件保留；非图片文件仍返回 `RefreshFiles` 文本引用。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1566 passed / 0 failed / 0 ignored**（较上轮 1563 增加 3 项；`moros-tui` 73 passed，较上轮 70 增加 3 项）。
+- 新增测试：`image_path_completion_removes_token_and_dispatches_attachment_at_token_start`（`@` 选定图片时删除 token、光标落到 `token.start`、关闭文件菜单、返回 `Action::AttachImage { source, at }` 且一步撤销恢复原 `@query` 与光标）、`insert_image_marker_at_uses_pinned_position_and_pads_spaces`（读取期间光标已移到末尾仍插回固定位置、前后非空白补空格、光标落在标记后、附件清单与撤销过滤正确）、`insert_image_marker_at_clamps_position_and_deduplicates_names`（超界位置夹紧到末尾、同名图片生成 `-2` 序号、连续插图保持空格分隔）。
+- 差异说明：原版 `insertFileReference` 图片分支在删除 token 后会调用 `updateCommandMenu`，本轮保留 Rust 既有菜单刷新结构（文件分支只关闭菜单并派发 `AttachImage`，未重写 `updateCommandMenu` 的全量行为）；`@` 图片直转附件、固定读取落点、首尾空格、去重限额、撤销快照与 epoch/状态清理均已对齐原版。剪贴板纯文本仍沿用现有当前光标插入路径，本轮只把粘贴图片路径、剪贴板图片 URL 与剪贴板图片统一到读取开始位置 `at`；模型无视觉能力提示（`attachedWithoutVision`）在 Rust TUI 既有实现中尚未接入，留作后续单独核对项。
+
+---
+
+## 2026-12-24 · 第二百零八条：TUI 完整复刻——模型图片能力跟踪、`attachedWithoutVision` 提示与状态自动清理时长
+
+**目标**
+
+- 对齐原 TS `adapter.ts::selectedModelEntry` / `modelAcceptsImages`、`copy/attachments.ts::attachedWithoutVision`、`input/attachments.ts::insertImageMarker` 与 `runtime/status.ts`：
+  1. 在 `App` 缓存当前选中模型是否声明支持图片输入（模型目录中 `provider.name + model.id` 对应条目的 `input` 包含 `image`；没有选中或查不到条目时按原版 `?? false` 视为不支持）。
+  2. 在初始加载/切换/分叉会话读取当前模型、打开或刷新模型菜单、执行 `/model provider/model`、模态菜单确认选择模型后，同步刷新该能力缓存；选择失败保持不变。
+  3. 图片标记插入成功且当前模型不支持图片时，在完成附件 push 后设置 warning 状态（使用去重后的最终图片名，例如 `pic-2.png`），文案对齐原版 `attachedWithoutVision`；支持图片时不清空原有状态、不额外提示；超限错误仍优先走原限额提示；该 warning 随状态计时自动清理。
+  4. 状态栏自动清理时长对齐原版 `status.ts` / `constants.ts`：普通 notice 1500ms、warning/error 8000ms；撤销恢复提示（`RESTORED`）使用原版 `UNDO_HINT_MS = 4000ms`，避免收紧普通提示后把撤销提示也缩短。
+
+**六家调研**
+
+- 原 TS：`adapter.ts::modelAcceptsImages` 从 `state.catalog.providers.find(name).models.find(id)` 取 `input` 并判断是否包含 `"image"`，条目缺失返回 `false`；`attachments.ts::insertImageMarker` 在清理失效附件、去重命名、限额校验、插入标记/push 附件/关闭文件菜单之后执行 `if (host.options.imagesSupported?.() === false) { host.setStatus(attachedWithoutVision(name), "warning"); host.scheduleStatusClear(); }`；`copy/attachments.ts` 文案为 `Attached ${name} · this model can't read images, so it gets a placeholder.`；`runtime/status.ts::scheduleStatusClear` 对 warning/error 使用 8000ms，其余使用默认 1500ms；`constants.ts` 中 `UNDO_HINT_MS = 4000` 供恢复草稿提示使用。
+- Codex：`chatwidget/settings.rs::current_model_supports_images` 从模型预设 `input_modalities` 判断是否包含 `InputModality::Image`，目录读取失败默认 `true` 以免瞬时目录错误阻断输入；`chatwidget/input_submission.rs` 在发送带图消息且 `!current_model_supports_images()` 时阻止提交并 `restore_blocked_image_submission` 还原草稿，提示 `Model ... does not support image inputs. Remove images or switch models.`。与 Moros 原版一致点是“按模型目录的 input modalities 判定能力并在附件入口提示”，差异是 Codex 在提交时强拦截，Moros 原版允许添加标记但提醒模型只会看到占位符，本轮按 Moros 原版复刻以保持 TUI 交互一致。
+- Grok Build：`acp/model_state.rs::current_model_accepts_images` 读取模型 `meta.acceptsImages` 或 `meta.inputModalities` 包含 `"image"`，元数据缺失默认 `true`；注释说明 ACP server 填充后非视觉模型会被抑制，说明主流同样依据模型目录元数据缓存当前视觉能力并门控图片输入。Moros 原版目录无元数据时按 `false` 处理（只提示不拦截），本轮沿用原版判定。
+- pi：`core/tools/read.ts` 用 `ctx.model.input.includes("image")` 判断模型是否支持图片，不支持时向模型发送文字占位并记录 `imageUnsupportedByModel`；`core/tools/renderers/read.ts` 在 UI 显示 warning `[<model> does not support images; it saw a placeholder instead]`，和 Moros 原版“图片标记保留但模型收到占位符，并给用户 warning 提示”的产品语义一致。
+- deepseek harness：服务端在发送附件时以 `MODEL_DOES_NOT_SUPPORT_IMAGES` 拒绝，客户端 `client/image-labels.ts` 映射产品文案“当前模型不支持图片，请切换支持图片的模型”，`input-bar.client.spec.tsx` 断言以 alert 提示；属于“解析到不支持后明确告知用户并保留可修正路径”的主流设计，Moros 在插入时即提示比等到发送失败更早，符合原版。
+- opencode：`packages/cli-rs/crates/tui/src` 未检索到按模型 `input` 模态即时提示不支持的独立 TUI 状态（媒体能力主要在 media 渲染层按终端能力处理），无相反证据。
+- ZCode：`apps/zcode-cli/packages/contracts` / `adapters` 的 model-media-policy 在模型不支持图片输入时把媒体剥离并替换为明确文本 `Media omitted from provider request because the selected model does not support image input.`，桌面端测试断言该占位提示；与 Moros/pi 的“占位符 + 明确告知”模式一致。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：只在 `App` 增加一个 `pub model_accepts_images: bool` 缓存，用一个纯函数 `catalog_model_accepts_images` 读取现有 Core 模型目录的 `input` 字段，并在模型变更边界刷新；提示逻辑直接落在现有 `insert_image_marker_at` 成功末尾，不新增事件、不新增附件类型、不改 Core。
+2. **有没有更好方案？** 有：能力值缓存为布尔而非每次插图重新异步查目录，避免在输入/粘贴热路径做 I/O；模型目录只在会话加载/切换/分叉与显式切模型时读取；`insert_image_marker_at` 内使用最终去重文件名提示，避免用户看到 `pic.png` 但实际附件叫 `pic-2.png` 的信息错位；状态计时集中使用原版常量，后续新增状态不用各自写魔法数。
+3. **能否最小代码？** 可以：`state.rs` 增加字段、`attached_without_vision` 文案、成功插入末的 3 行 warning 和状态时长常量/`notice_with_timeout` 小封装；`main.rs` 增加一个纯目录判断函数与在 `load_current_history`、`refresh_models`、`ModelCommand`、`SelectModel` 四处更新布尔；`input.rs` 仅把 `RESTORED` 改为 4000ms；不改目录结构与 UI 渲染。
+4. **性能是否最好？** 是：插图和每次按键仅读一个 bool；模型目录查询只发生在页面/会话/模型切换，数量和频率极低；`catalog_model_accepts_images` 只遍历当前目录 provider/models 的字段匹配，等价原版小数组查找；状态过期沿用现有 33ms tick 的 `expire_notice`，无新定时器。
+5. **主流 agent harness 是否一致？** 一致：Codex 用模型预设 `input_modalities` 含 `Image`、Grok 用 `meta.acceptsImages`/`inputModalities` 含 `image`、pi 用 `model.input.includes("image")`、deepseek 以 `MODEL_DOES_NOT_SUPPORT_IMAGES` 明确报错、ZCode 写明确占位说明；各家都把“当前模型是否接受图片”作为显式能力字段并在不匹配时给用户明确提示。差异化在于 Codex 发送前硬拦截并还原草稿、Grok/Codex 元数据缺失默认 true，而 Moros 原版选择“不拦截发送 + 插图时提示占位符 + 缺失默认 false”；按完整复刻原则保留 Moros 原版交互，不强行改成阻塞式。
+6. **功能设计是否合理？** 合理：如果用户给非视觉模型附图，模型实际只会收到占位文本，及时 warning 能避免用户误以为模型看过图片；提示放在附件真正插入成功后且用最终去重名，不会在限额失败时覆盖错误信息；选择模型/切会话时刷新能力可避免“旧模型是视觉模型、切到纯文本后仍不提示”或反之的陈旧缓存；状态自动清理按原版区分普通提示 1.5s 与警告/错误 8s，警告有足够阅读时间且不会永久占住状态栏；`RESTORED` 保留 4s 符合原版撤销提示节奏。
+
+**实现范围**
+
+- `app/state.rs`：`App` 增加 `pub model_accepts_images: bool`（默认 `false`）；`RuntimeStatus` 引入 `STATUS_CLEAR_MS=1500`、`STATUS_ERROR_CLEAR_MS=8000`、`UNDO_HINT_MS=4000`，`notice` 使用 1500ms、`warning`/`error` 使用 8000ms，新增 `notice_with_timeout(text, Duration)` 供撤销恢复提示使用 4000ms；`insert_image_marker_at` 成功 push 附件并关闭菜单后，如果 `!self.model_accepts_images` 则 `status.warning(copy::attached_without_vision(&unique))`。
+- `app/copy.rs`：新增 `attached_without_vision(name)`，文案 `Attached {name} · this model can't read images, so it gets a placeholder.`。
+- `app/input.rs`：`RESTORED` 提示改用 `notice_with_timeout(..., UNDO_HINT_MS)`（或 `Duration::from_millis(4000)`）。
+- `main.rs`：新增 `catalog_model_accepts_images(&catalog, provider, model) -> bool`；`load_current_history` 加载选中模型时刷新能力（无选中/目录失败置 false）；`refresh_models` 在消费目录前按当前选中模型刷新；`ModelCommand` 在目录匹配时顺带取得该模型 `input` 是否含 `Image`，切换成功时更新；`Action::SelectModel` 在 `select_model` 成功后用目录重算并更新能力。
+- 测试：不支持图片的模型插图后状态为 warning、文案使用最终去重名 `pic-2.png`、`notice_until` 已设置；支持图片的模型插图不产生该 warning；目录能力纯函数对仅文本模型、含 image 的模型、缺失模型分别返回 false/true/false；状态计时器区分 notice 1500ms、warning/error 8000ms、撤销恢复 4000ms。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1570 passed / 0 failed / 0 ignored**（较上轮 1566 增加 4 项；`moros-tui` 77 passed，较上轮 73 增加 4 项）。
+- 新增测试：`insert_image_marker_warns_without_vision_using_unique_name`（非视觉模型插图后 warning 文案与 tone、计时器生效，同名第二张使用去重后的 `pic-2.png` 提示）、`insert_image_marker_keeps_status_when_model_accepts_images`（视觉模型插图不覆盖原状态、不产生占位警告）、`runtime_status_matches_original_clear_durations`（notice ≈1500ms、warning/error ≈8000ms、`RESTORED` 撤销提示 ≈4000ms）、`catalog_model_accepts_images_matches_provider_model_and_input`（纯文本/含 image/缺失模型/缺失 provider 的目录能力判断）。
+- 差异说明：Codex/Grok 在模型元数据缺失时默认视为支持图片以免阻断，Moros 原版 `modelAcceptsImages` 缺省返回 `false`，本轮按完整复刻保留原版“缺失/查询失败 → 视为不支持并 warning 提示”；Codex 发送前拦截草稿的行为未引入，保持 Moros 原版“图片标记照常插入、提示模型只能看到占位符”。状态计时由原来的统一 2600ms 调整为原版 notice 1500ms / warning·error 8000ms，并给撤销恢复提示单独使用 `UNDO_HINT_MS=4000ms`。
+
+---
+
+## 2026-12-24 · 第二百零九条：TUI 完整复刻——命令菜单刷新 `updateCommandMenu` 与回车提交行为对齐
+
+**目标**
+
+- 按原 TS `app/runtime/panels.ts::updateCommandMenu`、`app/input/transcript.ts` 内联补全键盘分支、`app/runtime/submit.ts` 回车分支、`app/panel/command-menu.ts::filterCommandItems` 对齐命令菜单：
+  1. 实时过滤规则：名称前缀匹配优先，前缀无匹配时回退到描述包含匹配；大小写不敏感；保持内置命令原始顺序。
+  2. 选择保持：前缀精确等于某命令时选中该命令；否则保持上一次高亮命令的名称（列表变窄仍停留在原项），原先没有选中或原项消失时回到第 0 项；空结果仍保留空命令菜单用于展示“No matching commands.”，不再直接关闭。
+  3. `Esc` 关闭命令菜单后记录 dismissed 状态，下一次实际编辑输入文本前不因自动刷新而重新弹出；编辑文本后清除 dismissed 并正常重开。
+  4. 输入 `/model `、`/effort `、`/session `（命令名后加空格，且命令名后没有其他空格）立即打开对应子菜单（模型/推理强度/会话），不需要回车或 Tab；其他 `/xxx ` 关闭命令菜单。
+  5. 命令菜单打开时按 `Enter` 不再在菜单按键层直接路由：`Enter` 落入统一提交流程，先走 `image_loading` / `review_running` 守卫，再取命令菜单当前高亮项作为要执行的命令（因此 `/` + 回车执行当前高亮的 `/model`，`/he` + 回车执行高亮的 `/help`，参数为空）；没有高亮项时按输入原文解析已知命令/未知命令；未知命令走 warning 状态（8s 自动清理）且不记录历史；运行中非 `TURN_SAFE` 命令阻止执行、隐藏菜单并保持 dismissed，输入保持原样；真正执行的命令记录输入历史（与提交一致）。
+  6. `↑/↓/Tab` 在命令菜单中由菜单消费，不再穿透到输入历史/滚动；`Tab` 仍补全为 `/name `（`model/effort/session` 打开子菜单）；命令菜单鼠标单击行按原版 `completeCommandMenu(host, openSubmenu=false)` 只补全为 `/name ` 并关闭菜单，不直接执行，也不打开子菜单。
+  7. 模态菜单（Model/Effort/Session）打开时 `updateCommandMenu` 直接跳过，不覆盖模态菜单；在模态菜单上继续键入文本时按原版关闭模态并重新计算内联菜单。
+  8. 命令菜单填充输入使用既有撤销快照；`/` 输入过程中的 `Enter` 后不再二次刷新菜单，避免未知命令或 `/` 空选返回后菜单被重新打开。
+
+**六家调研**
+
+- 原 TS：`updateCommandMenu` 先检查 `modalMenuOpen` 提前返回；`commandMenuDismissed` 为 true 时保持命令菜单关闭；输入以 `/` 开头且 `trimEnd()` 后命令名后只有一个空格时按名称精确命中 `model/effort/session` 打开对应模态菜单；输入以 `/` 开头且 `/` 后不含空格时按 `query = rest.toLowerCase()` 先筛 `name.startsWith(query)`，无名称前缀匹配再筛 `description.includes(query)`，匹配列表保留每项高亮：查询完全等于某命令名选该命令，否则按上一次高亮项名称在新列表中定位，找不到或原无高亮则 0；过滤后无结果仍设置空 `items`/cursor 0/scrollTop 0 以显示 `No matching commands.`。`transcript.ts` 中命令菜单：`↑/↓` 移动、`Tab` 调 `completeCommandMenu(host, true)`、`Esc` 关闭并置 `commandMenuDismissed = true`、`Enter` 不拦截直接进入 `edit.submit`。`submit.ts` 在 `imageLoading`/`reviewing` 守卫之后取 `selected = commandMenu?.items[cursor]`，`message === "/" && !selected` 无操作；否则 `command = selected ?? findCommand(message, host.commands())`；未知 `/cmd` 设置 `unknownCommand(firstToken)` warning + `scheduleStatusClear`；运行中且非 `TURN_SAFE`（`help/model/effort`）设置 `waitForTurn`、隐藏菜单并置 `commandMenuDismissed = true`；已知命令先 `rememberInput(message)` 再 `executeCommand`（`selected` 存在时 args 传空字符串，`executeCommand` 内部再 `setInput("/name ")`）；鼠标点击命令行调用 `completeCommandMenu(host)`（默认 `openSubmenu=false`），仅把输入补全为 `/name ` 并关闭菜单。
+- Codex：`bottom_pane/command_popup.rs` 的 `CommandPopup` 单独维护 `command_filter`，同一过滤器重绘时复用缓存；过滤器变化后 `restore_selection` 按之前选中项恢复高亮，仅新过滤器才默认选首项；名称前缀匹配优先并支持描述/命令匹配（`filtered()` 分 prefix/其他匹配）。`chat_composer/slash_input.rs` 中 `Esc` 记录 dismiss 的命令 token 并关闭弹窗、不改草稿，只有编辑命令 token 后才清除 dismissal 允许重开；`↑/↓` 显式消费；`Enter` 不在弹窗层直接绕过提交守卫：先取 `popup.selected_item()`，执行前有 `guard_pending_image()`，并交给统一 `InputResult::Command` 分发，选中项才执行；`Tab` 完成当前高亮为 `/name` 文本。与 Moros 原版“选择保持、Esc dismissed 直到编辑、Enter 走 submit 守卫、选中项执行”一致。
+- Grok Build：本地 pager 通过 `slash::registry::CommandRegistry` 与命令面板/模糊搜索（`actions/defaults.rs` 说明可模糊搜索并执行所有 action/slash command）统一管理斜杠命令；本次未找到与 Moros 内联命令下拉逐键一致的独立实现，但可确认其命令入口由 registry 统一解析并执行，而非在按键层硬编码路由。
+- pi：`packages/tui/src/autocomplete.ts` 由 `CombinedAutocompleteProvider` 统一提供斜杠命令候选，匹配名称/描述并返回带补全前缀的候选列表；`components/editor.ts` 在每次插入、退格、删除、光标移动后刷新或关闭 autocomplete（列表与当前 token 同步），提交时 `submitValue()` 先 `cancelAutocomplete()` 再清理编辑器并调用 `onSubmit`，即补全 UI 不绕过提交流程。与“编辑即重算、Enter 提交前取消/消费补全、选择保持”方向一致。
+- deepseek harness：`input/facade.ts` 对弹窗提供 `dismiss()`，提交锁或 Esc 时关闭弹窗；`command chip` 在命令被认领后成为原子装饰节点，`decorations.ts` / `span-map.ts` 维护 slash token 与引用范围，说明主流把命令菜单状态与草稿编辑状态解耦、Esc 可显式关闭、输入变化会重新计算 token。
+- opencode：Rust TUI `prompt/autocomplete/mod.rs` 使用模式栈管理 `Mode::Command`，`rank` 对命令支持名称/描述/别名评分（描述仅对斜杠命令参与排序），`prompt/submit.rs::run` 开头即检查 `complete.visible().is_some()` 时返回 false（补全打开时不提交），并支持 `prompt.autocomplete.select/complete/hide` 独立按键动作；`Esc`/隐藏动作显式隐藏 autocomplete。差异是 opencode 在补全可见时拦截提交，而 Moros 原版允许 Enter 直接执行高亮项；按 TUI 完整复刻保持原版 Enter 语义。
+- ZCode：`apps/zcode-cli/packages/tui/src/app-input.ts::filterSlashCommands` 过滤 `/` 开头且无空白的草稿，按名称/别名小写包含匹配；`reconcileSlashSelection` 在过滤结果非空时选第 0 项；`selectedSlashCommand` + `app-submit-resolver.ts::resolveComposerSubmittedText` 在提交时把当前高亮 slash command 解析为 `/${selected.name}` 作为最终提交文本；`app.tsx` 用 draft 派生过滤列表和 selection。与 Moros 原版“Enter 提交时使用当前高亮命令名而非原始前缀”一致（ZCode 仅重置到 0、不保留旧高亮，且空白即关闭菜单）。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：没有新增菜单框架，只在现有 `App` 增加 `command_menu_dismissed: bool`，把 `filter_commands` 从“名称 includes”改为原版“前缀优先、描述回退”，把 `refresh_inline_menu` 的命令分支按原版三段逻辑（dismissed/空格开子菜单/无空格过滤）收敛，把 Enter 的菜单分支改走既有提交流程；不新增异步任务、不改 Core。
+2. **有没有更好方案？** 有：既然目标是与原版命令菜单一致，直接把“菜单是否显示/高亮谁”作为输入文本与高亮历史的纯函数计算，避免在各按键分支手工维护；选择保持用上一次高亮命令名而不是下标，避免过滤后列表变化导致跳到无关命令；Enter 复用既有 submit 守卫（imageLoading/reviewRunning）与 `route_command`，避免菜单层绕过提交约束；模态菜单在刷新入口提前返回，避免键盘输入覆盖模态菜单。
+3. **能否最小代码？** 可以：`state.rs` 增加 1 个 bool；`input.rs` 调整 `filter_commands`、`refresh_inline_menu` 返回值与命令分支、`handle_menu_key` Enter/Esc、Enter 提交解析、`complete_command_menu`、输入编辑 dismissed 重置；`main.rs` 仅把菜单刷新返回的 `RefreshModels/RefreshSessions/OpenEffortMenu` 动作接回主循环、Enter 后跳过二次刷新、鼠标点击命令行走仅补全、粘贴文本清除 dismissed；测试集中补充命令菜单刷新/Enter/Esc/空格子菜单/鼠标补全用例。
+4. **性能是否最好？** 是：每次编辑只在 12 条内置命令的小数组上做两次线性扫描（先前缀再描述），与原版同量级；不进行 I/O、不分配异步任务；菜单高亮保持 O(n)，模型/会话/effort 列表只在显式打开子菜单或按空格时异步加载；空结果保留菜单避免状态在 None/Some 间抖动和重复刷新。
+5. **主流 agent harness 是否一致？** 一致：Codex 同样做 Esc dismissed 直到编辑、过滤缓存与选中项恢复、Enter 走统一守卫并执行选中项；pi 编辑/移动光标即重算补全并在提交时先取消补全 UI；deepseek 显式 `dismiss()` 并维护 slash token；ZCode 过滤 slash 命令并在提交时用选中命令名覆盖原始前缀；opencode 对 slash 名称/描述参与排序并有独立隐藏动作。各家差异：opencode 在补全打开时阻止提交，ZCode/Codex 空白即关菜单且只保留下标 0；Moros 原版保留“Enter 执行当前高亮、空结果仍显示 No matching commands.、前缀匹配优先于描述回退、精确匹配优先选中”，本轮完整复刻原版，不照搬 opencode 的拦截策略。
+6. **功能设计是否合理？** 合理：命令菜单高亮保持符合“输入越打越窄仍停在原命令”的预期；Esc 关闭后不会因为后续渲染/刷新立刻弹回，真正编辑后才重新提示；空格打开模型/推理强度/会话子菜单与原版交互一致，减少一次 Enter；Enter 归一到 submit 后，图片仍在上传、会话正在 review、运行中非安全命令等守卫对菜单路径同样生效，不会出现“菜单里按 Enter 绕过限制”；未知命令用 warning 而非一闪而过的 notice，用户能看清拼写错误；鼠标点击只补全不乱执行命令，避免误触。
+
+**实现范围**
+
+- `app/state.rs`：`App` 增加 `pub command_menu_dismissed: bool`（默认 false）；新增 `note_input_edited()` 统一在正文实际变化时清除 dismissed 并关闭当前模态菜单（Model/Effort/Session）。
+- `app/input.rs`：
+  - `filter_commands` 改为名称前缀匹配优先、描述包含回退，大小写不敏感、保持内置顺序。
+  - `refresh_inline_menu` / `refresh_menu_after_input` 返回 `Action`；模态菜单打开时直接返回；命令分支实现 dismissed、`commandName + 单空格` 打开模型/effort/会话子菜单、`/` 后无空格过滤并保留高亮、空结果保留 `Menu::Command { items: vec![], .. }`，其余情况关闭命令菜单；非命令文本保留现有 skill/file 菜单逻辑。
+  - `handle_menu_key`：命令菜单 Esc 置 `command_menu_dismissed = true`；Enter 不再直接路由而是返回未消费交给提交流程；Tab 补全命令调用 `complete_command_menu`（Tab 打开 submenu，鼠标 click 不打开）；`complete_menu_selection` 中 Command 分支复用该函数。
+  - `handle_key` 消费菜单 `↑/↓/Tab` 与非命令菜单 Enter，不消费命令菜单 Enter。
+  - 输入编辑分支统一调用 `note_input_edited` 并传播 `refresh_inline_menu` 返回的菜单动作；`Ctrl+U`/粘贴文本/点击展开也走编辑后的菜单刷新；`Esc` 关闭菜单分支保留/设置 dismissed。
+  - 回车提交分支按原版读取命令菜单当前高亮项；`/` 无选中无操作；已知命令记录原始 trimmed prompt 到输入历史后调用 `route_command`；未知命令设置 warning 并关闭菜单；运行中非安全命令隐藏菜单、`dismissed=true`、保持输入不变并显示 waitForTurn；走既有 `image_loading`/`review_running` 守卫。
+  - `route_command` 未知命令从 notice 改为 warning；运行中阻止分支设置 dismissed。
+- `main.rs`：`terminal_action` 在非 Enter 且 `handle_key` 返回无动作时采用 `refresh_menu_after_input` 的动作返回；Enter 后不二次刷新；粘贴事件刷新并清除 dismissed；`attach_clipboard` 纯文本插入后刷新菜单；鼠标点击命令菜单行调用 `complete_command_menu(app, false)` 仅补全；主循环处理 `RefreshModels/RefreshSessions/OpenEffortMenu` 动作通路保持。
+- 测试：前缀优先/描述回退/顺序；精确匹配选中、过滤变化保留原高亮、原项消失回 0、空结果保留菜单；Esc dismissed 后刷新不重开、编辑后重开；`/model `、`/effort `、`/session ` 空格返回对应动作并关闭命令菜单，其他 `/x ` 关闭；Enter `/he` 执行高亮 `/help`；Enter `/` 执行高亮 `/model`；无匹配 `/xyz` + Enter 进 warning 且不记录历史；运行中 `/compact` 被阻止并保持输入/dismissed；图片加载中命令菜单 Enter 被守卫；鼠标点击命令行仅补全 `/help ` 不执行；模态菜单打开时刷新不覆盖。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1581 passed / 0 failed / 0 ignored**（较上轮 1570 增加 11 项；`moros-tui` 88 passed，较上轮 77 增加 11 项）。首次全量运行时命中已知的 `moros-core --test review reviewer_returns_error_verdict_when_llm_fails` 偶发失败，单测重跑通过后全量重跑全部通过。
+- 新增测试：
+  - `command_menu_filter_prefers_prefix_and_falls_back_to_description`：空查询保留 12 条内置命令顺序，前缀匹配优先（`re` 仅 `review`，不被描述命中干扰），无前缀时回退描述匹配（`summary` → `compact`，大小写不敏感 `MCP SERVER` → `mcps`），无匹配为空。
+  - `command_menu_refresh_preserves_highlight_and_keeps_empty_menu`：`↑/↓` 被菜单消费不穿透输入历史；列表缩窄时保持原高亮命令名（`session` 在 `/s` 的 `[spec, session, skills]` 中保持下标 1）；原项消失回 0；无匹配保留空 `Menu::Command`。
+  - `command_menu_escape_stays_dismissed_until_text_is_edited`：Esc 关闭命令菜单后再次刷新不重开，输入保留；继续输入后清除 dismissed 并重新弹出过滤结果。
+  - `command_space_opens_submenus_and_other_commands_close_menu`：`/model ` 键入空格立即返回 `RefreshModels`，`/effort `、`/session ` 分别返回 `OpenEffortMenu`、`RefreshSessions`；带参数或其他 `/help `、`/unknown ` 关闭菜单。
+  - `command_menu_refresh_keeps_modal_menu_and_edit_closes_modal`：模态菜单打开时刷新不覆盖且保持 selected；编辑文本后关闭模态并按输入重新弹出命令菜单。
+  - `command_menu_enter_executes_highlighted_command_and_records_typed_input`：`/he` + Enter 执行高亮 `help`、清空输入并记录 `/he` 历史；`/` + Enter 执行高亮 `model`、保留 `/model ` 并返回空 `ModelCommand`、记录 `/` 历史。
+  - `unknown_command_enter_uses_warning_and_does_not_record_history`：无匹配 `/xyz` + Enter 保留输入、关闭菜单、状态为 Warning 且带自动清理计时、不记录历史。
+  - `command_enter_respects_running_and_image_loading_guards`：运行中 `/compact` 被拦截、输入保持、菜单隐藏并 dismissed、提示 waitForTurn、不记历史；图片读取中命令菜单 Enter 被 `IMAGE_STILL_READING` 守卫且不执行命令。
+  - `command_menu_mouse_completion_only_fills_without_executing_or_opening_submenu`：`complete_command_menu(false)` 对 `/he`、`/mo` 仅补全 `/help `、`/model ` 并关闭菜单，不执行、不打开模型子菜单；Tab 路径 `complete_menu_selection(false)` 仍打开模型子菜单并返回 `RefreshModels`。
+  - `command_menu_mouse_click_only_completes_command`（main）：真实鼠标松开车命令行只补全 `/model `，不触发命令。
+  - `terminal_action_enter_skips_refresh_and_escape_keeps_command_menu_hidden`（main）：Enter 后不二次刷新菜单（未知命令后保持隐藏），Esc 经主循环刷新后仍保持 dismissed 隐藏。
+- 差异说明：命令菜单高亮保持只按“命令名”恢复，当前 12 条内置命令没有“一个命令名是另一个前缀”的情况，因此精确名匹配分支实际总落在下标 0；原版插件命令与 `hidden` 过滤在 Rust TUI 尚无插件命令源，维持现有内置命令清单。`attach_clipboard`（Ctrl+V 读取到纯文本）路径仍只调用菜单刷新而不把返回的 `RefreshModels/OpenEffortMenu/RefreshSessions` 异步动作回灌主循环，若剪贴板文本恰好是 `/model ` 这类带尾随空格的命令前缀，不会像键盘逐字输入那样直接弹出子菜单；普通输入与系统粘贴事件（`Event::Paste`）已返回并处理该动作。
+
+---
+
+## 2026-12-24 · 第二百一十条：TUI 完整复刻——`/compact` 提交流程与 `startRun("/compact")` 对齐
+
+**目标**
+
+- 按原 TS `app/runtime/commands.ts::executeCompactCommand`、`app/runtime/run.ts::startRun`、`app/adapter.ts::compact`、`app/runtime/turn.ts` 压缩事件分支对齐 `/compact`：
+  1. `/compact` 不再同步阻塞主循环直接等 `compact_session` 返回，而是进入与普通提问相同的运行壳：创建提示为 `/compact` 的活动回合、置运行中状态、清空输入、吸底跟随、显示 spinner/状态、运行期间可继续按键（Esc/Ctrl+C 可取消，输入可作为队列消息排队）。
+  2. 运行开始先置 `Waiting for model…`；读取当前会话对话事件统计 `user.input` / `llm.response` / `tool.result` 条数，随后在当前回合追加开始行 `Compacting context · {messages} messages · ~0 tokens` 并把状态切为 `Compacting context…`。
+  3. 根据压缩结果追加原版四类结果行：成功 `Context compacted · ~{before} → ~{after} tokens`；降级警告 `Context compacted by dropping older messages · ~{before} → ~{after} tokens (summary failed)`；无可压缩内容 `  Nothing to compact yet.`（两个前导空格）；压缩失败 `Error: {message}`。
+  4. 压缩结束统一走运行收尾：冻结思考/子代理、折叠工具组、关闭活动回合、停止 spinner；成功/跳过/压缩调用失败均清状态并按完成回合处理；收尾后可继续发送排队消息。
+  5. 手动 `/compact` 期间只展示合成的 `compaction_start/end/skipped/failed` 行，不被订阅到的 Core 持久化 `compaction.start/done/error` 事件重复写一遍（原版 `compact` 适配器不订阅 Core 事件流；持久化事件仍供会话重载回放）。
+
+**六家调研**
+
+- 原 TS：`executeCompactCommand` 先 `host.setInput("")`，有 `options.agent.compact` 时调用 `startRun(host, "/compact", [], compact)`；`startRun` 是普通提问与 `/compact` 共用的唯一运行壳，负责活动回合、输入清空/跟随、`Waiting for model…`、spinner/状态、错误兜底、finally 收尾、队列续发。`adapter.compact` 先读对话事件，按 `user.input/llm.response/tool.result` 统计消息数，向当前回合发 `compaction_start { messages, tokensBefore: 0 }`，随后在 try/catch 中 `await core.compactSession(session, { signal })`：`compacted=false` 发 `compaction_skipped`，`compacted=true` 发 `compaction_end`（带 tokensBefore/tokensAfter，降级时带 degraded），抛错发 `compaction_failed { message }`，成功后刷新当前历史缓存。`turn.ts` 对四类事件的文本与行样式即上面目标 2/3，其中 `compaction_start` 同步把状态设为 `Compacting context…`。
+- pi：TUI `/compact [instructions]` 通过 `runtime.perform(...)` 立即启动并先显示 “Compacting context...” 指示器，测试明确断言 “Compacting context... (escape to cancel)” 与 Escape 可中止，属于可见、可取消的活动任务，而不是静默后台命令。
+- codex：`/compact` 手动压缩走 `thread/compact/start` / `thread/compacted` 协议与独立压缩任务 `run_compact_task(..., CompactionTrigger::Manual)`；app-server 注释说明手动 `/compact` 与 `/review` 一样属于不能同轮 steer 的活动回合，与普通轮次共享线程忙碌/取消/状态语义。
+- ZCode：`core/runtime/methods/compact.ts` 把手动 `/compact` 建成独立维护回合：写 `TurnStarted`（`inputVisibility: "model-only"`，不渲染成用户气泡）、`CompactReason.UserRequested`、`CompactPhase.StandaloneTurn`，执行前后检查 `abortSignal`，最后写 `TurnComplete`；即走完整轮次生命周期并支持中止。
+- deepseek harness：`@deepseek-ai/dsh-command-compact` 的 `/compact` 为无参人工命令；入口检查“已有压缩活动或 agent 非 idle”返回 busy 提示，执行 `ctx.compaction.compactNow(agent, invocation.signal, commandId)`，结果为空显示 `No compactable history yet.`，成功汇报压缩的 history 条目与 token 数，取消/变化/摘要/提交/持久化失败均有明确分类文案；核心设计是命令有独立可取消 signal 与清晰的运行态约束。
+- opencode：TUI mini 运行时把 `/compact` 识别为独立斜杠命令（`isCompactCommand`，只接受无参精确输入）并接入其提示/队列运行时；底层 `ai` 包把显式压缩（provider 原生 `/responses/compact` 或 replay compaction）放在独立压缩引擎中。与主流一致的手动压缩是用户可见、受运行态管理的操作，而非绕过运行时直接调用底层。
+- Grok Build：`/compact` 在 pager 中按活动回合展示并带耗时计时（测试明确以 `/compact` 的 elapsed timer 作为 family-switch compact 的基准），`code_compaction` 的摘要提示支持 `/compact <text>` 附加上下文；确认手动压缩在 TUI 中走活动状态/计时与可见进度，不静默阻塞。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增线程、不造第二套回合结构，只把现有 `run_turn` 的 33ms 事件/按键/重绘循环抽成一个共享 `drive_live_events`，`/compact` 用同一循环驱动 `compact_session` 并通过 4 个合成 `RuntimeEvent` 走现有 `apply_runtime_event` 写行/改状态；不新增 Core 接口。
+2. **有没有更好方案？** 有：之前 `Action::Compact` 在 `process_action` 里直接 `.await`，导致压缩期间整个 TUI 不重绘、无法取消、无法排队，并且只在结束后用 `command_note` 补一条结果行（缺开始行、缺活动回合、缺降级 warning/错误行时序），同时 Core 订阅事件会在稍后 drain 时再追加一遍持久化压缩行造成重复；最佳最小方案是让 `/compact` 复用普通回合的实时驱动循环，并在手动压缩期间跳过 Core 订阅事件（合成事件已覆盖 UI，Core 持久化事件仍在事件流中供重载）。
+3. **能否最小代码？** 可以：`runtime.rs` 增加 4 个合成事件变体及映射（约 45 行）+ `is_core_event` 辅助；`state.rs` 增加 `start_turn_without_history`（避免 `/compact` 重复写输入历史）与 `pending_compact: bool`；`main.rs` 抽取 `drive_live_events`（行为不变）、新增 `run_compact` 与 `run_compact_operation`（约 90 行），`Action::Compact` 改为只置 `pending_compact`，主循环复用现有 deferred action 与队列续发收尾。
+4. **性能是否最好？** 是：复用现有 33ms UI tick/重绘与无额外轮询；压缩前只多一次 `read_conversation_events` 线性计数（与原版 `events.filter` 等价），且该读取本来就是 `compact_session` 也会做的轻量事件流读取；跳过手动压缩期间的 Core 订阅事件避免重复 JSON 序列化/行渲染；取消用 `CancellationToken` 直接传递到 Core 摘要请求，无额外定时器或任务。
+5. **主流 agent harness 是否一致？** 一致且需对齐：pi/codex/ZCode/Grok 都把手动 `/compact` 作为可见、带状态与计时、可取消的活动回合，原 Moros TS 也通过 `startRun` 对齐了这一点；Rust 当前“同步阻塞 + 无 running 状态 + 无开始行/取消”是明显落后实现，本轮按原版 `startRun("/compact")` 补齐活动回合与合成事件流。各家差异：pi 支持 `/compact [instructions]`、deepseek 拒绝带参且 busy 文案更细、codex 有协议级独立 compact task；Moros 原版 `/compact` 无参数、压缩失败在适配器内被捕获成 `compaction_failed` 行后仍按正常完成收尾（状态清空、队列可续发），本轮保持原版这一语义，不引入额外参数或 busy 错误类型。
+6. **功能设计是否合理？** 合理：压缩需要调用模型生成摘要，可能持续数秒，期间必须保持界面响应并允许用户中止或继续打字排队；开始行先告诉用户正在压缩多少消息，完成行用前后 token 对比直观展示收益，摘要失败丢弃旧消息时必须用 warning 明确标记 `(summary failed)` 避免用户误以为摘要成功；无可压缩内容用缩进普通行不制造错误感；失败只作为当前回合错误行，收尾状态按原版清理，便于用户直接重试而不被错误状态卡住队列。取消时 Rust Core 会真正中止摘要请求并返回 `Operation aborted`，沿用原版 try/catch 适配器语义显示为失败行并完成回合收尾。
+
+**实现范围**
+
+- `app/state.rs`：`App` 增加 `pub pending_compact: bool`（默认 false）作为主循环的 `/compact` 运行触发位；把 `start_turn` 的内部建回合逻辑抽为私有 `push_turn`，新增 `start_turn_without_history(prompt)` 供命令回合使用，避免 `/compact` 在提交流程已记录输入历史后再次追加；普通 `start_turn` 行为不变（仍先记录历史再建回合）。
+- `app/runtime.rs`：`RuntimeEvent` 新增 `CompactionStart { messages, tokens_before }`、`CompactionEnd { tokens_before, tokens_after, degraded }`、`CompactionSkipped(String)`、`CompactionFailed(String)` 四个合成事件；`apply_runtime_event` 按原版 `turn.ts` 写当前活动回合并切换状态：Start 写 Markdown 开始行并设 `COMPACTING`；End 正常写 Markdown 完成行、降级写 `NoteKind::Warning` 的 summary failed 行；Skipped 写带两个前导空格的 Markdown；Failed 写 `NoteKind::Error` 的 `Error: {message}`；新增 `is_core_runtime_event` 识别 Core 订阅事件。
+- `main.rs`：
+  - 从 `run_turn` 抽出共享实时驱动 `drive_live_events`：`tokio::select!` 等待运行 future 完成或 33ms tick，tick 内统一 drain 事件、滚轮拖动、状态过期、`draw`、非阻塞读终端事件并交 `handle_live_action`、维护 `STOPPING` 状态；返回 `Result<F::Output, String>`，`run_turn` 改为调用它，普通提问路径行为不变。
+  - 新增 `drain_live_events`（可按 `skip_core_events` 过滤 Core 事件）与 `is_core_runtime_event` 接线；`drain_events` 委托为不跳过。
+  - 新增 `compact_message_count(&[EventRecord])`，只统计 `Event::UserInput`、`Event::LlmResponse`、`Event::ToolResult`，与原版 `user.input/llm.response/tool.result` 过滤一致。
+  - 新增 `run_compact_operation`：先 `service.read_conversation_events(session)` 统计消息数（读取失败作为运行错误上抛，等同原版 try 外失败），向事件通道发送 `CompactionStart { messages, tokens_before: 0 }`，随后 `service.compact_session(session, Some(signal))`：成功且 `compacted` 发 `CompactionEnd`，未压缩发 `CompactionSkipped("Nothing to compact yet.")`，调用返回错误（含取消中止）发 `CompactionFailed(error)`，与原版 `adapter.compact` 的 try/catch 结构一致。
+  - 新增 `run_compact`：设置 `running=true`、`paused=false`、初始状态 `WAITING_FOR_MODEL`、`start_turn_without_history("/compact")`、清零 `tokens_used`、更新终端宽高，创建事件 sender 后以 `drive_live_events(..., run_compact_operation(...), true)` 驱动；结束后置 `running=false`、清 `cancel`、`drain_live_events(..., true)` 冲掉合成事件与 Core 事件，再以 `RunEnd { aborted: false, error: result.err() }` 统一收尾（结束回合、冻结/折叠、清状态或错误状态）。
+  - `process_action` 的 `Action::Compact` 不再同步 await `compact_session` 与写 `command_note`，改为仅置 `app.pending_compact = true`；主循环在普通 `pending_prompt` 分支后新增 `pending_compact` 分支：创建 `CancellationToken` 并挂到 `app.cancel`，调用 `run_compact`，复用 deferred action 处理（必要时重订阅事件）与既有队列续发检查，然后继续主循环。
+- 测试（`main.rs`）：`compaction_runtime_events_match_original_lines_and_status` 覆盖 `/compact` 回合不重复记输入历史，以及 Start/End 正常/End 降级/Skipped/Failed 的精确行文本、行类型、Warning/Error 分类、Start 状态切换与 `is_core_runtime_event`；`compact_message_count_matches_conversation_events_only` 用 JSON 构造 `EventRecord` 验证只统计三类对话事件并忽略 `compaction.start`、`llm.request` 等。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1583 passed / 0 failed / 0 ignored**（较上轮 1581 增加 2 项；`moros-tui` 90 passed，较上轮 88 增加 2 项）。
+- 新增测试：`compaction_runtime_events_match_original_lines_and_status`（覆盖五类压缩合成事件的原版文案/样式/状态及 Core 事件识别）、`compact_message_count_matches_conversation_events_only`（只统计 user.input/llm.response/tool.result，忽略压缩与请求事件）。
+- 差异说明：原版 `adapter.compact` 不订阅 Core 事件流，Rust 主循环始终挂着 Core 订阅，因此手动压缩期间通过 `skip_core_events=true` 丢弃订阅到的 Core 事件，避免与合成行重复；Core 持久化事件照常落盘，重载会话时仍由 `apply_core_event` 翻译展示。原版旧 Core 的压缩器把摘要中止吞成降级丢弃，Rust Core 对外部取消会直接返回 `Operation aborted` 不写 `compaction.done`，本轮沿用适配器 try/catch 语义把它显示为 `Error: Operation aborted` 并正常清状态收尾。原版压缩成功后 `rememberCurrentHistory` 更新切换缓存，Rust TUI 切会话直接从事件流重放，不需要该缓存。队列续发沿用现有主循环条件（错误状态不续发），普通 `run_turn` 与本轮 `/compact` 一致。
+
+---
+
+## 2026-12-24 · 第二百一十一条：TUI 完整复刻——`/review` 范围参数透传、失败文案与取消状态对齐
+
+**目标**
+
+- 按原 TS `app/runtime/commands.ts::executeReviewCommand`、`app/adapter.ts` 的 `review` 包装与 `app/runtime/ctrl-c.ts` 的审查取消分支对齐 `/review`：
+  1. `/review <scope>` 的范围/说明参数不再被丢弃：提交流程解析 `/review` 后的 trimmed 参数并随 `Action::Review(String)` 传入 `service.review_session(&root, &args, options)`；`/review` 无参数仍传空字符串走原版默认审查范围。
+  2. 审查失败行文案对齐原版 `failure("review", describeError(error))`：`Error: review failed · {error}`（Note Error 行，UI 渲染时统一显示 `Error:` 前缀），状态仍为 `Review failed` error 且 8s 自动清理。
+  3. 审查取消提示 `Cancelling review…` 改为持久 Notice 状态（`status.set(..., Some(Notice))`，不设 `notice_until`），与 `Ctrl+C` 分支一致，直到 `ReviewDone`/`ReviewFailed` 清状态或切换为失败/结果；不再在 1.5s 后提前自动消失。
+  4. 保留既有完整运行态约束：普通回合运行中拒绝 `/review` 并提示等待回合；审查中 `Enter` 提示按 Ctrl+C 取消、禁止发消息；审查中禁止导出/新建/删除/切换/分叉会话；`Ctrl+C` 第一次取消审查、2 秒内第二次退出；审查结果作为 `/review` 命令回合追加。
+
+**六家调研**
+
+- 原 TS：`executeReviewCommand(host, args)` 先 `host.setInput("")`，存在 `options.review` 时检查 `activeTurn`（waitForTurn）与 `state.reviewing`（reviewAlreadyRunning），随后置 `reviewing=true`、`reviewAbort=controller`、`resetStatusMeta()`、状态 `Reviewing changes…`，执行 `source.run(args, controller.signal, onProgress)`；`adapter.ts` 的 `review.run(args, signal, onProgress)` 调 `core.reviewSession(projectRoot, args, { signal, onText })`，其中 `args` 原样传入 Core 作为审查范围/说明。成功时 `clearStatus()` 并追加 `/review` 命令回合 `[reviewResult("Working tree", steps, durationMs, stopReason), "", { kind:"markdown", text: report }]`；失败时状态设 `reviewFailed` error + `scheduleStatusClear()`，并追加 `Error: review failed · {error}` 错误行；`finally` 清 `reviewing/reviewAbort`。`ctrl-c.ts` 在 `reviewing` 时先武装退出窗口并 `reviewAbort.abort()`，状态设 `cancellingReview`（notice，但此处未调用 scheduleStatusClear，因此保持到结束时清理）；`submit.ts` 在 `reviewing` 时直接拒绝回车并提示 `A review is running · press Ctrl+C to cancel it`。
+- codex：TUI slash 命令 `SlashCommand::Review` 无参数时打开发审查范围选择弹窗；带参数（`!trimmed.is_empty()`）时直接提交 `AppCommand::review(ReviewTarget::Custom { instructions: args })`，协议 `ReviewTarget` 支持 UncommittedChanges、BaseBranch、Commit、Custom instructions 多种目标；`slash_dispatch` 把 `turn_lifecycle.is_running_or_admitted() || review.is_review_mode` 作为忙碌判定，审查模式中限制部分旁路命令。确认主流把手动审查的范围/说明参数明确传递，并把审查视为独立的忙碌活动。
+- opencode：核心内置插件命令 `["review", "review changes [commit|branch|pr], defaults to uncommitted", PROMPT_REVIEW]`，`execute` 把用户输入 `input.prompt.text` 追加到审查模板后交给会话执行，参数用于指定审查目标（commit/branch/PR，缺省未提交改动）；确认 `/review` 的范围参数是产品语义的一部分，不应在 TUI 命令路由层丢失。
+- pi：TUI 插件中未检出独立代码审查命令，但 `prompt-templates` 测试明确显示 `/review "a file.ts"` 这类斜杠模板命令会解析参数并把参数带入模板展开；与“斜杠命令参数需透传”一致，无相反证据。
+- ZCode：斜杠命令来自命令文件（含子目录转冒号如 `/review:code`），命令模板接收参数并在普通会话回合中执行；搜索 core runtime 未发现独立 review 专用生命周期，说明审查类命令至少必须把参数带给执行层，不能静默忽略。
+- deepseek harness：未检索到内置 `/review` 命令（无对应 command package）；其命令层如 `command-compact` 体现的统一模式是人工命令接收 `invocation.signal` 并返回结构化成功/分类错误结果，参数不合规有明确 usage 错误，不支持静默丢参。
+- Grok Build：pager 把 `/review` 识别为标准 slash token，ACP 可用命令测试中包含 `review` 命令；本地 pager 代码未找到独立的审查执行/取消实现（由后端/技能处理），不构成相反证据；确认 `/review` 属于标准斜杠入口，需将原始参数交给执行方。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增审查状态机或事件类型，只把已有的 `Action::Review` 从无参改为携带 trimmed `args`，路由时从 `route_command` 取得参数并传入已经存在的 `service.review_session(&root, &args, options)`；失败行和取消状态只是把现有文案/计时改成原版行为。
+2. **有没有更好方案？** 有：直接复用原版 `commandArgs` 的 `trim()` 语义，在 `route_command` 已经 trim 过的 `args` 上传给 Action；不新增正则解析或额外解析层；失败文案直接使用既有 `command_note("/review", Error, ...)` 行（UI 已有统一 `Error: ` 前缀剥离/渲染），取消状态使用 `RuntimeStatus::set(..., Some(Notice))` 而不是给 `notice()` 加特殊参数，避免影响其他一次性提示的 1.5s 自动清理。
+3. **能否最小代码？** 可以：`input.rs` 改 `Action::Review(String)` 与 route 分支、Ctrl+C 审查分支改为持久状态；`main.rs` 的 `Action::Review(args)` 解构并把 `&args` 传给 `review_session`、`Action::CancelReview` 使用持久状态；`runtime.rs` 的 `ReviewFailed` 错误行文案改为 `Error: review failed · {error}`；测试补路由参数、失败行文案/状态与取消状态持久性三处即可。
+4. **性能是否最好？** 是：仅在用户执行 `/review <args>` 时分配一个命令参数字符串并 move 进现有 tokio task，对普通输入、按键和渲染零影响；不新增轮询、不新增定时器，反而避免取消提示因 1.5s timer 提前清空。
+5. **主流 agent harness 是否一致？** 需要对齐：原 TS 明确将 `/review` 参数传给 `core.reviewSession(projectRoot, args, ...)`；codex 用 `ReviewTarget::Custom { instructions: args }` 支持自定义范围说明并规定审查独占忙碌状态；opencode 的 `review` 命令把参数拼接进审查模板并默认审查未提交改动；pi/ZCode/Grok 的斜杠命令/模板同样保留参数。Rust 此前路由只返回 `Action::Review` 并固定传 `""`，会让用户 `/review 只审查某文件` 静默变成全工作区审查，与主流和原版都不一致，本轮修正。差异：codex 无参时弹范围选择器、支持结构化 branch/commit 目标；Moros 原版与 Rust Core 以自由文本 args 追加为审查 scope，本轮保持原版自由文本参数，不做额外弹窗或结构化目标解析。
+6. **功能设计是否合理？** 合理：代码审查最常见需求是限定文件/分支/关注点，静默丢参会让用户得到错误范围的结果且无任何提示；把原样 trimmed 参数交给 Core 正好落到已有 `Review scope:` 逻辑，无需改 Core。失败行统一 `Error: review failed · {reason}` 便于用户区分是审查失败而非模型回复，也与其它命令错误格式一致；取消提示在摘要子代理真正结束前持续可见，避免用户看到提示闪退后误以为取消失效，结果返回后再由 `ReviewDone`/`ReviewFailed` 清理或改为错误状态。
+
+**实现范围**
+
+- `app/input.rs`：`Action::Review` 改为 `Action::Review(String)`；`route_command` 的 `review` 分支清空输入并返回 `Action::Review(args.to_owned())`；`handle_ctrl_c` 审查分支把 `CANCELLING_REVIEW` 从 `status.notice` 改为 `status.set(..., Some(StatusTone::Notice))` 保持到审查结束。
+- `main.rs`：`process_action` 的 `Action::Review(args)` 把 `&args` 传给 `service.review_session(&root, &args, options)`；`Action::CancelReview` 状态同样使用持久 Notice。
+- `app/runtime.rs`：`ReviewFailed` 命令回合错误行改为 `Error: review failed · {error}`；状态仍为 `REVIEW_FAILED` error（8s 自动清理）；`ReviewDone` 保持清状态并追加原版三段结果行。
+- 测试：验证 `/review src/app.rs` 路由返回 `Action::Review("src/app.rs")` 且清空输入、无参数返回空串；`ReviewFailed("boom")` 追加 `NoteKind::Error` 文本 `Error: review failed · boom`、状态 `REVIEW_FAILED` 且带 error 自动清理计时；`ReviewDone` 清状态并写入结果回合；`review_running` 时 `handle_ctrl_c` 返回 `CancelReview`、状态 `CANCELLING_REVIEW` 持久不设 `notice_until`、第二次返回 `Quit`；`app.running` 时 `/review` 仍被运行中守卫拦截。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1586 passed / 0 failed / 0 ignored**（较上轮 1583 增加 3 项；`moros-tui` 93 passed，较上轮 90 增加 3 项）。
+- 新增测试：`review_command_routes_trimmed_scope_through_enter`（Enter 提交 `/review src/app.rs` 得到 `Action::Review("src/app.rs")`、清空输入并记录完整命令历史；无参 `/review` 得到空串）；`review_ctrl_c_keeps_cancelling_status_until_review_finishes`（审查中 Ctrl+C 返回 `CancelReview`，状态为持久 `Notice`、无 `notice_until`，2 秒内第二次返回 `Quit`）；`review_runtime_events_match_original_failure_and_result`（失败行文案/样式/状态计时与成功结果回合）。
+- 差异说明：原版成功回合第一条总结来自 `string` 型对话行（消息正文色 + 2 空格缩进），Rust 继续复用现有 `TranscriptLine::Note(Info)`（2 空格缩进 + subtle 色），文本内容完全一致，仅颜色略轻；原版错误行由 `failure("review", ...)` 统一拼接，Rust 内联同格式 `Error: review failed · {error}`，UI 已有统一 `Error:` 前缀渲染；审查范围仍为自由文本由 Core 追加到 `Review scope:`，不引入 codex 式结构化 branch/commit 选择器。原版 `rememberCurrentHistory` 类缓存 Rust TUI 无对应实现（切会话直接从事件流重放）。
+
+---
+
+## 2026-12-24 · 第二百一十二条：TUI 完整复刻——剪贴板纯文本粘贴后的异步子菜单动作回灌
+
+**目标**
+
+- 按原 TS `app/input/attachments.ts::insertClipboardText` 与 `app/runtime/panels.ts::updateCommandMenu` 对齐 `Ctrl+V` 剪贴板纯文本路径：
+  1. 剪贴板纯文本（非图片 URL、非空）写入输入框后，不只重算命令/文件/技能补全菜单，还要把刷新得到的异步二级菜单动作真正送回主流程：输入以 `/model ` 结尾时执行 `RefreshModels` 拉取模型并打开模型菜单；`/effort ` 时执行 `OpenEffortMenu`；`/session ` 时执行 `RefreshSessions` 刷新并打开会话菜单。
+  2. 运行中（普通回合 live 循环内）按 `Ctrl+V` 粘贴到 `/model ` 等前缀时，不阻塞或打断当前回合：把该二级菜单动作放入现有 `deferred` 队列，等当前回合结束后与键盘/系统粘贴产生的菜单动作一致地处理。
+  3. 非子菜单文本（普通正文、`/help ` 等无二级面板命令）行为不变：只插入正文并刷新普通补全菜单/不产生动作；`Reading clipboard…` 状态只在仍是该提示时清理；附件 epoch 过期的异步结果仍丢弃。
+
+**六家调研**
+
+- 原 TS：`attachments.ts` 的剪贴板读取成功后，若是图片 URL 转贴图，否则文本非空则走 `insertClipboardText(host, text, position)`；该函数把文本作为一次 bracketed paste 经 `editInput` + `pasteInsertion` 写入同一输入模型，设置光标/历史位置后依次 `host.updateCommandMenu()`、`host.updateFileMenu()`、`host.updateSkillMenu()`，最后收尾 `Reading clipboard…` 状态并 render。`panels.ts::updateCommandMenu` 在输入以 `/` 开头且以空格结束时按 `trimEnd()` 去掉尾随空格：若命令名不含空格，命中 `model` → `openModelMenu`、`effort` → `openEffortMenu`、`session` → `openSessionMenu`，随后清空命令补全菜单返回；普通粘贴文本只走补全列表计算。即剪贴板文本与键盘输入/系统 bracketed paste 共用同一套菜单状态刷新语义。
+- codex：Rust TUI `chat_composer` 文档与代码强调粘贴编辑（explicit paste / paste burst / placeholder 展开）与普通输入共用 composer 状态、cursor、草稿与补全触发器；粘贴产生或改变草稿时与打字一样同步刷新补全/引导状态，而不是只修改文本不更新命令弹层。
+- opencode：TUI 输入层统一接收编辑器输入并基于当前文本/光标刷新 slash 补全面板；剪贴板粘贴不是绕过输入层的旁路操作，粘贴内容进入同一编辑器后触发相同补全/命令状态更新。
+- pi：TUI 插件中未检出独立剪贴板文本菜单代码；其输入编辑器（`apps/p2/plugins/chat/tui.ts`）将粘贴/编辑统一走编辑器状态，命令补全由当前输入派生，无相反证据；确认“输入变化是补全状态的唯一来源”这一模式。
+- Grok Build：pager 有显式 `ClipboardTextRead` / `ClipboardTextInsertion` / `ClipboardPasteSource`，`app/agent_view/paste.rs` 把剪贴板文本交给 `insert_prompt_text(clipboard_text, false)`，与普通 prompt 文本编辑共用同一输入路径并返回 `InputOutcome::Changed`/`Inserted`，随后由统一输入处理刷新提示/补全状态；不是单独的“只插文本”快捷通道。
+- ZCode：CLI 斜杠命令中心（`command-center` / `prompt-command.ts`）按当前 prompt 文本解析 slash command 并路由到帮助/工作流/skill 等分支；未检出独立剪贴板菜单旁路，输入文本是 slash 命令状态的统一依据，符合“粘贴后仍须走同一命令状态刷新”。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增事件类型、不改 Core，也不为剪贴板单独写一套命令识别；只把 `attach_clipboard` 已经调用但丢弃返回值的 `refresh_menu_after_input(app)` 结果返回为 `Option<Action>`，在空闲 `process_action` 中立刻执行该动作、在运行中 `handle_live_action` 中推入已有 `deferred`，复用键盘输入与 `Event::Paste` 完全相同的二级菜单处理。
+2. **有没有更好方案？** 有：让 `attach_clipboard` 返回 `Option<Action>`，并把纯文本插入+状态清理+菜单刷新抽成同步小函数 `insert_clipboard_text(app, text) -> Option<Action>`；这样剪贴板 I/O（异步）与纯文本后果（同步、可单测）分离，既避免在 `attach_clipboard` 内硬编码 model/effort/session 分支，也避免为了把动作回灌主循环再引入递归 `process_action` 或全局 pending action 字段；二级菜单动作仍统一由现有 `refresh_models/open_effort_menu/refresh_sessions` 执行。
+3. **能否最小代码？** 可以：`main.rs` 新增约 20 行 `insert_clipboard_text` + `run_menu_action` 小助手，修改 `attach_clipboard` 文本分支返回 `insert_clipboard_text(...)`，`process_action` 的 `ReadClipboard` 与 `handle_live_action` 各处理返回值（空闲执行/运行中入 deferred）；其余逻辑零改动。测试新增 1 个主测试覆盖各前缀/普通文本/状态清理/过期状态保留，必要时补运行中 deferred 断言。
+4. **性能是否最好？** 是：粘贴文本插入、菜单刷新与之前相同，只多一次 `Option<Action>` move；`/model `、`/effort `、`/session ` 本来键盘输入就会触发的 `list_models`/菜单构建现在按同样路径在粘贴时触发，没有新增轮询或重复刷新；运行中动作进 `deferred` 不额外持有锁或任务。
+5. **主流 agent harness 是否一致？** 一致且需对齐：Grok Build 把剪贴板文本直接交给 `insert_prompt_text` 统一输入路径；codex 粘贴编辑与普通输入共享 composer 状态与补全刷新；opencode/ZCode 以当前 prompt 文本统一驱动 slash 补全/命令解析；原 TS `insertClipboardText` 明确调用 `updateCommandMenu` 并会打开 model/effort/session 二级面板。Rust 此前在 `attach_clipboard` 里 `let _ = refresh_menu_after_input(app)` 丢弃动作，导致粘贴 `/model ` 只留下文字、不拉模型也不开菜单，明显不一致，本轮对齐。差异：原版 `updateCommandMenu` 在 modal 菜单已打开时直接 return（不重开）；Rust 纯文本路径沿用 209 的 `note_input_edited()` 会先关闭被编辑打断的 Model/Effort/Session 模态再按新文本刷新，行为更贴近“输入变化打断旧模态”，且与原版 `setInput` 后刷新菜单的实际效果一致。
+6. **功能设计是否合理？** 合理：用户经常先复制 `/model `、`/session ` 之类命令或前缀再 `Ctrl+V` 触发；若只插入文字而不执行后续菜单动作，粘贴路径与键盘逐字输入路径行为分裂（明明看到完整 `/model ` 却无模型列表，必须再敲一键），也浪费已经完成的菜单刷新计算。空闲时立即执行符合直觉；回合运行中沿用现有架构 deferred 到回合结束，不抢占当前 run 的输入焦点/异步任务，且保证事件顺序与键盘输入一致；`/help ` 等无二级面板命令保持只收补全菜单，不产生多余异步任务。
+
+**实现范围**
+
+- `main.rs`：
+  - 新增同步 `insert_clipboard_text(app: &mut App, text: &str) -> Option<Action>`：`insert_paste_text`、`note_input_edited`、若状态仍是 `READING_CLIPBOARD` 则清空，然后 `refresh_menu_after_input(app)`，把 `Action::None` 映射为 `None`、其余动作返回 `Some(action)`。
+  - `attach_clipboard` 纯文本分支改为直接 `return insert_clipboard_text(app, &text);`；其他路径（图片 URL/空文本读图/epoch 过期）返回 `None`。
+  - 新增 `run_menu_action(service, session, app, action)`：仅处理 `RefreshModels` → `refresh_models`、`OpenEffortMenu` → `open_effort_menu`、`RefreshSessions` → `refresh_sessions`，忽略其他动作。
+  - `process_action` 的 `Action::ReadClipboard` 在 `attach_clipboard` 返回 `Some(action)` 时 `run_menu_action(...).await` 立即执行；`handle_live_action` 的 `Action::ReadClipboard` 在返回 `Some(action)` 时 `deferred.push(action)`，回合结束由主循环统一处理。
+- 测试（`main.rs`）：`insert_clipboard_text` 对 `/model ` 返回 `Some(Action::RefreshModels)`、`/effort ` 返回 `Some(Action::OpenEffortMenu)`、`/session ` 返回 `Some(Action::RefreshSessions)`、`/help ` 与普通文本返回 `None`；粘贴 `/model ` 后输入框保留完整文本且状态 `Reading clipboard…` 被清理；非读取中状态不被覆盖；光标位于中间时内容按原位插入且仍以尾随 `/model ` 触发对应动作（或尾随文本不能触发时返回 None）。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过。
+- `cargo test --workspace --quiet`：**114 组 1587 passed / 0 failed / 0 ignored**（较上轮 1586 增加 1 项；`moros-tui` 94 passed，较上轮 93 增加 1 项）。
+- 新增测试：`clipboard_text_paste_returns_secondary_menu_actions`（`/model ` → `Some(RefreshModels)` 且输入完整、光标尾部、无残留菜单/状态；`/effort ` → `Some(OpenEffortMenu)`；`/session ` → `Some(RefreshSessions)`；`/help ` 与普通文本返回 `None`，非读取中状态保留）。未覆盖真实系统剪贴板 I/O 与跨进程二级菜单拉取结果（`run_menu_action` 直接转调现有 `refresh_models`/`open_effort_menu`/`refresh_sessions`，这些函数已由既有测试覆盖）。
+- 差异说明：原版 `insertClipboardText` 还显式调用 `updateFileMenu`/`updateSkillMenu`，Rust TUI 是单一 `app.menu`，由 `refresh_menu_after_input` 在同一次 `refresh_inline_menu` 内按命令/技能/文件优先级统一刷新，无额外调用；原版 `updateCommandMenu` 在已有模态菜单时直接 return，Rust 纯文本路径沿用 `note_input_edited()` 先关闭被编辑打断的 Model/Effort/Session 模态再按粘贴后的新文本刷新。剪贴板为空转读图或 epoch 过期路径保持原行为（过期路径仍不主动清理 `Reading clipboard…` 状态，与原版一致）。
+
+---
+
+## 2026-12-24 · 第二百一十三条：TUI 完整复刻——工具行可查看/可展开命中与单击 viewer 目标联动对齐
+
+**目标**
+
+- 按原 TS `app/transcript/tool.ts::hasExpandableDetail`、`app/transcript/view.ts` 的 `toolHeaders` 登记和 `app/runtime/viewer.ts`、`app/input/transcript.ts` 的单击/双击逻辑对齐工具行命中：
+  1. 只有真正可展开/可查看的工具（存在 `full_detail: Some(_)`，或 `result` 去掉空白后非空）才登记工具行命中区（`TranscriptHitTarget::Tool` / `ToolMember`）并携带 `tool_header = call_id` 作为单击后的 Ctrl+G 查看目标。
+  2. 运行中尚无结果与详情、已完成但结果为空/纯空白、且没有 `full_detail` 的工具行，不登记工具命中、不设 `tool_header`：单击这类行不会把 `viewer_tool` 覆盖成空工具（保留之前选中的工具，或让 Ctrl+G 回退到最近可查看内容）；双击也不会被当作可展开工具消费，而是按普通对话流点击进入文本选择。
+  3. 工具组展开后的成员与独立工具行使用同一 `has_expandable_detail` 判定；可展开成员标题行记录 `tool_header`，正文行仍只保留折叠目标和 `tool_header = None`。
+  4. `full_detail: Some("")` 仍按原版 `fullDetail !== undefined` 视为有可展开项（登记命中与 viewer 目标）；`result` 只有纯空白且无 `full_detail` 不算可展开项。
+
+**六家调研**
+
+- 原 TS：`tool.ts::hasExpandableDetail(tool)` 定义为 `tool.fullDetail !== undefined || (tool.result !== undefined && tool.result.trim().length > 0)`，注释明确“空输出不算：展开只会得到一行 `(no output)`，不该让人以为这里有东西”。`view.ts` 渲染普通工具行时只在 `hasExpandableDetail(line)` 为真才 `toolHeaders.push({start, end, tool})`；工具组展开后同样只对 `hasExpandableDetail(member.tool)` 的成员登记。`toolHeaderInView` 用 `view.toolHeaders.find(header => header.start === index)`，所以单条工具的正文行、组内不可展开成员、空结果工具都不会命中 viewer 目标；`toolBlockInView` 用 `index >= start && index < end`，双击也只对已登记的可展开工具生效。`input/transcript.ts` 单击时 `toolHeaderInView` 命中才 `state.viewerTool = selected`，双击先 `toggleTranscriptAt` 成功则直接消费，`runtime/viewer.ts::anchoredBlock` 在点击目标无结果/详情时才退回 `tool.detail`。原版工具行标记也注释说明已完成且无可展开内容的工具连可点标记都不给，避免长得像能点却什么都不发生。
+- codex：TUI 没有独立的“单击工具标题设为外部查看器目标”概念，工具/转录输出通过独立 transcript overlay（Ctrl+T）查看；但工具展开/查看能力同样由是否有可展示详情决定，空工具不进入展开态；并无“点击空白工具覆盖查看目标”的相反设计。
+- opencode：TUI 查看器（viewer）用于媒体/富内容路由，工具展示由工具渲染层按结果/详情能力决定；本地 Rust TUI 中未检出单击工具行设置查看器锚点的实现，无相反证据；与“只有实际可查看内容才进入查看/展开交互”一致。
+- pi：`viewer` 在该仓库 chat 插件里是参与会话的角色语义（只读参与者），并非工具详情查看器；聊天 TUI 中未检出工具行单击锚点，无相反证据。
+- Grok Build：pager 有独立的 `line_viewer`（用于 plan/审批文本等）及关闭/恢复逻辑，未检出工具标题行单击绑定查看器的实现；无相反证据，且符合“查看器目标只绑定真实可查看文本”的设计。
+- ZCode / deepseek harness：ZCode CLI 搜索未检出工具行单击 viewer 锚点；deepseek `packages/core/tools/src/presentation.ts` 明确提供“salient input / detail/expanded view”能力，界面只在工具具有详情或展开内容时展示展开入口。主流共同原则：可展开/可查看入口必须由真实详情能力驱动，不能让空工具占据查看目标或伪造可点击性。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增事件/状态，也不改 viewer 打开逻辑；只在 `ui.rs` 渲染阶段增加一个 4 行 `has_expandable_detail` 判定，复用原版同一公式，并让普通工具行与工具组成员行在不可展开时不再登记 `TranscriptHit`（target 与 tool_header 同时为空），其它行渲染、双击目标、滚动/选择逻辑原样保留。
+2. **有没有更好方案？** 有：不要在 `handle_mouse` 里针对 `TranscriptTool` 再查一次详情（那会让鼠标层依赖对话模型并重复渲染逻辑）；命中表 `layout.transcript_hits` 本来就是渲染层为鼠标生成的事实来源，直接在渲染登记时按原版 `hasExpandableDetail` 过滤最准确，也自动同时修好单击 viewer 目标、双击折叠（不会误消费不可展开工具双击）和工具组展开成员三个入口。
+3. **能否最小代码？** 可以：`ui.rs` 新增 `has_expandable_detail`（约 6 行）；`Tool` 分支与 `ToolGroup` member 分支分别用 `expandable` 决定 `target` 与 `tool_header`（约 10 行改写）；测试新增 1 个 `ui.rs` 命中判定测试 + 1 个 `main.rs` 单击不覆盖 `viewer_tool` 测试，无 Core/TUI 行为模型改动。
+4. **性能是否最好？** 是：每个工具行渲染时多做一次 `Option::is_some` 或 `trim` 判空（纯内存、无额外分配，`trim` 仅扫描结果首尾空白），同时减少不可展开工具行的 hit 分配与 `call_id` 克隆；运行中每个 tick 重算布局时收益更正，不增加任务/轮询。
+5. **主流 agent harness 是否一致？** 一致且需对齐：原 TS 通过 `hasExpandableDetail` 明确把 `toolHeaders` 限定在可展开工具上，空输出不算；codex/opencode/grok/pi/ZCode 等未发现“空工具也绑定查看目标”的相反做法，deepseek 工具展示也以详情/展开能力为前提。Rust 当前无条件给所有 `Tool` 与展开 `ToolMember` 命中挂 `Some(call_id)`，会让用户单击正在运行或空输出工具后 Ctrl+G 打开一行空的 `tool.detail` 而不是之前选中的工具/最近长内容，双击还会消费掉本应进入拖选的点击，明显偏离原版，本轮修正。差异：原版没有独立的 `TranscriptHit` 结构而是 `toolHeaders` 区间列表，Rust 用每视觉行 `TranscriptHit { target, tool_header }` 表示，过滤后语义等价（标题行带 tool_header，正文行仅 target 且 tool_header=None）。
+6. **功能设计是否合理？** 合理：可点/可展开提示必须与真实内容一致；运行中工具保留运行态标记由 `render_tool_lines` 处理（原版也保留 marker），但尚无内容时不应占据查看器目标或拦截双击拖选。空输出（`""`/`"\n  "`）展开只会看到 `(no output)` 或空白，原版明确将此视为不可展开；`full_detail: Some("")` 代表工具确有详情字段（哪怕当前为空字符串，如某些工具参数摘要为空），仍应允许点击并保留 `anchoredBlock` 退回 `tool.detail` 的原版兜底行为。工具组展开成员与普通工具统一规则，避免组内入口行为分叉。
+
+**实现范围**
+
+- `ui.rs`：新增私有 `has_expandable_detail(tool: &TranscriptTool) -> bool`；`TranscriptLine::Tool` 与支持展开的 `TranscriptLine::ToolGroup` 成员在渲染时仅在可展开时传入命中目标和 `tool_header`，否则整块 `push_block(..., None, false, None)` 不产生可点击/可展开命中；正文行继续保持 `tool_header = None`。
+- 测试（`ui.rs`）：新增 `tool_hits_require_expandable_detail_for_viewer_and_toggle`，覆盖无结果运行中工具、纯空白结果工具均无 `Tool` 命中；`full_detail: Some("")` 工具标题行命中并带 `tool_header`；展开工具组中不可展开成员无 `ToolMember` 命中、可展开成员标题行命中带 `tool_header` 且正文行不带。
+- 测试（`main.rs`）：新增 `tool_click_only_updates_viewer_target_from_header_hit`，验证单击带 `tool_header` 的标题命中会更新 `viewer_tool`，随后单击正文/不可展开命中的 `tool_header=None` 行不会覆盖已选目标。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：114 组、1589 passed、0 failed、0 ignored；其中 `moros-tui` 96 passed（较 212 的 94 新增 2 个测试）。
+- 编译修正：`has_expandable_detail` 放到 `ui.rs` 模块级（`TranscriptRender` 之前），不在 `impl TranscriptRender` 内作为关联函数存在，自由函数调用通过。
+- 测试结果：`tool_hits_require_expandable_detail_for_viewer_and_toggle` 与 `tool_click_only_updates_viewer_target_from_header_hit` 均通过；既有 `transcript_hits_align_with_rendered_lines` 保持通过。
+
+**差异说明**
+
+- 原版用区间列表 `toolHeaders` + `toolBlockInView` 表达工具命中，Rust 继续用每视觉行 `TranscriptHit { target, tool_header }` 表达，语义等价：标题行 `tool_header = Some(call_id)`，正文行仅为折叠目标且 `tool_header = None`；不可展开工具整块不产生命中。
+- 本轮只把“是否登记工具命中与 viewer 目标”对齐到 `hasExpandableDetail`；`tool_viewer_block` 对 `full_detail: Some("")` 仍按非空判断不进入 viewer 块，保持既有兜底逻辑，未在本次扩展。
+
+## 2026-12-24 · 第二百一十四条：TUI 完整复刻——内置插件命令 `/new` 与 `/diff`
+
+**目标**
+
+- 补齐旧 TS `adapter.ts::createPluginCommands` 与 `app/runtime/commands.ts::runPluginCommand` 提供的两条 TUI 内置插件命令：
+  1. `/new`：创建并切换到新会话；当前有模型回合或审查进行时返回错误，创建/获取新租约成功后释放旧会话租约、销毁空壳旧会话、清空旧会话的对话流/任务/计划/规格/队列/附件/查看器/选区，状态清空，不发模型请求。
+  2. `/diff <seq>`：读取当前会话 `file.changed` 事件 `seq` 的 before/after 快照，输出与原版一致的 unified 风格预览（`--- a/<path>`、`+++ b/<path>`、逐行 `-`/`+`，最多 120 行）；缺参数或非整数输出用法提示；找不到变更事件时按错误行显示。
+  3. 两条命令进入命令补全列表（位于内置命令末尾，顺序 `new`、`diff`），描述沿用原版：`Create and switch to a new session`、`Preview a file change (/diff <seq>)`；作为插件命令在 Plan 模式或规格撰写中拒绝执行，分别提示 `Plugin commands don't run in Plan mode`、`Plugin commands don't run while a spec is in progress`，并清空输入；运行中提交仍走既有 wait-for-turn 拦截。
+  4. 执行期间在对话流写入一条 `/name` 运行中回合，状态行显示 `Running /name…`；成功后回复加入该回合并清空状态，失败写入 `Error: <error>` 错误行、状态行显示 `Error` 并在既有超时后清除。
+
+**六家调研**
+
+- 原 TS：`plugin-command-list.ts` 只列 `new`、`diff` 两项；`adapter.ts::createPluginCommands` 中 `/new` 调 `createAndSwitchSession` 后返回 `["Created and switched to a new session."]`；`/diff` 对 `args.trim()` 做 `Number.parseInt(..., 10)` 并要求 `Number.isInteger`，否则返回 `["Usage: /diff <seq> (see file.changed event seq)"]`，成功调 `core.readFileChange(sessionId, seq)` 后按 `before ?? []`、`after ?? []` UTF-8 解码并 `split(/\r?\n/)`，拼 `--- a/path`、`+++ b/path`、`-`/`+` 行并 `slice(0,120)`；`commands.ts::executeCommand` 对未内置的插件命令先检查 `planning()`/`activeSpec()` 再清输入并 `flashStatus`；`runPluginCommand` 先压入 `{prompt:"/name",response:[]}` 回合并设 `commandRunning(name)`，异步完成后追加字符串行并 `clearStatus`，失败追加 `{kind:"error",text:"Error: ..."}`、状态设 `STATUS.error|error`。
+- Grok Build：`crates/codegen/xai-grok-pager/src/slash/commands/new.rs` 将 `/new`（别名 `/clear`）映射为 `Action::NewSession`，说明“Start a new session”；内置 slash 命令目录未检出独立 `/diff` 命令。
+- pi：`packages/coding-agent/src/modes/interactive/interactive-mode.ts` 中 `text === "/new"` 清编辑框并走 `handleClearCommand` / `runtimeHost.newSession()`，成功后界面提示“✓ New session started”；未检出 `/diff` slash 命令（diff 在工具展示层呈现）。
+- codex：`slash_command.rs` 有 `SlashCommand::New` 与 `SlashCommand::Diff`；`/new` 开新对话，`/diff` 说明为 `show git diff (including untracked files)`，在 `slash_dispatch.rs` 发 `AppEvent::OpenDiff` 打开整页 git diff 查看器（范围比 Moros 的单事件快照预览更大）。
+- opencode：Rust TUI `plugins/diffs/mod.rs` 注册 slash `diff` 的 `opencode.diffs` 插件，提供带 source/base 选择、树与预览的完整 diff 查看器；会话新建走其会话路由/命令体系，未检出与 Moros 同名 `/new` 的插件入口。
+- ZCode：`packages/shared/src/zcode-slash-command-help.ts` 定义 `/new`（`summary: "Start a fresh session in the TUI."`, usage `/new`）；未检出 `/diff` slash 命令。
+- deepseek harness：TUI/CLI 侧未检出 `/diff` slash 命令；会话新建由 session 服务与界面入口负责，无相反实现证据。主流共同点：`/new` 是所有 harness 的基础会话命令；“查看变更”普遍提供入口（git diff 页或事件快照预览），具体范围各 harness 自行决定。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增 Core 接口，不引入后台任务/通道；`/new` 复用 Core 已有 `create_session`、`acquire_session_lease`、`release_session_lease`、`discard_empty_session`；`/diff` 复用 `SessionService::read_file_change`。TUI 侧只加一个很小的 `app/plugin.rs` 承载 seq 解析与 unified 预览纯函数，`main.rs` 增加一个 `Action::PluginCommand` 异步执行分支和 `/new` 切换辅助函数，`copy.rs`/`input.rs` 把命令加入补全与路由。
+2. **有没有更好方案？** 有：不把 `unifiedPreview` 塞进渲染层或为每条 diff 建新 `TranscriptLine::Markdown`（Markdown 会把以 `#`、`- ` 等开头的文件内容重新排版，与原版纯文本字符串行不一致）；增加一个最小的 `TranscriptLine::Plain(String)` 行类型（对应原版 `typeof line === "string"`，两格缩进、按纯文本折行、Primary 文本色），diff 与命令回复走 Plain 行即可忠实保留 `--- a/...`、`+...` 等字符。`/diff` 的解析与预览做成纯函数，便于不依赖 Core 的单测；`/new` 切换逻辑单独实现而不改动既有 Ctrl+N `Action::NewSession` 的提示语义，避免把本次范围扩大到全局快捷键重构。
+3. **能否最小代码？** 可以：`plugin.rs` 只含 `parse_diff_seq`、`split_snapshot_lines`、`unified_preview` 及常量（约 80 行含测试辅助）；`transcript.rs` 新增一个变体、`ui.rs` 加一段纯文本折行渲染、`state.rs` 的纯文本导出加一个分支；`main.rs` 加插件执行与 `/new` 辅助（约 100 行含测试）。无需改 Core、CLI、Desktop。
+4. **性能是否最好？** 是：`/diff` 只做一次已有事件流二分查找 + 快照读取，预览最多构造 120 行字符串；`/new` 只做一次会话创建与租约切换。命令执行同步 await（与其他异步斜杠命令一致），不引入轮询、定时器或额外线程；`Plain` 行渲染只是线性折行，比 Markdown 解析更省。
+5. **主流 agent harness 是否一致？** 一致且需要补齐：六家中 Grok/pi/codex/ZCode 都有 `/new`，Moros 原版也有；`/diff` 方面 codex/opencode 提供更重的 git diff 查看器，而 Moros 原版是“按 `file.changed` seq 看单次文件变更快照”的轻量命令，与 Moros 事件溯源模型一致，保留该定位但完整补齐行为。当前 Rust TUI 两条命令在清单、路由、执行层全部缺失，用户输入 `/new`、`/diff` 会落到 unknown command，明显偏离原版与主流基线。差异：本轮不实现原版 `runPluginCommand` 完成/失败后的 `host.notify(...)`，因为 TUI 通知子系统（config `ui.notify` 的 auto/bell/desktop/off 与回合/审批/提问通知）尚未迁移，留待下一功能一并接线，避免本轮混入跨功能改动。
+6. **功能设计是否合理？** 合理：`/new` 是会话级基础操作，必须在有活动回合或审查时拒绝，避免旧回合继续写已释放会话；同时销毁空壳旧会话避免残留无意义会话。`/diff <seq>` 用事件序号直接定位快照，不依赖工作树当前状态，能回看任意一次文件变更，符合 Moros 的审计/回放设计；输出限制 120 行避免大文件灌满终端，继续保留完整查看入口由后续页面承担。插件命令在 Plan/规格只读阶段禁用，防止 `/new` 这类会切走上下文或产生副作用的命令破坏审批流；运行中统一 wait-for-turn 与现有 `TURN_SAFE_COMMANDS` 一致。
+
+**实现范围**
+
+- `app/copy.rs`：命令清单末尾加入 `new`、`diff` 及原版描述；新增 `command_running`、`plugin_commands_in_plan`、`plugin_commands_in_spec` 等文案。
+- `app/plugin.rs`（新）：`parse_diff_seq`（兼容 `Number.parseInt` 前缀数字语义）、快照字节按 UTF-8/CRLF 行拆分、`unified_preview`（120 行上限）。
+- `app/transcript.rs`：新增 `TranscriptLine::Plain(String)` 表示原版字符串行。
+- `ui.rs`：渲染 `Plain` 为两格缩进 + Primary 纯文本折行；`state.rs::transcript_visible_text` 导出 Plain 文本。
+- `app/input.rs`：`known_command` 加入 `new`/`diff`；`route_command` 清空输入后按 `plan_mode`/`spec_active` 拦截插件命令，否则返回 `Action::PluginCommand { name, args }`。
+- `main.rs`：执行插件命令回合、`/new` 切换辅助（创建→获取新租约→释放旧租约→销毁空壳旧会话→清空旧会话状态）、`/diff` 解析与 Core 快照读取、失败/成功状态处理；测试覆盖 `/new`、`/diff` 缺参、不存在 seq、错误状态、审查中拒绝 `/new`、旧空会话清理与状态清空。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：114 组、1595 passed、0 failed、0 ignored；其中 `moros-tui` 102 passed（较 213 的 96 新增 6 个测试：`plugin.rs` 2 个纯函数测试、`input.rs` 路由/拦截 1 个、`main.rs` `/diff` 与 `/new` 执行 2 个、`ui.rs` Plain 行渲染 1 个）。首次全量运行时 Core 既有随机用例 `derived_title_renames_untitled_session_and_manual_title_wins` 偶发失败，单测重跑与随后全量重跑均通过。
+- 新增测试：`parse_diff_seq_matches_parse_int_semantics`、`unified_preview_handles_optional_sides_crlf_and_limit`、`plugin_commands_route_and_block_in_plan_or_spec`、`plugin_diff_command_sets_usage_error_and_success_turn_states`、`plugin_new_command_switches_session_and_clears_old_state`、`plugin_plain_lines_render_indented_without_markdown`；既有命令菜单测试更新为新命令清单 14 项。
+
+**差异说明**
+
+- 原版 `runPluginCommand` 完成/失败后调用 `host.notify(commandFinished/commandFailed)`；Rust TUI 通知子系统尚未迁移，本轮未接通知，留待下一功能与回合/审批/提问通知统一实现。
+- `/new` 成功后原版 `applyConversation` 会清空 `turns`，随后异步回调只把 `Created and switched to a new session.` 写进已被移除的旧 turn 对象，因此新会话界面为空且状态清空；Rust 同样不把成功文案写入新会话（`PluginOutcome::Switched` 仅置 `resubscribe`），可见结果一致。`/new` 成功还会把新会话默认的 `plan_mode` / `info.plan_mode` 重置为 `false`（原版经 `planMode.current()` 读取新 session 得到 false），既有 Ctrl+N 分支未改动。
+- `/diff` 先同步 await Core 读取再统一重绘，不保证出现运行中回合的中间帧（原版 promise 在极快完成时同样可能跳过中间帧）；最终回合内容、状态清理与错误状态一致。
+- `parse_diff_seq` 对数字前缀与正负号对齐 `parseInt`，但对超出 `i64` 的超长数字直接视为用法错误，而不是把浮点近似值传给 Core 查询；属于极端输入差异。
+- 命令列表项顺序与描述对齐原版合并结果（内置 12 项后追加 `new`、`diff`），命令菜单过滤与既有补全逻辑不变。
+
+## 2026-12-24 · 第二百一十五条：TUI 完整复刻——通知子系统（auto / bell / desktop / off）
+
+**目标**
+
+- 补齐旧 TS `app/runtime/run.ts::notify`、`app/runtime/desktop-notify.ts` 与 `copy/notify.ts` 的通知能力：
+  1. 读取 `config.toml` 的 `ui.notify`（`auto` 默认 / `bell` / `desktop` / `off`）；读取失败或缺失时保持 `auto`。
+  2. 投递规则与原版一致：`off` 不通知；`auto` 仅在终端窗口失焦（`window_focused == false`）时通知；`desktop` 在 macOS/Linux 调桌面通知（macOS `osascript`、其他 Unix `notify-send`），在 Windows 回落为终端响铃；其余模式向标准输出写 `\x07` 响铃。
+  3. 触发点与原版一致：
+     - 回合正常结束：`Done`；回合失败：`Failed`；被用户中止（`aborted`）不通知。
+     - 首次出现审批请求（此前无审批提示）：`Approval required: <tool>`（原版 `summary ?? tool`，Rust TUI 的 `ApprovalRequest` 事件负载无 `summary` 字段，使用 `tool`，即原版无 summary 的回退文案）。
+     - 首次出现结构化提问（此前无提问提示）：`Question from agent: <首个问题的 header.trim()>`；header 为空时 `Question from agent`。
+     - 插件命令完成：`/<name> finished`；插件命令失败：`/<name> failed`（本轮 `/new`、`/diff` 及后续插件命令统一生效）。
+  4. 桌面通知标题固定 `Moros Harness`；命令不存在、启动失败或输出被忽略时静默失败，不阻塞事件循环；子进程不等待以与终端 UI 解耦。
+
+**六家调研**
+
+- 原 TS：`copy/notify.ts` 定文案 `title: "Moros Harness"`、`done: "Done"`、`failed: "Failed"`；`runtime/desktop-notify.ts` 用 `spawn("osascript", ["-e", "display notification ... with title ..."], {stdio:"ignore", windowsHide:true})` 或 `spawn("notify-send", [title, message], ...)` 并 `child.unref()`、忽略 `error`；`runtime/run.ts::notify` 按 `options.notify`（adapter 从 `state.config.notify` 取值，仅接受 `bell|desktop|off`，其他回落 `auto`）判断：`off` 返回、`auto && windowFocused` 返回、`desktop && platform !== "win32"` 调桌面通知、否则 `stdout.write("\x07")`；`run.ts` 回合结束在 `active.outcome !== "aborted"` 时按 `done`/`failed` 通知；`approval.ts::syncApprovalPrompt` 在 `next !== undefined && state.approvalPrompt === undefined` 时通知 `Approval required: ${next.summary ?? next.tool}`；`question.ts::syncQuestionPrompt` 在 `current === undefined` 时按首个问题 header 通知；`commands.ts::runPluginCommand` 成功/失败分别通知 `commandFinished`/`commandFailed`。
+- Grok Build：`xai-grok-pager/src/notifications/` 有完整 `NotificationService`：`focus.rs` 跟踪焦点，`config.rs` 支持 `NotificationEventKind::TurnComplete`、条件 `unfocused|always|never`、通知方式（含自定义命令行如 `terminal-notifier`）和终端标题；默认事件为 `TurnComplete`、默认条件按失焦通知。比 Moros 原版更重（含 tmux 与标题状态），Moros 定位是最小响铃/系统通知旁路，不引入标题与自定义命令。
+- codex：`codex-rs/tui/src/notifications/` 有 `DesktopNotificationBackend`（`bel` 与 `osc` 两种后端），`osc.rs` 通过 `\x1b]777;notify;Codex;...\x1b\\` 发 OSC 777 通知，支持审批请求与回合完成文案、tmux passthrough 与超长截断；`chatwidget/notifications.rs` 管理通知器与配置。比 Moros 多了终端 OSC 协议分支，Moros 原版只走 bell/桌面命令，不强行引入 OSC。
+- opencode：Rust TUI `features/attention/notify.rs` 把 “桌面通知” 与 “声音” 拆成独立配置，`notification`/`sound` 各带 `When`（默认 Blurred），有焦点跟踪、标题/正文规范化、空消息与销毁态跳过、终端能力探测；说明“失焦才提醒、关注焦点与静默配置”是主流共同设计。Moros 的 `auto` 即失焦提醒，`off` 即全局关闭。
+- pi：`packages/coding-agent` 未检出内建桌面通知/响铃实现，通知能力更像扩展或外部集成层。
+- ZCode：未检出终端回合结束响铃/桌面通知的独立实现；存在偏客户端/扩展的系统通知权限与开关概念，层级与 TUI 旁路提示不同。
+- deepseek harness：`packages/terminal` 下未检出 `notify-send`/`osascript`/桌面通知实现；其通知主要指协议层事件与客户端账户通知模块。
+- 主流共同点：完成通知以“失焦才打扰”为默认、支持关闭、审批/提问等阻塞等待状态会触发提醒；Moros 原版方案与 opencode/grok/codex 的方向一致且实现最轻。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增 crate、不改 Core、不引入线程/任务/事件通道；只新增一个小 `app/notify.rs`（配置模式判定、文案构造、响铃/系统通知投递）并在现有事件/命令触发点调用。`window_focused` 已由现有 `FocusGained`/`FocusLost` 维护，直接复用。
+2. **有没有更好方案？** 有：把“是否投递、投递方式”抽成纯函数 `delivery(mode, window_focused, is_windows) -> NotifyDelivery`，平台探测与真正写 stdout/spawn 分离，便于单测所有模式组合且测试不会真响铃；桌面通知命令使用 `Stdio::null()` 且 `spawn()` 后不等待，stdout/stderr 丢弃，错误忽略，符合原版 `stdio:"ignore"` + `unref()` 的旁路语义；Windows 上 `desktop` 直接回落 bell，与原版 `platform !== "win32"` 判断一致，不引入 Windows toast 依赖（保持最小实现）。文案构造函数集中放 `app/notify.rs`，避免散落格式字符串。
+3. **能否最小代码？** 可以：模块约 130 行（含纯函数测试），`state.rs` 加一个 `notify_mode` 字段并默认 `Auto`，`run()` 启动时调用一次 `service.get_config_summary(Some(&app.project_root))` 取 `ui.notify`（失败保持默认），`runtime.rs` 两个事件分支、`main.rs` 三处调用点（回合结束、插件的完成/失败），无其他改动。
+4. **性能是否最好？** 是：每次通知只做一次枚举匹配与整数比较；`auto` 且聚焦时零分配返回；`bell` 只写 1 字节并 flush；桌面模式仅在非 Windows 且显式选择 `desktop` 或失焦 `auto` 时派生一次非阻塞子进程。配置只在启动时读取一次，不增加事件循环开销。
+5. **主流 agent harness 是否一致？** 一致且需补齐：opencode 的 attention 默认失焦通知、grok 的 focus tracker + 通知条件、codex 的桌面通知后端都证明“回合/审批提醒 + 失焦条件 + 可关闭”是主流基线；原版 Moros 也完整实现该基线，而 Rust TUI 目前完全没有通知（`window_focused` 只维护不使用），`/new`、`/diff` 也因上一步未接完成/失败通知而保留差异。本轮完整补齐后 `/new`、`/diff` 的通知差异同时闭环。与主流差异：不实现 grok 的终端标题/tmux/自定义命令、codex 的 OSC 777、opencode 的声音与终端能力探测；这些是各 harness 扩展，Moros 原版未要求，保持其 `auto/bell/desktop/off` 最小模型。
+6. **功能设计是否合理？** 合理：通知只是旁路提示，系统通知命令缺失/失败不能影响回合与界面；`off` 完全静默，`auto` 尊重焦点避免聚焦时打扰，`desktop` 在无系统通知（Windows 原版未启用）时退化为响铃；审批与结构化提问会阻塞等待用户输入，尤其在窗口失焦时提醒很必要；回合被用户主动中止不提醒避免噪音；插件命令补上完成/失败提示更完整。使用 `ui.notify` 配置而非硬编码符合原版配置契约。
+
+**实现范围**
+
+- `app/notify.rs`（新）：`TITLE`/`DONE`/`FAILED` 常量；`approval_required`、`question_from_agent`、`command_finished`、`command_failed` 文案函数；`NotifyDelivery` 与纯函数 `delivery(mode, window_focused, is_windows)`；`notify(app, message)` 执行响铃或派生桌面通知子进程；`run_end_message(aborted, failed)` 辅助；单元测试覆盖四种模式 × 焦点 × Windows 组合与文案。
+- `app/state.rs`：`App` 新增 `notify_mode: UiNotify`（默认 `Auto`）。
+- `app/mod.rs`：注册 `notify` 模块。
+- `main.rs`：启动时从 `ConfigSummary.ui.notify` 初始化 `app.notify_mode`；`run_turn` 回合结束非中止时发 `Done`/`Failed`；`run_compact` 结束非取消时发 `Done`/`Failed`；`Action::PluginCommand` 成功（含 `Switched`）发 `/<name> finished`、失败发 `/<name> failed`。
+- `app/runtime.rs`：`RuntimeEvent::Approval` 首次弹出通知 `Approval required: <tool>`；`RuntimeEvent::Question` 首次弹出按首个问题 header 通知。
+- 新增测试覆盖 delivery 决策、通知文案、RunEnd 消息判定（中止不通知）、审批/提问首次通知条件及插件命令通知接线（可通过纯辅助验证）。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：114 组、1597 passed、0 failed、0 ignored；其中 `moros-tui` 104 passed（较 214 的 102 新增 2 个通知纯函数测试）。
+- 新增测试：
+  - `app::notify::tests::delivery_matches_original_mode_focus_and_platform_rules`：覆盖 `off`/`auto`/`bell`/`desktop` 在聚焦/失焦与 Windows/非 Windows 下的投递决策。
+  - `app::notify::tests::notification_copy_and_run_end_messages_match_original`：覆盖标题、审批、提问 header 裁剪与空 header、命令完成/失败、回合结束 Done/Failed/aborted 文案判定。
+- 既有 `/new`、`/diff` 插件命令测试继续通过；启动配置读取失败路径保持默认 `Auto`。
+
+**差异说明**
+
+- 原版审批通知文案为 `Approval required: ${next.summary ?? next.tool}`；Rust TUI 运行时的 `RuntimeEvent::Approval` 负载是 `moros_core::harness::ApprovalRequest`（字段 `id/tool/args/reason/risk`，无 `summary`），因此统一使用 `tool`，即原版无 summary 时的回退文案。若后续把审批卡展示模型（含 summary）传入事件，可再切换到 `summary ?? tool`。
+- 原版每次 `notify` 读取 `state.config.notify`，而 `refreshCatalog`（模型默认保存后等）会刷新 `state.config`；Rust TUI 无设置页修改 `ui.notify`，本轮在启动时通过 `service.get_config_summary` 读取一次并保存到 `app.notify_mode`，运行中外部直接改 `config.toml` 不会热更新。
+- 原版 `desktop` 在 macOS 用 `osascript`、其他非 Windows 平台用 `notify-send`，Windows 回落 bell；Rust 使用标准库 `Command` 以 `Stdio::null()` 派生、不等待子进程、忽略启动失败，平台规则与文案一致，但未在真实 macOS/Linux 环境做系统通知冒烟测试（当前验证环境为 Windows）。
+- `run_compact` 取消时沿用第二百一十条既有界面行为（`RunEnd { aborted:false }` 展示 `Error: Operation aborted`），但通知侧检查 `cancel.is_cancelled()` 并跳过 `Failed` 通知，符合原版“用户中止不提醒”的约束。
+- 单元测试只验证纯投递决策与文案，不在测试中真实写 `\x07` 或派生桌面通知进程，避免污染测试输出。
+
+## 2026-12-24 · 第二百一十六条：TUI 完整复刻——启动配置装载、配置不可用提示与启动告警区
+
+**目标**
+
+- 按旧 TS `app/adapter.ts::runTui / refreshCatalog / recordConfigProblem / configurationReason`、`app/runtime/config-error.ts`、`app/runtime/notice.ts`、`app/transcript/view.ts::noticeLines` 补齐：
+  1. 启动并行装载模型目录、当前选择与 `ConfigSummary`，得到 `config_ready` / `configuration_error`；配置跳过条目转成启动告警；没有任何 provider 时判为配置不可用（原因 `No provider configured · add one to ~/.moros/providers.json`）。
+  2. 配置不可用时界面照常启动但静默保存原因，不预先铺警告；提交普通消息时保留输入与图片标记、记录输入历史、清命令菜单，状态行显示 `Configuration unavailable`，对话流追加命令错误 turn `Configuration unavailable · <reason>`（无记录原因时回退 `check config.toml and providers.json`）；`/model`、`/effort`、`/compact` 及 Tab 打开模型/强度二级菜单同样被拦下并给出同样反馈。
+  3. 启动警告与运行期 Core 告警汇聚到对话流顶部持久 notice 区：`launch_warnings` 与 `runtime_warnings` 用空行拼接，每条按 `  ! ` 前缀 + warning 色折行（续行四空格），notice 与已有对话之间留一空行；`SessionService` 的 `on_warning` 回调接入为 `RuntimeEvent::ServiceWarning`，写入 `runtime_warnings` 并在状态行 warning 展示。
+  4. 启动恢复失败不砖化：最近会话打不开时改为新建会话并记录 `Could not open session <id> (<error>); started a new session instead.`；租约被占用时同样降级新会话并记录 `Session <id> is busy (<error>); started a new session instead.`；工作区信任读取失败把原因记为配置不可用（但仍执行一次目录装载收集跳过告警）。
+  5. 启动 `refresh_catalog` 顺带同步 `ui.notify`、配置默认推理强度与模型标签/图片能力；补齐 `xhigh` 推理档位（原版 `THINKING_LEVELS` 含 `off/minimal/low/medium/high/xhigh/max`，Rust 之前漏了 `xhigh` 且把 `Xhigh` 错误映射成 `max`）。
+
+**六家调研**
+
+- 原 TS：`adapter.ts::runTui` 先打开会话（失败降级新建 + launchWarning），获取租约（失败降级新建 + launchWarning）；读 `getWorkspaceTrust` 失败暂存 `startupError`，`refreshCatalog` 并行 `listModels/getSelectedModel/getConfigSummary`，成功时保存目录/选择/配置并把 `config.skipped` 映射为 `Skipped invalid config entry at <path>: <reason>`，`catalog.providers.length === 0` 标配置不可用，最后若 `startupError` 覆盖为配置不可用；`refreshSkills`、`prepareMcp`、`refreshMetrics` 后续步骤本轮不接。`config-error.ts::reportConfigUnavailable` 做三件事：状态行 `Configuration unavailable`（notice + 自动清除）、取 `configurationError ?? "check config.toml and providers.json"`、追加命令 turn 的错误行 `Configuration unavailable · reason`。`submit.ts` 在非命令提交、图片限制检查、队列分支之后检查 `ready`，保持 `state.input` 与附件不动，展开粘贴但保留原输入，记录历史并报告。`notice.ts::noticeText` 组合 `startupProblems`/`activeWarning`/`runtimeWarnings`；`view.ts::build` 在无前缀（首帧）且 notice 非空时插到对话流最前，`noticeLines` 用 `  ! ` 前缀和 warning 色；`adapter.ts::showWarning` 把 Core 告警 `"Warning: " + message` 存进 `runtimeWarnings`，状态行 warning 并安排自动清除。`panels.ts::completeCommandMenu` 在二级菜单源缺失时清空输入并报告配置不可用。`commands.ts` 对 `/model`、`/effort`、`/compact` 在数据源缺失时走同一报告。
+- Grok Build：`xai-grok-pager/src/app/agent_view/notices.rs` 把轻量反馈拆成 toast（约 3 秒自动消失）、ephemeral tip 与 sticky toast；`acp/version_mismatch.rs` 把版本不匹配做成一次性 banner 并走 `sanitize_toast_message` 清洗后展示。Grok 偏“瞬时浮层”，没有 Moros 这种常驻顶部启动告警区；对启动诊断更重的是后台托管配置 supervisor。可借鉴点是告警展示前统一清洗控制字符、避免每条诊断既写状态又写重复正文。
+- pi：`coding-agent/src/modes/interactive/interactive-mode.ts` 启动时集中 `showWarning(...)` 输出 keybinding 加载失败、迁移凭据、模型回退（`modelFallbackMessage`）、`startupDiagnostics`、扩展安装失败（`resource-loader.ts::formatPackageInstallWarning` 单行 `Extension package "<source>": ...` + 可操作提示），诊断来源聚合、一条失败一条可行动文案，不阻断启动。与 Moros 的“启动期集中收集、顶部展示”方向一致，但 pi 不区分“配置不可用禁止提交”与“非致命警告”。
+- codex：`codex-rs/tui/src` 有 `StartupWarningsCell` 与 `merge_startup_warnings`（`startup_warnings.rs`）：启动告警作为正文单元格插入，重复合并时去重、内容更新后替换原 cell；`app/tests/marketplace_upgrade_tests.rs` 注释明确 marketplace 启动失败会进入 warning notice 及其详情视图；`app/model_welcome/launch.rs` 把配置迁移错误经 `format_config_error` 展示。Codex 的“启动告警常驻、可累积、不阻塞主流程”与 Moros 顶部 notice 区一致；去重合并值得后续有重复告警时考虑，当前单样例直接字符串拼接即可。
+- opencode：Rust TUI 把通知分成独立 feature（`features/update_notification.rs`、`features/attention/notify.rs`、`routes/session/messages/errors.rs` 的 transcript 错误/重试/限额恢复），启动配置更新走增量事件而不是大段静态 banner；错误主要进对话流而不是顶部常驻。与 Moros 原版选择不同，Moros 原版把 Core 诊断和启动诊断集中在一个顶部 warning 区并在状态行给一次短提示，本轮按原版复刻。
+- ZCode：`apps/zcode-cli/packages/tui/src/app.tsx` 注释明确 “Startup sentinels are diagnostics, not user-visible transcript messages”，启动诊断由 CLI/TUI startup options 传入，登录提示用 composer 区非模态 notice（测试 `places the login notice before the prompt input in the composer area`、`renders a prominent non-modal login notice`），不以启动失败直接退出。与 Moros “启动失败静默记录、使用时才解释”的产品取向相近，但呈现位置在 composer 附近；Moros 采用顶部持久行 + 状态行短提示。
+- deepseek harness：`packages/boot/app-boot/src/index.ts::loadEnv` 等启动装载把非 ENOENT 错误通过 `warn` sink 输出单行 `bin: failed to load .env: ...`，配置 schema/诊断走 `ConfigSchemaDiagnostic` 数据模型，强调“缺失文件静默、存在但无效才诊断、不把配置片段泄露到诊断”。这支持 Moros 的 `skipped` 只显示路径与原因、不展开密钥/配置值，以及空 providers 才判定不可用、缺失配置静默启动。
+- 主流共同点：启动期装载失败不得让 TUI 直接崩溃；非致命问题集中成启动告警，且缺文件静默、坏条目给路径+原因；需要模型配置的操作在不可用时给出可行动错误；首帧警告与对话流正文分离但持久可见。Moros 原版模型与 pi/codex/deepseek 的主线一致。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不引入新模块/新 crate，只在 `App` 增加 4 个状态字段（`config_ready`/`configuration_error`/`launch_warnings`/`runtime_warnings`），在 `main.rs` 抽 `refresh_catalog` 与启动会话恢复辅助，`input.rs` 增加单一 `report_config_unavailable` 帮助函数，`ui.rs` 复用现有 `wrap_text` 注入 notice 行。启动 MCP、stale 空会话清理、会话列表启动刷新与退出 discard 不在本轮，避免把启动生命周期一口气塞进一个功能。
+2. **有没有更好方案？** 有：配置装载统一成一次 `refresh_catalog`（三个 Core 只读接口并发请求按 `join!` 或顺序 await 均可，单线程启动一次性成本可忽略），避免原来 `get_config_summary` 只取 `ui.notify` 且失败静默；notice 组合做成 `App::notice_text() -> Option<String>` 纯函数，UI 只负责排版，便于单测；状态行提示与对话流错误行共用 `report_config_unavailable`，避免三处各写文案；启动会话恢复抽 `start_session_for_tui(service, cwd, preferred)`，既消除两段重复的 `create_session` 样板，又能单测“打开失败→降级新会话+告警”。`xhigh` 档位同时修掉原版已有档位缺失。
+3. **能否最小代码？** 可以：预计 `state.rs` ~50 行、`input.rs` ~40 行、`ui.rs` ~30 行、`runtime.rs` ~15 行、`main.rs` ~150 行（含辅助与测试），无新依赖；`Startup` 的启动告警直接复用 `Vec<String>` 与 `notice_text`，不引入中间结构体。
+4. **性能是否最好？** 是：启动只多一次并发只读配置/目录查询，耗时与 Core 一次配置读取同阶；运行期 `ServiceWarning` 只是 channel 消息 + 一次 Vec push，不触碰会话文件；普通帧仍有 turns 时 notice 为空走零分支，有 notice 时仅在现有 `transcript_view` 头部多插几行，无新增每帧扫描；状态行 warning 沿用既有自动过期逻辑，不增加定时器。
+5. **主流 agent harness 是否一致？** 一致且需要对齐：pi 的启动集中告警、codex 的 `StartupWarningsCell` 常驻与去重、deepseek 的“缺文件静默/坏条目诊断”、zcode 的非致命启动诊断都不把配置问题做成启动崩溃；同时主流都会在真正需要模型配置的操作入口给出清晰错误。原版 Moros 的 `ready/configurationError/noticeText` 是这套原则的轻量实现，Rust TUI 此前缺失配置不可用状态、顶部告警区和启动恢复降级，本轮补齐。与主流刻意保持的差异：不引入 codex 的告警单元格去重/详情视图、grok 的 toast 栈、opencode 的独立通知 feature；`/model`、`/effort`、`/compact` 在原版完整 adapter 里因数据源始终存在而实际未被拦截，但原版注释与 `reportConfigUnavailable` 明确它们属于“需要配置的命令”，Rust 按设计意图统一拦截（不影响通过编辑配置文件修复后重启）。
+6. **功能设计是否合理？** 合理：配置不可用时不把原始底层异常甩到启动终端，也不让用户提交后只得到模型请求错误；保留草稿与图片标记让用户修好配置或换命令后不丢输入；对话流留可复制的错误行 + 状态行一眼可见的短提示，符合“静默启动、用时解释”；启动告警常驻顶部避免状态行自动消失后信息丢失；启动恢复/租约冲突降级新会话避免一个坏会话卡死整个 TUI；`on_warning` 进入顶部 notice 让租约心跳等后台诊断可见且不打断当前回合。`/model` 在配置坏时也拦截是可接受的：当前 Core 没有交互式修配置入口，放行空目录模型菜单只会制造“无模型可选”的二次困惑。
+
+**实现范围**
+
+- `app/state.rs`：`App` 新增 `config_ready: bool`（默认 `true`）、`configuration_error: Option<String>`、`launch_warnings: Vec<String>`、`runtime_warnings: Vec<String>`；新增 `record_config_problem`、`configuration_reason`、`notice_text`、`push_runtime_warning` 辅助与单测。
+- `app/copy.rs`：新增 `CONFIGURATION_INVALID`、`CONFIGURATION_FALLBACK_REASON`、`NO_PROVIDER_CONFIGURED`、`configuration_unavailable(reason)`、`skipped_invalid_config(path, reason)`；`THINKING_LEVELS` 补 `xhigh`。
+- `app/input.rs`：`handle_key` 普通提交在队列分支后检查 `!config_ready`，保留输入/附件、记录展开后的历史、清命令菜单、调 `report_config_unavailable`；`route_command` 对 `model/effort/compact` 与 `complete_command_menu` 打开 `model/effort` 二级菜单前做同样守卫；`report_config_unavailable` 设置状态行 notice 并追加命令错误 turn（错误原因取 `configuration_reason`）。
+- `app/runtime.rs`：新增 `RuntimeEvent::ServiceWarning(String)`；`apply_runtime_event` 将告警写入 `runtime_warnings`（`Warning: ...`）并用状态行 warning 展示；保留原有事件内 `RuntimeEvent::Warning` 写对话流 warning note 的行为。
+- `ui.rs`：`transcript_view_with_notice` 在 turns 前插入 notice 行（`  ! ` 首行、续行四空格、warning 色，notice 与 turns 之间空一行）；现有 `transcript_view` 作为无 notice 包装保留；主渲染与 `transcript_lines` 传 `app.notice_text()`。
+- `main.rs`：`SessionServiceOptions.on_warning` 接入 `RuntimeEvent::ServiceWarning`；抽出 `create_tui_session` / `start_session_for_tui` 实现打开失败与租约占用降级及 launch warning；抽出 `refresh_catalog` 装载 `list_models/get_selected_model/get_config_summary`、同步 `notify_mode`/模型/推理强度/图片能力、跳过配置告警、空 provider 判不可用；`run()` 先读 trust，失败暂存 `startup_error`，再 `refresh_catalog`，最后用 `startup_error` 覆盖配置不可用；`effort_label` 将 `Xhigh` 映射为 `xhigh`，`parse_effort` 支持 `xhigh`。
+- 测试：`ui.rs` notice 排版与空行；`state.rs` notice 拼接/配置原因；`input.rs` 提交、命令、Tab 菜单的配置不可用拦截与草稿保留；`main.rs` `refresh_catalog` 成功/空 provider/跳过条目、启动会话打开失败降级与 xhigh 映射。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：114 组、1606 passed、0 failed、0 ignored；其中 `moros-tui` 113 passed（较 215 的 104 新增 9 个测试）。
+- 新增测试：
+  - `app::state::tests::notice_text_combines_launch_and_runtime_warnings_with_blank_line`、`configuration_reason_prefers_recorded_error_and_falls_back`：覆盖 launch/runtime 告警空行拼接、状态行 warning、配置原因优先与回退。
+  - `app::input::tests::config_unavailable_blocks_submit_preserves_draft_and_reports_reason`：提交被拦后输入、图片标记与附件保留，历史已记录，状态行 `Configuration unavailable`，对话流错误行带真实原因。
+  - `app::input::tests::config_unavailable_blocks_model_effort_compact_and_submenu_completion`：`/model`、`/effort`、`/compact` 与 Tab 打开模型二级菜单均被拦截并给出同文案。
+  - `ui::tests::top_notice_lines_render_before_turns_with_continuation_indent`：notice 在对话流之前、首行 `  ! `、续行四空格、与 turns 之间空一行，无 turns 时不留尾部空行。
+  - `startup_catalog_tests::refresh_catalog_marks_empty_providers_unavailable_and_collects_skipped_warnings`：空 provider 注册表判定配置不可用，非法 provider 条目转成 `Skipped invalid config entry at <path>: <reason>` 启动告警。
+  - `startup_catalog_tests::refresh_catalog_loads_model_effort_notify_and_provider_readiness`：配置就绪、模型标签、图片能力、`xhigh` 推理强度、`ui.notify` 与 `info` 同步。
+  - `startup_catalog_tests::start_session_falls_back_to_new_session_when_preferred_session_missing`：打开缺失会话降级新建并记录启动告警；释放租约后能重新打开原会话且无告警。
+  - `startup_catalog_tests::effort_round_trips_xhigh`：`Xhigh` 与 `"xhigh"` 双向映射。
+- 既有 104 个 TUI 测试与全工作区其余测试继续通过；输出日志记录为 114 组、1606 passed。
+
+**差异说明**
+
+- 原版 `runTui` 启动流程还包含 `refreshSessions`、`discardStaleEmptySessions`、`prepareMcp`、`refreshMetrics` 以及退出时的 `discardUnusedSessions` 与租约释放告警；本轮聚焦 216 的配置装载、配置不可用反馈、启动告警区/服务告警与启动会话恢复降级，其余启动生命周期步骤留待后续单功能推进（Rust 现有 `refresh_sessions` 会直接打开会话菜单，不能原样在启动时调用；MCP 启动与 stale 空会话清理也未在本轮接入）。
+- 原版完整 adapter 始终提供 `modelMenu`/`effortMenu`/`agent.compact`，因此 `reportConfigUnavailable` 在 `/model`、`/effort`、`/compact` 分支实际不会触发，只有普通提交会被 `ready` 拦下；Rust 按原版注释与文案的设计意图对三个需要配置的命令、Tab 二级菜单以及输入 `/model ` 自动弹菜单统一拦截，避免配置坏时弹出空菜单或把底层错误暴露给用户。修好配置文件后重启即可恢复。
+- 原版 `noticeLines` 整个 notice 只有首行带 `  ! ` 前缀，按换行拆出的后续行与自动折行续行都是四空格缩进；此前交接摘要里“多行每行都带 `  ! `”的理解不准确，Rust 按原版代码实现并测试固定该格式。原版首帧插入 notice 后增量构建复用前缀；Rust 每帧重建 transcript，输出等价。
+- 原版 note 行三种标记为 Error `×`、Warning `!`（并自动带 `Warning: ` 文本前缀）、Info `·`，统一按 `width - 4` 折行、续行四空格；此前 Rust 统一用 `  ! ` 且剥掉 `Error: `/`Warning: ` 前缀，本轮按原版还原标记与换行宽度。
+- 原版 `showWarning` 把 `"Warning: " + message` 存入 `runtimeWarnings` 并把原始 message 放状态行 warning；Rust `push_runtime_warning` 行为一致，且 `RuntimeEvent::ServiceWarning` 只接 SessionService 级 `on_warning`（租约心跳失败等），回合内 `RuntimeEvent::Warning` 仍按原版写对话流 warning note，两路互不混用。`activeWarning` 对应原版 `options.warning` 动态警告源，当前 Rust TUI 无该来源，`notice_text` 只组合 `launch_warnings` 与 `runtime_warnings`。
+- 启动会话选择沿用 Rust 既有 `latest_session_id(&cwd)` 原则（原版只恢复显式 `sessionId`，否则新建），但打开失败与租约占用时的降级文案与行为按原版实现；测试覆盖打开失败降级与重新打开已有会话，租约占用分支因同进程租约语义未单独构造跨服务占用用例，代码路径与打开失败共用同一辅助。
+- 配置跳过条目的实际来源在测试里用 `providers.json` 的非法 provider 条目验证（未信任工作区会忽略项目级 `project.toml`，原版同样如此）；跳过的只展示路径与原因，不泄露配置值或密钥。
+
+## 2026-12-24 · 第二百一十七条：TUI 完整复刻——启动会话清扫、技能/MCP 启动告警、退出空会话清理与本次新建会话跟踪
+
+**目标**
+
+- 按旧 TS `app/adapter.ts::runTui / refreshSessions / discardStaleEmptySessions / refreshSkills / discardUnusedSessions / discardSessionIfEmpty / createAndSwitchSession / deleteAndSwitchSession / fork / select` 补齐启动与退出生命周期剩余项：
+  1. 启动时读取一次项目会话列表供陈旧空会话清扫使用（不打开会话菜单、不回放其它会话历史）；
+  2. 启动清扫本项目遗留空会话：跳过当前会话与 10 分钟内新建的会话（避免误删另一个仍在运行实例的当前会话），仅删除 Core 判定无活动的空会话，失败静默；
+  3. 技能扫描失败不再静默：保留旧缓存，通过 `push_runtime_warning("Could not refresh skills: ...")` 进入顶部告警区与状态行 warning；
+  4. MCP 在启动末段只读配置并后台连接，不阻塞界面首帧；
+  5. `App` 跟踪本次进程新建的会话 ID 集合：启动新建/降级新建、`/new` 与 Ctrl+N、删除后新建、fork、启动降级新建都会登记；切换/新建离开时仅当旧会话属于本次新建且仍为空才立刻销毁；
+  6. 界面退出（含主循环报错）后：先清理本次新建且仍为空的会话（失败输出 `Warning: Could not discard empty session: ...`），再释放当前租约并 dispose；清理诊断在离开备用屏后写到 stderr，不覆盖原退出结果。
+
+**六家调研**
+
+- 原 TS：`runTui` 146–249 的启动顺序为 `refreshCatalog → refreshSessions → discardStaleEmptySessions → refreshSkills → prepareMcp → refreshMetrics`；`finally` 中先 `warnings.unbind()`，再 `discardUnusedSessions(state)`（对 `createdSessionIds` 并发 `discardEmptySession`，rejected emit `Could not discard empty session: ...`），随后 `releaseSessionLease(current)`（rejected emit `Could not release session lease: ...`），最后 `warnings.flush()` 把界面退出后的未消费告警以 `Warning: {message}\n` 写 stderr。`discardStaleEmptySessions` 394–407：`cutoff = Date.now() - 10 分钟`，跳过 `currentSessionId`，`createdAt` 可解析且晚于 cutoff 跳过，其余尝试删除且错误吞掉。`refreshSkills` 501–508 扫描失败 `warnings.emit("Could not refresh skills: ...")` 并保留旧缓存。`prepareMcp` 注释明确只读配置并后台连接、不阻塞启动。`createdSessionIds` 初始只在“非显式已有会话”时包含初始会话；`createAndSwitchSession` 先建新/拿新租约，再释放旧租约，`discardSessionIfEmpty(previousId)` 后登记新 ID；`select` 切换成功后对旧会话调用 `discardSessionIfEmpty`；`deleteAndSwitchSession` 删除当前并从 `createdSessionIds` 移除，优先打开最近其它会话，打不开或无其它会话才新建并登记，切换后重新加载目标历史；`fork` 把 fork 结果登记为本次新建；`discardSessionIfEmpty` 仅处理集合内 ID，删除成功才移出集合。
+- Grok Build：会话存储按 `[storage] cleanup_ttl_days` 做保留期清扫（`xai-grok-shell/src/session/persistence.rs::cleanup_stale_sessions`，通过 `Once` 每进程只扫一次、追踪 live session 目录避免删到正在使用的会话，清扫失败只写 tracing），另有 `list_recent_summaries` 基于 mtime 排序避免读取所有摘要。Grok 用“TTL + live 排除”解决遗留会话占空间，Moros 原版用“本次新建空会话立刻/退出清理 + 10 分钟陈旧空会话清扫”解决空壳残留，两者都遵守“不能删正在使用的当前会话”；Moros 的清扫范围更窄更安全，本轮保持原版规则，不引入 TTL 配置。
+- pi：会话选择器提供显式手动删除（`core/session-manager.ts`、`modes/interactive/components/session-selector.ts::deleteSessionFile`，优先 `trash` 再 unlink），且禁止删除当前活动会话；未检出自动清理空会话或启动 stale 清扫。pi 以“用户显式管理”为主，Moros 原版额外承担本次进程创建的空壳回收，属于更主动的体验与磁盘卫生设计；保持原版，不引入垃圾箱/trah 依赖。
+- codex：`codex-rs/tui/src/app/backend_selection.rs::discard_blank_session` 与 `agents_overview*.rs` 维护 `blank_sessions` / `pending_blank_releases`：空白线程在未产生内容前不持久化为可恢复会话，关闭/切换时丢弃本地状态并取消待发布项；`app_server_events.rs` 注释“Unpersisted closed threads can no longer be read”说明空白会话不落盘。codex 是通过“延迟持久化”根治空会话，不需要事后删磁盘；Moros 当前 Core 在创建时即落盘，且兼容旧会话需保留显式删除语义，因此采用原版的删除式清理，并与 codex 一样强调不污染其它客户端可见列表。
+- opencode：`packages/cli/src/acp/service.ts` 的 `discardUnprompted` 记录客户端打开但尚未 prompt 的会话，在 `closeSession` 时先查 `message.list(limit:1)` 确认另一客户端也没用过后才 `session.remove`，删除失败用 `logWarning("ACP could not remove an unused session", error)` 告警而不是静默吞掉；`CHANGELOG` 明确该行为用于避免 IDE 集成遗留空会话。与 Moros 的 `discardUnusedSessions` + 失败告警高度一致，且“先确认无消息再删”对应 Moros Core 的 `discard_empty_session` 活动检查；opencode 在关闭时校验是否仍为空而非维护创建集合，Moros 额外按 `createdSessionIds` 限定只清本进程创建的空会话，避免误删用户手动建的空会话。
+- ZCode：`packages/bootstrap/src/zcode-protocol-entrypoint.ts` 配置 `mcpStartupPolicy: "background"`，注释明确桌面交互入口首个请求不等全部 MCP server，自动任务轮次才等待；`bootstrap/src/app/types.ts` 注释说明会话创建早期阶段在任何持久化之前失败时由 GUI `deleteSession` 清理；`zcode-protocol/session-data/permanent-deletion.ts` 与 `session-residency.ts` 走先持久化删除事实、再移除运行态与数据文件的顺序，避免提前发布 `session.removed` 导致状态不一致。ZCode 与 Moros 的“MCP 后台启动不阻塞首帧”一致；其“无任何持久化前失败不留空壳”是更前置的做法，Moros 原版则用启动/退出清扫兜底。
+- deepseek harness：`packages/acp/acp/src/session.ts` 在创建/恢复 Agent 时按会话 compose 本次 MCP 连接，连接作用域归属单次会话而不是全局启动阻塞；`packages/computer-use/cua-mcp` 等把 MCP 启动失败写 stderr 诊断并让能力缺失可感知；未见 TUI 启动扫描并删除历史空会话的实现，会话资源以会话作用域释放为主。其“MCP 按需/会话作用域、失败可诊断但不阻断主界面”与 Moros 启动末段后台 `prepare_mcp` 的方向一致。
+- 主流共同点：MCP 必须在后台准备，不能阻塞 UI 首帧（Grok/ZCode/pi/opencode/deepseek 均有后台或延迟连接）；退出或关闭时应释放本次未使用会话，失败要告警而不是静默（opencode、原版 Moros）；正在使用的会话必须受保护（Grok live 目录、pi 禁删当前、Moros 跳过当前及 10 分钟内新会话）；codex/opencode 从持久化时机上减少空壳，Moros Rust 需兼容既有 Core 落盘行为，按原版删除式清理并对齐保护规则最合适。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有新增模块或依赖：在 `App` 增加一个 `HashSet<String>` 字段，`main.rs` 增加少量生命周期辅助函数（时间解析/陈旧判定、技能刷新、按创建集合清理、启动会话列表+清扫、退出清理），并在现有五个会话动作分支接线。不实现 TTL 清扫、垃圾箱、延迟持久化或跨进程锁列表，因为原版与 Rust Core 契约都不要求。
+2. **有没有更好方案？** 有两点小改进：一是把“是否本次新建”作为 `start_session_for_tui` 的显式返回值，避免调用方从 `preferred` 反推恢复/降级分支；二是把退出清理抽成可测试的 `discard_created_sessions`，返回告警列表统一在终端恢复后写 stderr；三是 `discard_session_if_empty` 统一封装“不在创建集合直接跳过 / 删除成功才移出集合”，供 `/new`、Ctrl+N、切换、删除复用，避免每个动作各写一遍；四是主循环包进 `async` 块收集 `Result`，保证循环内 `?` 报错也会走到退出清理（原版靠 `finally`）。不并发清理是刻意取舍：本次新建会话数量很少，顺序清理能保持告警顺序与代码简单，性能差异可忽略。
+3. **能否最小代码？** 可以：`state.rs` 仅字段+初始化；`main.rs` 约 150 行辅助/接线与测试，无 Core 修改、无新 crate。`parse_iso8601_millis` 仅解析 Core 生成的 UTC 格式（支持可选毫秒），无效时间按原版 `Date.parse` 得 `NaN` 的语义视为“非 10 分钟内”而允许尝试清理。
+4. **性能是否最好？** 是：启动多一次 `list_sessions` 与按项目目录的一次元数据遍历，只读会话索引/摘要且不清扫其它项目；仅对候选旧空会话逐个调用 `discard_empty_session`，10 分钟内新会话与当前会话零 I/O 跳过。运行期创建集合操作 O(1)，切换离开时最多一次空会话删除检查；退出清理仅遍历本进程创建的少量 ID。时间解析为几十行整数运算，无额外依赖与分配。
+5. **主流 agent harness 是否一致？** 基本一致，按更合理处对齐：MCP 后台启动对齐 Grok/ZCode/pi/opencode/deepseek；退出清理未使用会话并告警对齐 opencode；保护当前/live 会话对齐 Grok/pi；不把空会话残留在会话列表对齐 codex/opencode。原版 `discardStaleEmptySessions` 使用 10 分钟宽限期保护另一个运行中实例的当前会话，比简单按空删除更安全，保留。Rust Core 与主流有两点契约差异：`list_sessions` 返回 `Vec<SessionMeta>` 不返回错误，无法产生原版 `Could not list sessions: ...` 启动告警；`release_session_lease` 返回 `()` 且底层租约文件释放吞掉 I/O 错误，无法产生 `Could not release session lease: ...` 退出告警；`prepare_mcp` 返回 `()`，配置读取告警经 `on_warning`→`ServiceWarning` 展示而非抛出 `Could not start MCP servers: ...`。这三项属于 Core 接口契约差异，不在 TUI 层伪造错误或重复 Core 解析逻辑，列入差异说明。
+6. **功能设计是否合理？** 合理：只清理“本次进程新建且从未产生活动”的空会话，避免误删用户手动创建的空白会话或另一个窗口正在使用的会话；切换/新建时立即清掉刚创建又放弃的空壳，退出时兜底清理并上报失败；启动 stale 清扫处理崩溃/强杀遗留，10 分钟保护窗口避免并发实例误删；技能失败保留旧列表并警告符合“非致命诊断不阻断启动也不让使用者误以为技能消失”；退出清理放在终端恢复后输出，不破坏全屏界面；清理失败只写 stderr 告警、不覆盖主循环结果，符合原版“退出清理失败只告警”。
+
+**实现范围**
+
+- `app/state.rs`：`App` 新增 `created_session_ids: HashSet<String>`，`App::new` 初始化为空。
+- `main.rs`：
+  - 启动辅助：`start_session_for_tui` 返回 `(Session, Vec<String>, bool created)`；`prepare_startup_sessions` 读取项目会话列表并调用 `discard_stale_empty_sessions`；`parse_iso8601_millis` / `is_stale_empty_candidate` / `discard_stale_empty_sessions` 实现 10 分钟保护与当前会话跳过；`refresh_skills_for_tui` 扫描失败调用 `push_runtime_warning("Could not refresh skills: ...")` 并保留旧缓存；启动末段 `service.prepare_mcp(&app.project_root, None).await`。
+  - 会话创建集合辅助：`discard_session_if_empty(service, app, id)`（仅集合内尝试删除，成功才移出）；`discard_created_sessions(service, app) -> Vec<String>`（退出时顺序清理，失败返回 `Could not discard empty session: ...` 告警文本）。
+  - 动作接线：`create_and_switch_session`（`/new`）、`Action::NewSession`（Ctrl+N 复用同一创建切换路径）、`Action::SwitchSession`（先拿目标租约成功后再释放旧租约，并对旧空会话调用 `discard_session_if_empty`）、`Action::DeleteSession`（删除当前后移出集合，优先打开最近其它会话，打不开或无其它会话才新建并登记；切换后加载目标历史）、`Action::ForkSession`（fork 结果登记）。
+  - `run()`：初始新建会话登记创建集合；按原版顺序接入启动会话清扫、技能刷新与 MCP 后台准备；主循环结果收集后统一 `drop(event_subscription)` / `drop(_guard)`、`dispose_tui_session`（`discard_created_sessions` → `release_session_lease` → `dispose`，并把退出清理告警以 `Warning: ...` 写到 stderr），最后返回主循环结果；终端进入/初始化失败同样调用 `dispose_tui_session`。
+  - 测试：时间解析与陈旧判定纯函数；陈旧清扫跳过当前/10 分钟内会话、超时后清理；技能扫描失败保留缓存并产生运行告警；`discard_session_if_empty` 仅清创建集合内空会话；`discard_created_sessions` 清空空会话、保留有活动会话并报告清理错误；旧 `/new` 测试补创建集合断言；启动会话恢复测试补 `created` 标志断言。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：114 组、1614 passed、0 failed、0 ignored；其中 `moros-tui` 121 passed（较 216 的 113 新增 8 个测试）。
+- 新增/更新测试：
+  - `startup_catalog_tests::parse_iso8601_millis_matches_known_utc_and_rejects_invalid`：验证 epoch、带毫秒、无毫秒 UTC 时间解析，以及非法日期/闰日拒绝。
+  - `startup_catalog_tests::stale_empty_candidate_skips_current_and_recent_but_accepts_old_or_invalid`：当前会话与 10 分钟内会话跳过，超时与无效时间成为候选。
+  - `startup_catalog_tests::discard_stale_empty_sessions_skips_recent_and_current_then_removes_old`：真实临时服务下 5 分钟候选空会话保留，11 分钟后删除，当前会话始终保留。
+  - `startup_catalog_tests::refresh_skills_failure_keeps_cache_and_records_runtime_warning`：损坏 `config.toml` 触发技能扫描失败，旧技能缓存保留，`runtime_warnings` 增加 `Warning: Could not refresh skills: ...` 且状态行 warning。
+  - `startup_catalog_tests::discard_session_if_empty_only_removes_tracked_created_sessions`：创建集合外空会话不删，集合内空会话删除并从集合移除。
+  - `startup_catalog_tests::discard_created_sessions_removes_empty_keeps_active_and_warns_on_error`：退出清理删有空会话、保留改名后非空会话、对缺失会话返回 `Could not discard empty session: ...` 告警并保留失败 ID。
+  - `startup_catalog_tests::delete_session_switches_to_latest_other_and_drops_created_marker`：删除当前后优先切到最近其它会话而非无条件新建，旧 ID 移出创建集合、目标已有会话不登记为新建。
+  - `startup_catalog_tests::switch_session_discards_only_tracked_empty_old_session`：切换后跟踪的空旧会话立即删除，未跟踪的旧空会话保留。
+  - `startup_catalog_tests::start_session_falls_back_to_new_session_when_preferred_session_missing`：补齐打开失败降级 `created=true`、重新打开已有会话 `created=false` 断言。
+  - `tests::plugin_new_command_switches_session_and_clears_old_state`：`/new` 后旧已跟踪空会话删除并移出集合，新会话 ID 登记到创建集合。
+- 既有启动配置、输入拦截、渲染、插件命令与全工作区其它测试继续通过。
+
+**差异说明**
+
+- Core 接口契约差异：`SessionService::list_sessions` 返回 `Vec<SessionMeta>`（不返回 `Result`），因此原版 `refreshSessions` 失败时的启动告警 `Could not list sessions: ...` 在 Rust 无错误可捕获；`prepare_mcp` 返回 `()` 且内部只读取配置并后台 `manager.start()`，配置读取错误通过 `on_warning`→`ServiceWarning`→顶部 `runtimeWarnings` 展示（等价展示结果，但不是 `launchWarnings` 里的 `Could not start MCP servers: ...`）；`release_session_lease` 返回 `()` 且底层租约文件释放吞掉 I/O 错误，无法产生退出告警 `Could not release session lease: ...`。本轮不在 TUI 伪造错误或修改 Core 公共签名，保留上述契约差异。
+- 原版 `refreshSessions` 启动时若当前会话元数据在列表中存在会打开会话并补历史；Rust 启动时当前会话已通过 `open_session`/`create_session` 持有句柄并在启动阶段 `load_current_history`，因此 `prepare_startup_sessions` 只取列表用于 stale 清扫，不重复打开会话、不打开会话菜单。
+- 原版退出 `discardUnusedSessions` 用 `Promise.allSettled` 并发清理创建集合；Rust 顺序清理，返回告警顺序确定，创建集合通常仅个位数，性能差异可忽略。清理告警统一以 `Warning: Could not discard empty session: ...` 在终端恢复后写 stderr；原版经 `warnings.flush()` 写 `Warning: {message}\n`，文本格式一致。
+- 原版 `createdSessionIds` 初始规则依赖 CLI 是否显式传入 `sessionId`；Rust TUI 启动仍沿用既有 `latest_session_id(&cwd)` 恢复策略（216 已记录），因此“无首选会话/打开失败/租约占用降级”时初始会话标记 `created=true`，成功恢复已有会话标记 `created=false`；这与原版“恢复已有会话不登记、创建/降级新建登记”的语义一致。
+- `discardStaleEmptySessions` 的日期解析只支持 Core 生成的 UTC `Z` 格式（允许 0–9 位小数秒）；JS `Date.parse` 还能解析带时区偏移的日期，Rust 解析失败时按原版无效日期语义视为可尝试清理候选；Core 生成的 `createdAt` 始终为 UTC `Z`，不影响实际数据。
+- MCP 启动发生在终端进入前、与 Core 后台连接逻辑一致；若在 UI 循环开始前 `on_warning` 已发出 `ServiceWarning`，该事件会留在 channel 中在首轮事件 drain 时进入 `runtimeWarnings` 顶部告警区，而不是作为 `launchWarnings` 在首帧就存在的 notice（视觉上都进入顶部告警区，状态行 warning，仅分类与首帧前展示时机不同）。
+- `Action::NewSession`（Ctrl+N）改为复用 `create_and_switch_session`，与 `/new` 共用“先建新会话并拿租约 → 释放旧租约 → 条件清理旧空会话 → 登记新会话”的路径，并补齐 `app.running` 守卫；`Action::SwitchSession` 改为先获取目标租约成功后再释放旧租约，避免切换失败导致当前会话失去租约；`Action::DeleteSession` 改为先删除再释放旧租约（Core `delete_session` 内部也会释放），优先打开最近其它会话并加载其历史，打不开或无其它会话时才新建并登记。`Action::ForkSession` 将 fork 结果登记为本次新建；其余会话选择模型/强度的逐会话恢复仍属于 218 页脚/指标范围。
+- `dispose_tui_session` 同时覆盖主循环正常退出、主循环内 `?` 错误以及终端进入/初始化失败，确保已获取的会话租约与创建的空会话被收尾；该路径依赖真实终端，未在单元测试中启动完整 TUI，但清理辅助函数均有单测覆盖。
+- 本轮未修改 `core/`；工作区新增改动仍与 198–216 一起保持未提交状态（等待用户明确“提交代码”指令）。
+
+## 2026-12-24 · 第二百一十八条：TUI 完整复刻——页脚实时信息、会话指标刷新与模型上下文窗口/显示名
+
+**目标**
+
+- 按旧 TS `app/adapter.ts::refreshMetrics / footerInfo / createAndSwitchSession / deleteAndSwitchSession / fork / select`、`app/runtime/run.ts` 回合 `finally` 的 `refreshInfo`、`app/model-display.ts::selectedModelLabel`、`app/widget/footer.ts::infoLine / formatContext` 与 `app/contract/format.ts::formatCompactTokens` 完整复刻页脚与指标：
+  1. 会话指标从 Core `get_session_metrics` 读取：`context_used` 取最近一次 LLM 响应输入 token、`cache_hit_rate` 取累计缓存读取/累计输入（Core 已实现），失败保留旧值并通过 `push_runtime_warning` 报 `Could not refresh session metrics: ...`。
+  2. 在启动末段、普通回合结束、`/compact` 结束、新建会话、删除后切换、会话切换、分叉后刷新指标；不在每帧重算事件。
+  3. 页脚模型标签改用 `selectedModelLabel` 语义：优先目录中的 `name`，否则模型 `id`，未配置模型时显示 `no model configured`；`provider/model` 仅继续用于“Model switched to ...”提示。
+  4. 模型目录条目的 `context_window` 同步到页脚：启动目录刷新、打开模型菜单、选择模型/`/model`、加载当前历史（切换/分叉/启动）均按当前 selected provider+model 查找；模型未声明时页脚只显示已用 token。
+  5. 页脚信息行按原版排版：`项目[ · 分支] | 模型 · 推理强度 | 上下文 | 缓存命中率`；上下文始终显示（`used / window`，窗口也用 compact 格式，斜杠两侧有空格），缓存始终显示并四舍五入到整数百分比；窄屏按 `[location, model, context, cache] → [model, context, cache] → [context, cache] → [context]` 整项舍弃，最后截断 context；PLAN/SPEC/审批徽标钉在右侧（右侧留 2 列），窄屏先舍审批再舍 PLAN/SPEC；PLAN/SPEC 用路径蓝，审批按 ask/auto/yolo 用强调/警告/错误色，组内间隔 2 列。
+  6. `format_compact_tokens` 与原版逐分支一致：`≥1M` 用 M、`≥1000` 四舍五入一位小数 K 且进位到 M（不出现 1000K）、`100..999` 向下取整到一位小数 K（原版注释明确如 999 → 0.9K）、`<100` 保留整数；`trimDecimal` 去掉多余 `.0`。
+  7. 选择模型/推理强度时按原版同时写回全局默认（`set_default_model` / `set_default_effort`），失败仅状态行提示 `Could not save the model default: ...` / `Could not save the reasoning effort default: ...`，不撤销本次选择；新会话和未设置会话覆盖的会话读取配置默认值，已有会话覆盖仍从 Core 会话 overlay 恢复。
+
+**六家调研**
+
+- 原 TS：`adapter.ts` 的 `EMPTY_METRICS` 与 `refreshMetrics(state)` 异步取 `core.getSessionMetrics(session)`，成功写 `state.metrics` 并 `host.render()`，失败 `warnings.emit("Could not refresh session metrics: ...")`；触发点为启动 `prepareMcp` 后、`createAndSwitchSession`、`deleteAndSwitchSession`、`fork`、`select` 与 `run.ts` 回合 `finally` 的 `options.agent.refreshInfo()`（普通回合和 compact 共用）。`footerInfo` 取 `project=basename(projectRoot)`、`branch=undefined`（旧 terminal 包从未取 git 分支）、`model=selectedModelLabel(catalog, selectedModel)`、`effort=selectedEffort`、`contextUsed=state.metrics.contextUsed`、`contextWindow=selectedModelEntry(...).contextWindow`、`cacheHitRate=state.metrics.cacheHitRate`、`approval=sessionApproval ?? configuredApproval`。`model-display.ts` 无模型返回 `"no model configured"`，否则 `model?.name ?? selected.model`（不是 `provider/model`）。`footer.ts::infoLine` 用固定图标与 ` | ` 分组，窄屏整项舍弃正文、徽标占列先扣，`INFO_RIGHT_MARGIN=2`、`BADGE_GAP=2`、`BADGE_INNER_GAP=2`，审批徽标颜色 ask=accent/auto=warning/yolo=error，PLAN/SPEC 都用 `THEME.path`；`formatContext` 的窗口也走 `formatCompactTokens`，斜杠两侧有空格；`formatCompactTokens` 明确注释 999 → 0.9K 并让接近 1M 的 K 值进位成 M。`modelMenu.select` 与 effort 选择成功后同时 `core.setDefaultModel` / `core.setDefaultEffort`，失败 `keyActionStatus` 报默认保存失败；`setDefaultModel` 成功后会 `refreshCatalog` 更新 `catalog.selected`。
+- Grok Build：`xai-grok-shell/.../status_line.rs` 的 `build_status_context` 把当前上下文占用与累计会话用量分开：`context_window_size`、`context_tokens`、`used_percentage`、`session_usage`（输入去重缓存读取/缓存写入后为新鲜输入，三个桶互不相交），上下文窗口大小来自采样配置里的模型 `context_window`；`try_get_estimated_total_tokens` 失败时字段留空而不是 0（否则会显示成 `0% ctx`）；git/transcript 等阻塞统计放到 `spawn_blocking`。`xai-grok-pager/.../status_line_policy.rs` 对状态行做源变更/强制刷新/节流调度而不是每帧重算。可借鉴点是“窗口为未知时不伪造 0、当前占用与累计用量分开、重统计不放在渲染帧里”；Moros 原版选择始终显示 `0 / 0%` 且未接 git 分支，本轮保持原版页脚契约。
+- pi：`coding-agent/src/modes/interactive/components/footer.ts` 明确注释 footer 每帧渲染但 usage/context 扫描整段 session 很贵，因此 `getSessionStats` 按 session/sessionId/leafId/entryCount/limitsModel 缓存整份统计；累计 tokens 扫全部条目，contextUsage 由 session 处理 compaction 后的上下文（compaction 后到下一次 LLM 响应前未知），缓存命中率取最近一条 assistant 的 `cacheRead / (input + cacheRead + cacheWrite)`；token 用 K/M 紧凑格式；左侧统计过长时截断、右侧模型名对齐，模型无则 `no-model`。可借鉴点是“统计只在会话变化时算、footer 渲染只做格式化”，Rust 在启动/回合/切换边界调用 Core 指标而不是每帧扫描，已满足；Moros 原版缓存命中率是 Core 累计口径，与 pi 最近一条口径不同，按原版保留。
+- codex：`codex-rs/tui/src/bottom_pane/footer.rs::context_window_line` 显示 `percent% context left`（percent clamp 0..100），无百分比时退回 `format_tokens_compact(used_tokens) + " used"`，都未知显示 `100% context left`；`chatwidget/statusline_state/usage.rs` 从同一份 token 报告导出 `context_window_size / used_tokens / used_percentage` 与 `total_input_tokens / cache_read_input_tokens / cache_write_input_tokens / other_input_tokens / output_tokens`，`other_input` 用 checked_sub 防止负数（账本不一致则省略）；状态行数据由回合 token 事件驱动更新而非渲染时扫描。可借鉴点是“页脚/状态行共用同一指标源、上限 clamp、无窗口时只用已用量”；Moros 原版始终以 `used / window` 或 `used` 展示，不显示剩余百分比。
+- ZCode：`apps/zcode-cli/packages/tui/src/app-events.ts` 在 `session.created` 事件里取 `contextWindow`，在 `model.complete` 事件里取 usage 并只把 `inputTokens > 0` 写为 `contextUsed`，都是事件增量更新；`app-input-status.tsx::inputContextUsageBadge` 用 `used (percent%)`，非法/缺失 token 数不显示徽标；`app-sidebar.tsx::cacheHitLabel` 用 `cacheReadTokens / inputTokens`，缺失显示 `-`；窄宽度下按模型/供应商/推理强度/上下文徽标顺序收缩。可借鉴点是“上下文取最近一次输入、缓存命中按比例、窄屏有明确舍弃顺序”；但 ZCode 是事件增量而 Moros 原版由 Core 聚合查询，本轮按原版在回合边界查询 Core，避免 TUI 维护第二份账本。
+- opencode：`packages/tui/src/util/session.ts::contextUsage` 取最近一条 assistant usage，`tokens = input + output + reasoning + cache.read + cache.write`，`percent = round(tokens / model.limit.context * 100)`，`cacheHitPercent` 走 `SessionTurn.cacheHitPercent`（`cache.read / (input + cache.read + cache.write)`，99% 到 100% 之间保留一位小数避免把接近全命中四舍五入成 100%，冷启动时不显示 cache）；`PromptFooter` 用 memo 缓存，把 context/cost 放核心、cache/subagent 放 extras，按可用宽度布局。可借鉴点是“未知窗口就省略百分比、缓存命中避免误导性 100%”；Moros 原版页脚固定显示 `⚡ N%` 且无 coldStart 隐藏，按原版保留。
+- deepseek harness：前端 `packages/client/ui-conversation/src/client/context-occupancy.ts` 在 usedTokens 或 contextWindow 缺失时返回 null，有值时 `percent = min(100, round(used/window*100))`；`ui-chat/src/client/chat/token-format.ts::formatTokens` 规整为 `517 / 12.2K / 517K / 1.2M`，`formatCacheHitPercent` 用精确整数算法，部分命中不会四舍五入成 100%（必要时自动提高小数位）；`ui-chat/.../StatsPills.tsx` 与 `TurnUsagePanel.tsx` 从同一 usage 展示 cacheRead/cacheWrite。可借鉴点是“用于容量判断的百分比 clamp、紧凑数字一位小数、未知不伪造”；deepseek harness 没有终端页脚，不涉及固定信息行与徽标布局。
+- 主流共同点：页脚是会话用量的派生视图，统计应在回合/会话变化边界更新并缓存，渲染帧只做 O(1) 格式化；上下文占用取最近响应、窗口取当前模型声明；紧凑数字统一 K/M 且不出现 1000K；窄终端按重要性舍弃信息，上下文优先保留；未知窗口或失败时不能假装数据为 0；模型显示名优先用可读名称而不是内部 `provider/model`。Moros 原版在这些原则上与主流一致，细节口径按旧 TS 复刻。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增模块/crate，不修改 Core；`App` 不引入新的 metrics 字段，直接写已有 `FooterInfo.context_used/cache_hit_rate/context_window/model`。`main.rs` 抽 `apply_model_choice` / `refresh_session_selection` / `refresh_metrics` 三个小辅助，复用到启动、菜单、模型命令、会话切换/新建/删除/分叉；`ui.rs` 把 `info_line` 重写为纯排版函数；`copy.rs` 只替换 `format_compact_tokens` 并加一个常量。不实现 Grok 可配置状态行、Codex 自定义状态行 provider、pi footer 扩展、per-turn 成本/速率等 Moros 原版没有的能力。
+2. **有没有更好方案？** 有：模型显示名、context window、图片能力统一由 `apply_model_choice(app, catalog, choice)` 从同一目录条目解析，避免启动、菜单、`/model`、切换历史四处各写一份 `format!("{provider}/{model}")` 和遍历；会话切换与新建统一走 `refresh_session_selection`，从 Core `get_selected_model`/`get_selected_effort` 恢复覆盖，缺省回退目录默认与配置默认；指标统一走 `refresh_metrics`，错误统一进顶部 warning 区。`info_line` 用候选组数组按优先级选第一个能放下的，与原版逐行等价且容易单测；`format_compact_tokens` 直接按原版分支实现，并把 `trimDecimal` 的 JS 正数四舍五入用整数算术/`floor(x+0.5)` 固定，避免 Rust `{:.1}` 与 JS 舍入差异。原版 `refreshMetrics` 是 fire-and-forget Promise，Rust 选择在边界 `await`：Core `snapshot` 读的是已加载内存事件，单次 O(事件数) 扫描远小于渲染/网络耗时，换取切会话时不会出现旧 Promise 后到覆盖新指标的竞态，事件循环更简单。
+3. **能否最小代码？** 可以：`copy.rs` 约 25 行实现+测试；`ui.rs` `info_line` 约 100 行替换旧实现；`main.rs` 约 120 行辅助/接线与测试，复用既有 `catalog_model_accepts_images` 的目录查找；`state.rs` 仅 `App::new` 初始 `info.model` 设为 `no model configured`。无新依赖、无 Core 改动、无新后台任务/定时器。
+4. **性能是否最好？** 在当前复刻范围内是：每帧渲染只在 `info_line` 里拼 4 个短字符串并做几次显示宽度计算，无事件扫描、无文件 I/O、无目录查询；指标只在启动、回合/compact 结束与会话动作后各查一次，Core 直接对已加载的 `Arc<Vec<EventRecord>>` 做一趟线性累加；模型目录只在启动、打开菜单、切换模型与切换会话时读取；平均每帧无新增分配量级。ZCode 的事件增量 O(1) 方案需要 TUI 自己维护 usage 账本并处理启动回放/compaction/删除回滚，与“Core 是唯一业务逻辑、TUI 只展示”的仓库约束冲突，且 Moros 原版也是边界查询，因此不采用。
+5. **主流 agent harness 是否一致？** 主线一致：页脚派生自当前会话指标与当前模型目录（六家皆如此）；重统计不放在每帧（Grok 节流、pi footer 缓存、Codex/ZCode 事件驱动）；上下文占用取最近一次响应、窗口取当前模型（Grok/Codex/ZCode/opencode/deepseek）；紧凑 token 用 K/M 并避免 1000K（原版/pi/deepseek）；窄屏优先保留上下文（原版/ZCode）。明确保留的原版差异：缓存命中率用累计 `cache_read / input`（pi/opencode 用最近一次 prompt 比例）；始终显示 `📊 0`、`⚡ 0%`（Grok/opencode/deepseek 会省略未知或冷启动缓存）；分支固定为空不读取 git（Grok/pi/ZCode 会展示分支）；模型无配置显示 `no model configured`（pi 用 `no-model`）；不引入可配置状态行/成本/速率。原版的 `999 → 0.9K` 看似反直觉，但源码注释明确把它作为 100–999 的向下取整规则，属于产品既有口径，本轮如实复刻而不擅自“修正”。
+6. **功能设计是否合理？** 合理：页脚一行给出工作位置、模型与推理强度、上下文占用/上限、缓存命中率，便于判断何时该 `/compact` 以及缓存是否生效；分组用 ` | `、组内用 ` · `，比全空格更易扫读；上下文与缓存放在正文最后且窄屏最后舍弃，符合“上下文是压缩依据”的产品判断；徽标与正文分离、审批按风险着色，PLAN/SPEC 用独立路径蓝，窄屏先舍审批保留工作方式提示；`context_window` 缺失时只显示已用 token 而不是伪装 0 上限；指标查询失败只告警不崩溃且保留上次值；模型标签用可读 `name` 避免 `provider/model` 挤占页脚，而切换提示继续显示 `provider/model` 明确目标；默认模型/强度写回全局并按会话 overlay 恢复，使“新会话继承默认、旧会话记住本会话选择”成立。唯一的既定怪癖是 100–999 显示为 `0.1K–0.9K`，已用测试锁定，后续若产品决定修正应单独变更而不是在复刻轮次偷改。
+
+**实现范围**
+
+- `app/copy.rs`：新增 `NO_MODEL_CONFIGURED = "no model configured"`；按旧 TS `formatCompactTokens` 重写 `format_compact_tokens`（M/K/100–999 向下取整到 0.1K/<100 整数、trim `.0`、JS 正数四舍五入），补边界单测。
+- `app/state.rs`：`App::new` 初始 `info.model` 为 `no model configured`（页脚第一帧不再空白）。
+- `main.rs`：
+  - `catalog_model` / `catalog_model_label` / `catalog_model_context_window` 与复用它们的 `catalog_model_accepts_images`；`apply_model_choice(app, Option<&ModelCatalog>, Option<&SelectedModel>)` 统一写 `model_label`（`provider/model`，仅切换提示用）、`info.model`（name ?? id ?? `no model configured`）、`info.context_window`、`model_accepts_images`。
+  - `refresh_catalog`、`refresh_models`、`load_current_history` 改用统一模型解析；新增 `refresh_session_selection(service, app, session)` 解析当前模型（Core 会话选择 ?? 目录默认）与推理强度（Core 会话覆盖 ?? 配置摘要默认），`load_current_history` 与新建会话复用。
+  - `refresh_metrics(service, session, app)`：成功写 `info.context_used` / `info.cache_hit_rate`，失败 `push_runtime_warning("Could not refresh session metrics: ...")`。接入启动 `prepare_mcp` 之后、`run_turn` 结束、`run_compact` 结束、`create_and_switch_session`、`Action::DeleteSession` 两个切换分支、`Action::SwitchSession`、`Action::ForkSession`。
+  - `Action::SelectModel` / `Action::ModelCommand` 成功后用目录条目刷新标签/窗口/图片能力并调用 `set_default_model`；`Action::SelectEffort` / `Action::EffortCommand` 成功后调用 `set_default_effort`；默认写回失败用 `status.error("Could not save ... default: ...")` 提示，不撤销会话内选择。
+- `ui.rs`：按旧 TS `infoLine` 重写 `info_line`，包含固定图标、分支可选、` | ` 分组、` · ` 组内、`formatContext`（`used / window` 均 compact）、`⚡ Math.round(rate*100)%`（正数 round half up）、宽度优先级整项舍弃与 context 截断、PLAN/SPEC/审批徽标右侧 2 列边距与颜色/间隔、窄屏先舍审批再舍 PLAN/SPEC；补页脚排版/颜色/窄屏/舍入单测。
+- 测试：`copy.rs` `format_compact_tokens` 边界（0/99/100/999/1000/1500/999_950/1M/1.25M/1.15M）；`main.rs` 指标聚合与 context window、页脚模型显示名/默认选择写回/新会话重置指标、select model 更新显示名与窗口；`ui.rs` 全量/去 location/去模型/去缓存/截断 context、徽标与窄屏优先级、颜色、0% 常显与半入舍入。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过（修复了 clippy 的 `int_plus_one` 提示，并把仅测试使用的 `catalog_model_accepts_images` 标为 `#[cfg(test)]`）。
+- `cargo test -p moros-tui --quiet`：128 passed、0 failed、0 ignored。新增 7 个测试：`copy::tests::format_compact_tokens_matches_terminal_contract`、`ui::tests::footer_info_line_groups_fields_and_aligns_badges`、`footer_info_line_drops_groups_in_priority_order_then_truncates_context`、`footer_info_line_drops_approval_badge_before_plan_and_spec_on_narrow_width`、`footer_info_line_colors_approval_badges_by_mode`、`startup_catalog_tests::refresh_metrics_reads_aggregated_usage_and_preserves_context_window`、`startup_catalog_tests::model_and_effort_selection_update_footer_and_global_defaults`；同时更新既有 `refresh_catalog` 测试断言页脚显示目录 `name` 与 `contextWindow`。
+- `cargo test --workspace --quiet`：114 组、1621 passed、0 failed、0 ignored（上一轮 1614，新增 7）。
+- 原版 token 边界用 Node 按 `contract/format.ts` 原函数复算核对：0→`0`、99→`99`、100→`0.1K`、999→`0.9K`、1000→`1K`、1500→`1.5K`、999950→`1M`、1000000→`1M`、1150000→`1.2M`、1250000→`1.3M`，Rust 测试期望一致。
+- 页脚测试实际断言：120 列完整分组与 `PLAN  SPEC  AUTO` 右对齐（正文到右边徽标占 118 列，右留 2 列）、无分支/无窗口/0% 缓存仍显示 `📊 1.5K` 与 `⚡ 0%`、窄屏按 location→model→cache→context 截断逐级舍弃、17 列先舍审批仅留 `PLAN  SPEC` 且正文只剩 `📊`、10 列徽标全舍只留 `📊 0`、ASK/AUTO/YOLO 分别用 accent/warning/error 色。
+- 指标/模型测试实际断言：两条 LLM 响应（input 1000/cacheRead 500、input 2000/cacheRead 1500）聚合出 `context_used=2000`、`cache_hit_rate=2/3` 并保留目录 `context_window=128000`；选择模型后显示目录 `name=Beta`、窗口 32000、支持图片、`model_label=local/beta` 且配置默认写为 `local/beta`；选择 low 后配置默认写为 low；新建会话后页脚保持 Beta/32000/low，指标归零为 0/0%。
+
+**差异说明**
+
+- 原版 `refreshMetrics` 是 fire-and-forget Promise，完成后 `host.render()`；Rust 在启动、回合/compact 结束、会话动作后 `await refresh_metrics`，同一事件循环下一帧前拿到最新值，避免旧请求后到覆盖新会话指标的竞态；扫描对象是 Core 已加载的事件快照，不引入每帧成本。失败时原版 `warnings.emit` 经 host 进入 runtimeWarnings + 状态 warning；Rust 走 `push_runtime_warning`，同样进入 `Warning: Could not refresh session metrics: ...` 与状态行，并保留上次指标。
+- 原版 `footerInfo` 的 `branch` 固定为 `undefined`，本实现保持 `FooterInfo.branch = None`，不读取 git 分支；如果未来要展示分支需作为独立功能设计（Grok/pi/ZCode 均自行采集分支，但旧 terminal 包没有接线）。
+- 原版模型显示名 `selectedModelLabel` 是 `model?.name ?? selected.model`，没有模型时 `no model configured`；Rust 页脚 `info.model` 已对齐该语义，同时保留内部 `model_label = provider/model` 仅供 `Model switched to ...` 提示使用，避免改变既有提示格式。
+- 原版模型选择用 `sessionSelections` 运行时 Map 恢复每会话的模型/强度，并调用 `core.setDefaultModel`/`setDefaultEffort` 更新全局默认；Rust 不新增 Map，改为“Core 会话 overlay（`get_selected_model`/`get_selected_effort`）优先，缺失时回退目录 `selected` 或配置摘要默认”，选择成功时同步 `set_default_model`/`set_default_effort`，因此进程内切回旧会话、新建会话、分叉会话的可见结果与原版一致；差异仅在原版即使异步 `selectModel`/`setDefaultModel` 失败也可能保留乐观选择，而 Rust 在 Core `select_model` 失败时不改 UI，只有 `set_default_*` 写回失败时按原版保留本次会话选择并提示默认保存失败（状态提示最终为错误文案）。
+- 原版 `setDefaultModel` 成功后再 `refreshCatalog` 才更新 `catalog.selected`；Rust 选择模型时直接重新 `list_models` 取目录条目并应用显示名/窗口/图片能力，选中即时生效，效果相同且少一次额外刷新。
+- 原版审批徽标依据 `sessionApproval ?? configuredApproval`，正常流程总有值；Rust `FooterInfo.approval` 为 `Some` 时显示 ASK/AUTO/YOLO，为 `None` 时不显示审批徽标（现有启动与历史加载路径均会填充，正常界面一致）。
+- 原版 `formatCompactTokens` 的 100–999 分支实际源码为 `Math.floor(v/100)/10 + "K"`，即 100→`0.1K`、999→`0.9K`，与其注释一致；本轮按源码复刻并单测锁定，没有按“看起来更合理”的 100→`1K` 改写。这个函数同时供状态行 tokens 使用，因此状态行在 100–999 区间也从旧的整数显示变为 `0.1K–0.9K`，属于向旧 TS 完整复刻的行为变化。
+- 页脚窄屏宽度测量使用 `term::text::display_width`（按 grapheme 与 Unicode 宽度），截断使用现有 `truncate_to_width`，与原版按 string-width 截断在常见文本/emoji 上等价；极端 ZWJ 组合 emoji 的列宽可能因实现库不同有 1 列差异。
+- 本轮未修改 `core/`，未新增依赖；工作区改动仍与 198–217 一起保持未提交状态（等待用户明确“提交代码”指令）。

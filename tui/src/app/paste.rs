@@ -1,6 +1,7 @@
 //! 折叠粘贴与输入框图片附件：对应原 `app/paste.ts`、`app/image.ts` 与 `input/attachments.ts` 的纯逻辑。
 
 use std::path::Path;
+use std::sync::Arc;
 
 use moros_core::llm::{MAX_IMAGE_BYTES, MAX_IMAGE_BYTES_PER_REQUEST, format_image_bytes};
 use moros_core::session::SessionImageInput;
@@ -61,6 +62,79 @@ impl PasteStore {
         }
         output
     }
+
+    /// 把第一枚精确登记的标记换回原文，光标落在展开内容末尾；不删除登记。
+    pub fn expand_paste(&self, input: &str, id: u32) -> Option<(String, usize)> {
+        let (_, entry) = self.entries.iter().find(|(entry_id, _)| *entry_id == id)?;
+        let marker = self.marker_of(id, entry);
+        let at = input.find(&marker)?;
+        let before = &input[..at];
+        let after = &input[at + marker.len()..];
+        let cursor = before.chars().count() + entry.chars().count();
+        Some((format!("{before}{entry}{after}"), cursor))
+    }
+}
+
+const MARKER_HEADER: &str = "[Pasted #";
+
+fn parse_marker(line: &str, start: usize) -> Option<(u32, usize)> {
+    let rest = line.get(start..)?.strip_prefix(MARKER_HEADER)?;
+    let id_len = rest.bytes().take_while(u8::is_ascii_digit).count();
+    if id_len == 0 {
+        return None;
+    }
+    let id = rest[..id_len].parse::<u32>().ok()?;
+    let after_id = rest[id_len..].strip_prefix(": ")?;
+    let number_start = rest.len() - after_id.len();
+    let number_len = after_id.bytes().take_while(u8::is_ascii_digit).count();
+    if number_len == 0 {
+        return None;
+    }
+    let mut number_end = number_len;
+    let after_int = &after_id[number_len..];
+    let after_number = if let Some(frac) = after_int.strip_prefix('.') {
+        let frac_len = frac.bytes().take_while(u8::is_ascii_digit).count();
+        if frac_len == 0 {
+            return None;
+        }
+        number_end += 1 + frac_len;
+        &frac[frac_len..]
+    } else {
+        after_int
+    };
+    let after_space = after_number.strip_prefix(' ')?;
+    for suffix in ["lines]", "line]", "bytes]", "KB]", "MB]"] {
+        if after_space.starts_with(suffix) {
+            let end = start + MARKER_HEADER.len() + number_start + number_end + 1 + suffix.len();
+            return Some((id, end));
+        }
+    }
+    None
+}
+
+/// 从 `start` 开始的合法粘贴标记结束字节下标；双击命中与输入行着色共用。
+pub fn paste_marker_end(line: &str, start: usize) -> Option<usize> {
+    parse_marker(line, start).map(|(_, end)| end)
+}
+
+/// 这一显示列落在哪一枚粘贴标记上（column 为行内 0 基显示列）。
+pub fn marker_at_column(line: &str, column: isize) -> Option<u32> {
+    let column = usize::try_from(column).ok()?;
+    let mut cursor = 0;
+    while let Some(offset) = line[cursor..].find(MARKER_HEADER) {
+        let start = cursor + offset;
+        let Some((id, end)) = parse_marker(line, start) else {
+            cursor = start + 1;
+            continue;
+        };
+        let start_col = crate::term::text::display_width(&line[..start]);
+        let end_col = start_col + crate::term::text::display_width(&line[start..end]);
+        if column >= start_col && column < end_col {
+            return Some(id);
+        }
+        cursor = end;
+    }
+    None
 }
 
 /// 清理粘贴正文：统一换行、铺开制表符、剥掉终端控制序列。
@@ -131,7 +205,8 @@ fn should_collapse_paste(text: &str) -> bool {
 pub struct PendingImage {
     pub token: String,
     pub name: String,
-    pub image: SessionImageInput,
+    /// 图片负载用 Arc 共享：撤销快照、队列和附件筛选只拷贝句柄，不复制 base64。
+    pub image: Arc<SessionImageInput>,
     pub bytes: usize,
 }
 
@@ -212,13 +287,13 @@ pub fn pending_image(name: &str, image: SessionImageInput) -> PendingImage {
     PendingImage {
         token: image_marker(&name),
         name,
-        image,
+        image: Arc::new(image),
         bytes,
     }
 }
 
-/// 按正文里仍存在的标记挑出要发送的图片，顺序按首次出现位置，重复只送一次。
-pub fn images_in_prompt(text: &str, pending: &[PendingImage]) -> Vec<SessionImageInput> {
+/// 按正文里仍存在的标记挑出要发送的附件，顺序按首次出现位置，重复只送一次。
+pub fn pending_images_in_prompt(text: &str, pending: &[PendingImage]) -> Vec<PendingImage> {
     let mut found: Vec<(usize, &PendingImage)> = pending
         .iter()
         .filter_map(|item| text.find(&item.token).map(|index| (index, item)))
@@ -231,7 +306,7 @@ pub fn images_in_prompt(text: &str, pending: &[PendingImage]) -> Vec<SessionImag
             continue;
         }
         seen.push(item.token.clone());
-        images.push(item.image.clone());
+        images.push(item.clone());
     }
     images
 }
@@ -368,6 +443,43 @@ mod tests {
         let (inserted, remove) = store.insertion(text, &marker);
         assert_eq!(inserted, text);
         assert_eq!(remove, marker.chars().count());
+    }
+
+    #[test]
+    fn marker_at_column_matches_display_columns_and_rejects_fragments() {
+        let line = "中 a [Pasted #3: 12.5 KB] b [Pasted #4: 4 lines]";
+        let first = crate::term::text::display_width("中 a ");
+        assert_eq!(marker_at_column(line, first as isize - 1), None);
+        assert_eq!(marker_at_column(line, first as isize), Some(3));
+        assert_eq!(
+            marker_at_column(line, (first + "[Pasted #3: 12.5 KB]".len()) as isize - 1),
+            Some(3)
+        );
+        assert_eq!(
+            marker_at_column(line, (first + "[Pasted #3: 12.5 KB]".len()) as isize),
+            None
+        );
+        let second = crate::term::text::display_width("中 a [Pasted #3: 12.5 KB] b ");
+        assert_eq!(marker_at_column(line, second as isize), Some(4));
+        assert_eq!(marker_at_column("[Pasted #x: 2 lines]", 2), None);
+        assert_eq!(marker_at_column("[Pasted #1: 2 weeks]", 2), None);
+        assert_eq!(marker_at_column("[Pasted #1: 2. lines]", 2), None);
+    }
+
+    #[test]
+    fn expand_paste_replaces_first_marker_and_keeps_entry_for_undo() {
+        let mut store = PasteStore::new();
+        let text = "一\n二\n三\n四";
+        let (marker, _) = store.insertion(text, "");
+        let input = format!("x {marker} {marker} y");
+        let (expanded, cursor) = store.expand_paste(&input, 1).expect("registered marker");
+        assert_eq!(expanded, format!("x {text} {marker} y"));
+        let expected_cursor = "x ".chars().count() + text.chars().count();
+        assert_eq!(cursor, expected_cursor);
+        assert!(store.expand_paste(&expanded, 1).is_some());
+        assert!(store.expand_paste("[Pasted #1: 4 lines]", 1).is_some());
+        assert!(store.expand_paste(&input, 2).is_none());
+        assert!(store.expand_paste("no marker", 1).is_none());
     }
 
     #[test]

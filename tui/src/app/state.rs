@@ -1,5 +1,6 @@
 //! TUI 状态与输入编辑：光标、撤销、历史、队列、面板与整屏页。
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -7,9 +8,11 @@ use moros_core::harness::{ApprovalMode, ApprovalRequest};
 use moros_core::session::SessionMeta;
 
 use crate::app::menus::Menu;
+use crate::app::paste::PendingImage;
 use crate::app::question::QuestionPromptState;
 use crate::app::transcript::{
-    SpecStage, TranscriptLine, TranscriptPlan, TranscriptSpec, TranscriptTodo, TranscriptTurn,
+    SpecStage, TranscriptHit, TranscriptLine, TranscriptPlan, TranscriptSpec, TranscriptTodo,
+    TranscriptTurn,
 };
 use crate::term::text::{display_width, truncate_to_width, wrap_words};
 
@@ -20,6 +23,11 @@ pub enum StatusTone {
     Error,
     Notice,
 }
+
+/// 对应原 `runtime/constants.ts`：普通提示 1.5s、警告/错误 8s、撤销提示 4s。
+pub const STATUS_CLEAR_MS: u64 = 1500;
+pub const STATUS_ERROR_CLEAR_MS: u64 = 8000;
+pub const UNDO_HINT_MS: u64 = 4000;
 
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeStatus {
@@ -67,23 +75,30 @@ impl RuntimeStatus {
 
     pub fn notice(&mut self, text: impl Into<String>) {
         self.set(text, Some(StatusTone::Notice));
-        self.notice_until = Some(Instant::now() + Duration::from_millis(2600));
+        self.notice_until = Some(Instant::now() + Duration::from_millis(STATUS_CLEAR_MS));
+    }
+
+    pub fn notice_with_timeout(&mut self, text: impl Into<String>, delay: Duration) {
+        self.set(text, Some(StatusTone::Notice));
+        self.notice_until = Some(Instant::now() + delay);
     }
 
     pub fn warning(&mut self, text: impl Into<String>) {
         self.set(text, Some(StatusTone::Warning));
-        self.notice_until = Some(Instant::now() + Duration::from_millis(2600));
+        self.notice_until = Some(Instant::now() + Duration::from_millis(STATUS_ERROR_CLEAR_MS));
     }
 
     pub fn error(&mut self, text: impl Into<String>) {
         self.set(text, Some(StatusTone::Error));
-        self.notice_until = Some(Instant::now() + Duration::from_millis(2600));
+        self.notice_until = Some(Instant::now() + Duration::from_millis(STATUS_ERROR_CLEAR_MS));
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct ApprovalPrompt {
     pub request: ApprovalRequest,
+    /// 本会话放行作用域（已清洗）；None 时只提供允许/拒绝两个动作。
+    pub save_short: Option<String>,
     pub selection: usize,
     pub expanded: bool,
     pub scroll: usize,
@@ -91,33 +106,60 @@ pub struct ApprovalPrompt {
 
 impl ApprovalPrompt {
     pub fn new(request: ApprovalRequest) -> Self {
+        let scope = crate::app::transcript::sanitize_line(
+            &moros_core::harness::approval_scope(&request.tool, &request.args).label,
+        )
+        .trim()
+        .to_owned();
         Self {
             request,
+            save_short: (!scope.is_empty()).then_some(scope),
             selection: 0,
             expanded: false,
             scroll: 0,
         }
     }
 
+    pub fn save_short_scope(&self) -> Option<&str> {
+        self.save_short.as_deref()
+    }
+
     pub fn can_always(&self) -> bool {
-        true
+        self.save_short_scope().is_some()
     }
 
     pub fn action_count(&self) -> usize {
         if self.can_always() { 3 } else { 2 }
+    }
+
+    /// 当前可用动作下标对应的审批结论，与 action 行从宽到窄的布局一致。
+    pub fn decision_for_selection(
+        &self,
+        selection: usize,
+    ) -> moros_core::harness::ApprovalDecision {
+        use moros_core::harness::ApprovalDecision::{Allow, AllowSession, Deny};
+        if self.can_always() {
+            match selection {
+                0 => Allow,
+                1 => AllowSession,
+                _ => Deny,
+            }
+        } else if selection == 0 {
+            Allow
+        } else {
+            Deny
+        }
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct PlanReview {
     pub plan: TranscriptPlan,
-    pub scroll: usize,
 }
 
 #[derive(Debug, Clone)]
 pub struct SpecReview {
     pub spec: TranscriptSpec,
-    pub scroll: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +202,6 @@ impl TrustPrompt {
 pub struct Viewer {
     pub title: String,
     pub text: String,
-    pub scroll: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,21 +247,32 @@ impl PageState {
             Self::Sessions => PageKind::Sessions,
         }
     }
-
-    pub fn scroll_mut(&mut self) -> Option<&mut usize> {
-        match self {
-            Self::Plan(review) => Some(&mut review.scroll),
-            Self::Spec(review) => Some(&mut review.scroll),
-            Self::Viewer(viewer) => Some(&mut viewer.scroll),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
 pub struct SpecActive {
     pub slug: String,
     pub stage: SpecStage,
+}
+
+const MAX_UNDO_ENTRIES: usize = 100;
+const TYPE_RUN_WINDOW: Duration = Duration::from_millis(600);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UndoKind {
+    Type,
+    Erase,
+    Single,
+}
+
+/// 一次输入改动前的完整快照：正文、光标与附件一起撤销，标记和数据不脱节。
+#[derive(Debug, Clone)]
+pub struct UndoSnapshot {
+    pub text: String,
+    pub cursor: usize,
+    pub images: Vec<PendingImage>,
+    pub at: Instant,
+    pub kind: UndoKind,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -231,8 +283,7 @@ pub struct InputBuffer {
     pub history: Vec<String>,
     pub history_index: Option<usize>,
     pub history_draft: String,
-    pub undo: Vec<String>,
-    pub cleared_draft: Option<String>,
+    pub undo: Vec<UndoSnapshot>,
     pub esc_clear_armed: bool,
 }
 
@@ -249,30 +300,45 @@ impl InputBuffer {
             .unwrap_or(self.text.len())
     }
 
-    pub fn snapshot(&mut self) {
-        if self.undo.last().map(String::as_str) != Some(self.text.as_str()) {
-            self.undo.push(self.text.clone());
-            if self.undo.len() > 100 {
-                self.undo.remove(0);
-            }
+    /// 非单字符编辑（粘贴、插图片、队列撤回等）各自成步，不参与连打合并。
+    pub fn snapshot_with_images(&mut self, images: &[PendingImage]) {
+        self.undo.push(UndoSnapshot {
+            text: self.text.clone(),
+            cursor: self.cursor,
+            images: images.to_vec(),
+            at: Instant::now(),
+            kind: UndoKind::Single,
+        });
+        if self.undo.len() > MAX_UNDO_ENTRIES {
+            self.undo.remove(0);
         }
-        self.cleared_draft = None;
     }
 
-    pub fn insert(&mut self, text: &str) {
-        self.snapshot();
+    pub fn insert(&mut self, text: &str, images: &[PendingImage]) {
+        self.insert_at(text, images, Instant::now());
+    }
+
+    pub fn insert_at(&mut self, text: &str, images: &[PendingImage], now: Instant) {
+        let before_text = self.text.clone();
+        let before_cursor = self.cursor;
         let index = self.byte_index();
         self.text.insert_str(index, text);
         self.cursor += text.chars().count();
         self.history_index = None;
         self.esc_clear_armed = false;
+        self.record_edit(before_text, before_cursor, images, now);
     }
 
-    pub fn backspace(&mut self) {
+    pub fn backspace(&mut self, images: &[PendingImage]) {
+        self.backspace_at(images, Instant::now());
+    }
+
+    pub fn backspace_at(&mut self, images: &[PendingImage], now: Instant) {
         if self.cursor == 0 {
             return;
         }
-        self.snapshot();
+        let before_text = self.text.clone();
+        let before_cursor = self.cursor;
         let end = self.byte_index();
         let start = self
             .text
@@ -283,13 +349,19 @@ impl InputBuffer {
         self.text.replace_range(start..end, "");
         self.cursor -= 1;
         self.esc_clear_armed = false;
+        self.record_edit(before_text, before_cursor, images, now);
     }
 
-    pub fn delete(&mut self) {
+    pub fn delete(&mut self, images: &[PendingImage]) {
+        self.delete_at(images, Instant::now());
+    }
+
+    pub fn delete_at(&mut self, images: &[PendingImage], now: Instant) {
         if self.cursor >= self.char_count() {
             return;
         }
-        self.snapshot();
+        let before_text = self.text.clone();
+        let before_cursor = self.cursor;
         let start = self.byte_index();
         let end = self
             .text
@@ -299,6 +371,35 @@ impl InputBuffer {
             .unwrap_or(self.text.len());
         self.text.replace_range(start..end, "");
         self.esc_clear_armed = false;
+        self.record_edit(before_text, before_cursor, images, now);
+    }
+
+    fn record_edit(
+        &mut self,
+        before_text: String,
+        before_cursor: usize,
+        images: &[PendingImage],
+        now: Instant,
+    ) {
+        let kind = edit_kind(&before_text, &self.text, self.cursor);
+        if kind != UndoKind::Single
+            && let Some(last) = self.undo.last_mut()
+            && last.kind == kind
+            && now.saturating_duration_since(last.at) <= TYPE_RUN_WINDOW
+        {
+            last.at = now;
+            return;
+        }
+        self.undo.push(UndoSnapshot {
+            text: before_text,
+            cursor: before_cursor,
+            images: images.to_vec(),
+            at: now,
+            kind,
+        });
+        if self.undo.len() > MAX_UNDO_ENTRIES {
+            self.undo.remove(0);
+        }
     }
 
     pub fn move_left(&mut self) {
@@ -333,36 +434,44 @@ impl InputBuffer {
         text
     }
 
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self, images: &[PendingImage]) {
         if self.text.is_empty() {
             return;
         }
-        self.snapshot();
-        self.cleared_draft = Some(std::mem::take(&mut self.text));
+        let before_text = self.text.clone();
+        let before_cursor = self.cursor;
+        self.text.clear();
         self.cursor = 0;
         self.history_index = None;
         self.esc_clear_armed = false;
+        self.record_edit(before_text, before_cursor, images, Instant::now());
     }
 
-    pub fn restore_cleared(&mut self) -> bool {
-        if let Some(draft) = self.cleared_draft.take() {
-            self.snapshot();
-            self.cursor = draft.chars().count();
-            self.text = draft;
-            return true;
-        }
-        false
+    pub fn undo(&mut self, pending_images: &mut Vec<PendingImage>) -> bool {
+        let Some(snapshot) = self.undo.pop() else {
+            return false;
+        };
+        let UndoSnapshot {
+            text,
+            cursor,
+            images,
+            ..
+        } = snapshot;
+        // 只接回正文里还带着标记的图片：标记被改过时不留下悬空附件。
+        let restored = images
+            .into_iter()
+            .filter(|item| text.contains(&item.token))
+            .collect();
+        self.text = text;
+        self.cursor = cursor.min(self.char_count());
+        *pending_images = restored;
+        self.history_index = None;
+        self.esc_clear_armed = false;
+        true
     }
 
-    pub fn undo(&mut self) -> bool {
-        if let Some(previous) = self.undo.pop() {
-            self.text = previous;
-            self.cursor = self.char_count();
-            self.history_index = None;
-            self.esc_clear_armed = false;
-            return true;
-        }
-        false
+    pub fn reset_undo(&mut self) {
+        self.undo.clear();
     }
 
     pub fn history_up(&mut self) -> bool {
@@ -442,6 +551,20 @@ impl InputBuffer {
     }
 }
 
+/// 单字符末尾追加/删除归类；其余改动一律按独立撤销步处理。
+fn edit_kind(before: &str, after: &str, after_cursor: usize) -> UndoKind {
+    let before_chars = before.chars().count();
+    let after_chars = after.chars().count();
+    let delta = after_chars as isize - before_chars as isize;
+    if delta == 1 && after_cursor == after_chars && after.starts_with(before) {
+        return UndoKind::Type;
+    }
+    if delta == -1 && after_cursor == after_chars && before.starts_with(after) {
+        return UndoKind::Erase;
+    }
+    UndoKind::Single
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct FooterInfo {
     pub project: String,
@@ -459,7 +582,8 @@ pub struct FooterInfo {
 #[derive(Debug, Clone)]
 pub struct QueuedMessage {
     pub text: String,
-    pub images: Vec<moros_core::session::SessionImageInput>,
+    /// 队列中的完整附件记录：保留 name/token，撤回时可原样接回输入框。
+    pub images: Vec<crate::app::paste::PendingImage>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -484,6 +608,8 @@ pub struct RenderLayout {
     pub main_width: usize,
     pub scroll: usize,
     pub transcript_total: usize,
+    /// 每个视觉行对应的可展开命中目标，与对话流视觉行一一对应。
+    pub transcript_hits: Vec<Option<TranscriptHit>>,
     /// 菜单可见项：屏幕行号、项目下标。
     pub menu_rows: Vec<(u16, usize)>,
     /// 审批动作行屏幕行号与各动作列范围（起、止、动作下标）。
@@ -493,6 +619,11 @@ pub struct RenderLayout {
     pub scrollbar: Option<(u16, u16, u16)>,
     /// 置底按钮矩形（x、y、宽）。
     pub scroll_button: Option<(u16, u16, u16)>,
+    /// 输入框正文首行屏幕行号（0 基）与输入正文行数；无页脚时为 None。
+    pub input_top: Option<u16>,
+    pub input_lines: usize,
+    /// 当前可见输入行的正文纯文本（不含前缀），供粘贴标记双击命中。
+    pub input_rows: Vec<String>,
 }
 
 pub struct App {
@@ -514,13 +645,16 @@ pub struct App {
     pub approval: Option<ApprovalPrompt>,
     pub question: Option<QuestionPromptState>,
     pub menu: Option<Menu>,
+    pub command_menu_dismissed: bool,
     pub page: Option<PageState>,
+    pub page_scroll: usize,
     pub trust: Option<TrustPrompt>,
     pub spec_active: Option<SpecActive>,
     pub plan_mode: bool,
     pub approval_mode: ApprovalMode,
     pub effort: String,
     pub model_label: String,
+    pub model_accepts_images: bool,
     pub info: FooterInfo,
     pub scroll_top: usize,
     pub follow: bool,
@@ -539,9 +673,12 @@ pub struct App {
     pub review_running: bool,
     pub review_cancel: Option<tokio_util::sync::CancellationToken>,
     pub config_home: PathBuf,
+    /// 本次 TUI 进程新建的会话 ID；退出或切走时仅清理其中仍为空的会话。
+    pub created_session_ids: HashSet<String>,
     pub last_frame_tick: Instant,
     pub events_sender: Option<std::sync::mpsc::Sender<crate::app::runtime::RuntimeEvent>>,
     pub pending_prompt: Option<String>,
+    pub pending_compact: bool,
     pub pending_turn_images: Vec<moros_core::session::SessionImageInput>,
     pub exit_requested: bool,
     pub cancel: Option<tokio_util::sync::CancellationToken>,
@@ -550,8 +687,19 @@ pub struct App {
     pub image_loading: bool,
     pub attachment_epoch: u64,
     pub window_focused: bool,
+    pub notify_mode: moros_core::config::UiNotify,
+    /// 配置与模型目录是否可用；不可用时界面照常显示但拦截提交与需要配置的命令。
+    pub config_ready: bool,
+    pub configuration_error: Option<String>,
+    /// 启动期累积的告警（配置跳过项、会话恢复降级等），进入对话流顶部持久 notice 区。
+    pub launch_warnings: Vec<String>,
+    /// 运行期 Core 诊断告警，同样进入顶部 notice 区。
+    pub runtime_warnings: Vec<String>,
+    /// 输入框焦点，独立于终端窗口焦点：点击对话流失焦，编辑动作重新聚焦。
+    pub focused: bool,
     pub layout: std::cell::RefCell<RenderLayout>,
     pub selection: Option<Selection>,
+    pub viewer_tool: Option<String>,
     pub last_click: Option<(Instant, u16, u16)>,
     pub dragging_scrollbar: bool,
     pub drag_mouse_row: Option<u16>,
@@ -571,7 +719,7 @@ impl App {
                 .map(|name| name.to_string_lossy().into_owned())
                 .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| project_root.display().to_string()),
-            model: String::new(),
+            model: crate::app::copy::NO_MODEL_CONFIGURED.to_owned(),
             effort: "medium".to_owned(),
             ..Default::default()
         };
@@ -594,13 +742,16 @@ impl App {
             approval: None,
             question: None,
             menu: None,
+            command_menu_dismissed: false,
             page: None,
+            page_scroll: 0,
             trust: None,
             spec_active: None,
             plan_mode: false,
             approval_mode: ApprovalMode::Ask,
             effort: "medium".to_owned(),
             model_label: String::new(),
+            model_accepts_images: false,
             info,
             scroll_top: 0,
             follow: true,
@@ -619,9 +770,11 @@ impl App {
             review_running: false,
             review_cancel: None,
             config_home,
+            created_session_ids: HashSet::new(),
             last_frame_tick: Instant::now(),
             events_sender: None,
             pending_prompt: None,
+            pending_compact: false,
             pending_turn_images: Vec::new(),
             exit_requested: false,
             cancel: None,
@@ -630,8 +783,15 @@ impl App {
             image_loading: false,
             attachment_epoch: 0,
             window_focused: true,
+            notify_mode: moros_core::config::UiNotify::Auto,
+            config_ready: true,
+            configuration_error: None,
+            launch_warnings: Vec::new(),
+            runtime_warnings: Vec::new(),
+            focused: true,
             layout: std::cell::RefCell::new(RenderLayout::default()),
             selection: None,
+            viewer_tool: None,
             last_click: None,
             dragging_scrollbar: false,
             drag_mouse_row: None,
@@ -643,6 +803,94 @@ impl App {
         self.pending_images.clear();
         self.attachment_epoch += 1;
         self.image_loading = false;
+    }
+
+    pub fn snapshot_input(&mut self) {
+        let Self {
+            input,
+            pending_images,
+            ..
+        } = self;
+        input.snapshot_with_images(pending_images);
+    }
+
+    /// 与原版 `setInput` 一致：只有正文变化才压入带附件的撤销快照，光标夹紧到字符数。
+    pub fn set_input(&mut self, text: impl Into<String>, cursor: usize) {
+        let text = text.into();
+        if text != self.input.text {
+            self.snapshot_input();
+        }
+        self.input.text = text;
+        self.input.cursor = cursor.min(self.input.char_count());
+    }
+
+    /// 原版编辑正文变化后：清除命令菜单 dismiss 标记，并关闭被编辑打断的模态菜单。
+    pub fn note_input_edited(&mut self) {
+        self.command_menu_dismissed = false;
+        if matches!(
+            self.menu,
+            Some(Menu::Model { .. } | Menu::Effort { .. } | Menu::Session { .. })
+        ) {
+            self.menu = None;
+        }
+    }
+
+    /// 修订计划/规格时只在草稿为空时预填前缀，不覆盖用户已输入的正文。
+    pub fn prefill_input_if_empty(&mut self, prefix: String) {
+        if self.input.text.is_empty() {
+            self.set_input(prefix, usize::MAX);
+        }
+    }
+
+    pub fn clear_input(&mut self) {
+        let Self {
+            input,
+            pending_images,
+            ..
+        } = self;
+        input.clear(pending_images);
+    }
+
+    /// Esc 两次 / Ctrl+C 共用的整段草稿清空：正文和附件一起进撤销快照，再清掉待发送附件。
+    pub fn clear_draft(&mut self) {
+        self.clear_input();
+        self.clear_attachments();
+    }
+
+    pub fn undo_input(&mut self) -> bool {
+        let Self {
+            input,
+            pending_images,
+            ..
+        } = self;
+        input.undo(pending_images)
+    }
+
+    pub fn input_insert(&mut self, text: &str) {
+        let Self {
+            input,
+            pending_images,
+            ..
+        } = self;
+        input.insert(text, pending_images);
+    }
+
+    pub fn input_backspace(&mut self) {
+        let Self {
+            input,
+            pending_images,
+            ..
+        } = self;
+        input.backspace(pending_images);
+    }
+
+    pub fn input_delete(&mut self) {
+        let Self {
+            input,
+            pending_images,
+            ..
+        } = self;
+        input.delete(pending_images);
     }
 
     /// 以粘贴语义向输入框插入文本：清理控制字符，大段内容折叠成标记。
@@ -659,7 +907,7 @@ impl App {
             .nth(start_char)
             .map(|(offset, _)| offset)
             .unwrap_or(self.input.text.len());
-        self.input.snapshot();
+        self.snapshot_input();
         self.input.text.replace_range(start_byte..index, &insert);
         self.input.cursor = start_char + insert.chars().count();
         self.input.history_index = None;
@@ -671,6 +919,17 @@ impl App {
         &mut self,
         name: &str,
         image: moros_core::session::SessionImageInput,
+    ) -> Result<(), String> {
+        let at = self.input.cursor;
+        self.insert_image_marker_at(name, image, at)
+    }
+
+    /// 在读取开始时固定的字符位置插入图片标记，读完前移动光标不影响落点。
+    pub fn insert_image_marker_at(
+        &mut self,
+        name: &str,
+        image: moros_core::session::SessionImageInput,
+        at: usize,
     ) -> Result<(), String> {
         self.pending_images
             .retain(|item| self.input.text.contains(&item.token));
@@ -690,9 +949,16 @@ impl App {
         let unique = crate::app::paste::unique_image_name(name, &used);
         let stored = crate::app::paste::pending_image(&unique, image);
         let token = stored.token.clone();
-        let index = self.input.byte_index();
-        let before = &self.input.text[..index];
-        let after = &self.input.text[index..];
+        let position = at.min(self.input.char_count());
+        let byte_index = self
+            .input
+            .text
+            .char_indices()
+            .nth(position)
+            .map(|(index, _)| index)
+            .unwrap_or(self.input.text.len());
+        let before = &self.input.text[..byte_index];
+        let after = &self.input.text[byte_index..];
         let lead = if !before.is_empty() && !before.chars().last().is_some_and(char::is_whitespace)
         {
             " "
@@ -705,18 +971,21 @@ impl App {
             ""
         };
         let insertion = format!("{lead}{token}{trail}");
-        self.input.snapshot();
-        let byte_index = self.input.byte_index();
+        self.snapshot_input();
         self.input.text.insert_str(byte_index, &insertion);
-        self.input.cursor += insertion.chars().count();
+        self.input.cursor = position + insertion.chars().count();
         self.input.history_index = None;
         self.pending_images.push(stored);
         self.menu = None;
+        if !self.model_accepts_images {
+            self.status
+                .warning(crate::app::copy::attached_without_vision(&unique));
+        }
         Ok(())
     }
 
-    pub fn images_for_prompt(&self, text: &str) -> Vec<moros_core::session::SessionImageInput> {
-        crate::app::paste::images_in_prompt(text, &self.pending_images)
+    pub fn attachments_for_prompt(&self, text: &str) -> Vec<crate::app::paste::PendingImage> {
+        crate::app::paste::pending_images_in_prompt(text, &self.pending_images)
     }
 
     pub fn active_turn_mut(&mut self) -> Option<&mut TranscriptTurn> {
@@ -726,15 +995,24 @@ impl App {
     }
 
     pub fn start_turn(&mut self, prompt: String) -> &mut TranscriptTurn {
+        self.input.record_history(&prompt);
+        self.push_turn(prompt)
+    }
+
+    /// `/compact` 等命令回合：输入历史已由提交流程记录，不再重复追加命令文本。
+    pub fn start_turn_without_history(&mut self, prompt: String) -> &mut TranscriptTurn {
+        self.push_turn(prompt)
+    }
+
+    fn push_turn(&mut self, prompt: String) -> &mut TranscriptTurn {
         self.streamed_text = false;
         self.turns.push(TranscriptTurn {
-            prompt: prompt.clone(),
+            prompt,
             response: Vec::new(),
             started_at: Instant::now(),
             tokens_used: 0,
             outcome: crate::app::transcript::TurnOutcome::Running,
         });
-        self.input.record_history(&prompt);
         self.follow = true;
         self.turns.last_mut().expect("just pushed")
     }
@@ -770,6 +1048,39 @@ impl App {
                 kind,
             }],
         );
+    }
+
+    /// 标记配置不可用：界面照常启动，原因静默保存到首次真正需要配置的操作。
+    pub fn record_config_problem(&mut self, reason: impl Into<String>) {
+        self.config_ready = false;
+        self.configuration_error = Some(reason.into());
+    }
+
+    pub fn configuration_reason(&self) -> String {
+        self.configuration_error
+            .as_deref()
+            .filter(|reason| !reason.is_empty())
+            .unwrap_or(crate::app::copy::CONFIGURATION_FALLBACK_REASON)
+            .to_owned()
+    }
+
+    /// 启动告警与运行期 Core 诊断合成顶部持久 notice 文本；段落之间空一行。
+    pub fn notice_text(&self) -> Option<String> {
+        let startup = (!self.launch_warnings.is_empty()).then(|| self.launch_warnings.join("\n"));
+        let runtime = (!self.runtime_warnings.is_empty()).then(|| self.runtime_warnings.join("\n"));
+        let parts: Vec<&str> = [startup.as_deref(), runtime.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|part| !part.is_empty())
+            .collect();
+        (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+
+    /// 运行期 Core 非致命诊断：完整文本进入顶部 notice，状态行给短提示并自动清除。
+    pub fn push_runtime_warning(&mut self, message: &str) {
+        self.runtime_warnings.push(format!("Warning: {message}"));
+        self.status
+            .warning(crate::app::transcript::sanitize_line(message));
     }
 
     pub fn approval_badge(&self) -> &'static str {
@@ -825,6 +1136,7 @@ impl App {
             }
             for line in &turn.response {
                 match line {
+                    TranscriptLine::Plain(text) => output.push(text.clone()),
                     TranscriptLine::Note { text, .. } => output.push(text.clone()),
                     TranscriptLine::Plan(plan) => {
                         output.push(format!("Plan · {} lines", plan.text.lines().count()))
@@ -837,5 +1149,64 @@ impl App {
             }
         }
         output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app() -> App {
+        App::new(
+            "s".to_owned(),
+            PathBuf::from("."),
+            moros_core::session::SessionMeta {
+                id: "s".to_owned(),
+                title: String::new(),
+                project_root: ".".to_owned(),
+                workspace_root: None,
+                roots: None,
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                mode: moros_core::events::Mode::Creator,
+                archived: false,
+                forked_from: None,
+            },
+            PathBuf::from("."),
+        )
+    }
+
+    #[test]
+    fn notice_text_combines_launch_and_runtime_warnings_with_blank_line() {
+        let mut app = test_app();
+        assert_eq!(app.notice_text(), None);
+        app.launch_warnings
+            .push("Skipped invalid config entry at providers.x: bad".to_owned());
+        assert_eq!(
+            app.notice_text().as_deref(),
+            Some("Skipped invalid config entry at providers.x: bad")
+        );
+        app.push_runtime_warning("Session lease heartbeat failed");
+        assert_eq!(
+            app.notice_text().as_deref(),
+            Some(
+                "Skipped invalid config entry at providers.x: bad\n\nWarning: Session lease heartbeat failed"
+            )
+        );
+        assert_eq!(app.status.text, "Session lease heartbeat failed");
+        assert_eq!(app.runtime_warnings.len(), 1);
+    }
+
+    #[test]
+    fn configuration_reason_prefers_recorded_error_and_falls_back() {
+        let mut app = test_app();
+        assert!(app.config_ready);
+        assert_eq!(
+            app.configuration_reason(),
+            crate::app::copy::CONFIGURATION_FALLBACK_REASON
+        );
+        app.record_config_problem("bad providers.json");
+        assert!(!app.config_ready);
+        assert_eq!(app.configuration_reason(), "bad providers.json");
     }
 }
