@@ -7,7 +7,7 @@ use moros_core::events::EventRecord;
 use serde_json::Value;
 
 use crate::app::copy::{
-    ERROR, RUNNING_TOOL, SPEC_READY, THINKING, WAITING_FOR_MODEL, WAITING_FOR_SUBAGENT,
+    ERROR, PLAN_READY, RUNNING_TOOL, SPEC_READY, THINKING, WAITING_FOR_MODEL, WAITING_FOR_SUBAGENT,
     WRITING_RESPONSE, cancel_phrase, format_duration, retry_status,
 };
 use crate::app::question::{QuestionItem, QuestionOption, QuestionPromptState, QuestionRequest};
@@ -18,8 +18,6 @@ use crate::app::transcript::{
     attach_tool_failure, attach_tool_result, describe_tool_call, freeze_subagent_groups,
     has_running_subagent, sanitize_detail, sanitize_line,
 };
-
-const STATUS_PLAN_READY: &str = "Plan ready · double-click the plan card to review";
 
 pub enum RuntimeEvent {
     Core(EventRecord),
@@ -55,6 +53,33 @@ pub enum RuntimeEvent {
         duration_ms: u64,
     },
     ReviewFailed(String),
+    McpReconnectDone {
+        name: String,
+        result: Result<String, String>,
+    },
+    McpHealthCheckDone {
+        result: Result<Vec<String>, String>,
+    },
+    /// 选区复制后台写入的结果；request_id 不是当前请求时忽略。
+    CopyFinished {
+        request_id: u64,
+        system_clipboard: bool,
+        text: String,
+    },
+}
+
+/// 复制结果落到界面：系统剪贴板成功→Copied!；失败但 OSC 52 写入成功→Copy sent to terminal；
+/// 两条都失败→清右侧提示并在主状态行报 `Copy failed` 警告。
+pub fn apply_copy_outcome(app: &mut App, system_clipboard: bool, osc52_written: bool) {
+    if system_clipboard {
+        app.status.show_copy_notice(crate::app::copy::COPIED);
+    } else if osc52_written {
+        app.status
+            .show_copy_notice(crate::app::copy::COPY_SENT_TO_TERMINAL);
+    } else {
+        app.status.clear_copy_notice();
+        app.status.warning(crate::app::copy::COPY_FAILED);
+    }
 }
 
 pub fn question_state_from_request(
@@ -491,9 +516,84 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
                 crate::app::transcript::NoteKind::Error,
             );
         }
+        RuntimeEvent::CopyFinished {
+            request_id,
+            system_clipboard,
+            text,
+        } => {
+            if app.active_copy_request != Some(request_id) {
+                return;
+            }
+            app.active_copy_request = None;
+            let osc52_written = !system_clipboard && crate::write_osc52(&text);
+            apply_copy_outcome(app, system_clipboard, osc52_written);
+        }
+        RuntimeEvent::McpReconnectDone { name, result } => match result {
+            Ok(message) => {
+                let tone = if message.starts_with("Could not") {
+                    crate::app::state::McpStatusTone::Warning
+                } else {
+                    crate::app::state::McpStatusTone::Notice
+                };
+                crate::app::mcp::set_page_status(app, Some(message.clone()), Some(tone));
+                if app.status.text == crate::app::copy::reconnecting(&name) {
+                    app.status.clear();
+                }
+                app.append_command_turn("/mcps", vec![TranscriptLine::Plain(message)]);
+            }
+            Err(error) => {
+                crate::app::mcp::set_page_status(
+                    app,
+                    Some(crate::app::copy::MCP_RECONNECT_FAILED.to_owned()),
+                    Some(crate::app::state::McpStatusTone::Error),
+                );
+                app.status.error(crate::app::copy::MCP_RECONNECT_FAILED);
+                app.command_note(
+                    "/mcps",
+                    crate::app::copy::failure("MCP reconnect", &error),
+                    crate::app::transcript::NoteKind::Error,
+                );
+            }
+        },
+        RuntimeEvent::McpHealthCheckDone { result } => match result {
+            Ok(results) => {
+                crate::app::mcp::set_page_status(
+                    app,
+                    Some(crate::app::copy::MCP_HEALTH_CHECK_COMPLETE.to_owned()),
+                    Some(crate::app::state::McpStatusTone::Notice),
+                );
+                if app.status.text == crate::app::copy::CHECKING_MCP {
+                    app.status.clear();
+                }
+                let lines = if results.is_empty() {
+                    vec![TranscriptLine::Plain(
+                        crate::app::copy::NO_MCP_SERVERS.to_owned(),
+                    )]
+                } else {
+                    results.into_iter().map(TranscriptLine::Plain).collect()
+                };
+                app.append_command_turn("/mcps", lines);
+            }
+            Err(error) => {
+                crate::app::mcp::set_page_status(
+                    app,
+                    Some(crate::app::copy::MCP_HEALTH_CHECK_FAILED.to_owned()),
+                    Some(crate::app::state::McpStatusTone::Error),
+                );
+                app.status.error(crate::app::copy::MCP_HEALTH_CHECK_FAILED);
+                app.command_note(
+                    "/mcps",
+                    crate::app::copy::failure("MCP health check", &error),
+                    crate::app::transcript::NoteKind::Error,
+                );
+            }
+        },
         RuntimeEvent::RunEnd { aborted, error } => {
             close_text(app);
             close_thinking(app);
+            let completed_plan = app.pending_plan.take();
+            let completed_spec = app.pending_spec.take();
+            let failed = error.is_some();
             if let Some(turn) = app.turns.last_mut() {
                 if let Some(TranscriptLine::Thinking(block)) = turn.response.last_mut()
                     && block.running
@@ -541,23 +641,35 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
             } else {
                 app.status.clear();
             }
-            if let Some(plan) = app.pending_plan.take()
-                && !aborted
-            {
-                app.page = Some(crate::app::state::PageState::Plan(
-                    crate::app::state::PlanReview { plan },
-                ));
-                app.page_scroll = 0;
-                app.status.notice(STATUS_PLAN_READY);
-            }
-            if let Some(spec) = app.pending_spec.take()
-                && !aborted
-            {
-                app.page = Some(crate::app::state::PageState::Spec(
-                    crate::app::state::SpecReview { spec },
-                ));
-                app.page_scroll = 0;
-                app.status.notice(SPEC_READY);
+            if aborted || failed {
+                app.review_completed = false;
+            } else {
+                let draft_present = !app.input.text.is_empty();
+                app.review_completed = completed_plan.is_some() || completed_spec.is_some();
+                if let Some(plan) = completed_plan {
+                    if draft_present {
+                        app.status.notice(PLAN_READY);
+                    } else {
+                        app.menu = None;
+                        app.selection = None;
+                        app.page = Some(crate::app::state::PageState::Plan(
+                            crate::app::state::PlanReview { plan },
+                        ));
+                        app.page_scroll = 0;
+                    }
+                }
+                if let Some(spec) = completed_spec {
+                    if draft_present {
+                        app.status.notice(SPEC_READY);
+                    } else {
+                        app.menu = None;
+                        app.selection = None;
+                        app.page = Some(crate::app::state::PageState::Spec(
+                            crate::app::state::SpecReview { spec },
+                        ));
+                        app.page_scroll = 0;
+                    }
+                }
             }
         }
     }
@@ -1055,4 +1167,269 @@ pub fn load_history(app: &mut App, events: &[EventRecord]) {
         crate::app::transcript::collapse_tool_groups(&mut turn.response);
     }
     let _ = Arc::new(());
+}
+
+#[cfg(test)]
+mod copy_feedback_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    use crate::app::copy;
+    use crate::app::state::{App, StatusTone};
+
+    fn test_app() -> App {
+        App::new(
+            "s".to_owned(),
+            PathBuf::from("."),
+            moros_core::session::SessionMeta {
+                id: "s".to_owned(),
+                title: String::new(),
+                project_root: ".".to_owned(),
+                workspace_root: None,
+                roots: None,
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                mode: moros_core::events::Mode::Creator,
+                archived: false,
+                forked_from: None,
+            },
+            PathBuf::from("."),
+        )
+    }
+
+    #[test]
+    fn copy_outcome_reports_confirmed_unconfirmed_and_failure() {
+        let mut app = test_app();
+        app.status.set("Thinking…", None);
+        apply_copy_outcome(&mut app, true, false);
+        assert_eq!(app.status.copy_notice.as_deref(), Some(copy::COPIED));
+        assert_eq!(app.status.text, "Thinking…");
+        assert!(app.status.copy_notice_until.is_some());
+
+        apply_copy_outcome(&mut app, false, true);
+        assert_eq!(
+            app.status.copy_notice.as_deref(),
+            Some(copy::COPY_SENT_TO_TERMINAL)
+        );
+        assert_eq!(app.status.text, "Thinking…");
+
+        apply_copy_outcome(&mut app, false, false);
+        assert!(app.status.copy_notice.is_none());
+        assert_eq!(app.status.text, copy::COPY_FAILED);
+        assert_eq!(app.status.tone, Some(StatusTone::Warning));
+        assert!(app.status.notice_until.is_some());
+    }
+
+    #[test]
+    fn stale_copy_completion_is_ignored_until_current_request_arrives() {
+        let mut app = test_app();
+        app.status.set("Thinking…", None);
+        app.copy_request_seq = 2;
+        app.active_copy_request = Some(2);
+        app.status.show_copy_notice(copy::COPYING);
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::CopyFinished {
+                request_id: 1,
+                system_clipboard: true,
+                text: "old".to_owned(),
+            },
+        );
+        assert_eq!(app.status.copy_notice.as_deref(), Some(copy::COPYING));
+        assert_eq!(app.active_copy_request, Some(2));
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::CopyFinished {
+                request_id: 2,
+                system_clipboard: true,
+                text: "new".to_owned(),
+            },
+        );
+        assert_eq!(app.status.copy_notice.as_deref(), Some(copy::COPIED));
+        assert_eq!(app.active_copy_request, None);
+        assert_eq!(app.status.text, "Thinking…");
+    }
+}
+
+#[cfg(test)]
+mod plan_review_tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use crate::app::copy;
+    use crate::app::menus::{Menu, MenuListState};
+    use crate::app::state::{App, PageState, Selection, StatusTone, TextPoint};
+    use crate::app::transcript::{SpecStage, TranscriptPlan, TranscriptSpec};
+
+    fn test_app() -> App {
+        App::new(
+            "s".to_owned(),
+            PathBuf::from("."),
+            moros_core::session::SessionMeta {
+                id: "s".to_owned(),
+                title: String::new(),
+                project_root: ".".to_owned(),
+                workspace_root: None,
+                roots: None,
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                mode: moros_core::events::Mode::Creator,
+                archived: false,
+                forked_from: None,
+            },
+            PathBuf::from("."),
+        )
+    }
+
+    fn sample_plan(text: &str) -> TranscriptPlan {
+        TranscriptPlan {
+            text: text.to_owned(),
+        }
+    }
+
+    fn sample_spec(stage: SpecStage, text: &str) -> TranscriptSpec {
+        TranscriptSpec {
+            stage,
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn empty_draft_opens_plan_and_clears_menus_selection_and_scroll_without_notice() {
+        let mut app = test_app();
+        app.pending_plan = Some(sample_plan("plan body"));
+        app.menu = Some(Menu::Effort {
+            state: MenuListState::default(),
+            items: vec!["medium".to_owned()],
+            current: "medium".to_owned(),
+        });
+        app.selection = Some(Selection {
+            anchor: TextPoint { line: 1, col: 1 },
+            focus: TextPoint { line: 1, col: 2 },
+            dragging: false,
+        });
+        app.page_scroll = 12;
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::RunEnd {
+                aborted: false,
+                error: None,
+            },
+        );
+
+        assert!(matches!(
+            app.page,
+            Some(PageState::Plan(ref review)) if review.plan.text == "plan body"
+        ));
+        assert_eq!(app.page_scroll, 0);
+        assert!(app.menu.is_none());
+        assert!(app.selection.is_none());
+        assert!(app.status.notice_until.is_none());
+        assert!(app.status.text.is_empty());
+        assert!(app.review_completed);
+        assert!(app.pending_plan.is_none());
+    }
+
+    #[test]
+    fn empty_draft_opens_spec_page_without_ready_notice() {
+        let mut app = test_app();
+        app.pending_spec = Some(sample_spec(SpecStage::Design, "design body"));
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::RunEnd {
+                aborted: false,
+                error: None,
+            },
+        );
+
+        assert!(matches!(
+            app.page,
+            Some(PageState::Spec(ref review))
+                if review.spec.stage == SpecStage::Design && review.spec.text == "design body"
+        ));
+        assert!(app.status.notice_until.is_none());
+        assert!(app.review_completed);
+    }
+
+    #[test]
+    fn draft_defers_plan_and_spec_auto_open_with_ready_notice() {
+        for (spec, expected) in [(None, copy::PLAN_READY), (Some(()), copy::SPEC_READY)] {
+            let mut app = test_app();
+            app.input.text = "keep this draft".to_owned();
+            app.input.cursor = 4;
+            if spec.is_some() {
+                app.pending_spec = Some(sample_spec(SpecStage::Tasks, "tasks body"));
+            } else {
+                app.pending_plan = Some(sample_plan("plan body"));
+            }
+            let before = Instant::now();
+
+            apply_runtime_event(
+                &mut app,
+                RuntimeEvent::RunEnd {
+                    aborted: false,
+                    error: None,
+                },
+            );
+
+            assert!(app.page.is_none());
+            assert_eq!(app.input.text, "keep this draft");
+            assert_eq!(app.input.cursor, 4);
+            assert_eq!(app.status.text, expected);
+            assert_eq!(app.status.tone, Some(StatusTone::Notice));
+            let until = app.status.notice_until.expect("ready notice has timeout");
+            assert!(until > before);
+            assert!(until <= before + Duration::from_millis(1600));
+            assert!(app.review_completed);
+            assert!(app.pending_plan.is_none());
+            assert!(app.pending_spec.is_none());
+        }
+    }
+
+    #[test]
+    fn aborted_or_failed_run_discards_pending_review_and_clears_gate() {
+        let mut aborted = test_app();
+        aborted.pending_plan = Some(sample_plan("plan"));
+        aborted.pending_spec = Some(sample_spec(SpecStage::Requirements, "spec"));
+        aborted.review_completed = true;
+        apply_runtime_event(
+            &mut aborted,
+            RuntimeEvent::RunEnd {
+                aborted: true,
+                error: None,
+            },
+        );
+        assert!(aborted.page.is_none());
+        assert!(aborted.pending_plan.is_none());
+        assert!(aborted.pending_spec.is_none());
+        assert!(!aborted.review_completed);
+
+        let mut failed = test_app();
+        failed.pending_spec = Some(sample_spec(SpecStage::Requirements, "spec"));
+        failed.review_completed = true;
+        apply_runtime_event(
+            &mut failed,
+            RuntimeEvent::RunEnd {
+                aborted: false,
+                error: Some("provider failed".to_owned()),
+            },
+        );
+        assert!(failed.page.is_none());
+        assert!(failed.pending_spec.is_none());
+        assert!(!failed.review_completed);
+        assert_eq!(failed.status.tone, Some(StatusTone::Error));
+    }
+
+    #[test]
+    fn new_turn_resets_review_gate() {
+        let mut app = test_app();
+        app.review_completed = true;
+        app.start_turn("next".to_owned());
+        assert!(!app.review_completed);
+    }
 }

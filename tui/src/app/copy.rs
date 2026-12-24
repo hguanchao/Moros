@@ -53,12 +53,19 @@ pub const RESTORING_CHECKPOINT: &str = "Restoring checkpoint…";
 pub const EXPORTING: &str = "Exporting…";
 pub const REVIEWING: &str = "Reviewing changes…";
 pub const CHECKING_MCP: &str = "Checking MCP servers…";
+pub const MCP_HEALTH_CHECK_COMPLETE: &str = "MCP health check complete";
+pub const MCP_HEALTH_CHECK_FAILED: &str = "MCP health check failed";
+pub const MCP_RECONNECT_FAILED: &str = "MCP reconnect failed";
+pub const NO_MCP_SERVERS: &str = "No MCP servers configured.";
+pub const MCP_CONFIG_NOTE: &str = "Configure [mcp_servers.<name>] in ~/.moros/config.toml. MCP tools require approval and are not restricted to the workspace.";
 pub const READING_IMAGE: &str = "Reading image…";
 pub const READING_CLIPBOARD: &str = "Reading clipboard…";
 pub const READING_CLIPBOARD_IMAGE: &str = "Reading clipboard image…";
 pub const DOWNLOADING_IMAGE: &str = "Downloading image…";
 pub const COPYING: &str = "Copying…";
 pub const COPIED: &str = "Copied!";
+pub const COPY_SENT_TO_TERMINAL: &str = "Copy sent to terminal";
+pub const COPY_FAILED: &str = "Copy failed";
 pub const NOTHING_TO_VIEW: &str = "Nothing to view yet";
 
 pub fn tool_output_title(name: &str) -> String {
@@ -70,6 +77,10 @@ pub fn tool_details_title(name: &str) -> String {
 }
 pub const PLAN_READY: &str = "Plan ready · double-click the plan card to review";
 pub const SPEC_READY: &str = "Spec document ready · double-click the spec card to review";
+pub const PLAN_APPROVE_WHILE_TURN: &str =
+    "Wait for the running turn to finish, then approve the plan";
+pub const SPEC_APPROVE_WHILE_TURN: &str =
+    "Wait for the running turn to finish, then approve the spec";
 pub const CLEAR_ARMED: &str = "Esc again to clear";
 pub const CLEARED: &str = "Input cleared · Ctrl+Z to undo";
 pub const RESTORED: &str = "Input restored";
@@ -355,6 +366,18 @@ pub fn unknown_effort(target: &str, levels: &[&str]) -> String {
         "Error: unknown effort: {target} · available: {}",
         levels.join(", ")
     )
+}
+
+pub fn mcp_connecting_status(ready: usize, total: usize) -> String {
+    format!("Connecting to MCP servers ({ready}/{total} ready)…")
+}
+
+pub fn reconnecting(name: &str) -> String {
+    format!("Reconnecting {name}…")
+}
+
+pub fn failure(action: &str, error: &str) -> String {
+    format!("Error: {action} failed · {error}")
 }
 
 pub fn wait_for_turn(command: &str) -> String {

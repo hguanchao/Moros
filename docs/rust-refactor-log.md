@@ -13954,3 +13954,834 @@
 - 原版 `formatCompactTokens` 的 100–999 分支实际源码为 `Math.floor(v/100)/10 + "K"`，即 100→`0.1K`、999→`0.9K`，与其注释一致；本轮按源码复刻并单测锁定，没有按“看起来更合理”的 100→`1K` 改写。这个函数同时供状态行 tokens 使用，因此状态行在 100–999 区间也从旧的整数显示变为 `0.1K–0.9K`，属于向旧 TS 完整复刻的行为变化。
 - 页脚窄屏宽度测量使用 `term::text::display_width`（按 grapheme 与 Unicode 宽度），截断使用现有 `truncate_to_width`，与原版按 string-width 截断在常见文本/emoji 上等价；极端 ZWJ 组合 emoji 的列宽可能因实现库不同有 1 列差异。
 - 本轮未修改 `core/`，未新增依赖；工作区改动仍与 198–217 一起保持未提交状态（等待用户明确“提交代码”指令）。
+## 2026-12-24 · 第二百一十九条：TUI 完整复刻——启动参数、会话恢复策略、终端预检与退出恢复提示
+
+**目标**
+
+- 按旧 TS `cli/arguments.ts`、`cli/index.ts`、`cli/bin.ts` 与 `tui/app/adapter.ts::runTui`（146–249）复刻 TUI 启动入口：
+  1. `moros-tui` 支持 `--session <id|prefix>`、`--resume [id|prefix]`（无值等价 `--last`）、`--last`、`--help`、`--version`；错误文案与组合/重复校验对齐原版。
+  2. 修正无参数启动无条件恢复最近会话的偏差：无参数时默认新建会话；只有显式 `--session`/`--resume <id>`/`--last`/无值 `--resume` 才恢复。
+  3. `--last`/无值 `--resume` 由 Core `latest_session_id(cwd)` 解析最近会话；当前项目没有会话时报 `No session to resume in this project`（先于 TTY 检查，对齐原版 CLI 先解析 latest 再进入 `runTui`）。
+  4. 进入 TUI 前做终端预检：stdin/stdout 任一不是 TTY 报 `Moros Harness TUI requires an interactive terminal (TTY).`；`TERM=dumb` 报 `Moros Harness TUI does not support TERM=dumb.`。
+  5. 退出恢复提示：正常退出且当前空会话未被清理时，在备用屏恢复后输出 `Resume this session with:` 与 `  moros-tui --session <id>`；本次新建空会话被清理、会话已保留活动内容（`discard_empty_session` 返回 false）或主循环出错时不输出。
+  6. 过滤两类原版不入对话流的后台噪音 warning：`Session title generation` 与 `Skipped empty instruction file` 前缀。
+  7. 启动/终端预检/打开会话失败时统一释放服务资源（`service.dispose()`），退出清理返回当前会话是否被丢弃。
+
+**六家调研**
+
+- 原 TS：`cli/arguments.ts` 先做 `args.includes("--help")` → help、`--version` → version，默认命令 TUI；`--session`/`--resume` 通过 `hasValue = value !== undefined && !value.startsWith("--") && value.length > 0` 判断，`--resume` 无值等价 `--last` 且不消费下一参数，`--session` 无值报 `Missing value for --session`；三个会话选项共用 `sessionOptionSpecified`，组合或重复统一报 `Options --session/--resume/--last cannot be combined or repeated`；TUI 下 `--format`/`--approval` 报 `Options --format/--approval can only be used with exec`，`--` 报 `-- can only be used with exec`，未知 `-` 选项报 `Unknown option: {arg}`，位置参数报 `Unexpected argument: {arg}`。`cli/index.ts` 在启动 TUI 前解析 `lastSession`：`core.latestSessionId(resolve(cwd))` 为空抛 `No session to resume in this project`；`runTui` 成功后若返回 `sessionId` 输出 `Resume this session with:\n  moros --session {id}\n`；`finally` 统一 `core.dispose()`。`cli/bin.ts` 对 `--version`/`--help`/`-v` 跳过配置 bootstrap，错误输出 `Error: {message}\n` 并 exit 1。`adapter.ts::runTui` 在开会话前先检查 `process.stdin.isTTY`/`process.stdout.isTTY` 与 `process.env.TERM === "dumb"`；显式 sessionId 打开失败记 `Could not open session {id} ({err}); started a new session instead.` 并新建，租约忙记 `Session {id} is busy ({err}); started a new session instead.` 并新建；退出先 `discardUnusedSessions`（仅尝试本次创建集合、并发 `Promise.allSettled`，失败 `Could not discard empty session: ...`），再释放租约（失败 `Could not release session lease: ...`），若当前会话在成功删除集合则不返回 sessionId、不打印恢复提示。`cli/index.ts` 的 `onWarning` 在进入 warning sink 前直接忽略 `Session title generation`、`Skipped empty instruction file` 两前缀。
+- Grok Build：`xai-grok-pager-bin/src/main.rs` 的 CLI 支持 `--resume/-r` 与 `--continue/-c`，`docs/user-guide/17-sessions.md` 明确 `grok --resume <session-id-or-title>` 恢复指定会话、无值 `grok --resume` 恢复当前目录最近会话，无匹配会话报错；`main.rs` 的 `--memory-flush` 校验要求必须同时提供 `--resume/-r` 或 `--continue/-c`，体现“恢复/继续是显式动作、默认新会话”。TUI 内部有 `/resume` 选择器与欢迎页最近会话列表。可借鉴点是恢复参数语义清晰、默认新建、无会话明确报错；Moros 原版把 `--resume` 无值与 `--last` 合并，更紧凑。
+- pi：`coding-agent/src/cli/args.ts` 支持 `--continue/-c`（继续当前目录最近会话）、`--resume/-r`（打开选择器）、`--session <path|id>`/`--session-id <id>`；`modes/interactive/interactive-mode.ts` 退出时若存在可恢复会话，输出 `To resume this session:` 与可三击选中的完整 `--session ...` 命令（`tests/interactive-mode.test.ts` 验证 `To resume this session:` 和 `--session test-session`）。可借鉴点是退出提示与可执行的恢复命令成对出现，且只在会话可恢复时打印；Moros 原版不打印已被清理的空会话，思路一致。
+- codex：`cli/src/main.rs` 将 TUI 恢复拆为 `resume_session_id`、`resume_last`、`resume_picker` 三种互斥状态，无恢复标志时新建；`tui/src/startup_orchestration.rs` 用 `stdin.is_terminal() && stdout.is_terminal()` 判断 `interactive`，非交互时转入非交互处理并避免 TUI 迁移提示写进 TUI；`terminal_capabilities.rs` 检测 `TERM=dumb` 等终端能力并降级。可借鉴点是显式区分“指定 ID/最近/选择器/新建”四种启动意图，以及在创建任何 UI 状态前做终端能力检查；Moros 原版没有选择器，保留 `--session`、`--last`、默认新建三态即可。
+- ZCode：`apps/zcode-cli` 的 CLI/TUI 入口主要经 `command-center` 与 bootstrap 管理会话恢复动作（如 `/resume` 相关的会话、目标、工作流恢复），未在 CLI 顶层提供与 Moros 等价的 `--last/--resume` 直通参数；其交互恢复通过命令中心统一分发。可借鉴点是恢复入口集中管理、恢复前校验目标存在；Moros 原版把解析放在 CLI 层、把恢复降级放在 runTui 层，本轮保持该分层。
+- opencode：`packages/cli-rs/crates/cli/src/args.rs` 定义 `--continue/-c`（继续最近会话）与 `--session/-s <id>`（说明为“Session ID to continue, or to create if it does not exist”），`tui/mini`、`run` 等命令共享这组参数；`--fork` 要求同时提供 `--continue`/`--session`。可借鉴点是会话恢复参数在入口层统一校验、`--continue` 与指定 ID 分开；差异是 opencode 的 `--session` 在不存在时创建，而 Moros 原版对显式 session 打开失败按 ADR-15 降级新建并给出启动警告（不是静默新建），更利于发现拼错 ID，保持原版。
+- deepseek harness：`packages/cli` 无终端 TUI 启动参数，其会话恢复主要由 ACP `session/resume` 协议能力提供（`sessionCapabilities.resume` 与服务端 `resumeSession`），非终端 CLI 不承担 TTY 预检与退出恢复命令提示。可借鉴点是恢复能力应作为会话服务能力而不是 UI 内部状态；Moros 已由 Core `SessionService::latest_session_id/open_session` 提供业务能力，TUI 只做参数解析与展示。
+- 主流共同点：启动时默认新建会话，恢复必须是显式动作；指定 ID 与恢复最近会话分开；无最近会话时明确报错而不是静默新建；打开失败/租约冲突时给出可见告警并降级，不阻断启动；恢复提示只在会话仍可恢复时打印；进入全屏 UI 前检查 TTY/终端能力并给出清晰英文错误；后台装饰性/正常状态 warning 不进入对话流。Moros 原版均符合这些原则，本轮完整对齐。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增模块/crate/依赖，不改 Core；只在 `tui/src/main.rs` 增加纯函数 `parse_tui_arguments`（三态 `TuiSessionSelection::{New, Session, Last}` 与 `TuiInvocation::{Help, Version, Run}`）、`resolve_startup_selection`、`validate_terminal_environment`、`tui_warning_is_filtered`，把 `run()` 改为接收 `TuiSessionSelection` 并返回 `Result<Option<String>, String>`，`dispose_tui_session` 返回当前是否被清理。`start_session_for_tui`、启动会话清扫、会话菜单等既有逻辑全部复用。
+2. **有没有更好方案？** 有：`resolve_startup_selection` 把“参数语义 → 首选会话 ID”独立出来，避免把 `--last` 的 Core 查询混进 `start_session_for_tui`；终端预检抽成接收 `stdin_tty/stdout_tty/term` 的纯函数，便于单测且不依赖真实 TTY；`dispose_tui_session` 在清理前后检查 `created_session_ids` 得到当前会话是否被删除，不需改 Core 返回值或额外查询磁盘；`main` 先解析参数，help/version 不构造服务、不做任何 I/O，零副作用。原版 `moros` 单二进制包含 exec/doctor，Rust 拆分 `moros` 与 `moros-tui` 后 TUI 解析器只处理 TUI 相关选项，`exec`/`doctor` 由 `moros` 提供，避免重复实现 CLI 命令分发。
+3. **能否最小代码？** 可以：解析器约 80 行、选择解析 + TTY 校验 + warning 过滤约 30 行、`run()` 接线与清理返回约 30 行改动、帮助文案与恢复提示约 10 行；测试约 8 组纯函数/临时服务测试。无新依赖、无 Core 改动、无新后台任务。
+4. **性能是否最好？** 是：参数解析为 O(args) 一次顺序扫描，纯字符串操作，无 I/O；帮助/版本零服务初始化；普通启动仅多做一次 `Option` 匹配与两次 `is_terminal` 系统调用；`--last` 沿用 Core 一次会话列表查询（与原版一致），不在 UI 每帧重复查询；warning 过滤为瞬时 `starts_with`，避免无意义事件入 channel。
+5. **主流 agent harness 是否一致？** 一致：Grok/pi/codex/opencode 均把恢复设为显式参数并默认新建；无最近会话时 Grok/原版均明确报错；pi/原版退出打印恢复命令且仅在可恢复时打印；codex/pi 在进入交互 UI 前判断 stdin/stdout TTY，codex/Grok 处理 `TERM=dumb`；恢复失败降级新建并告警符合 Codex/opencode/原版的人性化容错，同时比 opencode 静默创建更安全。保留的双二进制差异：原版单二进制恢复提示为 `moros --session <id>`，Rust 拆分为独立 `moros-tui` 后输出 `moros-tui --session <id>`（否则提示命令无法启动 TUI）；原版 `-h`/`-v` 不被 TUI 解析器接受，Rust 为与 `moros` CLI 一致且兼容既有 `moros-tui --help|-h` 行为，同时接受 `-h`/`-v`；其余错误文案与语义对齐。
+6. **功能设计是否合理？** 合理：默认新建避免“只想开个新会话却把旧会话历史和租约带进来”，恢复必须显式；`--session` 必须带值防止拼错 ID 时静默恢复最近会话，`--resume` 无值恢复最近兼顾快捷；组合/重复选项报错避免后者覆盖前者的歧义；TTY/TERM 预检在进入 raw mode 前给出可操作错误而非 crossterm 底层报错；退出恢复提示解决关掉 TUI 后找回会话的成本；空会话清理后不提示避免给出必然打开失败的命令；后台标题生成与空指令文件提示不污染对话流。与主流 harness 设计一致，且无过度抽象。
+
+**实现范围**
+
+- `tui/src/main.rs`：
+  - 新增 `VERSION`、`TuiSessionSelection::{New, Session(String), Last}`、`TuiInvocation::{Help, Version, Run(TuiSessionSelection)}`、`parse_tui_arguments(args: &[String]) -> Result<TuiInvocation, String>`：先判 `--help|-h`、`--version|-v`（help 优先）；顺序解析 `--session`/`--resume`/`--last`（沿用原版 `has_value`、组合/重复、缺失值、`--format`/`--approval`/`--`/未知选项/位置参数错误文案）。
+  - `HELP` 增加 Options 区块（`--session`、`--resume`、`--last`、`-h/--help`、`-v/--version`）并保留 Keys 区块。
+  - `resolve_startup_selection(service, cwd, selection) -> Result<Option<String>, String>`：New→None，Session(id)→Some(id)，Last→`latest_session_id(cwd)`，无则 Err `No session to resume in this project`。
+  - `validate_terminal_environment(stdin_tty, stdout_tty, term) -> Result<(), String>`：先 TTY 后 `TERM=dumb`，精确原版文案。
+  - `tui_warning_is_filtered(message)`：过滤 `Session title generation`、`Skipped empty instruction file` 两前缀，并在 `on_warning` 回调中使用。
+  - `dispose_tui_session` 返回 `bool`（清理前在创建集合且清理后已被移除即当前会话被丢弃），所有调用点忽略或使用返回值；`run(selection)` 改为 `Result<Option<String>, String>`，在构造服务后：解析首选会话 → TTY 预检 → `start_session_for_tui`；各失败路径先 `service.dispose()` 再返回 Err；正常退出清理后若主循环成功且当前会话未被清理返回 `Ok(Some(current_id))`，否则 `Ok(None)`。
+  - `main` 根据 `TuiInvocation` 输出帮助/版本或运行 TUI；成功拿到会话 ID 时打印 `Resume this session with:\n  moros-tui --session {id}\n`；错误打印 `Error: {error}` 并返回退出码 1。
+- 测试：参数解析（默认新建、`--session`、`--resume` 有/无值、`--last`、help/version 优先级、组合/重复、缺值、非法选项/位置参数/format/approval/`--`、`-h`/`-v`）；选择解析（New 即使存在旧会话仍返回 None、Session 原样、Last 无会话报错、Last 返回 Core latest）；终端预检（TTY 优先、`TERM=dumb`、正常终端）；warning 过滤；`dispose_tui_session` 当前新建空会话返回 true 且移出集合、未跟踪/非空会话返回 false；已有启动会话恢复测试保持通过。
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-tui --quiet`：132 passed、0 failed、0 ignored（较 218 的 128 新增 4 个测试）。
+- `cargo test --workspace --quiet`：114 组、1625 passed、0 failed、0 ignored（较 218 的 1621 新增 4 个测试）。
+- 新增测试：
+  - `startup_catalog_tests::parse_tui_arguments_handles_session_options_help_version_and_errors`：验证默认 `New`、`--session`、`--resume` 有/无值、`--last`、负值样式 `-x` 作为选项值、`--help|-h`/`--version|-v` 任意位置优先与 help 优先于 version、缺值、组合/重复、`--format`/`--approval`、`--`、未知选项和位置参数错误文案；并验证 `--session --resume` 报缺值、`--resume --session` 也先报 `Missing value for --session` 与原版顺序一致。
+  - `startup_catalog_tests::terminal_environment_and_warning_filter_match_terminal_contract`：验证 stdin/stdout 任一非 TTY 都报 TTY 错误且优先于 `TERM=dumb`、`TERM=dumb` 精确文案、普通终端与无 `TERM` 通过；验证 `Session title generation`、`Skipped empty instruction file` 前缀过滤及大小写/其它 warning 不过滤。
+  - `startup_catalog_tests::startup_selection_defaults_to_new_and_resumes_explicit_or_latest`：临时服务无会话时 `Last` 报 `No session to resume in this project`；已有会话时 `New` 仍返回 `None`，`Session("custom-id")` 原样透传；`Last` 返回 Core `latest_session_id` 并能打开恢复原会话（`created=false`、无告警）；即使已有旧会话，`New` 仍新建不同 ID 的会话（`created=true`）。
+  - `startup_catalog_tests::dispose_tui_session_reports_whether_current_session_was_discarded`：当前会话为本次新建且空 → `dispose_tui_session` 返回 true 且移出创建集合；恢复的未跟踪空会话 → 返回 false；本次新建但已改名非空 → 返回 false 且保留在创建集合（不会打印恢复提示）。
+- 二进制冒烟（`cargo build -p moros-tui` 后直接运行 debug exe）：
+  - `--help`：exit 0，输出 `Usage: moros-tui [options]`、Options 区块（`--session`/`--resume`/`--last`/`-h, --help`/`-v, --version`）与完整 Keys。
+  - `--version`：exit 0，输出 `0.1.0`。
+  - `--session`：exit 1，stderr `Error: Missing value for --session`。
+  - `--format json`：exit 1，stderr `Error: Options --format/--approval can only be used with exec`。
+  - 非 TTY 无参数启动（临时 `MOROS_HOME`/空项目）：exit 1，stderr `Error: Moros Harness TUI requires an interactive terminal (TTY).`。
+  - 非 TTY 下 `--last` 且项目无会话：exit 1，stderr `Error: No session to resume in this project`，确认 `--last` 无会话错误按原版先于 TTY 检查。
+
+**差异说明**
+
+- 原版为单二进制 `moros`：`--help` 展示包含 `exec`/`doctor` 的完整 CLI 帮助，恢复提示为 `moros --session <id>`，且 `exec`/`-p`/`doctor` 会由同一解析器分发给对应命令。Rust 按既定架构拆分为 `moros` 与 `moros-tui` 两个二进制：`moros-tui --help` 只展示 TUI 选项与按键，恢复提示打印可实际启动 TUI 的 `moros-tui --session <id>`；`exec`/`doctor`/`-p`/`--print` 由 `moros` 提供，传给 `moros-tui` 时按未知选项/位置参数报错。如未来需要 `moros --session` 直接拉起 TUI，应作为 `cli/` 与 `tui/` 集成功能单独设计。
+- 原版 `parseCliArguments` 只识别 `--help`/`--version`；`moros-tui` 为兼容既有的 `--help|-h` 行为并与 `moros` CLI 的 `-h/--help`、`-v/--version` 保持一致，同时接受 `-h`/`-v`（`--help` 优先于 `--version`）；其余参数错误文案与原版一致。
+- 原版显式 `--session` 打开成功但租约被占用时，`createdSessionIds` 初始化为空集（`sessionId && !recoveredFrom ? [] : [id]`），导致降级新建的空会话不被退出清理、且退出提示仍会打印；Rust 的 `start_session_for_tui` 对打开失败和租约占用两种降级都返回 `created=true`，退出时会清理本次降级新建的空会话并在被清理时不打印恢复提示，避免残留空会话与不可打开的恢复命令。这是对原版边界缺陷的有意修正，恢复已有会话未发生降级时仍保持 `created=false` 并打印恢复提示。
+- 原版 `discardUnusedSessions` 使用 `Promise.allSettled` 并发清理创建集合，Rust 顺序清理，返回告警顺序确定，创建集合通常仅个位数；清理失败告警在释放租约/`service.dispose` 后写 stderr，`release_session_lease` 的 I/O 错误 Rust Core 内部吞掉、无原版 `Could not release session lease: ...` 告警（与 217 已记录的 Core 契约差异一致）。
+- 原版 TUI 启动失败路径由 `runCli` 的 `finally` 统一 `core.dispose()`；Rust 在 `resolve_startup_selection`/TTY 预检/`start_session_for_tui` 失败、终端进入或初始化失败、主循环错误与正常退出所有路径均调用 `dispose_tui_session`（清理创建空会话 → 释放租约 → `service.dispose`），保证资源释放；其中 `resolve` 与 TTY 预检报错前调用 `service.dispose()`。
+- 原版 `runTui` 在创建/打开会话之前做 TTY 检查，Rust 因 `SessionService::with_options` 需在解析 `--last` 前构造，顺序为“构造服务 → 解析首选会话（`--last` 查 Core）→ TTY 预检 → 打开/创建会话”，与旧 CLI“先 `latestSessionId` 再 `runTui`”的可见错误优先级一致；`--session`/默认新建情况下 TTY 错误仍先于会话创建。
+- 本轮未修改 `core/`、`cli/`、`desktop/`，未新增依赖；仅修改 `tui/src/main.rs` 与日志，改动保持未提交状态（等待用户明确“提交代码”指令）。
+## 2026-12-24 · 第二百二十条：CLI/TUI 入口集成——`moros` 默认命令透明启动 `moros-tui` 并透传恢复参数
+
+**目标**
+
+- 按旧 TS `cli/arguments.ts`、`cli/index.ts`、`cli/bin.ts` 与主流终端 harness 的入口习惯，补齐 `moros` 默认命令：
+  1. `moros` 无子命令时不再打印“请使用 moros-tui”提示，而是透明启动同目录（找不到则 PATH）的 `moros-tui`，继承当前工作目录、环境变量、stdin/stdout/stderr 与真实 TTY。
+  2. 默认 TUI 命令现在允许 `--session <id>`、`--resume [id]`、`--last`（此前 CLI 解析器在默认 TUI 下报 `Options --session/--resume/--last require exec or the TUI entry`），并把解析结果规范化为 `moros-tui` 参数转发：`--session <id>`、`--resume`、`--resume <id>`、`--last` 或空参数。
+  3. 传播子进程退出码；子进程由信号终止或无法启动时返回非零并输出 `Error: ...`；`--help`/`--version`/`exec`/`doctor`/`sessions` 行为不变。
+  4. `moros-tui` 退出恢复提示改回原版文案 `Resume this session with:\n  moros --session <id>`（`moros --session` 现已可真正启动 TUI，闭环第二百一十九条记录的双二进制提示差异）。
+  5. 更新 `moros --help` 默认命令说明为“启动交互式终端 TUI”。
+
+**六家调研**
+
+- 原 TS：`cli/arguments.ts` 默认 `command: "tui"`，`--session`/`--resume`/`--last` 在默认 TUI 下合法；`cli/index.ts` 默认分支解析 `--last` 的最近会话后调用 `runTui`，退出若返回会话 ID 打印 `Resume this session with:\n  moros --session {id}\n`；用户只感知一个 `moros` 命令。Rust 拆分 `moros` 与 `moros-tui` 后，`moros-tui` 是内部/独立可执行文件，入口仍应由 `moros` 统一承接。
+- Grok Build：`xai-grok-pager-bin` 是单一入口 `grok`，默认启动 TUI；`--resume/-r` 可带 ID 或空值恢复当前目录最近会话，`--continue/-c` 继续最近会话，`--memory-flush` 等无提示词操作要求同时提供 `--resume/-r` 或 `--continue/-c`。可借鉴点是默认入口直接进 TUI、恢复参数由入口统一解析，不要求用户记内部渲染二进制名。
+- pi：`coding-agent/src/cli/args.ts` 与 `main.ts` 表明 `pi` 单一命令默认启动交互 TUI，支持 `--continue/-c`、`--resume/-r`、`--session <path|id>`；退出时提示 `To resume this session:` 加上可执行的 `pi --session ...` 命令（测试锁定）。与 Moros 恢复提示对应，提示里的程序名必须是用户实际启动的入口命令。
+- codex：`codex-rs/cli/src/main.rs` 单一 `codex` 命令默认进入 TUI，支持 `resume_session_id`/`resume_last`/`resume_picker` 与 `--cd` 等参数，内部再分发到 TUI 或其他子命令；用户不需要知道内部模块名。可借鉴点是终端入口统一、交互/非交互按参数与子命令分流。
+- ZCode：`apps/zcode-cli` 以 `zcode` 为主入口，默认进入交互 TUI/Command Center，恢复动作在统一命令面处理；与 Moros 的单入口预期一致。
+- opencode：`packages/cli-rs` 单一 `opencode` 入口默认启动 TUI，顶层共享 `--continue/-c`、`--session/-s`、`--prompt` 等参数；当二进制不是内置 TUI 时也由同一入口启动。主流共同点是“对外只有一个启动命令，默认启动 TUI，恢复参数在入口解析，退出提示给出同一入口命令”。
+- deepseek harness：`packages/cli` 面向 ACP/脚本，无默认终端 TUI，不提供等价启动提示；其会话恢复经 `session/resume` 协议能力暴露，不影响 Moros 的单入口设计。
+- 独立二进制的实现对比：把 `tui` 作为库让 `cli` 直接链接会让 headless 的 `moros` 一并链接 ratatui/crossterm 并增加二进制体积与重建范围，也破坏计划中 `cli → core`、`tui → core` 的依赖方向；由 `moros` 透明拉起同目录的 `moros-tui` 子进程只需几十行，保持两套入口职责与依赖边界，且 TTY 由子进程独占，信号与退出码边界清晰。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：只在 `cli/src/main.rs` 增加 `tui_binary()`、`tui_child_arguments(&CliArguments)`、`run_tui(&CliArguments)` 三个小函数并替换 `Command::Tui` 分支；移除默认 TUI 对三个会话选项的拒绝；`tui/src/main.rs` 仅改恢复提示的程序名；无新 crate、无新依赖、无 Core 改动。
+2. **有没有更好方案？** 有：不采用 `cli` 直接依赖 `tui` 的库调用（会把 ratatui/crossterm 塞进 headless CLI、扩大编译面、违反规划依赖方向），而采用“优先同目录 `moros-tui`、缺失时回退 PATH”的子进程启动：`current_exe().parent().join("moros-tui{EXE_SUFFIX}")` 存在则用绝对路径，否则用带平台后缀的命令名让系统查 PATH；`tokio::process::Command` 直接继承 stdio，异步等待不阻塞运行时；参数构造独立纯函数便于单测，不必在测试里真的拉起 TUI。`moros` 不提前构造 Core 服务，配置/目录/MCP 只在 `moros-tui` 内加载一次，避免双份初始化。
+3. **能否最小代码？** 可以：CLI 侧约 45 行（3 个函数 + 分支替换 + 帮助文案 + 删除 4 行限制）；TUI 侧 1 行提示文案；测试约 25 行。无额外插件发现、无进程管理器、无 IPC 协议。
+4. **性能是否最好？** 是：`moros` 默认 TUI 仅做参数解析 + 一次 `current_exe`/`is_file` 查找 + 一次进程启动，父进程不加载配置/会话/MCP；`exec`/`doctor`/`sessions` 无任何额外开销；子进程直接继承终端与 stdio，无管道拷贝。进程启动成本远小于 TUI 渲染/配置装载。
+5. **主流 agent harness 是否一致？** 一致：Grok/pi/codex/opencode/ZCode 都以单一入口默认进入 TUI 并支持恢复参数，退出提示给同一入口命令；原版 Moros 也是单一 `moros`。Rust 保留独立 `moros-tui` 作为实现与调试入口，但用户默认入口 `moros`、帮助文案和退出恢复提示都与主流和原版一致。差异：多提供一个可直接运行的 `moros-tui` 二进制；`moros --help` 仍只打印 CLI 帮助而非原版含 TUI 按键的全量帮助，TUI 按键详见 `moros-tui --help`。
+6. **功能设计是否合理？** 合理：用户不再需要记两个命令；默认 TUI 下允许恢复参数符合原版与直觉（`moros --last`、`moros --session <id>`）；父进程保持无 UI 依赖、启动快、便于脚本和 CI；子进程继承真实 TTY，TTY/TERM 预检仍在 `moros-tui` 内执行；退出码原样传播，脚本可判断失败；找不到 `moros-tui` 时明确提示而不是静默退回旧提示。子进程与父进程共享控制台，raw mode 由子进程设置和恢复，父进程仅等待退出，不争抢按键。
+
+**实现范围**
+
+- `cli/src/main.rs`：
+  - 文档注释与 `HELP_TEXT` 默认命令说明更新为启动交互式终端 TUI。
+  - 删除 `Command::Tui` 拒绝 `--session/--resume/--last` 的校验。
+  - 新增 `tui_binary()`（同目录优先、PATH 兜底）、`tui_child_arguments(&CliArguments)`（按 `session_id`、`resume` Some/None、`last`、默认顺序生成向量）、`run_tui(&CliArguments)`（`tokio::process::Command::status` 等待，返回 `status.code().unwrap_or(1)`，启动失败输出 `Error: Could not launch moros-tui: ...` 并返回 1）。
+  - `run_cli` 的 `Command::Tui` 分支改为 `run_tui(&parsed).await`。
+  - 测试：默认 TUI 接受 `--session`/`--resume`/`--last` 且 `tui_child_arguments` 精确转发；`exec` 仍正常；`--format` 与默认 TUI 组合仍报 `only be used with exec`；`--last --session` 组合仍报错。
+- `tui/src/main.rs`：恢复提示改为 `moros --session <id>`（与旧 TS 一致）。
+- `docs/rust-refactor-log.md`：记录第二百二十条调研、六问、实现、验证与差异。
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test -p moros-cli --quiet`：4 passed、0 failed（较 219 的 3 个新增 1 个）。
+- `cargo test -p moros-tui --quiet`：132 passed、0 failed（恢复提示文案改动不改变测试数）。
+- `cargo test --workspace --quiet`：114 组、1626 passed、0 failed、0 ignored（较 219 的 1625 新增 1 个）。
+- 新增测试：`cli::tests::default_tui_forwards_session_selection_to_moros_tui`：验证无参数默认为 `Command::Tui` 且转发参数为空；`--session s1`、`--session -x`、`--resume s1`、`--resume -x`、无值 `--resume`、`--last` 在默认 TUI 下全部解析合法并精确生成 `moros-tui` 参数；既有 `--format`+默认 TUI 仍报 `Options --format/--approval can only be used with exec`、`--last --session` 仍报组合错误的测试保持通过。
+- 二进制冒烟（`cargo build -p moros-cli -p moros-tui` 后运行 debug `moros.exe`，临时 `MOROS_HOME` 与空项目）：
+  - `moros --help`：exit 0，默认命令说明显示为“启动交互式终端 TUI”。
+  - `moros` 无参数（非 TTY）：exit 1，stderr `Error: Moros Harness TUI requires an interactive terminal (TTY).`，确认父进程已透明拉起同目录 `moros-tui.exe`。
+  - `moros --last`（空项目、非 TTY）：exit 1，stderr `Error: No session to resume in this project`，确认 `--last` 已转发给 `moros-tui` 且先于 TTY 预检。
+  - `moros --resume`（空项目、非 TTY）：exit 1，同上错误，确认无值 `--resume` 等价 `--last` 透传。
+  - `moros --session missing`（非 TTY）：exit 1，stderr `Error: Moros Harness TUI requires an interactive terminal (TTY).`；`--session` 选项已被 CLI 接受并进入 TUI 启动流程。
+
+**差异说明**
+
+- 原版为单二进制，`moros` 直接链接 TUI 代码；Rust 保持 `cli → core`、`tui → core` 依赖边界，`moros` 以子进程方式透明启动同目录 `moros-tui`（同目录不存在则按 `moros-tui{EXE_SUFFIX}` 走 PATH）。发布/安装时需保证 `moros` 与 `moros-tui` 一并安装；若缺失，`moros` 输出 `Error: Could not launch moros-tui: ...` 并返回 1，而不是静默回退旧提示。
+- 子进程继承 stdio/环境/工作目录；退出码原样透传，子进程被信号终止（无退出码）映射为 1。父进程不再初始化 Core，配置/会话/MCP 只由 `moros-tui` 加载一次；`exec`/`doctor`/`sessions` 与 `--help`/`--version` 不启动子进程。
+- `moros --help` 继续只展示 CLI 帮助（默认 TUI、exec、doctor、sessions 与通用选项），TUI 按键说明在 `moros-tui --help`；原版单二进制 `moros --help` 同时包含 TUI 按键与 exec/doctor 说明。直接运行 `moros-tui` 仍然支持，作为独立调试入口保留。
+- `moros-tui` 退出恢复提示恢复为旧 TS 文案 `Resume this session with:\n  moros --session <id>`，同时取代 219 中因尚未接通 `moros --session` 而临时输出的 `moros-tui --session <id>`；现在提示中的命令可直接拉起 TUI 并恢复该会话。
+- CLI 解析器同步对齐旧 TS `hasValue` 规则：`--session`/`--resume` 的值只排除 `--` 前缀和空字符串，`-x` 这类单短横线值作为合法会话 ID/前缀透传（此前 CLI 拒绝任意 `-` 开头值，与 `moros-tui` 解析器及旧 TS 不一致）；`--session` 缺值仍报 `Missing value for --session`，组合/重复错误顺序不变。
+- 本轮未修改 `core/`、`desktop/`，未新增依赖；改动保持未提交状态，等待用户明确“提交代码”指令。
+## 2026-12-24 · 第二百二十一条：TUI 完整复刻——`/mcps` 页面清单、选择跟随、重连与健康检查回合
+
+**目标**
+
+- 按旧 TS `tui/app/adapter.ts`（902–919）、`tui/app/page/frame.ts`（84–116）、`tui/app/runtime/mcp.ts`（1–103）、`tui/app/input/pages.ts`（30–82）、`tui/app/runtime/pages.ts`（70–92）与 `tui/app/copy/*` 完整复刻 `/mcps` 页面与动作：
+  1. 页面条目结构化：每个 MCP server 展示 `name`、`description` 与可选 `note`；`description` 在 `connected` 时取原始 `detail`（工具数/`no tools`），其余状态取 `connecting`/`unreachable`/`disabled` 状态词；非 `connected` 且清洗后的 `detail` 非空时，把 `detail` 按空白折叠为单行作为 `note` 另起一行展示。
+  2. 页面排版对齐旧 `pageContentLines`/`mcpsPageLines`：标题下可选状态行（notice 默认 secondary、warning、error 着色）；`Servers` 分节即使为空也显示，空态显示 `No MCP servers configured.`；始终显示配置脚注并折行；表格式条目按名称列对齐、选中项以 `› ` 开头并高亮，窄屏回退为名称行 + 缩进说明行。
+  3. 页面状态与选择：打开 `/mcps` 时重置页面操作状态与滚动位置，按实时 `mcp_status` 刷新清单；选中游标跨页面重开保留（夹紧到 `[0, len-1]`，空清单为 0）；`↑/↓` 只移动选中项不循环，选中项超出视口时自动调整 `page_scroll` 让其可见；其它翻页键沿用通用页面滚动；`Esc` 关闭页面并清空页面状态。
+  4. 页面底部动作条完整展示 4 个按键：`↑↓ select · r reconnect · h health check · Esc close`（修正此前缺少重连且把 `r` 误标为 health check 的问题）。
+  5. 重连（`r`）：仅当有选中 server 时触发；先清掉旧状态计时并设置页面状态与运行状态行 `Reconnecting <name>…`（无 tone），异步执行 `reconnect_mcp`；成功时页面状态设为返回消息并按 `message.starts_with("Could not")` 选择 warning 或 notice，若运行状态行仍为这条 `Reconnecting <name>…` 则清空，同时向对话流追加 `/mcps` 命令回合（普通输出行）；失败时页面状态设 `MCP reconnect failed`（error）、运行状态行错误提示并自动清除、追加 `/mcps` 错误回合 `Error: MCP reconnect failed · <error>`。
+  6. 健康检查（`h`）：设置页面状态与运行状态行 `Checking MCP servers…`（无 tone），异步执行 `health_check_mcp`；成功时页面状态设 `MCP health check complete`（notice），若运行状态行仍为 `Checking MCP servers…` 则清空，并把结果逐行追加为 `/mcps` 命令回合（空结果显示 `No MCP servers configured.`）；失败时页面状态设 `MCP health check failed`（error）、运行状态行错误提示并自动清除、追加 `/mcps` 错误回合 `Error: MCP health check failed · <error>`。
+  7. 页面打开期间在空闲主循环中按 `mcp_status` 快照刷新清单（保持选中游标夹紧并保持滚动状态），让 Core 后台连接/自动重试/settle 的变化能在下一轮绘制体现；异步动作由 `RuntimeEvent` 回到 UI 线程更新状态与命令回合，不阻塞按键与重绘。
+
+**六家调研**
+
+- 原 TS：`adapter.ts` 把 Core `McpStatus` 映射为页面条目：`detail = server.detail.replace(/\s+/g, " ").trim()`；`description = server.status === "connected" ? server.detail : server.status`；非 connected 且 `detail.length > 0` 才带 `note`。`frame.ts::mcpsPageLines` 生成标题、可选状态（`status + tone`）、`Servers` 分节（空态 `No MCP servers configured.`）、脚注 `mcpConfigNote`，每条按 `index === cursor` 标记 selected；`MCP_ACTION_HEIGHT = 2`，`mcpsActionLines` 为 `↑↓ select / r reconnect / h health check / Esc close`。`runtime/mcp.ts`：`moveMcpCursor` 在空列表直接返回，cursor 夹紧后从已渲染行找 `› ` 开始的首行，以 `visibleRows = max(1, mainAreaHeight - 2)` 调整 `pageScrollTop` 使选中项保持在视口内；`reconnectMcp` 先设 `mcpStatus=reconnecting(name)` 和状态行、异步成功后写页面状态和 tone（`Could not` 前缀→warning，否则 notice），状态行仍为该重连文案时清除，并 `appendCommandTurn("/mcps",[message])`；失败写 `MCP reconnect failed`/error、状态行错误并自动清、命令回合 `failure("MCP reconnect", describeError(error))`；`healthCheckMcp` 同理，成功状态 `MCP health check complete`/notice，命令回合写 results 或空时 `No MCP servers configured.`；失败 `MCP health check failed`/error + `failure("MCP health check", ...)`。`runtime/pages.ts` 每次取实时 `mcpServers()` 并把 `mcpCursor` 夹到 `max(0, servers.length - 1)`；`showPage("mcps")` 清掉上一次 `mcpStatus`/`mcpStatusTone` 并把 `pageScrollTop` 归零；`input/pages.ts` 中 mcps 页 `Up/Down` 调 `moveMcpCursor`（不进入普通翻页）、`r` 重连、`h` 健康检查、`Esc` 关闭并清状态，其余按键走通用页滚动。
+- Grok Build：`xai-grok-pager/docs/user-guide/07-mcp-servers.md` 的 `/mcps` modal 展示每个 server 的来源、启用状态和工具数，支持 `Space` 启停、展开工具、`r` 刷新配置后的清单、`i` OAuth、`a` 添加、`x` 删除；`app_view_tests.rs` 明确 `/mcps` loading 期间保持 tick、加载完成后不空转刷新。其设计把 `/mcps` 作为运行时管理面板（刷新/启停/认证），并要求列表加载与按键反馈解耦；Moros 原版的「重连选中 + 全量健康检查 + 命令回合记录」是更窄的只读诊断面，本轮保持原版动作而非引入启停/编辑/OAuth。
+- pi：`packages/mcp` 提供完整 MCP 客户端、传输、OAuth、重连配置（`streamable-http.ts` 有 `reconnect` 策略），但没有与 Moros 等价的 `/mcps` 终端管理页；`apps/p2` 的 MCP servers 是图形化设置页并带运行实例状态（`ui-mcp-sheet.test.ts` 等待实例变为 `connected`）。可借鉴点是状态以实时实例快照为准、连接状态变化推动界面刷新；原版每次绘制读实时 `mcpStatus` 与这一原则一致。
+- codex：`codex-rs/tui/src/history_cell/mcp.rs` 的 `/mcp` 输出是命令式清单（快照 `mcp_inventory_connection_states.snap` 展示 `MCP Tools` 与 `name: status (N tools)`，`/mcp verbose` 展开工具/资源），另有 MCP 启动 loading/失败 warning 与 OAuth login 交互；没有逐 server 的 `r` 重连或 `/mcps` 全屏页。其可借鉴点是状态词（connected/starting/failed/disabled/auth required 等）直接展示在清单中、启动期状态单独展示（启动加载汇总可作为后续独立功能）；Moros 原版把状态词与详情分两行展示更利于窄屏排错。
+- ZCode：`apps/zcode-cli/packages/tui/src/app-mcp-status.ts` 每 5 秒轮询 `listMcpServers`（失败 10 秒重试），`app-sidebar-mcp.tsx` 在侧栏按 `connected/connecting/failed/untrusted` 着色并显示状态、名称、transport 与工具数，错误另起一行 warning；没有终端重连/健康检查动作。可借鉴点是状态着色与「列表 + 错误详情分行」；周期轮询对 Moros 而言不需要，主循环按事件/空闲时读取 Core 缓存快照即可。
+- opencode：`packages/cli-rs/crates/tui/src/dialogs/mcp.rs` 的 `/mcps` 对话框列出 server，footer 显示 pending/connected/needs_auth/failed 等状态并用颜色区分；按 Enter 对失败项打开错误详情、对 needs_auth 走登录；空格 toggle connect/disconnect（`experimental_mcp_connect`/`disconnect`），异步动作期间把 server 放入 loading 集合显示 pending，完成后刷新列表并用 toast 报错；还监听 store 变化自动刷新。可借鉴点是异步动作显式进入 pending 文本、完成后刷新状态并用可见反馈收尾；Moros 原版用页面状态行 + 命令回合记录结果，同样满足，且不需要 opencode 的连接/断开控制面。
+- deepseek harness：`packages/mcp/mcp-manager/README.md` 定义运行时可观测/恢复能力：`list()` 返回实时状态、`restart(name)` 重置重连预算、`probe(name)` 做隔离探测、`watch()` 推送状态变化；端口本身不绑定终端 UI；`whenSettled` 等待首轮连接收口。其设计体现「自动重连在客户端内部、手动 restart 重置预算、状态流式观察」；Moros Core 已有 `mcp_status` 实时快照、`reconnect_mcp` 手动重连和 `health_check_mcp` 全量 ping，UI 只做触发与展示即可，与本轮改动一致。
+- 主流共同点：MCP 清单必须展示逐 server 状态与失败原因（错误不吞）；连接状态变化要推动下一帧刷新；重连/检查类异步动作必须有进行中反馈、完成后结果反馈和失败错误反馈；列表操作不能阻塞输入与重绘；对空清单给出明确空态与配置指引。Grok/opencode/ZCode 都使用状态着色/待处理文案，Moros 原版用页面状态行 tone + 底部运行状态 + 命令回合，本轮完整对齐原版。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增 crate/依赖、不改 Core 接口；仅在 `tui/src/app/mcp.rs` 放纯映射与页面状态小助手（约 60 行），`state.rs` 把 `PageState::Mcps` 从 `Vec<String>` 改为结构化 `Vec<McpServerRow>` + `status/status_tone`，把游标提升为 `App::mcp_cursor` 以跨页面重开保留，并删掉重复且无用的 `App::mcp_entries`；`main.rs` 将两条同步阻塞动作改为 `tokio::spawn` + 两个 `RuntimeEvent`，沿用现有事件循环；`input.rs` 复用现有选中/滚动逻辑并补可见性跟随；`ui.rs` 复用现有 `wrap_text`/`truncate_to_width`/角色样式渲染。
+2. **有没有更好方案？** 有：不把 `McpStatus`/Core 错误类型带进 UI 渲染层，先用 `server_rows` 映射成 `McpServerRow`，页面绘制只消费纯 UI 结构；重连/健康检查不在 `process_action` 里 `.await` 阻塞事件循环，而是 spawn 后通过 `RuntimeEvent::McpReconnectDone`/`McpHealthCheckDone` 回传，保证进行中状态能立即画出来且按键不卡；页面清单不在每帧直接访问 `SessionService`，主循环空闲时刷新快照并在变化时标脏，避免把服务依赖塞进 `ui.rs` 与输入层；状态/游标提升到 `App` 或页面结构而非新建全局单例，保持现有 `App` 纯数据风格；动作结果复用 `append_command_turn`，不再手写对话流 Node/文本。
+3. **能否最小代码？** 可以：预计新增模块约 60–80 行、`state.rs`/`copy.rs` 约 40 行、`input.rs` 约 40 行、`ui.rs` 约 80–100 行替换旧 Mcps 分支、`main.rs`/`runtime.rs` 约 80–100 行（含事件与刷新）、测试约 150–200 行；无新依赖、无 Core 改动、无新页面框架。
+4. **性能是否最好？** 是：`mcp_status` 只读 Core 内存快照（加锁拷贝少量 DTO），仅在 `/mcps` 页面打开时每轮空闲探测一次（≤4 次/秒），关闭页面零开销；页面行只在绘制/测量时生成，文本量小；重连/健康检查各自在独立 tokio 任务执行，不阻塞 TUI 渲染与输入；事件回传只追加一条命令回合；选中跟随用已生成的行查找 `› `，复杂度与清单长度线性且仅在按键时执行。
+5. **主流 agent harness 是否一致？** 一致：Grok/opencode/ZCode/codex/deepseek 都强调 MCP 状态实时展示、失败原因可见、异步动作有进行中与结果反馈、动作期间界面保持可用；原版 Moros 的页面状态行 + 运行状态行 + `/mcps` 命令回合与这些原则一致。差异：Grok/opencode 提供启停/OAuth/编辑连接，codex 用命令历史清单而非全屏页，ZCode 用定时轮询，deepseek 用 watch 流；Moros 保持原版交互模型（只读清单 + 重连选中 + 全量健康检查），本轮不改交互范围。
+6. **功能设计是否合理？** 合理：MCP 连接失败原因（stderr 尾部、重试次数、retries exhausted 提示）折叠后放 `note`，既保留排错信息又不破坏表格；`connected` 只显示工具数不重复 note；状态行区分 notice/warning/error，让「重连成功/返回 Could not/调用失败」一眼可辨；成功结果同时落页面状态与命令回合，关闭页面后对话流仍有记录；运行状态行只在仍是本次进行中文案时清除，避免误清回合运行状态；`r` 仅对选中项生效且空清单无操作，`h` 始终可检查全部连接；`Esc` 与再次打开会清理页面状态，不把旧反馈带给下一次；跨页面保留 cursor 减少重复定位。
+- **实现范围**
+- `tui/src/app/mcp.rs`（新增）：`normalize_detail`、`server_row`/`server_rows`（`McpStatus` → `McpServerRow`，connected 用原始 detail 作 description，非 connected 用 `status.as_str()` 作 description 并把折叠后的 detail 放 note）、`open_page`（刷新清单、夹紧 cursor、设置 Mcps 页并重置 page_scroll/status）、`refresh_servers`（仅页面打开时更新结构化清单并夹紧 cursor，返回是否有变化）、`set_page_status`、`selected_server_name`。
+- `tui/src/app/state.rs`：新增 `McpServerRow { name, description, note: Option<String> }` 与 `McpStatusTone { Notice, Warning, Error }`；`PageState::Mcps { servers, status, status_tone }`；`App` 删除 `mcp_entries`，新增 `mcp_cursor: usize`。
+- `tui/src/app/copy.rs`：新增 `CHECKING_MCP` 邻近的 `MCP_HEALTH_CHECK_COMPLETE`、`MCP_HEALTH_CHECK_FAILED`、`MCP_RECONNECT_FAILED`、`NO_MCP_SERVERS`、`MCP_CONFIG_NOTE`、`reconnecting(name)` 与 `failure(action, error)`。
+- `tui/src/app/input.rs`：MCP 页 `Up/Down` 改为移动 `app.mcp_cursor`（空列表不动、到头即停）并在移动后按选中行调整 `page_scroll` 使其可见；`r` 从结构化选中项取 `name` 返回 `Action::McpReconnect`，无选中项返回 `Action::None`；`h` 保持 `Action::McpHealthCheck`；`Esc` 关闭页面并清 `page_scroll`；平移现有页面滚动测试到新结构，并补选中项滚动跟随测试。
+- `tui/src/ui.rs`：动作条改为 `↑↓ select · r reconnect · h health check · Esc close`；`page_lines` 的 Mcps 分支按旧 `mcpsPageLines`/table entry 规则渲染状态行（tone 着色）、空态/`Servers` 分节、名称列对齐条目、说明折行、note 折行与始终显示的脚注；新增 `page_selected_line` 辅助供输入层做选中项可见性跟随；补页面渲染单测（条目/空态/状态行/脚注/选中标记/窄屏）。
+- `tui/src/app/runtime.rs`：`RuntimeEvent` 增加 `McpReconnectDone { name, result: Result<String, String> }` 与 `McpHealthCheckDone { result: Result<Vec<String>, String> }`；`apply_runtime_event` 按旧 `runtime/mcp.ts` 更新页面状态/tone、条件清运行状态、追加 `/mcps` 普通输出或错误回合。
+- `tui/src/main.rs`：`Action::McpsPage` 用 `mcp::open_page` 刷新清单并重置页面；`Action::McpReconnect(name)` 设置 `Reconnecting <name>…`（页面状态无 tone + 运行状态）后 spawn `reconnect_mcp` 回传事件；`Action::McpHealthCheck` 设置 `Checking MCP servers…` 后 spawn `health_check_mcp` 回传事件；空闲主循环在 `/mcps` 页打开时刷新实时状态快照；给 `test_app`/事件测试补状态转换单测（成功/成功但带 Could not/失败/空结果/运行状态不被误清）。
+
+**实现文件**
+
+- 新增 `tui/src/app/mcp.rs`（并在 `tui/src/app/mod.rs` 注册）：`normalize_detail`、`server_row`/`server_rows`、`open_page`、`refresh_servers`、`set_page_status`、`selected_server_name` 及 3 条单测（映射契约、跨页游标夹紧与状态清空、实时刷新与游标夹紧）。
+- `tui/src/app/state.rs`：新增 `McpServerRow`、`McpStatusTone`，`PageState::Mcps` 改为 `{ servers, status, status_tone }`；`App` 删除冗余 `mcp_entries`，新增跨页面保留的 `mcp_cursor`。
+- `tui/src/app/copy.rs`：新增 `MCP_HEALTH_CHECK_COMPLETE`、`MCP_HEALTH_CHECK_FAILED`、`MCP_RECONNECT_FAILED`、`NO_MCP_SERVERS`、`MCP_CONFIG_NOTE`、`reconnecting(name)`、`failure(action, error)`，逐条核对旧 `copy/status.ts`、`copy/pages.ts`、`copy/errors.ts`。
+- `tui/src/app/input.rs`：MCP 页 `Up/Down` 移动选中项并夹在 `[0, len-1]`，空列表不动、到头不循环；移动后以 `page_selected_line` + `visible_rows = height.saturating_sub(2).max(1)` 调整 `page_scroll` 使选中项可见（向上回移时只要仍在视口内不强制把 `scrollTop` 拉回选中行，对齐旧逻辑）；`r` 从结构化选中项取名称（空列表返回 `Action::None`）；`h` 返回健康检查；`Esc` 关闭并清空页面；补 2 条输入测试。
+- `tui/src/ui.rs`：动作条改为 4 项完整动作；`mcp_page_lines` 按旧表格式条目规则渲染：可选状态行（secondary/warning/error）、`Servers` 分节、空态、名称列最大 14 列对齐/超长截断、名称与说明间 2 列间隙、说明不足 8 列时回退为名称行 + 2 列缩进说明、可选 note 折行（Subtle）、脚注统一折行并始终显示；新增 `page_selected_line` 与 `pad_end_width`；补 3 条页面渲染测试（条目/状态/选中/脚注、空态与动作条、20 列窄屏回退）。
+- `tui/src/app/runtime.rs`：新增 `McpReconnectDone { name, result }`、`McpHealthCheckDone { result }` 两个 `RuntimeEvent`；成功重连写页面状态/tone（`Could not`→warning 否则 notice）、仅当运行状态仍是 `Reconnecting <name>…` 时清除、追加 `/mcps` 普通输出回合；失败写 `MCP reconnect failed`/error、运行状态错误并自动清除、追加 `Error: MCP reconnect failed · <error>` 错误回合；健康检查同理，结果为空时追加 `No MCP servers configured.`。
+- `tui/src/main.rs`：`Action::McpsPage` 调 `mcp::open_page`；`Action::McpReconnect`/`McpHealthCheck` 先设置页面状态与运行状态，再用 `tokio::spawn` 异步调用 Core 并回传事件，不再阻塞 TUI 主循环；空闲主循环在 `/mcps` 页打开时每轮刷新实时 `mcp_status` 快照；补 2 条运行时事件测试（重连成功/warning/失败、健康检查多行/空结果/失败）。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过，0 warning。
+- `cargo test -p moros-tui --quiet`：142 passed、0 failed（原 132 + 新增 10）。
+- `cargo test --workspace --quiet`：114 组、1636 passed、0 failed（原 1626 + 10）。
+- 日志：`C:\Users\Chao\AppData\Local\Temp\moros-test-221.log`、`C:\Users\Chao\AppData\Local\Temp\moros-test-221-tui.log`。
+
+**差异说明**
+
+- 页面 chrome 沿用现有 Rust 整屏页约定：标题固定在首行（不随正文滚动）、动作条 1 行、动作文案用 ` · ` 分隔、首个分节前不额外留空行，内容缩进与 Help/Skills 页一致；旧 TS 是标题在可滚动正文内、动作条 2 行（分隔线 + 提示）、分节前空行、`actionLines` 用两空格分隔。两边正文可视行数同为 `height - 2`，选中跟随算法与观察效果一致。若后续要统一所有整屏页的标题滚动/分隔线，应单独开一个页面 chrome 对齐功能，不混入本轮。
+- Core `SessionService::health_check_mcp` 返回 `Vec<String>`，无 `Result`，无配置或服务已释放都折叠为空数组；旧 TS 的 `Promise<readonly string[]>` 虽在 TUI 有 `catch` 分支，但原 Core `healthCheckMcp` 同样只返回数组（除非 `ensureMcpManager` 抛异常）。Rust 已保留 `McpHealthCheckDone { result: Err(...) }` 处理与单测以对齐失败文案，但当前经 `SessionService` 路径该错误分支不可达；若未来 Core 需要暴露健康检查基础设施错误，应改 Core API 后由 `main.rs` 传 `Err`。
+- 旧 TUI 的 `mcpStatus/mcpStatusTone` 是全局 state，页面关闭后异步完成仍会更新它们，但下次 `showPage("mcps")` 会清掉；Rust 把状态放在 `PageState::Mcps` 内，页面关闭后完成只追加 `/mcps` 命令回合、不再写页面状态，下次打开同样为空状态，用户可见行为一致。
+- 旧 TUI 每次绘制都调用实时 `mcpServers()`；Rust 在空闲主循环每轮绘制前读取 `service.mcp_status` 并刷新快照（事件循环空闲轮询间隔 250ms，动作完成后立即进入下一轮），清单变化会标脏重绘；在回合运行阻塞主循环期间 `/mcps` 页不处于可交互前景，无可见差异。
+- 旧 `moveMcpCursor` 在向上移动时若选中行仍在视口内不回收 `pageScrollTop`；Rust 已按此实现并在测试中锁定（从底部回到首项后 `page_scroll` 保留 1，使首项仍可见）。
+- 旧 `adapter.ts` 的 connected 条目说明使用原始 `server.detail`，非 connected 的 note 使用空白折叠后的 detail；Rust `server_row` 逐条对齐并单测覆盖多行空白折叠、空 detail 不产生 note。
+
+## 2026-12-24 · 第二百二十二条：TUI 完整复刻——启动期 MCP 握手进度与失败汇总告警
+
+**目标**
+
+- 按旧 TS `tui/app/layout.ts`（338–392）的 `startLoadingStatus` 及 `tui/app/copy/status.ts::mcpConnectingStatus` 复刻启动期 MCP 握手状态：
+  1. 启动进入界面后，读取实时 `mcp_status`（排除 `disabled`），若有 `connecting` 的 server，在状态行显示 `Connecting to MCP servers (<ready>/<total> ready)…`（`total` 在启动开始时固定，`ready = total - connecting`），每 100ms 刷新一次进度；全部落定后退出加载状态。
+  2. 落定时把问题统一汇总进对话流顶部持久警告区（`startup_problems`）：保留启动期已有 `launch_warnings`（配置跳过项、会话恢复降级、列表失败等），并追加每个 `unreachable` server 的一行 `MCP server <name>: <detail>`（detail 用原始文本，保留 stderr 与重试诊断）；如果没有任何问题行则不动现有启动问题；若有问题行，则全部失败（`servers` 非空且失败数等于 `servers` 数，`disabled` 不计入）时以 `Error:` 起头，否则以 `Warning:` 起头，行间以 `\n` 连接。
+  3. 启动时没有任何 `connecting`（无配置、全部 disabled、已连接或立即失败）也要在首帧前执行一次 settle，使失败/启动告警立即成为带 `Error:`/`Warning:` 前缀的顶部 notice；启动加载过程不阻塞界面首帧、按键与其它启动步骤。
+  4. 顶部持久 notice 的启动段落取 `startup_problems`（若尚未 settle 则回退为原始 `launch_warnings` 逐行连接），运行时 warning 仍在其后空一行拼接；未 settle 且正在加载时还能看到原始启动告警。
+  5. 状态所有权对齐主流 harness（见六问）：加载进度只在状态行空闲或仍为自己写入的 `Connecting to MCP servers (` 前缀时更新；落定时也仅当状态行仍属于该进度文案才清空，避免用户已触发的其它状态提示被启动加载覆盖或误清。
+
+**六家调研**
+
+- 原 TS：`layout.ts::startLoadingStatus` 捕获 `const problems = host.options.startupProblems ?? []`（来自 `launchWarnings`），`servers()` 过滤 `status !== "disabled"`，`connectingCount()` 只数 `connecting`；`settle()` 收集 `unreachable` 行 `MCP server ${name}: ${detail}` 到 `lines`，`lines.length===0` 直接返回，`lead = rows.length > 0 && failed.length === rows.length ? "Error" : "Warning"`，写入 `state.startupProblems = "${lead}: ${lines.join("\n")}"`；启动时 `connectingCount()===0` 直接 `settle()` 返回，否则立即 `tick()` 设置 `mcpConnectingStatus(total - connectingCount(), total)` 并 `setInterval(tick, 100)`；`tick` 在 `state.finished` 时清 timer，在连接数归零时清 timer + `settle()` + 无条件 `clearStatus(state)` + render，否则每次 `setStatus` 进度并 render；`noticeText` 依次拼接 `startupProblems`、`activeWarning`、`runtimeWarnings`（段落空行分隔）。
+- Grok Build：`acp_handler/mcp.rs::handle_mcp_init_progress` 接收 `total`/`connected` 写 `agent.mcp_init_progress`；`app_view_tests.rs::tick_demand_follows_the_mcp_chip` 验证 `total > 0` 的 `Connecting MCPs (N/M)…` 指示器需要 Fast tick、`total == 0` 不画不转；`handle_mcp_tools_changed` 在 `x.ai/mcp_initialized` 清掉进度，`routing.rs` 注释明确指出必须按 session 路由否则后台 agent 的 `"Connecting MCPs (N/M)…"` 永不清除；`mcp/server_status` 推送逐 server 状态更新 modal。可借鉴：总数为分母的进度文案、握手完成立即清指示器、加载期间保持 tick、不能让加载指示器卡死。
+- codex：`codex-rs/tui/src/chatwidget/mcp_startup.rs` 逐 server 跟踪 `Starting/Ready/Failed/Cancelled`；`mcp_startup_status_header` 单 server 输出 `Booting MCP server: <name>`、多 server 输出 `Starting MCP servers (<completed>/<total>): <最多 3 个名字…>`；失败走 `StartupWarningsCell::mcp` 保留在历史/警告查看器，结束时汇总 `MCP startup incomplete (failed: ...)` / `startup interrupted...`；`finish_mcp_startup` 先记录 `status_header_is_mcp_startup_owned`，只在 MCP 自己占有状态头且任务运行中时恢复 reasoning 状态头，避免误清其它状态。可借鉴：progress 以 total 为分母、失败入持久警告、状态头所有权保护。
+- ZCode：`apps/zcode-cli/packages/tui/src/app-mcp-status.ts::useMcpSidebarStatus` 初始 `loading = listMcpServers !== undefined`，拉取期间在无数据时保留 loading，成功 5s 后刷新、失败保存 `error` 并 10s 后重试；`app-sidebar-mcp.tsx` 无条目且 loading 时显示 loading 文案，`connecting` 用 accent 着色并单独展示错误行。可借鉴：加载与失败都有明确可见状态；Moros 只需启动期握手的有限轮询，不需要常驻 5s 轮询。
+- opencode：`packages/cli-rs/crates/tui/src/dialogs/mcp.rs` 的 `/mcps` 对话框在 connect/disconnect 异步期间把 server 放进 `loading` 集合，footer 显示 pending/connected/needs_auth/failed，完成后清 loading 并刷新，失败用 toast 报错；没有全局启动握手进度条。可借鉴：pending 与错误反馈显式可见；Moros 原版在状态行画 ready/total，覆盖范围更完整。
+- pi：`packages/mcp/src/client.ts` 定义 `idle/connecting/connected/closed` 状态机，连接/初始化失败抛错（`server/discover` 失败诊断），`streamable-http.ts` 提供重连策略；`apps/p2` 的 MCP servers 视图等待实例进入 connected 并单独呈现 loading/error。可借鉴：只等待首次 connecting 落定、失败保留诊断，不把后续自动重连带进启动等待。
+- deepseek harness：`packages/mcp/mcp-manager/README.md` 定义 `list()` 返回实时状态（含 `connecting` / `attempt`）、`watch` 推送变化，`whenSettled(signal)` 在所有 server 都不再处于 `connecting && attempt === 0` 时 resolve，后续重连/凭据/授权等待都算已落定，abort/dispose 返回仍未完成首轮尝试的 server 名；`mcp-client` 的 `startupTimeoutMs` 约束首轮尝试。可借鉴：启动等待只针对首轮 connecting，失败/重试留给后续状态与告警，不无限阻塞或无限加载。
+- 主流共同点：启动 MCP 握手需要可见进度（按 total 计数）、完成即清进度、失败汇总到持久告警/历史、加载不能阻塞界面、失败原因要保留供排错；进度指示器不能无限残留，且不宜覆盖/清除无关状态。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有：不新增依赖，不改 Core，不新起 timer 线程/通道；仅在 `app/mcp.rs` 增加 `settle_mcp_startup`/`begin_mcp_startup`/`tick_mcp_startup` 三个纯助手（约 70 行），`App` 增加 `startup_problems: Option<String>` 与 `mcp_startup: Option<McpStartup>`，`copy.rs` 增加一行进度文案函数，`main.rs` 启动时调用一次 begin、空闲主循环按需 tick 并在超时计算里留足 100ms 间隔。
+2. **有没有更好方案？** 有：不照搬旧 TS `setInterval` + 闭包状态，而是把“启动快照（total/problems）”放入 `App.mcp_startup`，主循环按剩余时间安排 poll 超时并在每轮开头检查 100ms 到期，退出即自然停止、无 timer 泄漏；settle 独立成纯函数，输入 `problems + statuses` 输出 `Option<String>`，便于单测；复用现有 `status` 状态行与 `notice_text` 顶部持久告警，不引入新 UI 区域；进度只读 Core 缓存快照，不触发新一轮连接。
+3. **能否最小代码？** 可以：`copy.rs` +3 行、`state.rs` 约 15 行、`mcp.rs` 约 75 行实现、`main.rs` 约 25 行、测试约 130 行；无新模块、无新依赖、无 Core 改动。
+4. **性能是否最好？** 是：只在启动存在 connecting 时以 10Hz 读取内存状态快照（`McpStatus` 只读拷贝），无 spinning/33ms 唤醒；超时按剩余 100ms 精准设置，落定后不再轮询；进度文本不变时不标脏重绘，连接数变化才重绘；settle 仅遍历少量 server 一次。相比旧 TS 每次 tick 都 render，减少了无效帧。
+5. **主流 agent harness 是否一致？** 一致：Grok 的 `Connecting MCPs (N/M)…` 与 codex 的 `Starting MCP servers (completed/total)` 都把总数作为进度分母并在完成时清除；codex 与 deepseek 都把启动失败保留为持久诊断，Grok 的 routing 修复强调不能让指示器残留。Moros 原版的 `Connecting to MCP servers (ready/total ready)…` + 失败写入顶部持久 notice 与此一致。差异：Grok/codex 采用事件推送并显示 server 名称/取消汇总，Moros 沿用 Core 快照轮询与原版 ready/total 文案；不引入 Grok 的 spinner 帧或 codex 的逐 server 名字列表，避免超出原版契约。状态所有权保护对齐 codex：不覆盖/不误清非 MCP 状态。
+6. **功能设计是否合理？** 合理：`disabled` 不计入 total 也不计入全失败判断；只有 `connecting` 算未落定，`unreachable` 在落定时统一汇总；启动开始捕获 total 与初始 problems，避免加载期间配置变化导致分母/警告漂移；部分失败为 `Warning:`、全部非 disabled server 失败为 `Error:`，与旧逻辑一致；失败详情保留原始文本（含重试/stderr）；顶部 notice 里已有启动告警在前、MCP 失败行在后；只在状态行属于 MCP 进度时更新/清除，避免像旧实现那样冲掉用户刚触发的状态反馈；全部连上时静默清除进度，不制造成功噪音。
+
+**实现范围**
+
+- `tui/src/app/copy.rs`：新增 `mcp_connecting_status(ready, total) -> "Connecting to MCP servers ({ready}/{total} ready)…"`。
+- `tui/src/app/state.rs`：新增 `McpStartup { total, problems, last_poll }`；`App` 新增 `startup_problems: Option<String>`、`mcp_startup: Option<McpStartup>`；`notice_text()` 启动段优先取 `startup_problems`，为空时回退 `launch_warnings.join("\n")`；补 notice 优先级单测。
+- `tui/src/app/mcp.rs`：新增 `settle_mcp_startup(problems, statuses) -> Option<String>`（过滤 disabled、收集 unreachable、lead 规则）、`begin_mcp_startup(app, statuses)`（connecting==0 立即 settle；否则固定 total/problems 并写首次进度）、`tick_mcp_startup(app, statuses) -> bool`（100ms 由调用方节流；无 connecting 时结束、settle、仅清自身进度前缀状态；有 connecting 时按状态所有权更新 ready/total 进度并返回是否变化）；补单测覆盖进度/部分失败 Warning/全失败 Error/disabled 排除/已有 problems 合并/状态所有权保护/无连接首帧 settle。
+- `tui/src/main.rs`：终端创建后、首次 render 前读取状态并调用 `begin_mcp_startup`；空闲主循环在 100ms 到期时读取 `service.mcp_status` 调 `tick_mcp_startup` 并标脏；`needs_tick` 超时在 MCP 启动加载时按剩余时间安排（无需 33ms 动画帧）；启动加载与 notice 集成由 `state.rs`/`mcp.rs` 单测覆盖。
+
+**验证结果**
+
+- `cargo fmt --all -- --check` 通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过，0 warning。
+- `cargo test -p moros-tui --quiet`：147 passed（原 142，新增 5：`mcp.rs` 4 条 + `state.rs` 1 条）。
+- `cargo test --workspace --quiet`：全部测试组通过，合计 1641 passed、0 failed（原 1636，+5）。
+
+**差异说明**
+
+- 旧 TS `tick` 每次 100ms 都 `setStatus` 并 `host.render()`；Rust 仅在进度文案变化或落定时返回 `true` 触发重绘，稳定进度不产生无效帧，行为对用户等价。
+- 旧 TS 用 `setInterval(tick, 100)` 并在结束时 `clearInterval`；Rust 在主循环用 `McpStartup.last_poll` 计时，poll 超时按剩余时间计算，退出加载后不再轮询，无独立 timer 生命周期。
+- 旧 TS 在握手落定时无条件 `clearStatus(state)`，加载期间每次 tick 也直接覆盖状态行；Rust 对齐 codex 的状态所有权保护：仅当状态行空闲或仍以 `Connecting to MCP servers (` 开头时才写进度，落定时也仅清自己的进度文案，避免冲掉启动期间用户或回合触发的其它状态提示。这是相对旧实现的有意改进，正常启动无其它状态时表现一致。
+- 旧 TS `state.startupProblems` 在 runtime state 初始化时先写入原始 `launchWarnings`，握手落定再覆盖为 `Warning:`/`Error:` 汇总；Rust `notice_text` 在 `startup_problems` 未设置时回退原始 `launch_warnings`，落定后写入汇总文本，等价。
+- 旧 TS 在 `state.finished` 时让 `tick` 清 timer；Rust 落定即 `mcp_startup = None`，无需额外 finished 判断；`tick` 在 `mcp_startup` 为 `None` 时直接返回 `false`，退出/重入后的残留调用安全。
+- 启动入口放在终端创建成功之后、事件订阅与主循环之前（同旧 TS “终端初始化后、首次 render 前”）；若终端初始化失败不会留下任何加载状态。Core 无需改动，沿用 `Service::prepare_mcp` + `Service::mcp_status` 缓存快照。
+
+## 2026-12-24 · 第二百二十三条：TUI 完整复刻——选区复制反馈、异步系统剪贴板与 OSC 52 回退
+
+**目标**
+
+- 按旧 TS `tui/app/runtime/copy.ts::copyText`、`adapter.ts::copyToClipboard` 与状态行渲染约定，完整实现选区复制的反馈与回退链路：
+  1. 鼠标选中非空文本松开后，立即在状态行右侧显示 `Copying…`（1.5s 独立计时），不提前宣称成功。
+  2. 后台线程调用系统剪贴板写入（不阻塞界面）：Windows 用 PowerShell `$ErrorActionPreference='Stop'; [Console]::InputEncoding=UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())` 经 stdin 传原文并检查退出码；macOS 用 `pbcopy`；Linux 优先 `wl-copy`，失败再试 `xclip -selection clipboard`（同旧逻辑并复用现有 Wayland 尝试）。隐藏窗口，stdout/stderr 重定向丢弃，避免失败输出污染界面。
+  3. 系统剪贴板成功 → 状态行右侧改显 `Copied!`（1.5s 后自动消失，不打断主状态文字/耗时/token）。
+  4. 系统剪贴板失败 → 主线程写 OSC 52 序列 `\x1b]52;c;<base64>\x07` 到 stdout：写成功显示 `Copy sent to terminal`（不承诺“已复制”，终端是否接住不可确认）；写失败则清掉右侧提示，在主状态行显示 `Copy failed` 警告（warning 色，8s 后自动清除）。
+  5. 复制提示只占状态行右侧 token 计量位置：有提示时替换 token 数，主状态文字、耗时、转圈保持不变；主状态文字为空时仍单独渲染这一行；`Copied!` / `Copying…` 等右侧部分按旧 `statusBarLine` 右对齐到 `width - 2`（与对话流/滚动条留出两列一致），右侧提示用 subtle 色。
+  6. 复制提示与主状态各自计时：显示复制提示时停掉主状态上一轮的自动清除计时（旧 `clearStatusTimer`）；主状态 `clear()` / 新 `notice` / `warning` / `error` 清空右侧复制提示（对应旧 `clearStatus` / `flashStatus` 里的 `resetStatusMeta`）；普通 `set()` 不停掉复制提示（旧 `setStatus` 不重置 meta）；新回合开始、命令执行等关键入口清掉残留复制提示。
+  7. 用请求序号丢弃过期结果（对齐 codex `CopyStatus::Pending(u64)` 思路）：连续复制时后一次请求的结果生效，前一次迟到的完成事件不会覆盖最新提示。
+
+**六家调研**
+
+- 原 TS：`runtime/copy.ts::copyText` 对空白文本直接返回；先 `showCopyNotice("Copying…")`，再 `await host.options.clipboard?.copy(text)`；成功 `showCopyNotice("Copied!")`；失败 `writeOsc52(stdout, text)`，成功 `showCopyNotice("Copy sent to terminal")`，失败 `clearCopyNotice` + `setStatus("Copy failed","warning")` + `scheduleStatusClear()`（warning 8s）。`showCopyNotice` 先 `clearStatusTimer(state)`、清旧 copy timer、设 `copyNotice` 与 1.5s 独立 timer 并 `render()`；`clearStatus`/`resetStatusMeta` 清 copyNotice；`render.ts` 在有 statusText 或 copyNotice 时都构造 status，copyNotice 作为 `tokenLabel` 放进右侧，`tokens` 置 undefined；`footer.ts::statusBarLine` 右侧显示 `elapsed` + `tokenLabel` 并对齐 `width - 2`，右侧用 subtle 色；`adapter.ts::copyToClipboard` Windows 用 stdin + `$ErrorActionPreference='Stop'` 的 PowerShell（失败非零退出），macOS `pbcopy`，Linux `xclip -selection clipboard`；`clipboard-command.ts` 注释说明必须走 stdin、不能拼命令行、不能只看进程 exit 0 而吞错。
+- Grok Build：`xai-grok-pager-render/src/clipboard/mod.rs` 把复制结果建模为 `CopyDelivery::{Clipboard{result,file}, File{path}, Failed{...}}`；native/tmux/OSC52 多路由，确认写入 vs 未验证 OSC52 区分文案（`ClipboardDelivery::Confirmed/Unverified/Failed`）；`toast_message()` 成功显示 `Copied to clipboard`，OSC52 未确认显示 `Copy sent...` 并提示备份文件，失败 `Copy failed`；测试断言复制 toast 必须以 `Copied` / `Copy sent` / `Clipboard unreachable` / `Copy failed` 开头。可借鉴：即时 toast、区分确认与终端发送、失败不假装成功。
+- codex：`codex-rs/tui/src/clipboard_copy.rs` 先 native clipboard，失败再 OSC52（终端写入无确认），`CopyOutcome::{Copied,Unconfirmed}`；`CopyStatus::{Confirmed,Unconfirmed,Pending(u64),Busy}` 文案 `Copying {label}…` / `Copied {label} to clipboard` / 未确认提示 `Try pasting. If the text isn’t there, use /export...` / `Copy already in progress`；后台 worker 持有 X11/Wayland lease；TUI 快照把 `Copied 24 chars` / `Copy failed · try again` 右对齐显示，并明确测试 `does not claim terminal delivery`；异步期间用 `Pending(id)` 区分请求。可借鉴：右对齐状态反馈、不把终端发送写成已复制、异步 pending 序号、失败明确提示。
+- ZCode：`apps/zcode-cli/packages/tui/src/app-copy.ts` 定义 `SelectionCopyResult = copied{characterCount} | empty | unavailable | failed{message}`；`selectionCopyStatus` 映射为 `copy.copied` / `copy.unavailable` / `copy.failed`，失败把具体 `message` 作为详情展示；异步 handler 在 finally 清选区。可借鉴：复制结果区分成功/失败并保留失败原因，不吞错。
+- opencode：`packages/cli-rs/crates/tui/src/features/selection.rs` 用宿主 `app.copy_to_clipboard`，写入成功才弹 `Copied to clipboard` toast，失败弹 `Clipboard write failed` 错误 toast；`copy_on_select` 默认非 Windows 选中即复制、Windows 保持选中；`Ctrl+C`/右键可复制选区。可借鉴：写成功后才提示成功，失败走错误 toast；Moros 保持旧版鼠标松开即复制，不引入平台差异。
+- pi：`packages/tui/test/tui-alt-screen.test.ts` 验证：无宿主 handler 时选区复制写完整 OSC 52 序列并在视口显示 `Copied!`；注入异步 `copySelection` 时不写 OSC52，成功显示 `Copied!`，返回 false 显示 `Copy failed`，返回具体错误显示 `Clipboard unavailable: ...`（#9618）；CHANGELOG 记录失败提示延长到 5s（Moros 旧版为 8s warning）并修复 OSC 52 假成功（#8110）。可借鉴：OSC 52 仅在系统剪贴板失败时使用、成功/失败文案明确、错误保留可行动信息。
+- deepseek harness：Web 端 `DiffBlock.tsx` 复制按钮点击后 `setCopied(true)` 并 1s 后恢复（短生命周期提示）；`apps/web/tests/remote-connection.e2e.ts` 覆盖两种 clipboard 方法都 reject 时仍保留可操作状态、不伪装成功；`terminalCopied` 等文案统一表示复制成功。可借鉴：复制反馈短时出现、超时恢复；失败不乐观显示成功。
+- 主流共同点：复制必须异步不阻塞输入；先给“正在复制”，成功后再给“已复制”；系统剪贴板失败时用 OSC 52/终端发送兜底且不宣称已确认；全部失败要有明显失败提示；反馈短时自动消失且不长期占用/冲掉主状态；迟到结果不能覆盖新请求。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有引入新架构：复用现有 `RuntimeEvent` mpsc 通道与 `App.events_sender` 回传后台结果；复制提示作为 `RuntimeStatus` 的两个字段（`copy_notice` + `copy_notice_until`），由主循环按到期时间唤醒清理；不新起 tokio task、不加插件/模块；`base64` 已在 workspace 依赖中，仅 tui 增加引用；系统剪贴板写入线程只在一次复制时启动，执行完即退出。
+2. **有没有更好方案？** 有：- 用 `App.copy_request_seq` / `active_copy_request` 给异步结果带编号，避免快速连续复制时旧任务覆盖新提示（codex 的 `Pending(id)` 做法）；- OSC 52 写回主线程并按写入/flush 的真实结果决定是否显示 `Copy sent to terminal`；- `status_lines` 按旧 `statusBarLine` 真正右对齐到 `width-2`、右侧 subtle 着色，而不是把提示粘在状态文字后面；- 复制提示不计入 `needs_tick` 的 33ms 轮询，而是计算剩余到期时间作为 poll 超时（和 222 的 MCP 轮询同样按需唤醒），空闲时无额外帧；- 纯函数 `apply_copy_outcome` 与 `osc52_sequence` 可单测，无需真实剪贴板。
+3. **能否最小代码？** 可以：`copy.rs` +2 常量；`state.rs` RuntimeStatus 约 35 行；`runtime.rs` 事件与结果处理约 35 行；`ui.rs` status_lines 约 45 行；`main.rs` 剪贴板写入/OSC52/启动复制/事件接线约 65 行；其余为测试；不新增文件。
+4. **性能是否最好？** 是：PowerShell/外部命令全部在后台线程，不卡主循环与键入；`Copying…` 立即绘制；空闲时只为 1.5s 复制提示设置一次精确超时唤醒，不持续 33ms 重绘；OSC 52 仅在系统剪贴板失败时编码/写入一次；结果通过既有 mpsc 到达，主循环正常 drain；`status_lines` 每帧只是字符串拼接与一次宽度计算。
+5. **主流 agent harness 是否一致？** 一致：Grok/codex/pi 都区分系统剪贴板成功与 OSC 52 未确认发送，不把终端发送写成“已复制”；codex/opencode/pi/ZCode 都在写入成功后才给成功反馈、全失败时明确报错；deepseek 的短时复制提示与旧版 1.5s 自行消失一致。差异：Grok 增加文件备份、codex 支持 `/export` 提示与 HTML/图片剪贴板、pi 失败提示 5s；Moros 旧版明确“不做落盘之类的补救”，保留 `Copy failed` 走 warning 8s 自动清除；Moros 旧版 Windows 鼠标松开即复制，不引入 opencode 的 Windows 选择行为差异。异步 stale 保护对齐 codex `Pending(id)`。
+6. **功能设计是否合理？** 合理：空选区不触发复制；即时 `Copying…` 避免用户重复点击；复制提示独立于主状态并占用右侧 token 槽，不打断状态行、阶段计时与转圈；`show_copy_notice` 停掉旧主状态计时避免 1.5s 被误清；`clear`/`notice`/`warning`/`error` 清右侧提示，`set` 保留独立提示，与新回合/命令入口清理配合符合旧语义；失败全链路（系统剪贴板失败 + OSC52 写失败）才显示 `Copy failed`；PowerShell 经 stdin 传原文避免命令行长度与转义问题，`$ErrorActionPreference='Stop'` + 退出码检查避免旧实现“空输入却成功”的假成功；stdout/stderr 丢弃避免污染全屏界面；Windows 控制台不支持 OSC52 时诚实显示 `Copy sent to terminal` 而非 `Copied!`。
+
+**实现范围**
+
+- `tui/Cargo.toml`：增加 `base64.workspace = true`。
+- `tui/src/app/copy.rs`：新增 `COPY_SENT_TO_TERMINAL = "Copy sent to terminal"`、`COPY_FAILED = "Copy failed"`（`COPYING`/`COPIED` 已存在）。
+- `tui/src/app/state.rs`：`RuntimeStatus` 增加 `copy_notice: Option<String>`、`copy_notice_until: Option<Instant>`；新增 `show_copy_notice`（清 `notice_until`、重设 1.5s 独立截止）、`clear_copy_notice`、`expire_copy_notice`；`clear()` 清复制提示；`notice`/`notice_with_timeout`/`warning`/`error` 清复制提示；`App` 增加 `copy_request_seq: u64`、`active_copy_request: Option<u64>`；补状态生命周期单测（独立到期、清空、set/notice 差异）。
+- `tui/src/app/runtime.rs`：`RuntimeEvent::CopyFinished { request_id, system_clipboard, text }`；新增纯函数 `apply_copy_outcome(app, system_clipboard, osc52)`（成功→`Copied!`，OSC52成功→`Copy sent to terminal`，全失败→清提示+`Copy failed` warning）；事件处理校验 `active_copy_request`，过期直接忽略；补事件/结果单测（三类结果、过期事件忽略、request id 生效）。
+- `tui/src/ui.rs`：`status_lines` 支持仅复制提示时渲染；右侧按 `width-2` 右对齐，右侧内容 subtle 着色，复制提示覆盖 token 数但保留运行中耗时与左侧状态/转圈；补状态行单测（仅提示、叠加状态、覆盖 token、右对齐、空态）。
+- `tui/src/main.rs`：替换旧 `copy_to_clipboard` 为 `write_system_clipboard`（Windows PowerShell 脚本对齐旧 `clipboard-command.ts`，检查退出码，stdout/stderr null；macOS `pbcopy`；Linux `wl-copy`→`xclip`）；新增 `osc52_sequence` 与 `write_osc52`；新增 `begin_copy(app, text)` 设置 `Copying…`、分配请求号、后台线程发送 `CopyFinished`；鼠标选区松开调用 `begin_copy`；主循环/live 循环处理复制提示到期并标脏；poll 超时纳入复制提示截止时间；`run_turn`/`run_compact`/插件命令及命令类动作入口清掉旧复制提示；补启动复制单测与 OSC52 序列单测。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过（修复 `run_clipboard_writer` 中 `collapsible_if` 提示，使用 let-chain 合并）。
+- `cargo test --workspace --quiet`：全部通过；全 workspace 共 **1650 passed / 0 failed**，其中 `moros-tui` **147 → 152 passed**（新增 5 条），`moros-cli` 4 passed。
+- 新增单测：
+  - `state.rs::copy_notice_uses_independent_timer_and_respects_status_writes`：复制提示独立计时、`show_copy_notice` 清主状态计时、`set` 保留复制提示、`notice`/`clear` 清复制提示、`expire_copy_notice` 只清复制提示不冲掉主状态文字。
+  - `runtime.rs::copy_outcome_reports_confirmed_unconfirmed_and_failure`：系统剪贴板成功→`Copied!`、OSC 52 写入成功→`Copy sent to terminal`、全失败→清复制提示并显示 warning 色 `Copy failed`。
+  - `runtime.rs::stale_copy_completion_is_ignored_until_current_request_arrives`：旧请求完成事件被忽略，当前请求完成才更新提示并清 active，主状态文字不被复制提示覆盖。
+  - `ui.rs::status_line_shows_right_aligned_copy_notice_and_overrides_tokens`：仅复制提示时以两个空格开头、右侧 `Copied!` 对齐 `width-2`、subtle 着色；叠加运行中状态时保留转圈与 `Thinking…`、右侧显示 `Copying…` 且隐藏 tokens；清除复制提示后恢复 tokens 显示。
+  - `main.rs::osc52_sequence_encodes_text_and_begin_copy_tracks_latest_request`：OSC 52 序列格式（含空串）、空白文本不启动复制、连续复制递增请求号并更新 active。
+
+**差异说明**
+
+- 系统剪贴板方式：Windows 保持旧 TS 的 PowerShell stdin 脚本与 `$ErrorActionPreference='Stop'`、退出码非零即失败；macOS 使用 `pbcopy`；Linux 在旧 TS 的 `xclip -selection clipboard` 之前优先尝试 `wl-copy`（复用现有 Wayland 兼容，失败再回退 xclip），属于兼容性增强。
+- 异步结果保护：增加 `copy_request_seq` / `active_copy_request` 丢弃迟到结果（参考 codex `Pending(id)`），旧 TS 没有并发复制保护；用户可见行为不变，仅避免旧任务覆盖最新复制提示。
+- 渲染：严格按旧 `statusBarLine` 把复制提示放状态行右侧、覆盖 token 计量位置、保留运行中耗时，右侧统一 subtle；复制提示 1.5s 自动消失，`Copy failed` 走 warning 8s 自动清除。
+- 不落盘：沿用旧 TS 明确决定，系统剪贴板与 OSC 52 都失败时只提示 `Copy failed`，不提供备份文件；未对齐 Grok 的文件备份与 codex 的 `/export` 提示。
+- Windows 选择行为：沿用 Moros 旧版鼠标松开即复制，不引入 opencode 的 Windows 保留选区差异。
+- 真实剪贴板路径（PowerShell 实际写入/终端 OSC 52 接收）未在单测中调用外部命令，单测覆盖状态机、右对齐渲染、OSC 52 编码与请求序号；点击拖选复制的实际桌面路径仍需要在真实终端/桌面端冒烟。
+
+## 2026-12-24 · 第二百二十四条：TUI 完整复刻——队列消息续发语义（中止默认不续发、Esc 带队列立即续发、空输入回车续发、审批页暂停与离开恢复）
+
+**目标**
+
+对齐旧 TS `runtime/submit.ts`、`input/transcript.ts:437-446`、`runtime/run.ts:145-164`、`runtime/pages.ts:70-76,108-148`、`runtime/commands.ts:497-576,584-645`：
+1. 输入框为空且空闲时按回车，把队首发出去；有活动回合或队列为空时不动作；纯空白输入不算空输入。
+2. 回合中 Esc 中止当前回合：若队列非空，额外约定「中止完成后立即发送队首」；队列为空只中止；Ctrl+C 中止不带该约定。
+3. 回合结束收尾：主动中止（非 Esc-带队列）默认不自动续发；正常完成或报错默认续发队首（仍受下一条审批暂停约束）；`sendQueuedAfterAbort` 每次收尾消费后复位。
+4. 计划/规格审批页打开时暂停队列（不能越过审批直接进下一轮）；在审批页按 Esc 或 q 主动离开时关闭页面并把停住的队列接上；按 a 批准进入下一轮时队列排在新回合之后，按 r 修改时等待用户输入不续发。
+5. 队列续发保留图片附件，恢复为 `pending_prompt` / `pending_turn_images` 后由主循环下一轮启动。
+
+**六家调研**
+
+- Grok Build `crates/codegen/xai-prompt-queue/src/types.rs`、`xai-grok-pager/src/app/dispatch/queue.rs:155-436`：队列是独立 FIFO（`QueueEntryWire` 按位置排队），只有会话 `state.is_idle()` 且无本地 drip 队列、无 model switch、无 held 行等条件全部满足时 `maybe_drain_queue` 才弹队首执行；运行/取消在途回合不绕过 idle 闸门去发队列，避免中途起第二个驱动。
+- codex `codex-rs/tui/src/chatwidget/input_flow.rs`、`input_restore.rs`：队列续发只在 `TurnComplete` 且没有活动任务的路径调用 `maybe_send_next_queued_input`；中断当前回合时 `recover_interrupted_input` 把被中断内容恢复到输入框，不自动续发；空输入/显式提交才启动下一轮。
+- pi `packages/coding-agent/src/core/agent-session.ts`：abort 会清理 pending steering/follow-up 队列（`clearQueue`），不会在 abort 后自动发队列；保持「主动停止即停止」。
+- ZCode `apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/commands/handlers/session-flow.ts:304-373` 与 `queue-auto-drain.ts`：队列续发受 `autoDrain` 闸门控制；stop 中止活动会话后主动把 runtime 队列闸门置为 `false` 停住后续排队项，直到用户再次触发。
+- opencode `CHANGELOG.md:156`、`packages/cli-rs/crates/tui`：明确「按 Escape 或 Stop 中断当前运行时保留未回答的 queued messages 原样在队列中，而不是退回输入框」，停后不自动越过用户中止继续执行。
+- deepseek harness `packages/api/session-controller/src/commands.ts:545-585`、`packages/client/ui-chat`：`cancel` 支持 `keepInbox: true` 保留待发队列，cancel 结果只中止当前运行，队列留待后续安全边界/new run 消费；排队消息不因取消丢失也不伪装已发送。
+
+**六问判断**
+
+1. **是否做复杂了？** 原实现用 `status.tone != Error` 猜测是否续发是错误近似：abort 会清状态变成 tone=None，导致主动中止反而自动续发；报错时反而停队列。改为直接按回合结果与显式标志判断，最小改动只增加一个 `send_queued_after_abort` 字段和一个队首出队 helper。
+2. **是否有更好方案？** 不引入队列服务或新事件循环，沿用 `App.queued` 与主循环 `pending_prompt`；用 `App::start_next_queued()` 统一出队并恢复图片，收尾条件写成纯函数便于单测。
+3. **能否更少代码？** 可以：队列条件集中到 `drain_queue_after_turn`/`start_next_queued`；Empty Enter、Esc、审批页关闭复用同一出队 helper，不在输入层重复搬运附件。
+4. **性能是否最好？** 空闲路径只检查 `queued` 长度与两个布尔；空输入回车 O(1) 出队；审批页关闭只做一次 `Vec::remove(0)`（队列通常个位数，与旧 TS `shift()` 一致，不引入额外分配）。
+5. **主流 harness 是否一致/是否对齐？** 核心一致：主动 stop/abort 不自动发下一轮（Grok 需 idle 闸门、ZCode stop 后关 autoDrain、opencode 保留队列不续跑、pi 直接清空、codex 恢复中断输入）；审批/恢复期间队列暂停由 ZCode gate 与旧 TS 共同印证。Moros 的 Esc 带队列立即续发是旧 TS 的显式用户意图（不是静默自动续发），保留；空输入回车续发是用户显式触发，与 ZCode/Grok 的手动恢复一致。
+6. **功能设计是否合理？** 合理：默认 abort 尊重用户停下意图不突袭续发；Esc 带队列用一次按键明确表达「停掉当前，马上下一条」；审批页是模态闸门，队列必须等审批离开；空输入回车提供不修改草稿的恢复入口；报错后继续队列可避免一次失败阻塞后续排队消息（旧 TS 行为）。
+
+**实现范围**
+
+- `tui/src/app/state.rs`：`App` 增加 `send_queued_after_abort: bool`（new 初始化 false，切换/清理会话时复位）；新增 `App::start_next_queued(&mut self) -> bool`（队列非空且 `pending_prompt` 为空时弹出队首，设置 `pending_prompt` 并克隆图片到 `pending_turn_images`）。
+- `tui/src/app/input.rs`：`Action` 新增 `DrainQueue`；空输入（raw 为空）且空闲且队列非空时回车返回 `DrainQueue`（纯空白仍不提交不续发）；运行中 Esc 队列非空返回 `Action::AbortAndSend`，空队列返回 `Action::Abort`；审批页 Plan/Spec 的 Esc、q 关闭后调用 `close_page_and_resume_queue`（仅空闲时出队）；a/r 不续发。
+- `tui/src/main.rs`：`handle_live_action` 收到 `AbortAndSend` 时置 `send_queued_after_abort = true` 再取消（普通 `Abort` 不置位）；`process_action` 处理 `DrainQueue`；回合收尾改为按「无审批页 &&（非 aborted 或 send_queued_after_abort）&& 队列非空」续发，消费后复位标志，兼容正常完成、错误、Abort+CtrC、Esc 带队列和 `/compact`；审批页 Esc/q 通过输入层设置的 `pending_prompt` 自然启动下一轮。
+- 单测：input（空输入回车出队/纯空白不续发/运行中空输入不续发/有队列 Esc=AbortAndSend/无队列 Esc=Abort/Plan/Spec Esc 与 q 恢复队列、a 与 r 不恢复/运行中页面 Esc 不恢复）、main（收尾条件纯函数或执行路径：aborted 不续发、aborted+flag 续发、error 续发、审批页暂停、处理后标志复位、图片保留）、state（`start_next_queued` 出队与空队列/pending_prompt 保护）。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：全部通过；全 workspace 共 **1655 passed / 0 failed**，其中 `moros-tui` **152 → 157 passed**（新增 5 条），`moros-cli` 4 passed。
+- 新增单测：
+  - `input.rs::empty_enter_drains_queue_only_when_idle_and_input_is_empty`：空输入空闲回车返回 `DrainQueue`；纯空白输入与运行中空输入不续发。
+  - `input.rs::esc_while_running_requests_abort_and_send_only_when_queue_has_messages`：运行中 Esc 无队列返回 `Abort`，有队列返回 `AbortAndSend`。
+  - `input.rs::plan_and_spec_escape_or_leave_resume_queue_while_approve_and_revise_wait`：Plan Esc、Spec q 关闭页面并出队恢复；Plan a、Spec r 只关页不续发；运行中页面 Esc 不续发。
+  - `state.rs::start_next_queued_moves_head_with_images_and_guards_pending_prompt`：队首与图片附件一起转移为下一轮输入、不覆盖已有 pending_prompt、空队列返回 false。
+  - `main.rs::queue_resume_waits_for_explicit_send_or_non_aborted_turn_and_pauses_on_approval`：abort 无标志不续发、abort+标志续发并复位、非 abort（含 error）续发、Plan/Spec 审批页暂停（即使带标志也复位不续发）。
+
+**差异说明**
+
+- 原 Rust 用 `status.tone != Error` 判断续发，导致主动中止被当成可续发、报错反而拦住队列；本次改为直接按 `aborted` 与 `send_queued_after_abort` 判断，对齐旧 TS `run.ts` 的 `(active.outcome !== "aborted" || sendQueued)`。
+- `handle_live_action` 区分普通 `Abort`（Ctrl+C，不置续发标志）与 `AbortAndSend`（运行中带队列 Esc，置位并消费一次）；`run_turn` / `run_compact` 返回是否中止，收尾统一进 `drain_queue_after_turn`。
+- 空输入回车只认真正空串（与旧 TS `input.length === 0` 一致）；纯空白输入仍不发送也不续发；运行中空输入不续发。
+- 审批页暂停条件检查当前整屏页是否为 Plan/Spec，等价旧 TS `completedPlan`/`completedSpec` 阻挡队列；在审批页 Esc/q 主动离开立即恢复队列，a/r 保持暂停等待批准或修改意见。
+- 计划/规格批准服务调用失败时，页面已在按键处理时关闭；本次额外在错误分支尝试 `start_next_queued()`，避免队列在页面关闭后卡死（旧 TS 计划批准错误走 `closePlanReviewAndResume`，规格批准错误分支未显式恢复；统一按更合理的恢复处理）。
+- 队列出队统一调用 `App::start_next_queued()`，只接受 `pending_prompt` 为空时出队，避免覆盖收尾期间 deferred 动作刚设置的下一轮提示；旧 TS 的 `drainQueue` 直接 `host.launch`，依靠单一调用时序保证不覆盖。
+- 未改计划/规格自动打开条件（旧 TS 在输入框有草稿时不自动打开页，Rust 当前仍自动打开）；该项属于另一个回合收尾交互点，后续单独对齐。
+
+## 2026-12-24 · 第二百二十五条：TUI 完整复刻——计划/规格审批页自动打开尊重输入草稿、延迟提示与审批队列门控
+
+**目标**
+
+对齐旧 TS `runtime/run.ts:105-164`、`runtime/pages.ts:95-148`、`copy/status.ts:59-60`：
+1. 回合正常完成并产出计划/规格时，仅当输入框正文为空（`input.text` 为空串）才自动打开对应整屏审批页；打开时清掉可能残留的菜单与对话流选区、滚动归零。
+2. 输入框有草稿时不打开整屏页，不抢焦点、不改草稿；计划/规格卡仍留在对话流里可由双击打开；状态行显示 `Plan ready · double-click the plan card to review` 或 `Spec document ready · double-click the spec card to review` 的 notice，并按 1.5s 自动消失。
+3. 草稿延迟打开时，本回合收尾的队列仍因有待审批计划/规格而暂停（不能越过审批直接进入下一轮）；用户提交草稿后新回合结束再按新回合结果决定续发，或清空后空输入回车/双击打开审批页后 Esc/q 显式恢复队列。
+4. 审批页自动打开时不再额外写入 `Plan ready`/`Spec ready` 状态提示（旧 TS `openPlanReview` 只开页不设状态；该提示只用于草稿阻止自动打开的场景）。
+5. 回合非正常完成（中止或报错）时不打开审批页，且 `pending_plan`/`pending_spec` 必须像旧 TS 一样被消费清空，避免旧计划泄漏到后续回合并被误开。
+
+**六家调研**
+
+- Grok Build `views/elicitation_view/state.rs:42`、`views/prompt_widget`、`app/dispatch/permissions.rs:332-395`、`app/actions.rs:158`：计划审批/用户输入卡片会通过 `StashedPrompt` 暂存并恢复 composer 草稿（含文本、光标、图片、chips）；已有卡片占用会话草稿时后续卡片不重复接管；`RevisePlan` 注释明确发送修改意见不能消费审批前草稿。审批是独立覆盖态，不销毁用户输入。
+- codex `codex-rs/tui/src/bottom_pane/chat_composer.rs:200-221,86-88`：composer draft 与覆盖层/状态视图分离；警告和 transcript 视图隐藏建议不丢草稿、查询或选区；受限/父级会话仍可编辑草稿，提交被拒也不清空草稿。计划模式审批不抢占用户草稿。
+- pi `packages/tui/src/tui.ts` + `packages/coding-agent/src`：无内置整屏计划审批页（无 `/plan` 计划模式组件）；overlay 栈有 `resumeOverlayFocus` 的 `clear`/`preserve` 策略，编辑器持有草稿，后台回合完成通知不会清空编辑器内容。
+- ZCode `apps/zcode-cli/packages/contracts/src/tools/plan-mode.ts`、`packages/bootstrap/tests/zcode-protocol.test.ts:5793`：`ExitPlanMode` 审批通过协议 user-input 请求桥接，是独立待回答交互；CLI 待输入/草稿状态不在审批请求到达时被重置。
+- opencode `packages/cli-rs/crates/tui/src/prompt/editor.rs:1,293-410`、`prompt/draft.rs`：prompt 编辑器按会话保存/恢复草稿（`Draft { prompt, cursor }`），后台会话事件/模型完成不覆盖当前草稿；plan 是 agent/模式而非抢占输入框的整屏页。
+- deepseek harness `packages/client/ui-conversation/src/client/skeleton/InputBar.tsx:462`、`apply-inject.client.spec.tsx:532-565`、`snapshots/sdk.sdk.snapshot.ts:943`：`exit_plan_mode` 计划审批通过 user-questions seam 呈现 `keep/approve/dismiss`；composer 草稿独立于 overlay 输入机器，只有 Host 接受提交后才清空，错误/等待期间草稿保留。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。原实现无条件覆盖整屏页是过度武断；本次只用输入正文是否为空分流「打开页」或「状态提示」，并复用现有 notice 1.5s 计时，不引入新页面或状态机。
+2. **是否有更好方案？** 有：把回合完成审批拆成「记录本回合有待审批（队列门控）+ 根据草稿决定自动打开或提示」，避免用 page 是否存在间接判断队列是否暂停；同时消费所有 pending 项并仅在 outcome done 时处理，避免报错/中止遗留旧计划。
+3. **能否用最小代码？** 可以：`runtime.rs` RunEnd 一处重排，`state.rs` 一个 `review_completed` 布尔，`main.rs` 收尾判断加一个条件并复位；不改页面渲染与双击打开逻辑。
+4. **性能是否最好？** 草稿判断 O(1)；有草稿时跳过整屏页构造与排版；notice 复用现有主循环到期唤醒，不增加轮询或后台任务。
+5. **主流 harness 是否一致/是否对齐？** 一致：Grok 暂存/恢复 composer 草稿且审批覆盖不消费草稿，codex/deepseek/opencode 均把草稿保存在独立 composer 输入机器，overlay/审批不销毁用户输入；ZCode 计划审批走独立协议请求。Moros 在草稿存在时不自动开整屏模态而保留卡片+提示，正是「草稿优先、显式进入审批」的一致做法。
+6. **功能设计是否合理？** 合理：用户正在输入时被整屏页抢焦点会丢下一次按键，卡片+状态提示既保留入口又不打断输入；审批未处理前暂停队列避免排队消息绕过审批；报错/中止清掉 pending 防止幽灵计划；审批打开时不重复写 ready 提示减少误导（页内已有动作条）。
+
+**实现范围**
+
+- `tui/src/app/state.rs`：`App` 增加 `review_completed: bool`（本轮完成产出待审批计划/规格，用于队列暂停；初始 false）；补字段文档。
+- `tui/src/app/runtime.rs`：`RunEnd` 先记录 `failed`，无论中止/报错/正常都 `take()` 清空 `pending_plan`/`pending_spec`，仅正常完成时处理；草稿非空→不改 page/menu/selection，状态行 `notice(PLAN_READY/SPEC_READY)`（1.5s）；草稿为空→清 `menu`/`selection`/拖拽状态、打开对应页并滚动归零，不再写 ready notice；设置 `app.review_completed`。
+- `tui/src/main.rs`：`run_turn`/`run_compact` 开头 `review_completed = false`；会话切换/清理处复位；`drain_queue_after_turn` 增加 `app.review_completed` 暂停条件（即使页面未打开）；`Action::PlanApprove/SpecApprove` 等新回合启动路径依赖 run 起点复位。
+- 单测：runtime（空输入自动打开 Plan 且清 menu/selection、无 ready notice；有草稿不打开页、草稿原文不变、Plan/Spec ready notice 与 1.5s 定时；中止/报错清空 pending 且不打开页不暂停队列）；main（无页面但 `review_completed=true` 时队列暂停；正常回合后复位/放行由既有队列测试覆盖）；state/input 回归既有测试全绿。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：**1656 passed / 0 failed**；其中 `moros-tui` **162 passed**（224 为 157，+5），`moros-cli` 4 passed。
+- 新增单测（5 个）：`runtime.rs::plan_review_tests` 的 `empty_draft_opens_plan_and_clears_menus_selection_and_scroll_without_notice`、`empty_draft_opens_spec_page_without_ready_notice`、`draft_defers_plan_and_spec_auto_open_with_ready_notice`、`aborted_or_failed_run_discards_pending_review_and_clears_gate`、`new_turn_resets_review_gate`；扩展 `main.rs::queue_resume_waits_for_explicit_send_or_non_aborted_turn_and_pauses_on_approval` 覆盖无页面但 `review_completed=true` 暂停及新回合复位后放行。
+
+**差异说明**
+
+- 复位点落在 `App::push_turn`（`start_turn` / `start_turn_without_history` 共用），因此所有真实模型回合与 `/compact` 回合开始都会清掉上一轮的审批门控；四个会话切换/清理/分叉分支及全局会话切换清理也同步复位 `review_completed`。
+- `RunEnd` 用 `failed = error.is_some()` 在消费 `error` 前记录结果，避免部分移动；中止或报错统一清空 `pending_plan`/`pending_spec` 并关闭门控，只有正常完成才可能置门控或打开/提示。
+- 草稿非空且计划、规格同时待处理时，两者分别调用 `notice`，后者覆盖前者（与旧 TS 顺序执行 setStatus 的结果一致）；草稿为空时按旧 TS 顺序打开，最终页为规格页。打开页时清 `menu` 与 `selection`，与旧 TS `showPage` 关闭菜单、清选区一致。
+- 草稿有内容时不清用户输入、不切页、不改滚动；双击计划/规格卡的既有路径（`apply_transcript_double_click`）保持不变，提示文案直接引用 `copy::PLAN_READY` / `copy::SPEC_READY`，去掉 `runtime.rs` 本地重复常量。
+- 自动打开审批页时不再写 `Plan ready` / `Spec ready` notice，对齐旧 TS `openPlanReview` / `openSpecReview` 只开页行为；该 notice 仅用于草稿阻止自动开页时提示可从卡片进入。
+- 未新增对外配置、IPC 或数据结构；只增加 `App.review_completed` 运行态布尔字段，供回合收尾队列门控使用。
+
+## 2026-12-24 · 第二百二十六条：TUI 完整复刻——运行中审批页动作保护（批准/修改/离开不启动并发回合、不切模式）
+
+**目标**
+
+对齐旧 TS `runtime/commands.ts:497-646`、`input/pages.ts:20-28`、`copy/status.ts:72-74,96-98`：
+1. 用户在一轮仍在执行时双击历史计划/规格卡打开整屏审批页，再按 `a`（批准）、`r`（修改）或 `q`（离开）时，不允许并发启动第二个模型回合、不允许立即切 Plan/Spec 模式、不允许把修改前缀写进输入框。
+2. 三个动作在运行中统一立即关闭审批页（`closePlanReview` / `closeSpecReview` 语义），不把动作丢给 deferred 队列等待回合结束后再执行，并按动作给出一次性 notice：
+   - 计划页：`a` → `Wait for the running turn to finish, then approve the plan`；`r` / `q` → `Plan mode: wait for the running turn to finish`。
+   - 规格页：`a` → `Wait for the running turn to finish, then approve the spec`；`r` / `q` → `Spec mode: wait for the running turn to finish`。
+3. 运行中 `a/r/q` 不消费输入草稿、不消费 `pending_prompt`、不移动队列；队列仍等当前回合收尾按既有规则续发，Esc 运行中关闭审批页的行为保持不变。
+
+**六家调研**
+
+- Grok Build `app/dispatch/prompt.rs:177-200`：`dispatch_execute_plan` 在 `!agent.session.state.is_idle()` 时拒绝执行计划签发 `ExecutePlan`，提示 `"Wait for the current turn to end before building the plan."` 并返回空 Effect，不标记 TurnRunning。计划批准只能在空闲回合边界发生。
+- codex `codex-rs/tui/src/chatwidget/interaction.rs:445-460,653-665`：BackTab 切换协作模式带 `!is_task_running()` 守卫；运行中按 Ctrl+L 被拒绝并提示 `"Ctrl+L is disabled while a task is in progress."`。运行期间不通过键盘直接切模式或起第二个任务。
+- pi `packages/coding-agent/src/core/agent-session.ts:2281-2306,3941-3944,4177-4179`：流式响应期间提交走队列/steer 而不是启动并发 run；reload 等会话变更在 `isStreaming` 时抛 `"Wait for the current response to finish before reloading."`；普通 prompt 在流式中只入队 `_queuePrompt`。
+- ZCode `packages/bootstrap/src/zcode-protocol/server-operations.ts:2313,2422,2520,2639,2893`：同一会话只允许一个 active turn，`session/send` 在运行中返回 `"A prompt is already running for this session"`，compact/goal/fork 等操作统一走 `ensureNoActiveTurn` 拒绝并在提示里说明原因；`ExitPlanMode` 审批走协议 user-input 请求，不绕过 active turn 锁。
+- opencode `packages/cli-rs/crates/tui/src/prompt/submit.rs:19-75,434-446`：运行中提交需显式 `SessionInboxDelivery::Queue` 入队，空 Enter 只 steer 队首；不会在 busy 时创建并行 run，动作被路由到队列或显式停止。
+- deepseek harness `packages/client/ui-user-questions/tests/plan-review-panel.client.spec.tsx:270-299`、`src/client/PlanReviewPanel.tsx`：计划审批面板采用一次性提交锁——点击批准后全部动作立即 `disabled`，直到 Host 的 resolved 帧落地；重复点击不会再发第二次 answer。审批动作在收到确定结果前不允许重复/并发提交。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。旧 TS 本来就在 `approvePlan` / `approveSpec` / `revisePlan` / `reviseSpec` / `leavePlan` / `leaveSpec` 入口做 `activeTurn !== undefined` 守卫；Rust 只需在审批页按键分派处识别运行态，返回 `Action::None` 并写 notice，无需新增状态字段或异步协调。
+2. **是否有更好方案？** 有：必须在按键分派阶段立即拦截，而不是返回 `Action` 交给 `handle_live_action` 存进 `deferred`——否则当前实现在运行中按键会先关页，等回合结束后再静默执行批准/修改/离开，既没有等待提示，也违背「运行中禁止并发起轮/切模式」的意图。就地拦截既符合旧 TS，也避免延迟副作用。
+3. **能否用最小代码？** 可以：`copy.rs` 增加 2 个常量，复用已有 `wait_for_turn`；`input.rs` 的 `handle_page_input` 里计划/规格各三个动作加 `app.running` 分支并立即 `close_page` + `status.notice` 返回 `Action::None`，其余路径不变。
+4. **性能是否最好？** 是，全部为布尔分支和一次短字符串状态写入，无额外分配循环、无后台任务、无服务调用；反而避免运行中错误触发异步审批请求和二次回合。
+5. **主流 harness 是否一致/是否对齐？** 一致：Grok 明确 idle 才能 ExecutePlan，codex 运行中拒绝模式切换/清屏命令，pi 流式中只入队或要求等响应结束，ZCode 单 active turn 锁 + `ensureNoActiveTurn`，opencode busy 只入队/steer，deepseek 计划审批提交锁定防重复。Moros 旧 TS 的 `approveWhileTurn` / `specApproveWhileTurn` / `waitForTurn("Plan mode"|"Spec mode")` 与六家「单回合边界、忙时拒绝或排队」原则一致。
+6. **功能设计是否合理？** 合理：审批本质是回合之间的决策（批准会立即发起实现回合、修改要切 Plan 模式、离开要关 Plan 模式），运行中执行会破坏会话单写者约束或让提示词/工具清单在同轮内前后不一致；运行中明确关闭页面并告知等待原因，比静默延迟执行或并发执行更安全、反馈更明确。
+
+**实现范围**
+
+- `tui/src/app/copy.rs`：新增 `PLAN_APPROVE_WHILE_TURN = "Wait for the running turn to finish, then approve the plan"`、`SPEC_APPROVE_WHILE_TURN = "Wait for the running turn to finish, then approve the spec"`。
+- `tui/src/app/input.rs`：`handle_page_input` 的 Plan 页 `a/r/q`、Spec 页 `a/r/q` 先检查 `app.running`；运行中关闭页面（`close_page`，不弹队列）并写对应 notice，返回 `Action::None`，不进 `PlanApprove`/`PlanRevise`/`PlanToggle(false)`/`SpecApprove`/`SpecRevise`/`SpecLeave` 与 deferred 队列；空闲路径保持现有行为。
+- 单测：`input.rs` 新增 `running_plan_and_spec_page_actions_wait_close_with_notice_and_keep_state`，循环覆盖计划页与规格页运行中 `a/r/q` 六种组合：页面关闭、`Action::None`、草稿与队列与 `pending_prompt` 不变、模式状态不变、status notice 文案与 1.5s 定时存在；并保留既有空闲/运行中 Esc 测试与队列测试回归全绿。
+- 不改 `main.rs`、不改页面渲染、不改服务接口、不改队列与续发规则。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：**1657 passed / 0 failed**；其中 `moros-tui` **163 passed**（225 为 162，+1），`moros-cli` 4 passed。
+- 新增单测 1 个（覆盖 6 个运行中按键分支）：`input.rs::running_plan_and_spec_page_actions_wait_close_with_notice_and_keep_state`。
+
+**差异说明**
+
+- 旧 TS 在 `approvePlan` / `approveSpec` 的 `activeTurn` 守卫里调用 `closePlanReviewAndResume` / `closeSpecReviewAndResume`；由于 `activeTurn` 存在，resume 分支不会 drain，本次 Rust 运行中直接 `close_page`（不弹队列）等价，且不会把动作返回给 `handle_live_action` 进入 `deferred`。
+- 旧 TS `revisePlan` / `leavePlan` 运行中先 `closePlanReview` 再提示 `waitForTurn("Plan mode")`，旧 TS `reviseSpec` / `leaveSpec` 同理提示 `waitForTurn("Spec mode")`；Rust 统一先 `close_page` 再 `status.notice`，返回 `Action::None`，不消费草稿、不出队、不改 `plan_mode` / `spec_active`。
+- 空闲状态下 `a` 仍立即返回批准动作（页面已关闭）、`r` 返回修改前缀动作、`q` 关闭并恢复队列后返回离开动作，保持 224/225 已对齐行为；`PlanToggle(false)` 与 `SpecLeave` 仍只在空闲时发出，运行中不会延迟到回合结束才切模式/离开。
+- 未改动 `Action` 枚举与服务层，避免扩大接口；运行中动作反馈完全由审批页输入分派即时完成。
+- 发现但本次未改的差异：空闲时按批准（`a`）旧 TS 会 `host.setInput("")` 清空草稿，目前 Rust `PlanApprove` / `SpecApprove` 尚未同步清空输入草稿；作为后续独立条目对齐。
+
+## 2026-12-24 · 第二百二十七条：TUI 完整复刻——批准计划/规格成功后清空输入草稿并保留撤销快照
+
+**目标**
+
+对齐旧 TS `runtime/commands.ts:539-544,596-607`、`layout.ts:121-132`：
+1. 空闲状态在计划审批页或规格审批页按 `a` 批准、服务层成功返回实现/下一阶段提示词后，把输入框正文清空、光标归零（旧 TS `host.setInput("")` 语义），再把生成的提示词作为下一轮待发提示，避免用户此前未发送的草稿继续留在输入框，与新启动的审批回合并存。
+2. 清空只走 `set_input("", 0)`：正文变化写入撤销快照（包含待发送图片标记对应关系），保留待发送图片表，不清附件、不重置历史搜索状态；用户可 `Ctrl+Z` 撤销恢复批准前的完整草稿。
+3. 服务层批准失败时不消费草稿：保留用户正文、光标与撤销栈，仍按既有错误提示处理，不把失败批准误当成已发起下一轮。
+
+**六家调研**
+
+- codex `codex-rs/tui/src/bottom_pane/chat_composer.rs:1358-1390,3586-3594`：提交时先快照富文本 composer 状态（`stage_slash_command_history` 注释明确「在 textarea 清空前快照」），再用 `set_text_clearing_elements("")` 清空输入与占位元素；发送内容与残留草稿严格分离。
+- pi `packages/coding-agent/src/modes/interactive/interactive-mode.ts:3612-3652`：普通提交拿到文本后先 `editor.addToHistory?.(text)`，随后在提交分支 `editor.setText("")` 清空编辑器；流式期间另走队列分支不清空。批准实现的提示词同样作为新提交进入，不再保留旧编辑框文本。
+- opencode `packages/cli-rs/crates/tui/src/prompt/submit.rs:20-21,128-136,423-430`：发送前 `let entry = prompt.snapshot()` 保存快照，dispatch 后 `prompt.reset()` 清空编辑区；失败时 `prompt.restore(entry.clone())` 仅在用户尚未输入新内容时恢复草稿，保证成功清空、失败不丢草稿，且新输入优先。
+- deepseek harness `packages/client/ui-conversation/tests/apply-inject.client.spec.tsx:528-565`、`src/client/service.ts:224-230`：draft 在 `phase: 'sending'` 期间保持只读，直到 Host 接受 prompt 后才清空；失败（`session/agent-busy`）时草稿仍为 `retry me`。提交成功才清空、失败保留是客户端一致约定。
+- Grok Build `app/agent_view/plan.rs:416-500`：批准计划时把 prompt 文本作为可选的审阅备注一并读入，随后 `unmount_plan_review` 卸载审阅覆盖层并发出 `ExecutePlan`；审阅输入被消费而不是留在主提示词位置，避免旧备注被当成下一次普通消息重复发送。
+- ZCode `packages/bootstrap/src/zcode-protocol-v4/product-projection.ts:4325-4342`、`tests/v4-native-interaction-background.test.ts:1292-1310`：`ExitPlanMode` 审批通过独立 userInput/elicitation 交互返回 `allow` 或计划反馈，审批通道与主输入框分开，批准后不会把审批页文本带入实现轮。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。旧 TS 两处批准路径都只有一行 `host.setInput("")`；Rust 只需在 `App` 增加复用 `set_input("", 0)` 的两行状态迁移，并在计划/规格批准成功分支调用。
+2. **是否有更好方案？** 有：把「清草稿 + 排入待发提示」收拢为 `App::queue_approval_prompt`，只在服务层返回 `Ok` 后调用。旧 TS `approveSpec` 在异步 `source.approve()` 发起前就 `setInput("")`，写盘失败也会让输入框变空（虽可 Ctrl+Z）；对齐 opencode/deepseek 的「成功清空、失败保留」更稳妥，同时成功路径与旧 TS 一致。
+3. **能否用最小代码？** 可以：`state.rs` 一个复用 `set_input` 的方法与一个单测，`main.rs` 两处 `pending_prompt = Some(...)` 改为调用该方法；不改输入组件、不改服务层、不改 Action 枚举。
+4. **性能是否最好？** 是，仅在批准成功时执行一次现有 `set_input`（一次正文比较 + 撤销快照记录），无额外分配或异步等待；撤销快照本身复用现有结构。
+5. **主流 harness 是否一致/是否对齐？** 一致：codex 清空前的提交快照、pi 提交后 `setText("")`、opencode `snapshot/reset/restore`、deepseek 仅在 Host 接受后清空、Grok 消费审阅输入发 ExecutePlan、ZCode 独立审批通道；Moros 成功批准清空草稿并保留撤销快照与主流一致。
+6. **功能设计是否合理？** 合理：批准发出的是内置实现/下一阶段提示词，若旧草稿仍留在输入框，用户下一次回车可能误发残留内容或覆盖待发内容；清空同时保留撤销栈，既避免误发又允许找回草稿。失败保留草稿则避免写盘/无待审批计划等错误导致输入丢失。
+
+**实现范围**
+
+- `tui/src/app/state.rs`：新增 `App::queue_approval_prompt(&mut self, prompt: String)`，内部 `self.set_input("", 0)` 清空正文并把光标归零（保留正文变化撤销快照及附件表），随后 `self.pending_prompt = Some(prompt)`；补方法文档与单测验证清空、光标归零、待发提示设置、`undo_input()` 恢复原草稿。
+- `tui/src/main.rs`：`Action::PlanApprove` 成功分支在退出计划模式、记录 `result.path` 后调用 `app.queue_approval_prompt(result.prompt)`；`Action::SpecApprove` 成功分支在更新 Spec 阶段后调用 `app.queue_approval_prompt(prompt)`；错误分支保持现有错误提示与队列恢复逻辑，不调用清空。
+- 不改客户端输入组件、页面渲染、服务接口、队列续发规则与外部数据结构。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：**1658 passed / 0 failed**；其中 `moros-tui` **164 passed**（226 为 163，+1），`moros-cli` 4 passed。
+- 新增单测 1 个：`state.rs::queue_approval_prompt_clears_draft_and_keeps_undo_snapshot`，验证旧草稿 `"draft before approval"`（光标 7）经 `queue_approval_prompt` 后正文为空、光标 0、`pending_prompt` 为实现提示词，且 `undo_input()` 后恢复原正文与光标 7。
+
+**差异说明**
+
+- 旧 TS `host.setInput("")` 在 `layout.ts:121-132` 只记录正文撤销快照、设置正文与光标，不清 `pendingImages`、不清历史状态；Rust 复用 `App::set_input("", 0)` 保持相同字段范围，保留图片表以便撤销恢复带图片标记的草稿。没有改调用 `clear_draft()`（它会清附件并重置撤销相关输入状态，范围大于旧 TS）。
+- 旧 TS `approveSpec` 在异步 `source.approve()` 发起前就清空输入；Rust 选择仅在 `service.approve_spec_stage` 返回 `Ok` 后调用 `queue_approval_prompt`，失败路径保留草稿（用户仍可按原样重试批准），与 opencode 失败恢复草稿、deepseek 仅 Host 接受后清空草稿的约定一致；`PlanApprove` 本来就在计划模式退出/落盘成功后才清空，与旧 TS 一致。
+- `queue_approval_prompt` 只清正文并排入 `pending_prompt`，不触碰 `pending_turn_images`、队列或计划/规格激活状态；计划/规格激活状态仍由各自 `Ok` 分支更新。
+- 错误分支保持现有 `status.notice("Error: ...")` 与 `start_next_queued` 既有行为，未消费草稿，也未扩大改动范围。
+- 未发现需新增的公开 Action、服务方法或外部契约。
+
+## 2026-12-24 · 第二百二十八条：TUI 完整复刻——空闲“要求修改计划”自动切回 Plan 模式、失败不预填并清空旧状态行
+
+**目标**
+
+对齐旧 TS `runtime/commands.ts:541-564` 的 `revisePlan`：
+1. 空闲从计划审批页按 `r`（要求修改）：先关闭审批页；若当前不在 Plan 模式，先调用计划模式切换开启 Plan 模式并同步界面 `plan_mode`/`info.plan_mode`；切换成功（或本来就在 Plan 模式）后，仅在输入框正文为空时预填 `Revise the plan: `，已有草稿不覆盖；最后清空旧状态行（如 `Plan ready` / 上一轮提示）并重绘。
+2. 开启 Plan 模式失败时（例如当前有进行中的 Spec，核心拒绝 `"Leave the spec before entering plan mode"`），状态行显示与旧 TS `failure(FAILURE_ACTIONS.planSwitch, error)` 一致的错误文案 `Error: plan mode switch failed · <错误>`，不预填修改前缀、不覆盖已有草稿、不清理错误状态；界面保持非 Plan 模式。
+3. 运行中 `r` 的守卫维持 226 条行为（立即关页并提示等待），不进入本路径；只看空闲 `Action::PlanRevise`。
+
+**六家调研**
+
+- Grok Build `app/actions.rs:158-161`、`app/agent_view/plan.rs:44-46,416-500`：`RevisePlan` 用于回合后计划反馈，注释明确“发送备注不能消费审阅前草稿”，计划评审结果分为 Approved/Revised/Abandoned；修订意见作为计划审阅的反馈继续走计划流程，而不是审批实现。
+- codex `codex-rs/tui/src/chatwidget/backend_banners.rs:254-257`、`bottom_pane/chat_composer.rs:5933-5937,6045-6050`：Plan 是协作模式（`ModeKind::Plan` / `CollaborationModeIndicator::Plan`），用户要求修改时继续留在此只读协作模式内发起下一轮，只有明确切换/批准才离开。
+- pi `packages/coding-agent/src/cli/args.ts:399`：Plan 模式由扩展 `--plan` 提供，无内置整屏审批覆盖层；修改反馈通过普通消息继续同一只读模式，不涉及“反馈时退模式”。
+- ZCode `core/src/tool/executor/turn-control.ts:60-71,84-93`：`ExitPlanMode` 被拒绝时会把专用 `plan_approval_feedback` 还原为用户修改意见并作为 `followUpUserInput`（steer）送入当前计划流程，Plan 模式保持，直到批准才 `allow` 退出。
+- opencode `packages/cli-rs/crates/tui/src/prompt/submit.rs:128-140,423-430`：Plan 是 agent/模式，TUI 的反馈只做普通 prompt/queue/steer 提交，不改 agent 模式；没有“请求修改时退出计划模式”的路径。
+- deepseek harness `packages/client/ui-user-questions/tests/plan-review-panel.client.spec.tsx:322-330`、`src/client/locales.ts:72-75`：计划审阅提供 `Request changes`（要求修改）动作；点击后取消/关闭审批请求并把 composer 还给用户写普通消息，Plan 审阅流程不通过 Approve 退出，修改意见留在计划阶段内处理。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。旧 TS `revisePlan` 本来就是“若未在 Plan 模式则开启 → 按草稿是否为空预填前缀 → 清状态”三步；Rust 只需在 `Action::PlanRevise` 匹配分支补齐缺失的前两步并保留失败分支，无新状态字段。
+2. **是否有更好方案？** 有：直接复用 `service.set_session_plan(session, true)` 而不是发 `Action::PlanToggle(true)`。`PlanToggle` 会写 `Plan mode enabled · read-only until approved` notice 并触发统一切换提示，而旧 TS `revisePlan` 随后会 `clearStatus()` 且不显示切换提示；分开写还能区分 `PlanRevise` 失败后不预填、不清理错误状态，避免用户误以为修改意见会在普通模式发送。成功且本来已规划时也清空旧状态行，避免 `Plan ready` 等提示滞留。
+3. **能否用最小代码？** 可以：只改 `main.rs` 的 `Action::PlanRevise` 分支；复用现有 `copy::failure("plan mode switch", …)`、`prefill_input_if_empty`、`status.clear()`，不新增 Action、文案常量或服务方法。
+4. **性能是否最好？** 是，本来在 Plan 模式时只做前缀判断和状态清空；不在 Plan 模式时只调用一次内存 overlay 插入（加锁 + `HashMap::insert`），O(1)，无异步、无写盘。
+5. **主流 harness 是否一致/是否对齐？** 一致：Grok 修订继续留在计划审阅流程且不消费草稿；codex 留在 Plan 协作模式；ZCode 拒绝 ExitPlanMode 时把反馈作为 steer 且不退出 Plan；deepseek `Request changes` 取消审批请求把输入框还给用户；opencode 反馈走普通 prompt 不改模式。都是“要求修改仍在计划模式、退出只发生在批准/显式离开”。
+6. **功能设计是否合理？** 合理：要求修改本来就要模型继续产出计划修订，若停在普通模式，用户发送修改意见就会让模型直接改代码/执行工具，破坏 Plan 只读语义；自动切回 Plan 模式并保留已有草稿/仅空输入预填，既避免覆盖用户输入，也确保修订轮仍受只读闸门约束。切换失败（如存在 Spec）时拒绝预填并明确报错，避免用户把修改前缀发进错误模式。清空旧状态行可移除上一轮 `Plan ready` 等过期提示。
+
+**实现范围**
+
+- `tui/src/main.rs`：`Action::PlanRevise(prefix)` 保留 `app.page = None`；若 `!app.plan_mode` 则调用 `service.set_session_plan(session, true)`：成功更新 `app.plan_mode = true`、`app.info.plan_mode = true`；失败调用 `app.status.error(crate::app::copy::failure("plan mode switch", &error.to_string()))`，不预填、不清状态；仅当最终 `app.plan_mode` 为 true 时执行 `app.prefill_input_if_empty(prefix)` 与 `app.status.clear()`。
+- 单测：在 `main.rs` 的主测试/`startup_catalog_tests` 增加真实 Service 的异步测试覆盖：①非 Plan 模式空草稿按 `PlanRevise` 后开启 Plan 模式、预填 `Revise the plan: `、清空旧 notice；②已 Plan 模式且有草稿时保留草稿原文、清空旧 notice；③有进行中 Spec 导致开启 Plan 模式失败时保持非 Plan 模式、空草稿不会被预填、状态行显示 `Error: plan mode switch failed · ...` 且保留 Error notice 计时。
+- 不改输入分派 `Action::PlanRevise` 的产生条件、不改 226 运行中守卫、不改 `PlanToggle`/`PlanCommand` 的现有行为、不改服务接口与外部数据结构。
+
+**验证结果**
+
+- `cargo fmt --all -- --check`：通过。
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings`：通过。
+- `cargo test --workspace --quiet`：**1660 passed / 0 failed**；其中 `moros-tui` **166 passed**（227 为 164，+2），`moros-cli` 4 passed。
+- 新增异步单测 2 个（`main.rs::startup_catalog_tests`，使用真实临时 `Service`/`Session`）：
+  - `plan_revise_enables_plan_mode_prefills_empty_draft_and_clears_status`：非 Plan 模式空草稿经 `Action::PlanRevise` 后 `plan_mode`/`info.plan_mode` 开启、输入预填 `Revise the plan: `、旧 notice 与计时清空；随后已有草稿 `keep my notes`（光标 4）再次修订，草稿与光标保留，旧 notice 再次清空且保持 Plan 模式。
+  - `plan_revise_mode_switch_failure_keeps_draft_unprefilled_and_reports_error`：先启动进行中的 Spec，再发 `Action::PlanRevise`；核心拒绝切 Plan 模式后保持非 Plan 模式、空草稿不被预填、`status.tone == Error`、文案为 `Error: plan mode switch failed · ...` 且包含 `Leave the spec before entering plan mode`、错误 notice 计时存在。
+
+**差异说明**
+
+- 旧 TS `revisePlan` 先判断 `host.planning()`，非 Plan 时才调用 `planMode.select(true)`；Rust 用 `app.plan_mode` 判断并调用 `service.set_session_plan(session, true)`，成功同步 `app.plan_mode` 与 `app.info.plan_mode`，与 `PlanCommand`/`PlanToggle` 的字段维护一致。
+- 旧 TS `planMode === undefined` 时提示 `Plan mode isn't available in this session`（notice）；Rust 服务始终存在，不区分 undefined，模式切换失败统一走 `failure("plan mode switch", error)` 错误文案（例如有 Spec 时显示 `Leave the spec before entering plan mode`），符合旧 TS `select(true)` 抛错时的 `FAILURE_ACTIONS.planSwitch` 路径。
+- 旧 TS `flashStatus(..., "error")` 通过 `scheduleStatusClear` 对 warning/error 使用 `STATUS_ERROR_CLEAR_MS` 自动清除；Rust `status.error` 同样使用 `STATUS_ERROR_CLEAR_MS`（8s），tone 为 `Error`，并清旧复制提示；行为与旧 TS 一致。
+- 旧 TS 修订成功后 `host.clearStatus()` 清空主状态、计时元数据与复制提示；Rust 复用 `app.status.clear()`（同样清正文/tone/计时/复制提示），未新增状态字段。
+- `Action::PlanRevise` 由输入分派在 `r` 时返回且页面已由 226 逻辑先关闭；本分支仍保留 `app.page = None` 作为动作幂等保护，不改变页面行为。
+- 未改 `Action::SpecRevise`（规格没有独立模式切换，现行为仅预填前缀 + 清页），其缺少的 `status.clear()` 作为后续独立差异处理；未改 `PlanToggle`/`PlanCommand` 仍保留各自提示。
+
+## 2026-12-24 · 第二百二十九条：TUI 完整复刻——空闲“要求修改规格”清空旧状态行
+
+**目标**
+
+对齐旧 TS `runtime/commands.ts:619-630` 的 `reviseSpec`：空闲在规格审批页按 `r`（要求修改）关闭页面后，保持规格阶段不变，仅在输入框正文为空时预填 `Revise the spec: `，已有草稿不覆盖，并清空旧状态行（如 `Spec document ready` 或其他过期提示与复制提示），不显示额外 notice。运行中 `r` 继续走 226 的运行中守卫，不进入本路径。
+
+**六家调研**
+
+- Grok Build `app/agent_view/plan.rs:44-46,416-500`：审阅结果分为 Approved/Revised/Abandoned，修订通过卸载审阅覆盖层并把输入还给 composer，审阅阶段的一次性提示随覆盖层结束，不残留到修订输入。
+- codex `bottom_pane/chat_composer/footer_state.rs:2`：替换草稿会清除其 flash 状态；`chat_composer.rs:3586-3594` 在提交/切换时先清理本地状态再进入下一阶段，旧提示不跨阶段保留。
+- pi `modes/interactive/interactive-mode.ts:3325,3612-3652`：选择/提交动作后统一重设编辑器与选择器状态，旧的选择器提示不留在下一轮编辑界面。
+- ZCode `core/src/tool/executor/turn-control.ts:60-71,84-93`：`ExitPlanMode` 被拒绝后反馈作为新 steer 输入进入计划流程，旧审批请求已结束，界面回到干净的输入态。
+- opencode `prompt/submit.rs:128-140`：prompt 提交/切换时 `reset()` 清空输入并同步清理提交态，不把上一条提示带入新阶段。
+- deepseek harness `packages/client/ui-user-questions/tests/plan-review-panel.client.spec.tsx:322-330`：`Request changes` 会取消/关闭审批请求卡片，把 composer 还给用户；请求卡片及其状态被隐藏，不在编辑输入时残留。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有，旧 TS `reviseSpec` 与 `revisePlan` 一样只在预填后一行 `host.clearStatus()`；Rust 只补这一行状态清理。
+2. **是否有更好方案？** 复用现有 `app.status.clear()`，它已对齐旧 TS `clearStatus` 的清理范围（正文、tone、计时、复制提示）；不需要新增文案常量或封装。
+3. **能否用最小代码？** 可以，只改 `main.rs::Action::SpecRevise` 一个分支，在 `prefill_input_if_empty(prefix)` 后调用 `app.status.clear()`。
+4. **性能是否最好？** 是，O(1) 清空几个既有字段，无分配、无 IO、无异步。
+5. **主流 harness 是否一致/是否对齐？** 一致：六家在结束审阅/回到输入阶段时都清掉或替换上一阶段提示，不把审批就绪提示带进修改输入。
+6. **功能设计是否合理？** 合理：用户选择“要求修改”后即将输入规格修改意见，过期 `Spec document ready · double-click...` 提示会误导其再次双击卡片；清理状态行后输入区与当前编辑上下文一致。
+
+**实现范围**
+
+- `tui/src/main.rs`：`Action::SpecRevise(prefix)` 在 `app.page = None`、`app.prefill_input_if_empty(prefix)` 后调用 `app.status.clear()`。
+- 单测：`startup_catalog_tests` 新增 `spec_revise_prefills_only_empty_draft_and_clears_status`，覆盖空草稿预填前缀并清旧 notice，以及已有草稿保留原文/光标并清旧 notice。
+- 不改输入分派、运行中守卫、Spec 模式服务逻辑与外部接口。
+- **验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；截至 231 完成，`cargo test -p moros-tui --quiet` 为 **169 passed / 0 failed**（含 229–231 各 1 个新增真实 Service 测试）。
+- **差异说明**：与旧 TS `reviseSpec` 一致。旧 TS 先 `closeSpecReview`、再 `if (state.input.length > 0) return`、空草稿时 `host.setInput(prefix)` 后 `host.clearStatus()`；Rust 输入分派先关闭页面，`SpecRevise` 分支设置 `app.page=None` 后仅在已有草稿为空时补前缀，并始终清空旧状态行，未补前缀的非空草稿路径同样清掉过期 `Spec ready` 提示，避免旧提示残留；不触碰 undo 快照与待发图片。
+
+## 2026-12-24 · 第二百三十条：TUI 完整复刻——空闲离开计划页按实际模式切换并静默清状态行
+
+**目标**
+
+对齐旧 TS `runtime/commands.ts:559-583` 的 `leavePlan`：
+1. 空闲在计划审批页按 `q`（离开）：输入分派已关闭审批页并恢复暂停队列；动作处理时记录原本是否在 Plan 模式（`wasPlanning = app.plan_mode`）。
+2. 原本在 Plan 模式才调用 `service.set_session_plan(session, false)`；成功后同步 `plan_mode=false`、`info.plan_mode=false`；原本不在 Plan 模式则完全不调用服务，也不写入任何状态提示。
+3. 离开成功（含原本不在 Plan 模式）后只清空旧状态行（正文、tone、计时、复制提示），不显示 `Plan mode disabled`；若关闭 Plan 模式失败则显示 `Error: plan mode switch failed · <错误>`（Error tone / 8s），不清空错误提示。
+4. 运行中 `q` 维持 226 的守卫（关页 + `Plan mode: wait for the running turn to finish` notice），不进入本路径。
+
+**六家调研**
+
+- Grok Build `app/dispatch/modes.rs:700-716`、`app/agent_view/plan.rs:27,175-181`：退出/离开 plan mode 是显式 mode transition，失败/危险态用 toast 说明原因；正常切回后由模式徽标表达，不再额外叠加模式切换提示，`leave_plan_after_approved_build` 仅清 plan mode 状态位。
+- codex `bottom_pane/chat_composer/footer_state.rs:2`、`bottom_pane/chat_composer.rs:1430-1446`：替换模式/草稿会清掉 footer flash，状态由协作模式 indicator 表达；旧提示不跨模式切换残留。
+- pi `modes/interactive/interactive-mode.ts:3325,3456-3504`：面板/选择器关闭返回编辑器时同步重设界面状态，不会在关闭后额外留一条模式 toast。
+- ZCode `contracts/src/tools/plan-mode.ts:8-11,69-72`、`core/src/tool/executor/turn-control.ts:60-71`：Plan 模式退出是明确 transition（`ExitPlanMode` / approved 状态）；未批准时保持模式并把反馈作为 steer，不在普通离开时伪造模式切换提示。
+- opencode `prompt/submit.rs:128-140`：prompt/阶段 reset 后不额外写状态通知，界面由当前模式/agent 呈现。
+- deepseek harness `tests/plan-review-panel.client.spec.tsx:136-141,159-166`：plan review 的 “Approve” 描述明确是退出 plan mode，“Keep planning” 是留在 plan mode；动作结束后卡片关闭，界面不靠额外 mode toast 表达当前模式。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。旧 TS `leavePlan` 只在 `wasPlanning` 为真时调用 `select(false)`，随后 `clearStatus()`；Rust 只需在 `Action::PlanToggle(enabled)` 分支判断当前状态与 enabled 是否不同，只有不同才调服务，成功后清状态。
+2. **是否有更好方案？** 有：不要无条件调用 `set_session_plan(false)` 再写 `Plan mode disabled` notice，也不要复用 `PlanCommand` 的提示逻辑。`Action::PlanToggle` 当前只由计划页 `q` 产生，按 `was_enabled != enabled` 做幂等切换并统一清状态，既对齐 `leavePlan`，也让假想的 `PlanToggle(true)` 与旧 `/plan` 幂等切换语义一致：只有实际切换才调用服务，成功后静默清状态，失败才显示 `failure("plan mode switch", error)`。
+3. **能否用最小代码？** 可以，只改 `main.rs::Action::PlanToggle` 一个分支，复用 `app.plan_mode`、`copy::failure`、`status.error`、`status.clear`；不需要新 Action 或抽服务方法。
+4. **性能是否最好？** 是，已处于目标模式时 O(1) 判断后直接清状态，不碰服务锁和 overlay；需要切换时只做一次同步 HashMap 删除，无 IO 无异步。
+5. **主流 harness 是否一致/是否对齐？** 一致：Grok/codex/ZCode/deepseek/opencode 都让模式徽标/指示器承担状态表达，模式切换本身是显式 transition，失败才 toast；正常离开后不残留“已关闭”提示，且幂等离开不重复执行切换。
+6. **功能设计是否合理？** 合理：当前不在 Plan 模式时按 `q` 只是关闭审批页，若仍调用服务并写 `Plan mode disabled` 会误导用户以为刚切了一次模式；正常离开后清掉 `Plan ready` 等旧提示，界面与真实模式一致；真正切换失败时保留错误提示 8 秒，方便排查。
+
+**实现范围**
+
+- `tui/src/main.rs`：`Action::PlanToggle(enabled)` 计算 `if app.plan_mode != enabled` 才调用 `service.set_session_plan(session, enabled)`；成功更新 `app.plan_mode` 与 `app.info.plan_mode`；失败 `app.status.error(crate::app::copy::failure("plan mode switch", &error.to_string()))`；仅当最终 `app.plan_mode == enabled` 时 `app.status.clear()`，不写任何成功 notice。
+- 单测：`startup_catalog_tests` 新增真实 Service 测试：①非 Plan 模式收到 `PlanToggle(false)` 不开启/不报错，清空旧 notice 且无 `Plan mode disabled`；②Plan 模式收到 `PlanToggle(false)` 后服务 overlay 与界面字段同步关闭，清空旧 notice 且无提示残留。
+- 不改输入分派与 226 运行中守卫、不改 `PlanCommand` 与 `PlanApprove`/`PlanRevise`、不改服务接口。
+- **验证结果**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-tui --quiet` 截至 231 完成 **169 passed / 0 failed**，本功能新增 `plan_leave_only_switches_when_planning_and_clears_status_silently` 通过，既有计划/规格页动作与队列测试全部通过。
+- **差异说明**：①旧 TS `leavePlan` 空闲时仅在 `wasPlanning` 为真时 `planMode?.select(false)`，成功或原本未规划都 `host.clearStatus()` 且不显示提示；Rust 完全一致。②`PlanToggle(enabled)` 实现为双向幂等：`app.plan_mode != enabled` 才调服务，成功后同步 `plan_mode`/`info.plan_mode` 并清状态；页面 `q` 只产生 `enabled=false`，`true` 分支当前不触发但保持语义一致。③关闭失败时保持 `app.plan_mode=true` 和旧状态行并显示 8 秒 Error 提示，与旧 TS `select(false)` 抛错后 `flashStatus(failure(...), "error")` 一致；旧 TS 的 `select` 是 Promise，Rust 为同步结果，无需异步等待。
+
+## 2026-12-24 · 第二百三十一条：TUI 完整复刻——空闲离开规格页与 `/spec leave` 静默清状态行、幂等离开
+
+**目标**
+
+对齐旧 TS `runtime/commands.ts:632-648` 的 `leaveSpec` 与 `398-427` 的 `/spec leave` 分支：
+1. 空闲在规格审批页按 `q`（离开）：页面由输入分派关闭并恢复暂停队列后，调用服务幂等离开 Spec 叠加层，同步清空 `app.spec_active` 与 `app.info.spec`，只清空旧状态行，不再显示 `Left spec` 或 `No active spec` notice。
+2. `/spec leave`（及 `/spec off`）同样幂等调用 `leave_spec` 并同步清理界面状态与状态行；即使当前没有活动 Spec 也不提示 `Usage: /spec ...`，直接成功并清空状态行，与旧 TS `source.leave()` 后 `host.clearStatus()` 一致。
+3. 运行中 `q` 或 `/spec leave` 维持既有守卫（提示等待当前回合），不进入本路径；`/spec` 无参数显示当前阶段或用法、`resume`、`goal` 启动路径不变。
+
+**六家调研**
+
+- Grok Build `app/agent_view/plan.rs:44-46,175-181`：离开/放弃审阅通过卸载评审状态结束，审阅相关 UI 状态清空，不再额外写常驻提示；正常关闭后由界面自身表达模式与文档状态。
+- codex `bottom_pane/chat_composer/footer_state.rs:2`、`chat_composer.rs:1430-1446`：模式/草稿替换时清除旧 footer flash，关闭覆盖层后不遗留上一动作状态。
+- pi `modes/interactive/interactive-mode.ts:3325,3456-3504`：选择器/面板关闭返回编辑器时统一重设编辑器与状态，不额外追加“已关闭”提示。
+- ZCode `contracts/src/tools/plan-mode.ts:69-72`、`core/src/tool/executor/turn-control.ts:60-71,84-93`：模式退出/未批准反馈走显式 transition 与输入流，不依赖残留 toast；离开/拒绝后界面回到输入态。
+- opencode `prompt/submit.rs:128-140,423-430`：提交/模式切换后 `reset()` 清空 prompt 状态，不残留上一次操作提示。
+- deepseek harness `packages/client/ui-user-questions/tests/plan-review-panel.client.spec.tsx:322-330`：`Refuse`/`Request changes` 会 cancel 请求并关闭卡片，把 composer 还给用户；关闭即结束请求，不再写“已离开/无活动请求”之类的 notice。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有，旧 TS 两个离开入口都只是调用幂等 `leave()` 后 `host.clearStatus()`；Rust 只需把页面 `q` 与 `/spec leave` 两条路径统一为幂等离开 + 清状态，删掉多余 notice。
+2. **是否有更好方案？** 有：抽取一个很小的 `leave_spec_quietly(service, session, app)` 供 `Action::SpecLeave` 与 `Action::SpecCommand("leave"|"off")` 共用：忽略 `leave_spec` 的 bool（无活动 Spec 也视为成功），统一 `spec_active=None`、`info.spec=None`、`status.clear()`。避免两处路径继续出现 `Left spec` / `No active spec` / `Usage` 三种分叉。
+3. **能否用最小代码？** 可以，main.rs 一个 5 行辅助函数 + 两个分支各替换成一行调用，不改 Action 枚举、不改服务接口。
+4. **性能是否最好？** 是，`leave_spec` 只做一次内存 overlay HashMap remove，随后清空若干 UI 字段，O(1) 无 IO 无异步。
+5. **主流 harness 是否一致/是否对齐？** 一致：六家在关闭审阅/离开模式后都清理对应 UI 状态并回到干净输入态，不额外显示“已离开/无活动”状态消息；无活动对象时按幂等成功处理。
+6. **功能设计是否合理？** 合理：`q` 离开审批页只是回到普通输入，`Left spec`/`No active spec` 文案既不在旧 TS 中出现，也会覆盖原本状态；`/spec leave` 在无活动 Spec 时给 Usage 是误报错误用法（旧 TS 为幂等成功后清状态）。统一静默离开后界面与真实状态一致，无残留过期提示。
+
+**实现范围**
+
+- `tui/src/main.rs`：新增 `leave_spec_quietly(service: &Service, session: &Session, app: &mut App)`，内部 `let _ = service.leave_spec(session); app.spec_active = None; app.info.spec = None; app.status.clear();`；`Action::SpecLeave` 与 `Action::SpecCommand` 的 `leave`/`off` 分支改为调用该函数，移除 `Left spec`、`No active spec` 提示以及无活动时写 `SPEC_USAGE` 的分支。
+- 单测：`startup_catalog_tests` 新增真实 Service 测试覆盖：①有活动 Spec 时页面 `SpecLeave` 清空服务/界面 Spec 与状态行，不显示 `Left spec`；②无活动 Spec 时 `SpecLeave` 与 `SpecCommand("leave")` 均成功清状态行、不显示 `No active spec`/Usage。运行中守卫回归既有测试。
+- 不改 `/spec` 无参数、`resume`、新目标启动路径，不改 226 运行中守卫与服务接口。
+- **验证结果**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；`cargo test -p moros-tui --quiet` 截至本条为 **169 passed / 0 failed**，本功能新增 `spec_leave_page_and_command_clear_active_spec_and_status_silently` 通过，既有 `/spec` 命令与页面测试全部通过。
+- **差异说明**：①旧 TS `leaveSpec` 关页后调用 `specMode?.leave()`，异常才 `flashStatus(failure(FAILURE_ACTIONS.spec, err), "error")`，成功则 `clearStatus()`；Rust `SessionService::leave_spec` 不返回错误（仅幂等移除活动 Spec 与叠加层），因此无错误分支，统一静默清状态，移除了旧 Rust 的 `Left spec`/`No active spec` 多余提示。②旧 TS `/spec leave|off` 无条件 `source.leave()` 后 `clearStatus()`，即使无活动 Spec 也不显示用法；Rust 通过 `leave_spec_quietly` 统一页面 `q` 与命令分支，无活动 Spec 时同样成功静默清状态，不再误报 `Usage: /spec ...`。③`/spec off` 原命令解析已与 `leave` 共用分支，本次一并获得一致行为；命令参数解析、模式切换失败的其他错误提示不在本条范围。
+
+## 2026-12-24 · 第二百三十二条：TUI 完整复刻——`/plan` 命令幂等切换、失败错误提示与输入历史对齐
+
+**目标**
+
+对齐旧 TS `runtime/commands.ts:390-417` 的 `executePlanCommand`：
+1. `/plan` 运行中不切换模式：输入分派已在 `route_command` 提示 `wait_for_turn("/plan")` 并保留输入，动作层 `app.running` 守卫仅作直接调用兜底。
+2. 空闲解析 `task = args.trim()`，`enabled = !task.is_empty() || !app.plan_mode`；仅当 `app.plan_mode != enabled` 才调用 `service.set_session_plan(session, enabled)`，成功后同步 `app.plan_mode` 与 `app.info.plan_mode`（避免重复开启把 Core 的 `planSinceSeq` 重置）。
+3. 切换失败显示 `Error: plan mode switch failed · <错误>`，使用 **Error tone / 8 秒** `app.status.error(copy::failure("plan mode switch", ...))`，不更新模式字段、不清旧状态。
+4. 成功且无任务时 `app.status.clear()`；带任务时设置 `pending_prompt = Some(task)` 直接进入该轮，不再额外把裸 `task` 写入输入历史——旧 TS 在提交命令时只 `rememberInput("/plan <task>")`，`host.launch(task)` 本身不写历史。
+
+**六家调研**
+
+- Grok Build `app/dispatch/modes.rs:700-716`、`app/agent_view/plan.rs:27,175-181`：模式切换先检查当前是否已是目标模式，切换失败用显式错误提示说明原因；状态由模式徽标表达，成功不追加多余提示。
+- codex `bottom_pane/chat_composer/footer_state.rs:2`、`chat_composer.rs:1430-1446`：模式替换时清掉旧 footer flash，避免成功切换后残留上一状态；错误信息与普通提示分开展示。
+- pi `modes/interactive/interactive-mode.ts:3325,3456-3504`：命令切换面板/模式时同步更新界面状态并结束旧 flash，不在成功切换后留旧提示。
+- ZCode `contracts/src/tools/plan-mode.ts:8-11,69-72`、`core/src/tool/executor/turn-control.ts:60-71`：Plan 模式切换是显式 transition，失败保留原状态并把错误反馈给用户；已处于目标状态时不做重复 transition。
+- opencode `prompt/submit.rs:128-140,423-430`：提交/切换后重置旧 prompt 状态，错误路径单独报告，不在成功切换后叠加上一次提示。
+- deepseek harness `tests/plan-review-panel.client.spec.tsx:136-141,159-166`：保留/进入 plan mode 与退出是明确的状态动作，界面以当前模式指示为准，重复状态切换不应产生虚假变化。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。Rust 现有实现仅有 3 处偏差：无条件调用 `set_session_plan`、错误用 1.5 秒 Notice 文案、带任务时多写一条裸任务历史；只需收敛这三处。
+2. **是否有更好方案？** 有：与 230 的 `PlanToggle` 同样按目标状态幂等切换，只有 `app.plan_mode != enabled` 才调服务；失败复用 `copy::failure("plan mode switch", ...)` + `status.error`；删除 `record_history(&task)`，保留输入层记录的完整 `/plan <task>` 命令历史，和旧 TS `rememberInput(message)` + `launch(task)` 一致。
+3. **能否用最小代码？** 可以，只在 `main.rs::Action::PlanCommand` 分支内改 3 行逻辑并删除 1 行，无新接口、无新 Action。
+4. **性能是否最好？** 是，重复 `/plan` 已处于目标模式时 O(1) 直接结束，不触发 Core 状态锁与 `planSinceSeq` 重置；带任务时只写一次 pending prompt。
+5. **主流 harness 是否一致/是否对齐？** 一致：六家都强调模式切换幂等、成功由模式指示表达、失败用错误反馈并保留原状态；命令历史保留用户实际输入的命令，而不是把解析出的子任务再追加一遍。
+6. **功能设计是否合理？** 合理：旧 Rust 对同一模式重复 `set_session_plan` 会重置 Core 的规划起始序号，可能改变计划覆盖范围；错误按普通 Notice 1.5 秒消失太快，用户看不到切换失败原因；历史里出现 `/plan 任务` 与 `任务` 两条连续不同条目，按上键回填行为不符合旧 TS。对齐后状态、错误提示与历史都稳定可预期。
+
+**实现范围**
+
+- `tui/src/main.rs`：`Action::PlanCommand(task)` 改为仅 `app.plan_mode != enabled` 时调用 `service.set_session_plan`；成功同步字段且无任务时 `app.status.clear()`，有任务时只设置 `app.pending_prompt = Some(task)`（删除 `record_history(&task)`）；失败使用 `app.status.error(copy::failure("plan mode switch", &error.to_string()))`。
+- 单测：`startup_catalog_tests` 新增真实 Service 测试覆盖：①`/plan <task>` 在未开启 Plan 时开启、保留唯一历史 `/plan fix tests`、不追加裸 `fix tests`、设置 pending prompt；②已开启 Plan 时执行不带任务 `/plan` 会切换关闭 Plan、同步服务与界面字段并清空旧状态；③有活动 Spec 导致切换失败时保持原模式与旧状态并显示 Error tone 的 `plan mode switch failed` 提示。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；全量 `cargo test --workspace --quiet` 为 **1667 passed / 0 failed / 114 test groups**，`moros-tui` 为 **173 passed / 0 failed**；本功能新增 2 个测试通过，既有 TUI/CLI/Core 测试全部通过。
+
+**差异说明**：①旧 TS `/plan` 开头 `host.setInput("")` 由 Rust 输入分派 `route_command` 中统一 `app.set_input("", 0)` 完成，直接构造 `Action::PlanCommand` 的动作层不再清输入，行为对齐。②旧 TS `source === undefined` 时显示 `planUnavailable` Notice；Rust `Service` 始终注入，无 provider 缺失分支，保持既有架构差异。③旧 TS 带任务 `host.launch(task)` 在 agent 未连接时提示未连接；Rust 通过 `pending_prompt` 进入既有 `Submit`/回合启动路径处理配置与连接状态，不在命令分支复制判断。④切换成功清状态、带任务不写裸任务历史（动作层删除冗余写入；启动层 `run_turn` 统一不再记录生成提示的历史由第 235 条收尾修复）、失败 Error tone/8 秒与标签均与旧 TS 对齐；切换失败不启动任务，保留原模式。
+## 2026-12-24 · 第二百三十三条：TUI 完整复刻——`/spec` 启动/恢复/批准失败统一为 Error tone 与旧版文案
+
+**目标**
+
+对齐旧 TS `runtime/commands.ts:460-488,606-615` 的失败反馈：
+1. `/spec <goal>` 启动失败：显示 `Error: spec failed · <错误>`，**Error tone / 8 秒**，不再用 1.5 秒 Notice。
+2. `/spec resume <name>` 恢复失败：同样 `Error: spec failed · <错误>` Error tone / 8 秒。
+3. 规格审批失败（`Action::SpecApprove`）：显示 `Error: spec approval failed · <错误>`，**Error tone / 8 秒**，并保留既有恢复队列行为。
+4. `/spec leave|off` 由 Core 幂等无错路径处理，维持 231 的静默清状态；无参数/用法提示维持 Notice。
+
+**六家调研**
+
+- Grok Build `app/dispatch/modes.rs:700-716`、`app/agent_view/plan.rs:175-181`：模式/评审相关执行错误走显式错误反馈（toast/error message），不把失败伪装成普通状态提示；成功后由模式/界面状态表达。
+- codex `bottom_pane/chat_composer/footer_state.rs:2`、`bottom_pane/chat_composer.rs:1430-1446`：错误类消息与普通 footer flash 使用不同呈现与持续时间；成功/新状态出现时覆盖旧 flash。
+- pi `modes/interactive/interactive-mode.ts:3325,3456-3504`：选择器/模式命令失败向用户明确报错；普通切换/关闭后不残留旧状态。
+- ZCode `contracts/src/tools/plan-mode.ts:8-11,69-72`、`core/src/tool/executor/turn-control.ts:60-71`：状态 transition 失败保留原状态并把错误返回给用户，界面以错误态反馈。
+- opencode `prompt/submit.rs:128-140,423-430`：提交/模式切换失败单独返回错误给调用方，由界面以错误态呈现；成功路径重置 prompt 状态。
+- deepseek harness `tests/plan-review-panel.client.spec.tsx:322-330`：拒绝/请求修改与失败取消会关闭卡片、把输入还给用户并明确反馈，失败不伪装为普通通知。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。Rust 已有 `copy::failure(action, error)` 与 `RuntimeStatus::error`（Error tone / 8 秒），只是 `/spec` 三条失败路径仍手写 `status.notice("Error: ...")`（1.5 秒 Notice），统一改调用即可。
+2. **是否有更好方案？** 有：`SpecCommand` 的 `start`/`resume` 失败与 `SpecStart`/`SpecResume` 失败统一用 `app.status.error(copy::failure("spec", &error.to_string()))`；`SpecApprove` 失败按旧 TS `FAILURE_ACTIONS.specApprove = "spec approval"` 用 `copy::failure("spec approval", ...)`；删除手写 `"Error: spec failed · ..."` / `"Error: ..."` notice 文案。
+3. **能否用最小代码？** 可以，只改 `main.rs` 四个错误分支共 4 行，不新增 Action、不改 Core 接口、不改成功路径。
+4. **性能是否最好？** 是，纯错误分支字符串格式化与状态赋值，O(1) 无额外 IO；成功路径完全不变。
+5. **主流 harness 是否一致/是否对齐？** 一致：失败用 error tone/较长驻留时间让用户看清原因，成功保持静默清状态/进入运行态；不同失败动作使用各自明确标签（`spec` / `spec approval`），与旧 TS `FAILURE_ACTIONS` 对齐。
+6. **功能设计是否合理？** 合理：Spec 启动/恢复/批准都是异步落盘或校验操作，失败原因（如 slug 非法、文档未提交、已有进行中 Spec）需要足够时间可读；旧 Rust 用 1.5 秒 Notice 且部分只显示 `Error: {error}`，用户几乎来不及看到失败原因。对齐后错误级别、时长与文案口径一致。
+
+**实现范围**
+
+- `tui/src/main.rs`：`Action::SpecCommand` 的 `resume_spec`/`start_spec` 错误、`Action::SpecStart`/`Action::SpecResume` 错误统一 `app.status.error(copy::failure("spec", &error.to_string()))`；`Action::SpecApprove` 错误改为 `app.status.error(copy::failure("spec approval", &error.to_string()))`，保留 `start_next_queued()`。
+- 单测：`startup_catalog_tests` 新增真实 Service 测试：①`SpecCommand("resume missing")` 失败显示 Error tone / `spec failed` / 8 秒提示且不改 `spec_active`/`pending_prompt`；②`SpecCommand("goal")` 在 Plan 模式开启时失败显示 Error tone / `spec failed`；③`SpecApprove` 无活动 Spec 时失败显示 Error tone / `spec approval failed`。
+- 不改 `/spec` 成功启动/恢复、无参数/用法提示、`leave/off` 逻辑与运行中守卫。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；全量 `cargo test --workspace --quiet` 为 **1667 passed / 0 failed / 114 test groups**，`moros-tui` 为 **173 passed / 0 failed**；本功能新增 `spec_command_and_approve_failures_use_error_tone_and_old_labels` 通过。
+
+**差异说明**：①旧 TS `source === undefined` 时显示 `specUnavailable` Notice，Rust `Service` 始终注入，无该分支。②旧 TS `leave()` 可能抛错并显示 `failure("spec", err)` Error；Rust `SessionService::leave_spec` 为幂等无错操作，无失败路径（231 已记录）。③旧 TS `approveSpec` 在 `closeSpecReview` 后先 `setInput("")` 再等待异步批准；Rust 输入分派先关页，`queue_approval_prompt` 仅在成功时清空输入并保留撤销快照（227 有意选择失败保留草稿），失败提示级别/标签/8 秒时长现与旧 TS `FAILURE_ACTIONS.specApprove` 对齐。④`SpecStart`/`SpecResume` 动作目录前无其他调用方，仍统一为同一 `spec failed` 错误口径，保持后续复用一致。
+## 2026-12-24 · 第二百三十四条：TUI 完整复刻——计划批准失败统一为 Error tone 与旧版失败标签
+
+**目标**
+
+对齐旧 TS `runtime/commands.ts:521-527` 的 `approvePlan` 失败反馈：计划批准失败（`Action::PlanApprove`）显示 `Error: plan mode switch failed · <错误>`，使用 **Error tone / 8 秒**（`app.status.error(copy::failure("plan mode switch", ...))`），保留既有 `start_next_queued()` 在失败后恢复暂停队列的行为；成功路径（清计划模式、清输入并排入实现提示）不变。
+
+**六家调研**
+
+- Grok Build `app/dispatch/modes.rs:700-716`、`app/agent_view/plan.rs:175-181`：批准/退出 plan mode 的失败通过显式错误反馈呈现，成功由模式徽标表达，失败保留原因并恢复交互。
+- codex `bottom_pane/chat_composer/footer_state.rs:2`、`bottom_pane/chat_composer.rs:1430-1446`：错误/警告类 footer 与普通 flash 分开呈现且驻留更久；批准状态切换失败必须让用户看见。
+- pi `modes/interactive/interactive-mode.ts:3325,3456-3504`：面板确认失败时回到可用输入态并呈现失败原因，不把错误降级成短暂普通提示。
+- ZCode `contracts/src/tools/plan-mode.ts:8-11,69-72`、`core/src/tool/executor/turn-control.ts:60-71`：`ExitPlanMode`/批准 transition 失败保留原状态并反馈错误，失败不静默。
+- opencode `prompt/submit.rs:128-140,423-430`：提交/模式切换失败向调用方返回错误，由 UI 以错误态显示并恢复状态。
+- deepseek harness `tests/plan-review-panel.client.spec.tsx:136-141,159-166,322-330`：批准退出 plan mode 若失败/取消，面板与输入回到可继续状态并明确反馈，不伪造成功。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。Rust 已有 Error tone/8 秒错误辅助，只差 `Action::PlanApprove` 的 Err 分支仍写 `status.notice("Error: ...")`（1.5 秒 Notice），改成 `status.error(copy::failure("plan mode switch", ...))` 即可。
+2. **是否有更好方案？** 有：复用旧 TS `FAILURE_ACTIONS.planSwitch = "plan mode switch"` 与 `copy::failure`，与 230/232 计划模式切换错误文案完全一致；保留 `start_next_queued()` 以恢复暂停队列，失败时不改 `plan_mode` 字段，由用户/服务状态决定下一步。
+3. **能否用最小代码？** 可以，只改 `main.rs` 的 `Action::PlanApprove` 错误分支 4 行，无新接口。
+4. **性能是否最好？** 是，错误分支仅字符串格式化与状态赋值，O(1)，成功路径不变。
+5. **主流 harness 是否一致/是否对齐？** 一致：批准/退出模式是显式 transition，失败使用错误态并保留原状态、恢复交互，不伪装成功，也不使用一闪而过的普通通知。
+6. **功能设计是否合理？** 合理：计划批准涉及 Core 落盘/提交校验与模式退出，可能因工作流忙碌、无提交、文件写入失败等原因出错；1.5 秒 Notice 用户看不清原因，Error tone 8 秒更符合失败级别，旧标签也让错误口径与 `/plan`、`q` 离开保持一致。
+
+**实现范围**
+
+- `tui/src/main.rs`：`Action::PlanApprove` 的 `Err(error)` 分支改为 `app.status.error(crate::app::copy::failure("plan mode switch", &error.to_string()))`，保留 `let _ = app.start_next_queued();`。
+- 单测：`startup_catalog_tests` 新增真实 Service 测试：在无计划叠加层时直接触发 `Action::PlanApprove`，断言失败返回 Error tone、`Error: plan mode switch failed · ` 前缀、8 秒提示字段存在，`plan_mode` 不变且不会产生 `pending_prompt`。
+- 不改计划批准成功路径（230/227 已对齐）、不改 Spec 审批（233 已对齐）与服务接口。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；全量 `cargo test --workspace --quiet` 为 **1667 passed / 0 failed / 114 test groups**，`moros-tui` 为 **173 passed / 0 failed**；本功能新增 `plan_approve_failure_uses_error_tone_and_old_label` 通过。
+
+**差异说明**：①旧 TS `approvePlan` 在 `planReview/latestPlan` 均缺失时静默关闭页；Rust `Action::PlanApprove` 只在计划审批页存在时产生，若 Core 因无进行中计划/无待批准提交/工作流忙/写盘失败返回错误，则显示旧标签的 Error 提示 8 秒，比旧 UI 仅 `select(false)` 能覆盖更多 Core 失败原因。②旧 TS 先关闭计划审阅再 `planMode.select(false)`，失败时关闭页并恢复队列；Rust `approve_plan` 将提交落盘/事件追加/退出 Plan 模式合并在 Core 原子操作中，失败时不清空 `app.plan_mode`、不改 `info.plan_mode`、不设置 pending prompt，并执行 `start_next_queued()` 恢复暂停队列，失败可见且不伪造成功。③成功路径维持 227 的清输入/保留撤销快照/排队实现提示。
+## 2026-12-24 · 第二百三十五条：TUI 完整复刻收尾审计——启动回合不把系统生成提示写入输入历史
+
+**目标**
+
+收尾审计对照旧 TS `runtime/submit.ts:81,86,100-102` 与 `layout.ts:411-419`、`runtime/run.ts:22-56` 发现：旧 TS 只在用户提交输入时 `host.rememberInput(message)`（命令记录完整 `/name args`，普通/排队消息记录展开后的正文），`host.launch(...)` → `startRun(...)` 本身不写输入历史。因此批准计划/规格生成实现提示、`/spec resume` 阶段提示、`/plan <task>` 的裸任务、`/spec <goal>` 的裸目标都不应进入输入历史。
+
+Rust 现有 `run_turn` 调 `app.start_turn(prompt.clone())`，而 `start_turn` 会 `record_history(&prompt)`，导致上述所有 `pending_prompt` 启动时又被追加到历史；第 232 条只删除了 `PlanCommand` 动作内的显式历史写入，实际启动回合仍会追加裸任务。本条将 `run_turn` 改为 `app.start_turn_without_history(prompt.clone())`，保持输入层/`Action::Submit` 对用户提交的既有记录，不再让启动层重复或伪造历史。
+
+**六家调研**
+
+- Grok Build `app/agent_view/plan.rs:175-181`、`app/dispatch/modes.rs:700-716`：批准计划后自动发送的实现提示属于内部驱动消息，历史只保留用户实际提交的输入；内部 prompt 不占用用户可回填历史。
+- codex `bottom_pane/chat_composer/footer_state.rs:2`、`bottom_pane/chat_composer.rs:1430-1446`：composer 历史/草稿与底部状态由用户输入驱动，模式切换或内部 follow-up 会重置旧状态而不把内部 prompt 当成用户草稿。
+- pi `modes/interactive/interactive-mode.ts:3325,3456-3504`：面板/模式动作产生的内部指令直接进入会话，输入编辑器历史只记录用户实际编辑提交的文本。
+- ZCode `contracts/src/tools/plan-mode.ts:8-11,69-72`、`core/src/tool/executor/turn-control.ts:60-71`：exit/continue 的系统驱动提示走控制流，不属于用户输入历史；用户命令文本才是可回填历史条目。
+- opencode `prompt/submit.rs:128-140,423-430`：只有 submit prompt 路径记录用户输入；模式/阶段重置内部状态时不把生成提示写回 prompt 历史。
+- deepseek harness `tests/plan-review-panel.client.spec.tsx:136-141,159-166,322-330`：Approve 生成的继续指令由面板动作直接发送，不写入用户 composer 历史；取消/拒绝才把输入控制权还给用户。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。Rust 已有 `start_turn_without_history`（注释明确“输入历史已由提交流程记录，不再重复追加”），`run_turn` 只是误用了 `start_turn`；改一行调用即可，不需新字段或标志。
+2. **是否有更好方案？** 有：让 `run_turn` 统一走 `start_turn_without_history`，历史记录职责归输入提交路径（`input.rs` 的命令/排队/普通/配置不可用分支与 `Action::Submit` 既有记录），启动层只创建转录与运行状态。相比在 `pending_prompt` 上区分来源或增加 bool，改动最小且根治所有生成提示。
+3. **能否用最小代码？** 可以，`tui/src/main.rs` 改 1 行；`start_turn` 保留给现有测试/直接调用，新增测试验证无历史启动不改变历史。
+4. **性能是否最好？** 是，去掉每次启动回合中一次字符串 `trim`/比较/可能的 Vec 推入（200 上限的 remove(0) 风险也消失），O(1) 更轻。
+5. **主流 harness 是否一致/是否对齐？** 一致：六家都把“用户提交历史”和“内部 follow-up/系统提示”分开，用户历史仅由用户输入写入；内部生成 prompt 不污染上键回填。
+6. **功能设计是否合理？** 合理：旧 Rust 会在 `/plan 修复登录` 后历史依次出现 `/plan 修复登录` 与一大段实现提示或裸 `修复登录`，用户按上键会回填非自己输入的内容，且 227/225 批准后生成实现提示也会塞入历史；改为启动不记历史后，历史与旧 TS 完全一致，正常提问/排队/命令仍只记录一次。
+
+**实现范围**
+
+- `tui/src/main.rs`：`run_turn` 中 `app.start_turn(prompt.clone())` 改为 `app.start_turn_without_history(prompt.clone())`。
+- 单测：`tui/src/app/state.rs` 新增测试（或追加到合适 state 测试）：`start_turn_without_history` 创建运行中转录回合且不改变 `input.history`；`start_turn` 仍保持记录历史以便兼容现有调用。另在 `startup_catalog_tests` 验证 `/plan fix tests` 经 `PlanCommand` 后 pending prompt 为裸任务、历史仅 `/plan fix tests`，并模拟启动该 pending prompt 不再产生第二条历史。
+- 不改输入层历史记录、`Action::Submit`、`/compact` 与插件命令的无历史启动逻辑。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；全量 `cargo test --workspace --quiet` 为 **1668 passed / 0 failed / 114 test groups**，`moros-tui` 为 **174 passed / 0 failed**（含本功能新增 `start_turn_without_history_skips_history_while_start_turn_records` 与扩展后的 `/plan` 历史断言）；CLI/Core/桌面 Rust 测试全部通过。
+
+**差异说明**：①与旧 TS `submit.ts` + `launch`/`startRun` 对齐：用户输入层继续记录命令（完整 `/plan ...`、`/spec ...`）、普通消息与排队消息；`run_turn` 改用无历史启动，批准/恢复/`/plan <task>`/`/spec <goal>` 生成的 `pending_prompt` 不再写入输入历史，上键回填只出现用户实际输入。②`Action::Submit` 仍保留 `record_history(&prompt)` 作为直接构造 Submit 动作的兜底，正常输入路径与之字符串相同会被 `record_history` 去重，不产生重复条目；这是 Rust 动作边界与旧 TS 单入口的既有结构差异，行为等价。③`start_turn` 方法保留并仍会记录历史，供测试/直接调用兼容；实际 `run_turn` 路径已切换为 `start_turn_without_history`，`/compact` 与插件命令原有无历史行为不变。
+
+**收尾审计结论**
+
+- 已逐项核对旧 TS `runtime/commands.ts` 的 `executePlanCommand`、`executeSpecCommand`、`approvePlan`、`revisePlan`、`leavePlan`、`approveSpec`、`reviseSpec`、`leaveSpec` 与 Rust `tui/src/main.rs`、`tui/src/app/input.rs`、`tui/src/app/state.rs` 对应路径：229–235 补齐空闲离开/修改规格与计划、`/plan` 幂等切换与错误提示、`/spec` 启动恢复批准错误提示、计划批准错误提示、启动回合输入历史五项收尾差异。
+- 已确认输入清空（`route_command` 规范化 `/name ` 后 `/plan`、`/spec` 清空）、运行中非 turn-safe 命令拦截提示、规格离开幂等静默、批准成功清草稿保留撤销快照、失败 Error tone/8 秒与旧 `FAILURE_ACTIONS` 标签一致。
+- 剩余有意的结构性差异仅为 Rust 动作层/服务层差异（Core 始终注入无 `planUnavailable`/`specUnavailable` 分支；Core 合并批准落盘与模式退出；`leave_spec` 无抛出错误；批准失败保留草稿待重试），均已在对应条目说明，不影响用户可见行为；未发现其他未记录的旧 TS 交互差异。本轮 229–235 改动均未提交，等待用户明确提交指令。

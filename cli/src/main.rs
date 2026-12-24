@@ -1,6 +1,6 @@
-//! Moros 命令行入口：非交互 `exec`、诊断、会话列表与会话恢复。
+//! Moros 命令行入口：默认启动交互式 TUI，另提供非交互 `exec`、诊断与会话列表。
 //!
-//! 默认交互界面由独立二进制 `moros-tui` 提供；CLI 保持无终端 UI 依赖。
+//! 默认交互界面由独立二进制 `moros-tui` 提供，`moros` 透明拉起同目录或 PATH 中的该二进制。
 
 #![forbid(unsafe_code)]
 
@@ -29,7 +29,7 @@ Commands:
   exec, -p, --print <prompt>   非交互执行一次提示词
   doctor                       输出环境诊断
   sessions                     列出当前项目的会话
-  (默认)                       提示使用独立的交互式 TUI：moros-tui
+  (默认)                       启动交互式终端 TUI
 
 Options:
   -h, --help                   显示帮助
@@ -119,7 +119,7 @@ pub fn parse_cli_arguments(args: &[String]) -> Result<CliArguments, String> {
             "--session" => {
                 let value = args
                     .get(index)
-                    .filter(|value| !value.starts_with('-'))
+                    .filter(|value| !value.starts_with("--") && !value.is_empty())
                     .ok_or_else(|| "Missing value for --session".to_owned())?;
                 index += 1;
                 if result.session_id.is_some() || result.resume.is_some() || result.last {
@@ -139,7 +139,7 @@ pub fn parse_cli_arguments(args: &[String]) -> Result<CliArguments, String> {
                 }
                 let value = args
                     .get(index)
-                    .filter(|value| !value.starts_with('-'))
+                    .filter(|value| !value.starts_with("--") && !value.is_empty())
                     .cloned();
                 if value.is_some() {
                     index += 1;
@@ -204,11 +204,6 @@ pub fn parse_cli_arguments(args: &[String]) -> Result<CliArguments, String> {
 
     if !matches!(command, Command::Exec { .. }) && (format_seen || approval_seen) {
         return Err("Options --format/--approval can only be used with exec".to_owned());
-    }
-    if matches!(command, Command::Tui)
-        && (result.session_id.is_some() || result.resume.is_some() || result.last)
-    {
-        return Err("Options --session/--resume/--last require exec or the TUI entry".to_owned());
     }
 
     result.command = command;
@@ -627,6 +622,49 @@ async fn run_sessions(service: &SessionService, cwd: &Path) -> i32 {
     0
 }
 
+fn tui_binary() -> PathBuf {
+    let name = format!("moros-tui{}", std::env::consts::EXE_SUFFIX);
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let sibling = dir.join(&name);
+        if sibling.is_file() {
+            return sibling;
+        }
+    }
+    PathBuf::from(name)
+}
+
+fn tui_child_arguments(parsed: &CliArguments) -> Vec<String> {
+    if let Some(session_id) = &parsed.session_id {
+        vec!["--session".to_owned(), session_id.clone()]
+    } else if let Some(resume) = &parsed.resume {
+        match resume {
+            Some(id) => vec!["--resume".to_owned(), id.clone()],
+            None => vec!["--resume".to_owned()],
+        }
+    } else if parsed.last {
+        vec!["--last".to_owned()]
+    } else {
+        Vec::new()
+    }
+}
+
+async fn run_tui(parsed: &CliArguments) -> i32 {
+    let binary = tui_binary();
+    match tokio::process::Command::new(&binary)
+        .args(tui_child_arguments(parsed))
+        .status()
+        .await
+    {
+        Ok(status) => status.code().unwrap_or(1),
+        Err(error) => {
+            eprintln!("Error: Could not launch moros-tui: {error}");
+            1
+        }
+    }
+}
+
 /// 执行 CLI 并返回进程退出码。
 pub async fn run_cli(args: &[String], signal: Option<CancellationToken>) -> i32 {
     let parsed = match parse_cli_arguments(args) {
@@ -645,10 +683,7 @@ pub async fn run_cli(args: &[String], signal: Option<CancellationToken>) -> i32 
             println!("{VERSION}");
             0
         }
-        Command::Tui => {
-            println!("Use moros-tui for the interactive terminal UI, or run moros exec <prompt>.");
-            0
-        }
+        Command::Tui => run_tui(&parsed).await,
         Command::Doctor | Command::Sessions | Command::Exec { .. } => {
             let home = resolve_home();
             let service = build_service(&home);
@@ -746,6 +781,33 @@ mod tests {
                 .unwrap_err()
                 .contains("cannot be combined")
         );
+    }
+
+    #[test]
+    fn default_tui_forwards_session_selection_to_moros_tui() {
+        let parsed = parse_cli_arguments(&strings(&[])).unwrap();
+        assert_eq!(parsed.command, Command::Tui);
+        assert!(tui_child_arguments(&parsed).is_empty());
+
+        let cases: [(&[&str], &[&str]); 6] = [
+            (&["--session", "s1"], &["--session", "s1"]),
+            (&["--session", "-x"], &["--session", "-x"]),
+            (&["--resume", "s1"], &["--resume", "s1"]),
+            (&["--resume", "-x"], &["--resume", "-x"]),
+            (&["--resume"], &["--resume"]),
+            (&["--last"], &["--last"]),
+        ];
+        for (args, expected) in cases {
+            let parsed = parse_cli_arguments(&strings(args)).unwrap();
+            assert_eq!(parsed.command, Command::Tui);
+            assert_eq!(
+                tui_child_arguments(&parsed),
+                expected
+                    .iter()
+                    .map(|arg| (*arg).to_owned())
+                    .collect::<Vec<_>>()
+            );
+        }
     }
 
     #[test]

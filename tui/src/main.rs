@@ -10,10 +10,10 @@ pub mod app;
 pub mod term;
 pub mod ui;
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
@@ -52,7 +52,7 @@ use crate::app::runtime::{
     question_state_from_request,
 };
 use crate::app::state::{
-    App, PageState, PlanReview, SpecActive, SpecReview, StatusTone, TrustPrompt, Viewer,
+    App, PageKind, PageState, PlanReview, SpecActive, SpecReview, StatusTone, TrustPrompt, Viewer,
 };
 use crate::app::transcript::{
     SpecStage, TranscriptHit, TranscriptLine, TranscriptToggle, toggle_transcript_at,
@@ -402,50 +402,86 @@ fn selected_text(app: &App) -> Option<String> {
     }
 }
 
-fn copy_to_clipboard(text: String) {
+fn osc52_sequence(text: &str) -> String {
+    use base64::Engine;
+    format!(
+        "\x1b]52;c;{}\x07",
+        base64::engine::general_purpose::STANDARD.encode(text.as_bytes())
+    )
+}
+
+fn write_osc52(text: &str) -> bool {
+    use std::io::Write;
+    let sequence = osc52_sequence(text);
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_all(sequence.as_bytes())
+        .and_then(|_| stdout.flush())
+        .is_ok()
+}
+
+fn run_clipboard_writer(program: &str, args: &[&str], text: &str) -> bool {
+    use std::io::Write;
+    let Ok(mut child) = hidden_command(program, args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take()
+        && stdin.write_all(text.as_bytes()).is_err()
+    {
+        let _ = child.wait();
+        return false;
+    }
+    child.wait().is_ok_and(|status| status.success())
+}
+
+/// 文本写入系统剪贴板；失败返回 false，由界面退回 OSC 52。
+fn write_system_clipboard(text: &str) -> bool {
+    #[cfg(windows)]
+    {
+        let script = "$ErrorActionPreference = 'Stop'; [Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())";
+        run_clipboard_writer(
+            "powershell.exe",
+            &["-NoProfile", "-NonInteractive", "-Command", script],
+            text,
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+            &[("pbcopy", &[])]
+        } else {
+            &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])]
+        };
+        candidates
+            .iter()
+            .any(|(program, args)| run_clipboard_writer(program, args, text))
+    }
+}
+
+/// 选区复制入口：立即显示 Copying…，后台写系统剪贴板，完成后通过事件通知主循环。
+fn begin_copy(app: &mut App, text: String) {
+    if text.trim().is_empty() {
+        return;
+    }
+    app.copy_request_seq = app.copy_request_seq.wrapping_add(1);
+    let request_id = app.copy_request_seq;
+    app.active_copy_request = Some(request_id);
+    app.status.show_copy_notice(crate::app::copy::COPYING);
+    let Some(tx) = app.events_sender.clone() else {
+        return;
+    };
     std::thread::spawn(move || {
-        use std::io::Write;
-        #[cfg(windows)]
-        {
-            if let Ok(mut child) = hidden_command(
-                "powershell.exe",
-                &[
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    "[Console]::InputEncoding=[System.Text.Encoding]::UTF8; $t=[Console]::In.ReadToEnd(); Set-Clipboard -Value $t",
-                ],
-            )
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            {
-                if let Some(mut stdin) = child.stdin.take() {
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-                let _ = child.wait();
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            let command = ["wl-copy", "xclip"];
-            for program in command {
-                let args: &[&str] = if program == "xclip" {
-                    &["-selection", "clipboard", "-i"]
-                } else {
-                    &[]
-                };
-                if let Ok(mut child) = hidden_command(program, args)
-                    .stdin(std::process::Stdio::piped())
-                    .spawn()
-                {
-                    if let Some(mut stdin) = child.stdin.take() {
-                        let _ = stdin.write_all(text.as_bytes());
-                    }
-                    let _ = child.wait();
-                    break;
-                }
-            }
-        }
+        let system_clipboard = write_system_clipboard(&text);
+        let _ = tx.send(crate::app::runtime::RuntimeEvent::CopyFinished {
+            request_id,
+            system_clipboard,
+            text,
+        });
     });
 }
 
@@ -738,8 +774,7 @@ fn handle_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> Action {
                 app.drag_mouse_row = None;
                 app.drag_mouse_col = None;
                 if let Some(text) = selected_text(app) {
-                    copy_to_clipboard(text);
-                    app.status.notice(crate::app::copy::COPIED);
+                    begin_copy(app, text);
                 }
             }
             Action::None
@@ -803,6 +838,7 @@ where
                 drain_live_events(app, rx, skip_core_events);
                 let _ = update_drag_scroll(app);
                 app.status.expire_notice();
+                app.status.expire_copy_notice();
                 draw(terminal, app).map_err(|error| error.to_string())?;
                 while event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
                     let event = event::read().map_err(|error| error.to_string())?;
@@ -820,6 +856,27 @@ where
     }
 }
 
+/// 回合收尾的队列续发：主动中止默认不续发（Esc 带队列除外），审批页或有待审批产出时暂停。
+fn drain_queue_after_turn(app: &mut App, aborted: bool) {
+    let send_queued = app.send_queued_after_abort;
+    app.send_queued_after_abort = false;
+    let approval_open = matches!(
+        app.page.as_ref().map(PageState::kind),
+        Some(PageKind::Plan | PageKind::Spec)
+    );
+    if !approval_open && !app.review_completed && (!aborted || send_queued) {
+        let _ = app.start_next_queued();
+    }
+}
+
+/// 离开规格审批页 / `/spec leave`：幂等移除叠加层、同步界面并静默清状态行。
+fn leave_spec_quietly(service: &Service, session: &Session, app: &mut App) {
+    let _ = service.leave_spec(session);
+    app.spec_active = None;
+    app.info.spec = None;
+    app.status.clear();
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_turn(
     service: &Service,
@@ -831,11 +888,12 @@ async fn run_turn(
     prompt: String,
     images: Vec<SessionImageInput>,
     cancel: CancellationToken,
-) -> Result<Vec<Action>, String> {
+) -> Result<(Vec<Action>, bool), String> {
     app.running = true;
     app.paused = false;
+    app.status.clear_copy_notice();
     app.status.set(crate::app::copy::WAITING_FOR_MODEL, None);
-    app.start_turn(prompt.clone());
+    app.start_turn_without_history(prompt.clone());
     app.tokens_used = 0;
     app.transcript_width = terminal
         .size()
@@ -913,7 +971,7 @@ async fn run_turn(
             None,
         )
         .await;
-    Ok(deferred)
+    Ok((deferred, aborted))
 }
 
 fn compact_message_count(events: &[moros_core::events::EventRecord]) -> usize {
@@ -974,9 +1032,10 @@ async fn run_compact(
     rx: &mpsc::Receiver<RuntimeEvent>,
     terminal: &mut TuiTerminal,
     cancel: CancellationToken,
-) -> Result<Vec<Action>, String> {
+) -> Result<(Vec<Action>, bool), String> {
     app.running = true;
     app.paused = false;
+    app.status.clear_copy_notice();
     app.status.set(crate::app::copy::WAITING_FOR_MODEL, None);
     app.start_turn_without_history("/compact".to_owned());
     app.tokens_used = 0;
@@ -1025,7 +1084,7 @@ async fn run_compact(
     if let Some(message) = crate::app::notify::run_end_message(aborted, failed) {
         crate::app::notify::notify(app, message);
     }
-    Ok(deferred)
+    Ok((deferred, aborted))
 }
 
 enum LiveFlow {
@@ -1047,7 +1106,14 @@ async fn handle_live_action(
     match action {
         Action::None => LiveFlow::Continue,
         Action::Quit => LiveFlow::Quit,
-        Action::Abort | Action::AbortAndSend => {
+        Action::Abort => {
+            *aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) = true;
+            cancel.cancel();
+            app.status.set(crate::app::copy::STOPPING, None);
+            LiveFlow::Continue
+        }
+        Action::AbortAndSend => {
+            app.send_queued_after_abort = true;
             *aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) = true;
             cancel.cancel();
             app.status.set(crate::app::copy::STOPPING, None);
@@ -1423,10 +1489,19 @@ fn parse_effort(level: &str) -> ReasoningEffort {
     }
 }
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 const HELP: &str = "\
-Usage: moros-tui [--help]
+Usage: moros-tui [options]
 
 Moros Harness interactive terminal interface.
+
+Options:
+  --session <id|prefix>  Resume a session by full ID or unique prefix
+  --resume [id|prefix]   With a value: alias of --session; without: resume the most recent
+  --last                 Resume the most recent session in the current project
+  -h, --help             Show this help
+  -v, --version          Show the version
 
 Keys:
   Enter            Send the prompt · queue it while a turn runs
@@ -1450,6 +1525,115 @@ Keys:
   @ / $ / /        Complete files, skills, or commands
   Mouse wheel      Scroll the conversation
 ";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TuiSessionSelection {
+    New,
+    Session(String),
+    Last,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TuiInvocation {
+    Help,
+    Version,
+    Run(TuiSessionSelection),
+}
+
+fn parse_tui_arguments(args: &[String]) -> Result<TuiInvocation, String> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        return Ok(TuiInvocation::Help);
+    }
+    if args.iter().any(|arg| arg == "--version" || arg == "-v") {
+        return Ok(TuiInvocation::Version);
+    }
+    const COMBINED: &str = "Options --session/--resume/--last cannot be combined or repeated";
+    const EXEC_ONLY: &str = "Options --format/--approval can only be used with exec";
+    let mut session_id: Option<String> = None;
+    let mut last_session = false;
+    let mut session_option_specified = false;
+    let mut index = 0;
+    while index < args.len() {
+        let argument = args[index].as_str();
+        index += 1;
+        match argument {
+            "--last" => {
+                if session_option_specified {
+                    return Err(COMBINED.to_owned());
+                }
+                session_option_specified = true;
+                last_session = true;
+            }
+            "--session" | "--resume" => {
+                let value = args.get(index);
+                let has_value =
+                    value.is_some_and(|value| !value.starts_with("--") && !value.is_empty());
+                if argument == "--resume" && !has_value {
+                    if session_option_specified {
+                        return Err(COMBINED.to_owned());
+                    }
+                    session_option_specified = true;
+                    last_session = true;
+                    continue;
+                }
+                if !has_value {
+                    return Err(format!("Missing value for {argument}"));
+                }
+                index += 1;
+                if session_option_specified {
+                    return Err(COMBINED.to_owned());
+                }
+                session_option_specified = true;
+                session_id = value.cloned();
+            }
+            "--format" | "--approval" => return Err(EXEC_ONLY.to_owned()),
+            "--" => return Err("-- can only be used with exec".to_owned()),
+            arg if arg.starts_with('-') => return Err(format!("Unknown option: {arg}")),
+            arg => return Err(format!("Unexpected argument: {arg}")),
+        }
+    }
+    let selection = match (session_id, last_session) {
+        (Some(session_id), _) => TuiSessionSelection::Session(session_id),
+        (None, true) => TuiSessionSelection::Last,
+        (None, false) => TuiSessionSelection::New,
+    };
+    Ok(TuiInvocation::Run(selection))
+}
+
+async fn resolve_startup_selection(
+    service: &Service,
+    cwd: &Path,
+    selection: &TuiSessionSelection,
+) -> Result<Option<String>, String> {
+    match selection {
+        TuiSessionSelection::New => Ok(None),
+        TuiSessionSelection::Session(session_id) => Ok(Some(session_id.clone())),
+        TuiSessionSelection::Last => service
+            .latest_session_id(cwd)
+            .await
+            .map(Some)
+            .ok_or_else(|| "No session to resume in this project".to_owned()),
+    }
+}
+
+fn validate_terminal_environment(
+    stdin_tty: bool,
+    stdout_tty: bool,
+    term: Option<&str>,
+) -> Result<(), String> {
+    if !stdin_tty || !stdout_tty {
+        return Err("Moros Harness TUI requires an interactive terminal (TTY).".to_owned());
+    }
+    if term == Some("dumb") {
+        return Err("Moros Harness TUI does not support TERM=dumb.".to_owned());
+    }
+    Ok(())
+}
+
+fn tui_warning_is_filtered(message: &str) -> bool {
+    message.starts_with("Session title generation")
+        || message.starts_with("Skipped empty instruction file")
+}
 
 fn hidden_command(program: &str, args: &[&str]) -> std::process::Command {
     let mut command = std::process::Command::new(program);
@@ -1824,13 +2008,17 @@ async fn discard_created_sessions(service: &Service, app: &mut App) -> Vec<Strin
     warnings
 }
 
-async fn dispose_tui_session(service: &Service, app: &mut App) {
+async fn dispose_tui_session(service: &Service, app: &mut App) -> bool {
+    let current_id = app.session_id.clone();
+    let tracked = app.created_session_ids.contains(&current_id);
     let cleanup_warnings = discard_created_sessions(service, app).await;
-    service.release_session_lease(&app.session_id).await;
+    let current_discarded = tracked && !app.created_session_ids.contains(&current_id);
+    service.release_session_lease(&current_id).await;
     service.dispose().await;
     for warning in cleanup_warnings {
         eprintln!("Warning: {warning}");
     }
+    current_discarded
 }
 
 async fn create_and_switch_session(
@@ -1870,11 +2058,13 @@ async fn create_and_switch_session(
     app.latest_spec = None;
     app.pending_plan = None;
     app.pending_spec = None;
+    app.review_completed = false;
     app.spec_active = None;
     app.plan_mode = false;
     app.info.plan_mode = false;
     app.info.spec = None;
     app.queued.clear();
+    app.send_queued_after_abort = false;
     app.page = None;
     app.page_scroll = 0;
     app.scroll_top = 0;
@@ -1930,6 +2120,18 @@ async fn process_action(
     action: Action,
 ) -> Result<bool, String> {
     let mut resubscribe = false;
+    if matches!(
+        &action,
+        Action::PluginCommand { .. }
+            | Action::Export(_)
+            | Action::Review(_)
+            | Action::McpHealthCheck
+            | Action::McpReconnect(_)
+            | Action::UndoCheckpoint
+            | Action::Rollback
+    ) {
+        app.status.clear_copy_notice();
+    }
     match action {
         Action::None => {}
         Action::Quit => {}
@@ -1979,6 +2181,9 @@ async fn process_action(
                 .into_iter()
                 .map(|item| (*item.image).clone())
                 .collect();
+        }
+        Action::DrainQueue => {
+            let _ = app.start_next_queued();
         }
         Action::ReadClipboard => {
             if let Some(action) = attach_clipboard(app, service).await {
@@ -2280,20 +2485,30 @@ async fn process_action(
                 app.status.notice(crate::app::copy::wait_for_turn("/plan"));
             } else {
                 let enabled = !task.is_empty() || !app.plan_mode;
-                match service.set_session_plan(session, enabled) {
-                    Ok(()) => {
-                        app.plan_mode = enabled;
-                        app.info.plan_mode = enabled;
-                        if task.is_empty() {
-                            app.status.clear();
-                        } else {
-                            app.input.record_history(&task);
-                            app.pending_prompt = Some(task);
+                let switched = if app.plan_mode != enabled {
+                    match service.set_session_plan(session, enabled) {
+                        Ok(()) => {
+                            app.plan_mode = enabled;
+                            app.info.plan_mode = enabled;
+                            true
+                        }
+                        Err(error) => {
+                            app.status.error(crate::app::copy::failure(
+                                "plan mode switch",
+                                &error.to_string(),
+                            ));
+                            false
                         }
                     }
-                    Err(error) => app
-                        .status
-                        .notice(format!("Error: plan mode switch failed · {error}")),
+                } else {
+                    true
+                };
+                if switched {
+                    if task.is_empty() {
+                        app.status.clear();
+                    } else {
+                        app.pending_prompt = Some(task);
+                    }
                 }
             }
         }
@@ -2310,13 +2525,7 @@ async fn process_action(
             } else if app.running {
                 app.status.notice(crate::app::copy::wait_for_turn("/spec"));
             } else if arg == "leave" || arg == "off" {
-                if service.leave_spec(session) {
-                    app.spec_active = None;
-                    app.info.spec = None;
-                    app.status.clear();
-                } else {
-                    app.status.notice(crate::app::copy::SPEC_USAGE);
-                }
+                leave_spec_quietly(service, session, app);
             } else if let Some(rest) = arg.strip_prefix("resume") {
                 let slug = rest.trim();
                 if slug.is_empty() {
@@ -2339,7 +2548,9 @@ async fn process_action(
                             app.info.spec = app.spec_active.clone();
                             app.pending_prompt = Some(result.prompt);
                         }
-                        Err(error) => app.status.notice(format!("Error: spec failed · {error}")),
+                        Err(error) => app
+                            .status
+                            .error(crate::app::copy::failure("spec", &error.to_string())),
                     }
                 }
             } else {
@@ -2352,34 +2563,62 @@ async fn process_action(
                         app.info.spec = app.spec_active.clone();
                         app.pending_prompt = Some(arg);
                     }
-                    Err(error) => app.status.notice(format!("Error: spec failed · {error}")),
+                    Err(error) => app
+                        .status
+                        .error(crate::app::copy::failure("spec", &error.to_string())),
                 }
             }
         }
-        Action::PlanToggle(enabled) => match service.set_session_plan(session, enabled) {
-            Ok(()) => {
-                app.plan_mode = enabled;
-                app.info.plan_mode = enabled;
-                app.status.notice(if enabled {
-                    "Plan mode enabled · read-only until approved"
-                } else {
-                    "Plan mode disabled"
-                });
+        Action::PlanToggle(enabled) => {
+            if app.plan_mode != enabled {
+                match service.set_session_plan(session, enabled) {
+                    Ok(()) => {
+                        app.plan_mode = enabled;
+                        app.info.plan_mode = enabled;
+                    }
+                    Err(error) => app.status.error(crate::app::copy::failure(
+                        "plan mode switch",
+                        &error.to_string(),
+                    )),
+                }
             }
-            Err(error) => app.status.notice(format!("Error: {error}")),
-        },
+            if app.plan_mode == enabled {
+                app.status.clear();
+            }
+        }
         Action::PlanApprove => match service.approve_plan(session).await {
             Ok(result) => {
                 app.plan_mode = false;
                 app.info.plan_mode = false;
                 let _ = result.path;
-                app.pending_prompt = Some(result.prompt);
+                app.queue_approval_prompt(result.prompt);
             }
-            Err(error) => app.status.notice(format!("Error: {error}")),
+            Err(error) => {
+                app.status.error(crate::app::copy::failure(
+                    "plan mode switch",
+                    &error.to_string(),
+                ));
+                let _ = app.start_next_queued();
+            }
         },
         Action::PlanRevise(prefix) => {
             app.page = None;
-            app.prefill_input_if_empty(prefix);
+            if !app.plan_mode {
+                match service.set_session_plan(session, true) {
+                    Ok(()) => {
+                        app.plan_mode = true;
+                        app.info.plan_mode = true;
+                    }
+                    Err(error) => app.status.error(crate::app::copy::failure(
+                        "plan mode switch",
+                        &error.to_string(),
+                    )),
+                }
+            }
+            if app.plan_mode {
+                app.prefill_input_if_empty(prefix);
+                app.status.clear();
+            }
         }
         Action::SpecStart(goal) => match service.start_spec(session, &goal).await {
             Ok(result) => {
@@ -2391,7 +2630,9 @@ async fn process_action(
                 app.page = None;
                 app.pending_prompt = Some(goal);
             }
-            Err(error) => app.status.notice(format!("Error: spec failed · {error}")),
+            Err(error) => app
+                .status
+                .error(crate::app::copy::failure("spec", &error.to_string())),
         },
         Action::SpecResume(slug) => match service.resume_spec(session, &slug).await {
             Ok(result) => {
@@ -2408,17 +2649,11 @@ async fn process_action(
                 app.info.spec = app.spec_active.clone();
                 app.pending_prompt = Some(result.prompt);
             }
-            Err(error) => app.status.notice(format!("Error: {error}")),
+            Err(error) => app
+                .status
+                .error(crate::app::copy::failure("spec", &error.to_string())),
         },
-        Action::SpecLeave => {
-            if service.leave_spec(session) {
-                app.spec_active = None;
-                app.info.spec = None;
-                app.status.notice("Left spec");
-            } else {
-                app.status.notice("No active spec");
-            }
-        }
+        Action::SpecLeave => leave_spec_quietly(service, session, app),
         Action::SpecApprove => match service.approve_spec_stage(session).await {
             Ok(ApproveSpecStageResult {
                 slug,
@@ -2438,13 +2673,20 @@ async fn process_action(
                     app.spec_active = None;
                     app.info.spec = None;
                 }
-                app.pending_prompt = Some(prompt);
+                app.queue_approval_prompt(prompt);
             }
-            Err(error) => app.status.notice(format!("Error: {error}")),
+            Err(error) => {
+                app.status.error(crate::app::copy::failure(
+                    "spec approval",
+                    &error.to_string(),
+                ));
+                let _ = app.start_next_queued();
+            }
         },
         Action::SpecRevise(prefix) => {
             app.page = None;
             app.prefill_input_if_empty(prefix);
+            app.status.clear();
         }
         Action::ResolveTrust(answer) => {
             use crate::app::state::TrustAnswer;
@@ -2528,29 +2770,39 @@ async fn process_action(
         }
         Action::McpsPage => {
             let statuses = service.mcp_status(&app.project_root, None);
-            let entries: Vec<String> = statuses
-                .into_iter()
-                .map(|status| format!("{}  {:?}  {}", status.name, status.status, status.detail))
-                .collect();
-            app.mcp_entries = entries.clone();
-            app.page = Some(PageState::Mcps { entries, cursor: 0 });
-            app.page_scroll = 0;
+            crate::app::mcp::open_page(app, statuses);
         }
         Action::McpHealthCheck => {
             app.status.set(crate::app::copy::CHECKING_MCP, None);
-            let _ = service.health_check_mcp(&app.project_root, None).await;
-            let statuses = service.mcp_status(&app.project_root, None);
-            let entries: Vec<String> = statuses
-                .into_iter()
-                .map(|status| format!("{}  {:?}  {}", status.name, status.status, status.detail))
-                .collect();
-            app.mcp_entries = entries.clone();
-            app.page = Some(PageState::Mcps { entries, cursor: 0 });
-            app.status.notice("MCP health check complete");
+            crate::app::mcp::set_page_status(
+                app,
+                Some(crate::app::copy::CHECKING_MCP.to_owned()),
+                None,
+            );
+            let service = Arc::clone(service);
+            let project_root = app.project_root.clone();
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let result = service.health_check_mcp(&project_root, None).await;
+                let _ = tx.send(RuntimeEvent::McpHealthCheckDone { result: Ok(result) });
+            });
         }
         Action::McpReconnect(name) => {
-            app.status.notice(format!("Reconnecting {name}…"));
-            let _ = service.reconnect_mcp(&app.project_root, &name, None).await;
+            if !name.is_empty() {
+                let message = crate::app::copy::reconnecting(&name);
+                app.status.set(message.clone(), None);
+                crate::app::mcp::set_page_status(app, Some(message), None);
+                let service = Arc::clone(service);
+                let project_root = app.project_root.clone();
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    let result = service
+                        .reconnect_mcp(&project_root, &name, None)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = tx.send(RuntimeEvent::McpReconnectDone { name, result });
+                });
+            }
         }
         Action::NewSession => {
             if app.review_running {
@@ -2630,9 +2882,11 @@ async fn process_action(
                                 app.latest_spec = None;
                                 app.pending_plan = None;
                                 app.pending_spec = None;
+                                app.review_completed = false;
                                 app.spec_active = None;
                                 app.info.spec = None;
                                 app.queued.clear();
+                                app.send_queued_after_abort = false;
                                 app.page = None;
                                 reset_conversation_attachments(app);
                                 app.status.notice(note);
@@ -2678,9 +2932,11 @@ async fn process_action(
                             app.latest_spec = None;
                             app.pending_plan = None;
                             app.pending_spec = None;
+                            app.review_completed = false;
                             app.spec_active = None;
                             app.info.spec = None;
                             app.queued.clear();
+                            app.send_queued_after_abort = false;
                             reset_conversation_attachments(app);
                             app.status.clear();
                             load_current_history(service, app, session).await;
@@ -2735,9 +2991,11 @@ async fn process_action(
                                 app.latest_spec = None;
                                 app.pending_plan = None;
                                 app.pending_spec = None;
+                                app.review_completed = false;
                                 app.spec_active = None;
                                 app.info.spec = None;
                                 app.queued.clear();
+                                app.send_queued_after_abort = false;
                                 reset_conversation_attachments(app);
                                 app.status.clear();
                                 load_current_history(service, app, session).await;
@@ -2791,15 +3049,35 @@ async fn process_action(
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        print!("{HELP}");
-        return std::process::ExitCode::SUCCESS;
+    let invocation = match parse_tui_arguments(&args) {
+        Ok(invocation) => invocation,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            return std::process::ExitCode::from(1);
+        }
+    };
+    match invocation {
+        TuiInvocation::Help => {
+            print!("{HELP}");
+            std::process::ExitCode::SUCCESS
+        }
+        TuiInvocation::Version => {
+            println!("{VERSION}");
+            std::process::ExitCode::SUCCESS
+        }
+        TuiInvocation::Run(selection) => match run(selection).await {
+            Ok(session_id) => {
+                if let Some(session_id) = session_id {
+                    println!("Resume this session with:\n  moros --session {session_id}");
+                }
+                std::process::ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Error: {error}");
+                std::process::ExitCode::from(1)
+            }
+        },
     }
-    if let Err(error) = run().await {
-        eprintln!("Error: {error}");
-        return std::process::ExitCode::from(1);
-    }
-    std::process::ExitCode::SUCCESS
 }
 
 async fn create_tui_session(service: &Service, cwd: &Path) -> Result<Session, String> {
@@ -2854,7 +3132,7 @@ async fn start_session_for_tui(
     Ok((session, warnings, created))
 }
 
-async fn run() -> Result<(), String> {
+async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
     let home = resolve_home();
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let (tx, rx) = mpsc::channel::<RuntimeEvent>();
@@ -2898,6 +3176,9 @@ async fn run() -> Result<(), String> {
     let warning_tx = tx.clone();
     let on_warning: moros_core::services::session::ServiceWarningCallback =
         Arc::new(move |message: &str| {
+            if tui_warning_is_filtered(message) {
+                return;
+            }
             let _ = warning_tx.send(RuntimeEvent::ServiceWarning(message.to_owned()));
         });
     let service: Service = Arc::new(SessionService::with_options(
@@ -2912,9 +3193,29 @@ async fn run() -> Result<(), String> {
         },
     ));
 
-    let preferred = service.latest_session_id(&cwd).await;
+    let preferred = match resolve_startup_selection(&service, &cwd, &selection).await {
+        Ok(preferred) => preferred,
+        Err(error) => {
+            service.dispose().await;
+            return Err(error);
+        }
+    };
+    if let Err(error) = validate_terminal_environment(
+        io::stdin().is_terminal(),
+        io::stdout().is_terminal(),
+        std::env::var("TERM").ok().as_deref(),
+    ) {
+        service.dispose().await;
+        return Err(error);
+    }
     let (mut session, launch_warnings, created) =
-        start_session_for_tui(&service, &cwd, preferred).await?;
+        match start_session_for_tui(&service, &cwd, preferred).await {
+            Ok(started) => started,
+            Err(error) => {
+                service.dispose().await;
+                return Err(error);
+            }
+        };
     let initial_approval = service.get_selected_approval(&session);
     if initial_approval.is_none() {
         service.set_session_approval(&session, ApprovalMode::Ask);
@@ -2982,6 +3283,8 @@ async fn run() -> Result<(), String> {
     };
     let mut event_subscription =
         service.subscribe_events(&session, make_event_listener(tx.clone()));
+    let mcp_statuses = service.mcp_status(&app.project_root, None);
+    crate::app::mcp::begin_mcp_startup(&mut app, &mcp_statuses);
 
     let loop_result: Result<(), String> = async {
         let mut dirty = true;
@@ -2991,7 +3294,7 @@ async fn run() -> Result<(), String> {
                 let cancel = CancellationToken::new();
                 app.cancel = Some(cancel.clone());
                 let turn_images = std::mem::take(&mut app.pending_turn_images);
-                let deferred = run_turn(
+                let (deferred, aborted) = run_turn(
                     &service,
                     &mut session,
                     &mut app,
@@ -3012,23 +3315,15 @@ async fn run() -> Result<(), String> {
                             service.subscribe_events(&session, make_event_listener(tx.clone()));
                     }
                 }
-                // 队列续发：中止时不自动发送。
-                if !app.queued.is_empty() && app.status.tone != Some(StatusTone::Error) {
-                    let next = app.queued.remove(0);
-                    app.pending_prompt = Some(next.text);
-                    app.pending_turn_images = next
-                        .images
-                        .iter()
-                        .map(|item| (*item.image).clone())
-                        .collect();
-                }
+                // 队列续发：中止默认不自动发送，审批页暂停；Esc 带队列或正常收尾才发送。
+                drain_queue_after_turn(&mut app, aborted);
                 dirty = true;
                 continue;
             }
             if std::mem::take(&mut app.pending_compact) {
                 let cancel = CancellationToken::new();
                 app.cancel = Some(cancel.clone());
-                let deferred = run_compact(
+                let (deferred, aborted) = run_compact(
                     &service,
                     &mut session,
                     &mut app,
@@ -3047,15 +3342,7 @@ async fn run() -> Result<(), String> {
                             service.subscribe_events(&session, make_event_listener(tx.clone()));
                     }
                 }
-                if !app.queued.is_empty() && app.status.tone != Some(StatusTone::Error) {
-                    let next = app.queued.remove(0);
-                    app.pending_prompt = Some(next.text);
-                    app.pending_turn_images = next
-                        .images
-                        .iter()
-                        .map(|item| (*item.image).clone())
-                        .collect();
-                }
+                drain_queue_after_turn(&mut app, aborted);
                 dirty = true;
                 continue;
             }
@@ -3065,8 +3352,30 @@ async fn run() -> Result<(), String> {
             if app.status.expire_notice() {
                 dirty = true;
             }
+            if app.status.expire_copy_notice() {
+                dirty = true;
+            }
             if update_drag_scroll(&mut app) {
                 dirty = true;
+            }
+            if matches!(
+                app.page.as_ref().map(PageState::kind),
+                Some(crate::app::state::PageKind::Mcps)
+            ) {
+                let statuses = service.mcp_status(&app.project_root, None);
+                if crate::app::mcp::refresh_servers(&mut app, statuses) {
+                    dirty = true;
+                }
+            }
+            let mcp_startup_due = app
+                .mcp_startup
+                .as_ref()
+                .is_some_and(|startup| startup.last_poll.elapsed() >= Duration::from_millis(100));
+            if mcp_startup_due {
+                let statuses = service.mcp_status(&app.project_root, None);
+                if crate::app::mcp::tick_mcp_startup(&mut app, &statuses) {
+                    dirty = true;
+                }
             }
             if dirty {
                 draw(&mut terminal, &app).map_err(|error| error.to_string())?;
@@ -3074,12 +3383,27 @@ async fn run() -> Result<(), String> {
             }
             let needs_tick = app.review_running
                 || app.status.notice_until.is_some()
+                || app.active_copy_request.is_some()
                 || app
                     .selection
                     .as_ref()
                     .is_some_and(|selection| selection.dragging)
                 || app.dragging_scrollbar;
-            let timeout = if needs_tick { 33 } else { 250 };
+            let timeout = if needs_tick {
+                33
+            } else {
+                let mut wait = 250u64;
+                if let Some(until) = app.status.copy_notice_until {
+                    let remaining =
+                        until.saturating_duration_since(Instant::now()).as_millis() as u64;
+                    wait = wait.min(remaining.max(1));
+                }
+                if let Some(startup) = app.mcp_startup.as_ref() {
+                    let elapsed = startup.last_poll.elapsed().as_millis() as u64;
+                    wait = wait.min(100u64.saturating_sub(elapsed).max(1));
+                }
+                wait
+            };
             if !event::poll(Duration::from_millis(timeout)).map_err(|error| error.to_string())? {
                 if drain_events(&mut app, &rx) {
                     dirty = true;
@@ -3118,8 +3442,13 @@ async fn run() -> Result<(), String> {
 
     drop(event_subscription);
     drop(_guard);
-    dispose_tui_session(&service, &mut app).await;
-    loop_result
+    let current_discarded = dispose_tui_session(&service, &mut app).await;
+    loop_result?;
+    if current_discarded {
+        Ok(None)
+    } else {
+        Ok(Some(app.session_id.clone()))
+    }
 }
 
 #[cfg(test)]
@@ -3308,6 +3637,180 @@ mod tests {
         assert!(matches!(
             &done.response[2],
             TranscriptLine::Markdown { text, streaming: false } if text == "# Findings"
+        ));
+    }
+
+    fn mcps_test_app() -> App {
+        use crate::app::state::McpServerRow;
+        let mut app = test_app();
+        app.mcp_cursor = 0;
+        app.page = Some(PageState::Mcps {
+            servers: vec![McpServerRow {
+                name: "git".to_owned(),
+                description: "connected".to_owned(),
+                note: None,
+            }],
+            status: Some("Reconnecting git…".to_owned()),
+            status_tone: None,
+        });
+        assert_eq!(
+            app.page.as_ref().map(PageState::kind),
+            Some(crate::app::state::PageKind::Mcps)
+        );
+        app
+    }
+
+    #[test]
+    fn mcp_reconnect_runtime_events_update_page_status_and_transcript() {
+        use crate::app::state::McpStatusTone;
+        use crate::app::transcript::{NoteKind, TranscriptLine};
+
+        let mut app = mcps_test_app();
+        app.status.set(crate::app::copy::reconnecting("git"), None);
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::McpReconnectDone {
+                name: "git".to_owned(),
+                result: Ok("Reconnected git: 2 tool(s)".to_owned()),
+            },
+        );
+        let Some(PageState::Mcps {
+            status,
+            status_tone,
+            ..
+        }) = app.page.as_ref()
+        else {
+            panic!("mcps page should stay open");
+        };
+        assert_eq!(status.as_deref(), Some("Reconnected git: 2 tool(s)"));
+        assert_eq!(*status_tone, Some(McpStatusTone::Notice));
+        assert!(app.status.text.is_empty());
+        let turn = app.turns.last().unwrap();
+        assert_eq!(turn.prompt, "/mcps");
+        assert!(matches!(
+            turn.response.as_slice(),
+            [TranscriptLine::Plain(text)] if text == "Reconnected git: 2 tool(s)"
+        ));
+
+        // `Could not` 归类为 warning；运行状态行若是别的状态则不清。
+        app.status.set("Other status", None);
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::McpReconnectDone {
+                name: "git".to_owned(),
+                result: Ok("Could not reconnect git: rejected".to_owned()),
+            },
+        );
+        let Some(PageState::Mcps {
+            status,
+            status_tone,
+            ..
+        }) = app.page.as_ref()
+        else {
+            panic!("mcps page should stay open");
+        };
+        assert_eq!(status.as_deref(), Some("Could not reconnect git: rejected"));
+        assert_eq!(*status_tone, Some(McpStatusTone::Warning));
+        assert_eq!(app.status.text, "Other status");
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::McpReconnectDone {
+                name: "git".to_owned(),
+                result: Err("Unknown MCP server: git".to_owned()),
+            },
+        );
+        let Some(PageState::Mcps {
+            status,
+            status_tone,
+            ..
+        }) = app.page.as_ref()
+        else {
+            panic!("mcps page should stay open");
+        };
+        assert_eq!(
+            status.as_deref(),
+            Some(crate::app::copy::MCP_RECONNECT_FAILED)
+        );
+        assert_eq!(*status_tone, Some(McpStatusTone::Error));
+        assert_eq!(app.status.text, crate::app::copy::MCP_RECONNECT_FAILED);
+        assert!(app.status.notice_until.is_some());
+        assert!(matches!(
+            app.turns.last().unwrap().response.as_slice(),
+            [TranscriptLine::Note { text, kind: NoteKind::Error }]
+                if text == "Error: MCP reconnect failed · Unknown MCP server: git"
+        ));
+    }
+
+    #[test]
+    fn mcp_health_check_runtime_events_handle_results_empty_and_errors() {
+        use crate::app::state::McpStatusTone;
+        use crate::app::transcript::{NoteKind, TranscriptLine};
+
+        let mut app = mcps_test_app();
+        app.status.set(crate::app::copy::CHECKING_MCP, None);
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::McpHealthCheckDone {
+                result: Ok(vec!["git: ok".to_owned(), "docs: failed (boom)".to_owned()]),
+            },
+        );
+        let Some(PageState::Mcps {
+            status,
+            status_tone,
+            ..
+        }) = app.page.as_ref()
+        else {
+            panic!("mcps page should stay open");
+        };
+        assert_eq!(
+            status.as_deref(),
+            Some(crate::app::copy::MCP_HEALTH_CHECK_COMPLETE)
+        );
+        assert_eq!(*status_tone, Some(McpStatusTone::Notice));
+        assert!(app.status.text.is_empty());
+        assert!(matches!(
+            app.turns.last().unwrap().response.as_slice(),
+            [TranscriptLine::Plain(a), TranscriptLine::Plain(b)]
+                if a == "git: ok" && b == "docs: failed (boom)"
+        ));
+
+        app.status.set(crate::app::copy::CHECKING_MCP, None);
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::McpHealthCheckDone {
+                result: Ok(Vec::new()),
+            },
+        );
+        assert!(matches!(
+            app.turns.last().unwrap().response.as_slice(),
+            [TranscriptLine::Plain(text)] if text == crate::app::copy::NO_MCP_SERVERS
+        ));
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::McpHealthCheckDone {
+                result: Err("boom".to_owned()),
+            },
+        );
+        let Some(PageState::Mcps {
+            status,
+            status_tone,
+            ..
+        }) = app.page.as_ref()
+        else {
+            panic!("mcps page should stay open");
+        };
+        assert_eq!(
+            status.as_deref(),
+            Some(crate::app::copy::MCP_HEALTH_CHECK_FAILED)
+        );
+        assert_eq!(*status_tone, Some(McpStatusTone::Error));
+        assert_eq!(app.status.text, crate::app::copy::MCP_HEALTH_CHECK_FAILED);
+        assert!(matches!(
+            app.turns.last().unwrap().response.as_slice(),
+            [TranscriptLine::Note { text, kind: NoteKind::Error }]
+                if text == "Error: MCP health check failed · boom"
         ));
     }
 
@@ -3856,6 +4359,103 @@ mod tests {
         };
         assert!(thinking.expanded);
         assert!(app.approval.is_some());
+    }
+
+    #[test]
+    fn osc52_sequence_encodes_text_and_begin_copy_tracks_latest_request() {
+        assert_eq!(osc52_sequence("hi"), "\x1b]52;c;aGk=\x07");
+        assert_eq!(osc52_sequence(""), "\x1b]52;c;\x07");
+
+        let mut app = test_app();
+        begin_copy(&mut app, "   ".to_owned());
+        assert!(app.status.copy_notice.is_none());
+        assert_eq!(app.copy_request_seq, 0);
+
+        begin_copy(&mut app, "first".to_owned());
+        assert_eq!(app.copy_request_seq, 1);
+        assert_eq!(app.active_copy_request, Some(1));
+        assert_eq!(
+            app.status.copy_notice.as_deref(),
+            Some(crate::app::copy::COPYING)
+        );
+
+        begin_copy(&mut app, "second".to_owned());
+        assert_eq!(app.copy_request_seq, 2);
+        assert_eq!(app.active_copy_request, Some(2));
+        assert_eq!(
+            app.status.copy_notice.as_deref(),
+            Some(crate::app::copy::COPYING)
+        );
+    }
+
+    #[test]
+    fn queue_resume_waits_for_explicit_send_or_non_aborted_turn_and_pauses_on_approval() {
+        use crate::app::state::{PlanReview, QueuedMessage, SpecReview};
+        use crate::app::transcript::{SpecStage, TranscriptPlan, TranscriptSpec};
+
+        let push = |app: &mut App, text: &str| {
+            app.queued.push(QueuedMessage {
+                text: text.to_owned(),
+                images: Vec::new(),
+            });
+        };
+        let mut app = test_app();
+        push(&mut app, "first");
+        drain_queue_after_turn(&mut app, true);
+        assert!(app.pending_prompt.is_none());
+        assert_eq!(app.queued.len(), 1);
+
+        app.send_queued_after_abort = true;
+        drain_queue_after_turn(&mut app, true);
+        assert_eq!(app.pending_prompt.as_deref(), Some("first"));
+        assert!(app.queued.is_empty());
+        assert!(!app.send_queued_after_abort);
+
+        app.pending_prompt = None;
+        push(&mut app, "after error");
+        drain_queue_after_turn(&mut app, false);
+        assert_eq!(app.pending_prompt.as_deref(), Some("after error"));
+        assert!(app.queued.is_empty());
+
+        app.pending_prompt = None;
+        push(&mut app, "behind plan");
+        app.page = Some(PageState::Plan(PlanReview {
+            plan: TranscriptPlan {
+                text: "plan".to_owned(),
+            },
+        }));
+        app.send_queued_after_abort = true;
+        drain_queue_after_turn(&mut app, false);
+        assert!(app.pending_prompt.is_none());
+        assert_eq!(app.queued.len(), 1);
+        assert!(!app.send_queued_after_abort);
+
+        app.page = Some(PageState::Spec(SpecReview {
+            spec: TranscriptSpec {
+                stage: SpecStage::Design,
+                text: "design".to_owned(),
+            },
+        }));
+        drain_queue_after_turn(&mut app, false);
+        assert!(app.pending_prompt.is_none());
+        assert_eq!(app.queued.len(), 1);
+
+        app.page = None;
+        app.review_completed = true;
+        app.queued.clear();
+        push(&mut app, "behind deferred review");
+        drain_queue_after_turn(&mut app, false);
+        assert!(app.pending_prompt.is_none());
+        assert_eq!(app.queued.len(), 1);
+
+        app.start_turn("draft turn".to_owned());
+        assert!(!app.review_completed);
+        drain_queue_after_turn(&mut app, false);
+        assert_eq!(
+            app.pending_prompt.as_deref(),
+            Some("behind deferred review")
+        );
+        assert!(app.queued.is_empty());
     }
 }
 
@@ -4420,6 +5020,671 @@ mod startup_catalog_tests {
         assert_eq!(app.info.cache_hit_rate, 0.0);
 
         service.release_session_lease(&app.session_id).await;
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    fn tui_args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| (*item).to_owned()).collect()
+    }
+
+    #[test]
+    fn parse_tui_arguments_handles_session_options_help_version_and_errors() {
+        let parse = |items: &[&str]| parse_tui_arguments(&tui_args(items));
+        const COMBINED: &str = "Options --session/--resume/--last cannot be combined or repeated";
+        const EXEC_ONLY: &str = "Options --format/--approval can only be used with exec";
+
+        assert_eq!(
+            parse(&[]).unwrap(),
+            TuiInvocation::Run(TuiSessionSelection::New)
+        );
+        assert_eq!(
+            parse(&["--last"]).unwrap(),
+            TuiInvocation::Run(TuiSessionSelection::Last)
+        );
+        assert_eq!(
+            parse(&["--session", "abc"]).unwrap(),
+            TuiInvocation::Run(TuiSessionSelection::Session("abc".to_owned()))
+        );
+        assert_eq!(
+            parse(&["--resume", "abc"]).unwrap(),
+            TuiInvocation::Run(TuiSessionSelection::Session("abc".to_owned()))
+        );
+        assert_eq!(
+            parse(&["--resume"]).unwrap(),
+            TuiInvocation::Run(TuiSessionSelection::Last)
+        );
+        assert_eq!(
+            parse(&["--session", "-x"]).unwrap(),
+            TuiInvocation::Run(TuiSessionSelection::Session("-x".to_owned()))
+        );
+
+        assert_eq!(parse(&["--help"]).unwrap(), TuiInvocation::Help);
+        assert_eq!(parse(&["-h"]).unwrap(), TuiInvocation::Help);
+        assert_eq!(parse(&["--version"]).unwrap(), TuiInvocation::Version);
+        assert_eq!(parse(&["-v"]).unwrap(), TuiInvocation::Version);
+        assert_eq!(
+            parse(&["unexpected", "--version"]).unwrap(),
+            TuiInvocation::Version
+        );
+        assert_eq!(
+            parse(&["--version", "--help"]).unwrap(),
+            TuiInvocation::Help
+        );
+        assert_eq!(
+            parse(&["--session", "abc", "--help"]).unwrap(),
+            TuiInvocation::Help
+        );
+
+        for args in [
+            vec!["--session"],
+            vec!["--session", "--last"],
+            vec!["--session", ""],
+            vec!["--session", "--resume"],
+        ] {
+            assert_eq!(
+                parse(&args).unwrap_err(),
+                "Missing value for --session",
+                "{args:?}"
+            );
+        }
+        for args in [
+            vec!["--session", "a", "--session", "b"],
+            vec!["--last", "--last"],
+            vec!["--resume", "--last"],
+            vec!["--resume", "--session", "a"],
+            vec!["--session", "a", "--resume"],
+            vec!["--resume", "a", "--resume"],
+        ] {
+            assert_eq!(parse(&args).unwrap_err(), COMBINED, "{args:?}");
+        }
+        assert_eq!(
+            parse(&["--resume", "--session"]).unwrap_err(),
+            "Missing value for --session"
+        );
+        for args in [vec!["--format", "json"], vec!["--approval", "auto"]] {
+            assert_eq!(parse(&args).unwrap_err(), EXEC_ONLY, "{args:?}");
+        }
+        assert_eq!(parse(&["--"]).unwrap_err(), "-- can only be used with exec");
+        assert_eq!(
+            parse(&["--unknown"]).unwrap_err(),
+            "Unknown option: --unknown"
+        );
+        assert_eq!(
+            parse(&["prompt"]).unwrap_err(),
+            "Unexpected argument: prompt"
+        );
+    }
+
+    #[test]
+    fn terminal_environment_and_warning_filter_match_terminal_contract() {
+        const TTY_ERROR: &str = "Moros Harness TUI requires an interactive terminal (TTY).";
+        const DUMB_ERROR: &str = "Moros Harness TUI does not support TERM=dumb.";
+
+        assert_eq!(
+            validate_terminal_environment(false, true, Some("xterm")).unwrap_err(),
+            TTY_ERROR
+        );
+        assert_eq!(
+            validate_terminal_environment(true, false, None).unwrap_err(),
+            TTY_ERROR
+        );
+        assert_eq!(
+            validate_terminal_environment(false, false, Some("dumb")).unwrap_err(),
+            TTY_ERROR
+        );
+        assert_eq!(
+            validate_terminal_environment(true, true, Some("dumb")).unwrap_err(),
+            DUMB_ERROR
+        );
+        assert!(validate_terminal_environment(true, true, Some("xterm-256color")).is_ok());
+        assert!(validate_terminal_environment(true, true, None).is_ok());
+
+        assert!(tui_warning_is_filtered(
+            "Session title generation failed: boom"
+        ));
+        assert!(tui_warning_is_filtered(
+            "Skipped empty instruction file /tmp/AGENTS.md"
+        ));
+        assert!(tui_warning_is_filtered("Session title generation"));
+        assert!(!tui_warning_is_filtered(
+            "skipped empty instruction file /tmp/AGENTS.md"
+        ));
+        assert!(!tui_warning_is_filtered(
+            "Could not refresh session metrics"
+        ));
+    }
+
+    #[tokio::test]
+    async fn startup_selection_defaults_to_new_and_resumes_explicit_or_latest() {
+        let (service, home, cwd) = temp_service("startup-selection");
+        assert_eq!(
+            resolve_startup_selection(&service, &cwd, &TuiSessionSelection::Last)
+                .await
+                .unwrap_err(),
+            "No session to resume in this project"
+        );
+        let (existing, _) = new_app_for(&service, &cwd, &home).await;
+        let existing_id = existing.meta().id.clone();
+
+        assert_eq!(
+            resolve_startup_selection(&service, &cwd, &TuiSessionSelection::New)
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            resolve_startup_selection(
+                &service,
+                &cwd,
+                &TuiSessionSelection::Session("custom-id".to_owned())
+            )
+            .await
+            .unwrap(),
+            Some("custom-id".to_owned())
+        );
+
+        let latest = service.latest_session_id(&cwd).await;
+        assert_eq!(latest.as_deref(), Some(existing_id.as_str()));
+        let resolved_last = resolve_startup_selection(&service, &cwd, &TuiSessionSelection::Last)
+            .await
+            .unwrap();
+        assert_eq!(resolved_last, latest);
+        let (reopened, warnings, created) = start_session_for_tui(&service, &cwd, resolved_last)
+            .await
+            .unwrap();
+        assert!(!created);
+        assert!(warnings.is_empty());
+        assert_eq!(reopened.meta().id, existing_id);
+        service.release_session_lease(&existing_id).await;
+
+        let (fresh, warnings, created) = start_session_for_tui(&service, &cwd, None).await.unwrap();
+        assert!(created);
+        assert!(warnings.is_empty());
+        assert_ne!(fresh.meta().id, existing_id);
+        service.release_session_lease(&fresh.meta().id).await;
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn dispose_tui_session_reports_whether_current_session_was_discarded() {
+        let (service, home, cwd) = temp_service("dispose-tracked");
+        let (session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let id = session.meta().id.clone();
+        app.created_session_ids.insert(id.clone());
+        assert!(dispose_tui_session(&service, &mut app).await);
+        assert!(!app.created_session_ids.contains(&id));
+        let _ = std::fs::remove_dir_all(home.join(".."));
+
+        let (service, home, cwd) = temp_service("dispose-resumed");
+        let (session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let id = session.meta().id.clone();
+        assert!(!dispose_tui_session(&service, &mut app).await);
+        assert!(!app.created_session_ids.contains(&id));
+        let _ = std::fs::remove_dir_all(home.join(".."));
+
+        let (service, home, cwd) = temp_service("dispose-nonempty");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let id = session.meta().id.clone();
+        service.rename_session(&mut session, "kept").await.unwrap();
+        app.created_session_ids.insert(id.clone());
+        assert!(!dispose_tui_session(&service, &mut app).await);
+        assert!(app.created_session_ids.contains(&id));
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn plan_revise_enables_plan_mode_prefills_empty_draft_and_clears_status() {
+        let (service, home, cwd) = temp_service("plan-revise");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        app.plan_mode = false;
+        app.info.plan_mode = false;
+        app.status.notice("Plan ready · stale");
+
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PlanRevise("Revise the plan: ".to_owned()),
+        )
+        .await
+        .unwrap();
+
+        assert!(app.plan_mode);
+        assert!(app.info.plan_mode);
+        assert_eq!(app.input.text, "Revise the plan: ");
+        assert_eq!(app.input.cursor, "Revise the plan: ".chars().count());
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        app.status.notice("Plan ready · stale again");
+        app.set_input("keep my notes", 4);
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PlanRevise("Revise the plan: ".to_owned()),
+        )
+        .await
+        .unwrap();
+
+        assert!(app.plan_mode);
+        assert!(app.info.plan_mode);
+        assert_eq!(app.input.text, "keep my notes");
+        assert_eq!(app.input.cursor, 4);
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn plan_revise_mode_switch_failure_keeps_draft_unprefilled_and_reports_error() {
+        let (service, home, cwd) = temp_service("plan-revise-fail");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        service.start_spec(&session, "spec goal").await.unwrap();
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        app.plan_mode = false;
+        app.info.plan_mode = false;
+        app.status.notice("Plan ready · stale");
+
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PlanRevise("Revise the plan: ".to_owned()),
+        )
+        .await
+        .unwrap();
+
+        assert!(!app.plan_mode);
+        assert!(!app.info.plan_mode);
+        assert_eq!(app.input.text, "");
+        assert_eq!(app.input.cursor, 0);
+        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
+        assert!(
+            app.status
+                .text
+                .starts_with("Error: plan mode switch failed · ")
+        );
+        assert!(
+            app.status
+                .text
+                .contains("Leave the spec before entering plan mode")
+        );
+        assert!(app.status.notice_until.is_some());
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn spec_revise_prefills_only_empty_draft_and_clears_status() {
+        let (service, home, cwd) = temp_service("spec-revise");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        app.status.notice("Spec document ready · stale");
+
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SpecRevise("Revise the spec: ".to_owned()),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(app.input.text, "Revise the spec: ");
+        assert_eq!(app.input.cursor, "Revise the spec: ".chars().count());
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        app.status.notice("Spec document ready · stale again");
+        app.set_input("keep spec notes", 5);
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SpecRevise("Revise the spec: ".to_owned()),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(app.input.text, "keep spec notes");
+        assert_eq!(app.input.cursor, 5);
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn plan_leave_only_switches_when_planning_and_clears_status_silently() {
+        let (service, home, cwd) = temp_service("plan-leave");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+
+        app.plan_mode = false;
+        app.info.plan_mode = false;
+        app.status.notice("Plan ready · stale");
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PlanToggle(false),
+        )
+        .await
+        .unwrap();
+        assert!(!app.plan_mode);
+        assert!(!app.info.plan_mode);
+        assert!(!service.is_session_plan(&session));
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        service.set_session_plan(&session, true).unwrap();
+        app.plan_mode = true;
+        app.info.plan_mode = true;
+        app.status.notice("Plan ready · stale again");
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PlanToggle(false),
+        )
+        .await
+        .unwrap();
+        assert!(!app.plan_mode);
+        assert!(!app.info.plan_mode);
+        assert!(!service.is_session_plan(&session));
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn spec_leave_page_and_command_clear_active_spec_and_status_silently() {
+        let (service, home, cwd) = temp_service("spec-leave");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        service.start_spec(&session, "spec goal").await.unwrap();
+        app.spec_active = Some(crate::app::state::SpecActive {
+            slug: "spec-goal".to_owned(),
+            stage: crate::app::transcript::SpecStage::Requirements,
+        });
+        app.info.spec = app.spec_active.clone();
+        app.status.notice("Spec document ready · stale");
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SpecLeave,
+        )
+        .await
+        .unwrap();
+        assert!(app.spec_active.is_none());
+        assert!(app.info.spec.is_none());
+        assert!(service.get_active_spec(&session).is_none());
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        app.status.notice("Spec document ready · stale again");
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SpecLeave,
+        )
+        .await
+        .unwrap();
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        app.status.notice("Spec document ready · stale command");
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SpecCommand("leave".to_owned()),
+        )
+        .await
+        .unwrap();
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn plan_command_switches_idempotently_and_keeps_only_command_history() {
+        let (service, home, cwd) = temp_service("plan-command");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        app.plan_mode = false;
+        app.info.plan_mode = false;
+        app.input.record_history("/plan fix tests");
+
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PlanCommand(" fix tests ".to_owned()),
+        )
+        .await
+        .unwrap();
+
+        assert!(app.plan_mode);
+        assert!(app.info.plan_mode);
+        assert!(service.is_session_plan(&session));
+        assert_eq!(app.pending_prompt.as_deref(), Some("fix tests"));
+        assert_eq!(
+            app.input.history.last().map(String::as_str),
+            Some("/plan fix tests")
+        );
+        assert!(!app.input.history.iter().any(|entry| entry == "fix tests"));
+        let launched = app.pending_prompt.clone().unwrap();
+        app.start_turn_without_history(launched);
+        assert_eq!(app.input.history.len(), 1);
+        assert_eq!(
+            app.input.history.last().map(String::as_str),
+            Some("/plan fix tests")
+        );
+
+        app.pending_prompt = None;
+        app.status.notice("Plan ready · stale");
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PlanCommand(String::new()),
+        )
+        .await
+        .unwrap();
+        assert!(!app.plan_mode);
+        assert!(!app.info.plan_mode);
+        assert!(!service.is_session_plan(&session));
+        assert!(app.pending_prompt.is_none());
+        assert!(app.status.text.is_empty());
+        assert!(app.status.notice_until.is_none());
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn plan_command_switch_failure_keeps_mode_and_reports_error_tone() {
+        let (service, home, cwd) = temp_service("plan-command-fail");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        service.start_spec(&session, "spec goal").await.unwrap();
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        app.plan_mode = false;
+        app.info.plan_mode = false;
+        app.input.record_history("/plan fix tests");
+        app.status.notice("Old status");
+
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PlanCommand("fix tests".to_owned()),
+        )
+        .await
+        .unwrap();
+
+        assert!(!app.plan_mode);
+        assert!(!app.info.plan_mode);
+        assert!(app.pending_prompt.is_none());
+        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
+        assert!(
+            app.status
+                .text
+                .starts_with("Error: plan mode switch failed · ")
+        );
+        assert!(app.status.notice_until.is_some());
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn spec_command_and_approve_failures_use_error_tone_and_old_labels() {
+        let (service, home, cwd) = temp_service("spec-command-fail");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SpecCommand("resume missing".to_owned()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
+        assert!(app.status.text.starts_with("Error: spec failed · "));
+        assert!(app.status.notice_until.is_some());
+        assert!(app.spec_active.is_none());
+        assert!(app.pending_prompt.is_none());
+
+        service.set_session_plan(&session, true).unwrap();
+        app.plan_mode = true;
+        app.info.plan_mode = true;
+        app.status.clear();
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SpecCommand("new goal".to_owned()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
+        assert!(app.status.text.starts_with("Error: spec failed · "));
+        assert!(app.status.text.contains("Exit plan mode"));
+        assert!(app.status.notice_until.is_some());
+        assert!(app.spec_active.is_none());
+        assert!(app.pending_prompt.is_none());
+
+        app.status.clear();
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::SpecApprove,
+        )
+        .await
+        .unwrap();
+        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
+        assert!(
+            app.status
+                .text
+                .starts_with("Error: spec approval failed · ")
+        );
+        assert!(app.status.notice_until.is_some());
+
+        service.dispose().await;
+        let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[tokio::test]
+    async fn plan_approve_failure_uses_error_tone_and_old_label() {
+        let (service, home, cwd) = temp_service("plan-approve-fail");
+        let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
+        let shared = Arc::new(Shared::default());
+        let (tx, _rx) = mpsc::channel();
+        app.plan_mode = true;
+        app.info.plan_mode = true;
+        app.pending_prompt = None;
+
+        let _ = process_action(
+            &service,
+            &mut session,
+            &mut app,
+            &shared,
+            &tx,
+            Action::PlanApprove,
+        )
+        .await
+        .unwrap();
+
+        assert!(app.plan_mode);
+        assert!(app.info.plan_mode);
+        assert!(app.pending_prompt.is_none());
+        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
+        assert!(
+            app.status
+                .text
+                .starts_with("Error: plan mode switch failed · ")
+        );
+        assert!(app.status.notice_until.is_some());
+
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
     }

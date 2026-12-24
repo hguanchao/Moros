@@ -24,6 +24,7 @@ pub enum Action {
         queue: bool,
     },
     ReadClipboard,
+    DrainQueue,
     AttachImage {
         source: String,
         at: usize,
@@ -291,6 +292,13 @@ fn close_page(app: &mut App) {
     app.page_scroll = 0;
 }
 
+fn close_page_and_resume_queue(app: &mut App) {
+    close_page(app);
+    if !app.running {
+        let _ = app.start_next_queued();
+    }
+}
+
 fn page_visible_rows(app: &App) -> usize {
     // 底部动作条占 1 行、页标题占 1 行，其余为正文可视行。
     let height = app.layout.borrow().height;
@@ -310,33 +318,51 @@ pub(crate) fn scroll_page_by(app: &mut App, delta: isize) {
     let max_scroll = total.saturating_sub(rows);
     app.page_scroll = (app.page_scroll as isize + delta).clamp(0, max_scroll as isize) as usize;
 }
+const MCP_ACTION_HEIGHT: usize = 2;
+
+fn move_mcp_cursor(app: &mut App, delta: isize) {
+    let len = match app.page.as_ref() {
+        Some(PageState::Mcps { servers, .. }) => servers.len(),
+        _ => return,
+    };
+    if len == 0 {
+        return;
+    }
+    let max = (len - 1) as isize;
+    app.mcp_cursor = (app.mcp_cursor as isize + delta).clamp(0, max) as usize;
+    let (width, height) = {
+        let layout = app.layout.borrow();
+        (layout.width.saturating_sub(1).max(1), layout.height)
+    };
+    let Some(selected_line) = crate::ui::page_selected_line(app, width) else {
+        return;
+    };
+    let visible_rows = height.saturating_sub(MCP_ACTION_HEIGHT).max(1);
+    if selected_line < app.page_scroll {
+        app.page_scroll = selected_line;
+    } else if selected_line >= app.page_scroll + visible_rows {
+        app.page_scroll = selected_line + 1 - visible_rows;
+    }
+}
+
 fn handle_page_input(app: &mut App, key: KeyEvent) -> Action {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let page_kind = app.page.as_ref().map(PageState::kind);
     if page_kind == Some(crate::app::state::PageKind::Mcps) {
         match key.code {
             KeyCode::Up => {
-                if let Some(PageState::Mcps { cursor, .. }) = app.page.as_mut() {
-                    *cursor = cursor.saturating_sub(1);
-                }
+                move_mcp_cursor(app, -1);
                 return Action::None;
             }
             KeyCode::Down => {
-                if let Some(PageState::Mcps { cursor, entries }) = app.page.as_mut()
-                    && *cursor + 1 < entries.len()
-                {
-                    *cursor += 1;
-                }
+                move_mcp_cursor(app, 1);
                 return Action::None;
             }
             KeyCode::Char('r') => {
-                if let Some(PageState::Mcps { entries, cursor }) = app.page.as_ref()
-                    && let Some(entry) = entries.get(*cursor)
+                if let Some(name) = crate::app::mcp::selected_server_name(app)
+                    && !name.is_empty()
                 {
-                    let name = entry.split_whitespace().next().unwrap_or("").to_owned();
-                    if !name.is_empty() {
-                        return Action::McpReconnect(name);
-                    }
+                    return Action::McpReconnect(name);
                 }
                 return Action::None;
             }
@@ -352,14 +378,29 @@ fn handle_page_input(app: &mut App, key: KeyEvent) -> Action {
         match key.code {
             KeyCode::Char('a') => {
                 close_page(app);
+                if app.running {
+                    app.status.notice(crate::app::copy::PLAN_APPROVE_WHILE_TURN);
+                    return Action::None;
+                }
                 return Action::PlanApprove;
             }
             KeyCode::Char('r') => {
                 close_page(app);
+                if app.running {
+                    app.status
+                        .notice(crate::app::copy::wait_for_turn("Plan mode"));
+                    return Action::None;
+                }
                 return Action::PlanRevise(crate::app::copy::REVISE_PLAN_PREFIX.to_owned());
             }
             KeyCode::Char('q') => {
-                close_page(app);
+                if app.running {
+                    close_page(app);
+                    app.status
+                        .notice(crate::app::copy::wait_for_turn("Plan mode"));
+                    return Action::None;
+                }
+                close_page_and_resume_queue(app);
                 return Action::PlanToggle(false);
             }
             _ => {}
@@ -369,14 +410,29 @@ fn handle_page_input(app: &mut App, key: KeyEvent) -> Action {
         match key.code {
             KeyCode::Char('a') => {
                 close_page(app);
+                if app.running {
+                    app.status.notice(crate::app::copy::SPEC_APPROVE_WHILE_TURN);
+                    return Action::None;
+                }
                 return Action::SpecApprove;
             }
             KeyCode::Char('r') => {
                 close_page(app);
+                if app.running {
+                    app.status
+                        .notice(crate::app::copy::wait_for_turn("Spec mode"));
+                    return Action::None;
+                }
                 return Action::SpecRevise(crate::app::copy::REVISE_SPEC_PREFIX.to_owned());
             }
             KeyCode::Char('q') => {
-                close_page(app);
+                if app.running {
+                    close_page(app);
+                    app.status
+                        .notice(crate::app::copy::wait_for_turn("Spec mode"));
+                    return Action::None;
+                }
+                close_page_and_resume_queue(app);
                 return Action::SpecLeave;
             }
             _ => {}
@@ -384,7 +440,14 @@ fn handle_page_input(app: &mut App, key: KeyEvent) -> Action {
     }
     match key.code {
         KeyCode::Esc => {
-            close_page(app);
+            if matches!(
+                page_kind,
+                Some(crate::app::state::PageKind::Plan | crate::app::state::PageKind::Spec)
+            ) {
+                close_page_and_resume_queue(app);
+            } else {
+                close_page(app);
+            }
             Action::None
         }
         KeyCode::Up | KeyCode::Char('k') if !ctrl => {
@@ -1235,7 +1298,11 @@ fn handle_transcript_input(
             return Action::None;
         }
         if app.running {
-            return Action::Abort;
+            return if app.queued.is_empty() {
+                Action::Abort
+            } else {
+                Action::AbortAndSend
+            };
         }
         if !app.input.text.is_empty() || !app.pending_images.is_empty() {
             if app.input.esc_clear_armed {
@@ -1304,6 +1371,9 @@ fn handle_transcript_input(
             let raw = app.input.text.clone();
             let prompt = raw.trim().to_owned();
             if prompt.is_empty() {
+                if raw.is_empty() && !app.running && !app.queued.is_empty() {
+                    return Action::DrainQueue;
+                }
                 return Action::None;
             }
             app.input.esc_clear_armed = false;
@@ -2296,12 +2366,96 @@ mod tests {
 
         // MCP 页方向键移动选中项，翻页键滚动页面。
         app.page = Some(PageState::Mcps {
-            entries: vec!["one".to_owned(), "two".to_owned()],
-            cursor: 0,
+            servers: vec![
+                crate::app::state::McpServerRow {
+                    name: "one".to_owned(),
+                    description: "connected".to_owned(),
+                    note: None,
+                },
+                crate::app::state::McpServerRow {
+                    name: "two".to_owned(),
+                    description: "unreachable".to_owned(),
+                    note: None,
+                },
+            ],
+            status: None,
+            status_tone: None,
+        });
+        app.mcp_cursor = 0;
+        handle_page_input(&mut app, key(KeyCode::Down));
+        assert_eq!(app.mcp_cursor, 1);
+        assert_eq!(app.page_scroll, 0);
+    }
+
+    #[test]
+    fn mcps_page_moves_selection_without_wrap_and_follows_viewport() {
+        let meta = dummy_meta();
+        let mut app = App::new("s".to_owned(), PathBuf::from("."), meta, PathBuf::from("."));
+        {
+            let mut layout = app.layout.borrow_mut();
+            layout.width = 36;
+            layout.height = 7;
+        }
+        let servers = (0..10)
+            .map(|index| crate::app::state::McpServerRow {
+                name: format!("server-{index}"),
+                description: "connected".to_owned(),
+                note: None,
+            })
+            .collect();
+        app.page = Some(PageState::Mcps {
+            servers,
+            status: None,
+            status_tone: None,
+        });
+        app.mcp_cursor = 0;
+        app.page_scroll = 0;
+
+        handle_page_input(&mut app, key(KeyCode::Up));
+        assert_eq!(app.mcp_cursor, 0);
+        for _ in 0..20 {
+            handle_page_input(&mut app, key(KeyCode::Down));
+        }
+        assert_eq!(app.mcp_cursor, 9);
+        let visible_rows = 7 - 2;
+        let selected = crate::ui::page_selected_line(&app, 35).expect("selected line");
+        assert!(app.page_scroll > 0);
+        assert!(selected >= app.page_scroll);
+        assert!(selected < app.page_scroll + visible_rows);
+
+        assert!(matches!(
+            handle_page_input(&mut app, key(KeyCode::Char('r'))),
+            Action::McpReconnect(name) if name == "server-9"
+        ));
+        assert!(matches!(
+            handle_page_input(&mut app, key(KeyCode::Char('h'))),
+            Action::McpHealthCheck
+        ));
+        for _ in 0..9 {
+            handle_page_input(&mut app, key(KeyCode::Up));
+        }
+        assert_eq!(app.mcp_cursor, 0);
+        assert_eq!(app.page_scroll, 1);
+        let selected = crate::ui::page_selected_line(&app, 35).expect("selected line");
+        assert!(selected >= app.page_scroll);
+        assert!(selected < app.page_scroll + visible_rows);
+    }
+
+    #[test]
+    fn mcps_page_reconnect_ignores_empty_list() {
+        let meta = dummy_meta();
+        let mut app = App::new("s".to_owned(), PathBuf::from("."), meta, PathBuf::from("."));
+        app.page = Some(PageState::Mcps {
+            servers: Vec::new(),
+            status: None,
+            status_tone: None,
         });
         handle_page_input(&mut app, key(KeyCode::Down));
-        assert!(matches!(app.page, Some(PageState::Mcps { cursor: 1, .. })));
-        assert_eq!(app.page_scroll, 0);
+        assert_eq!(app.mcp_cursor, 0);
+        assert!(matches!(
+            handle_page_input(&mut app, key(KeyCode::Char('r'))),
+            Action::None
+        ));
     }
 
     fn key_mod(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
@@ -3323,6 +3477,207 @@ mod tests {
             mode: moros_core::events::Mode::Creator,
             archived: false,
             forked_from: None,
+        }
+    }
+
+    #[test]
+    fn empty_enter_drains_queue_only_when_idle_and_input_is_empty() {
+        let mut app = App::new(
+            "s".to_owned(),
+            PathBuf::from("."),
+            dummy_meta(),
+            PathBuf::from("."),
+        );
+        app.queued.push(crate::app::state::QueuedMessage {
+            text: "queued".to_owned(),
+            images: Vec::new(),
+        });
+
+        assert!(matches!(
+            handle_key(&mut app, key(KeyCode::Enter)),
+            Action::DrainQueue
+        ));
+        app.set_input("   ", 3);
+        assert!(matches!(
+            handle_key(&mut app, key(KeyCode::Enter)),
+            Action::None
+        ));
+        app.set_input("", 0);
+        app.running = true;
+        assert!(matches!(
+            handle_key(&mut app, key(KeyCode::Enter)),
+            Action::None
+        ));
+        assert_eq!(app.queued.len(), 1);
+    }
+
+    #[test]
+    fn esc_while_running_requests_abort_and_send_only_when_queue_has_messages() {
+        let mut app = App::new(
+            "s".to_owned(),
+            PathBuf::from("."),
+            dummy_meta(),
+            PathBuf::from("."),
+        );
+        app.running = true;
+        assert!(matches!(
+            handle_key(&mut app, key(KeyCode::Esc)),
+            Action::Abort
+        ));
+        app.queued.push(crate::app::state::QueuedMessage {
+            text: "next".to_owned(),
+            images: Vec::new(),
+        });
+        assert!(matches!(
+            handle_key(&mut app, key(KeyCode::Esc)),
+            Action::AbortAndSend
+        ));
+    }
+
+    #[test]
+    fn plan_and_spec_escape_or_leave_resume_queue_while_approve_and_revise_wait() {
+        use crate::app::state::{PlanReview, QueuedMessage, SpecReview};
+        use crate::app::transcript::{SpecStage, TranscriptPlan, TranscriptSpec};
+
+        let mut app = App::new(
+            "s".to_owned(),
+            PathBuf::from("."),
+            dummy_meta(),
+            PathBuf::from("."),
+        );
+        let push = |app: &mut App, text: &str| {
+            app.queued.push(QueuedMessage {
+                text: text.to_owned(),
+                images: Vec::new(),
+            });
+        };
+
+        push(&mut app, "after esc");
+        app.page = Some(PageState::Plan(PlanReview {
+            plan: TranscriptPlan {
+                text: "plan".to_owned(),
+            },
+        }));
+        let _ = handle_key(&mut app, key(KeyCode::Esc));
+        assert!(app.page.is_none());
+        assert_eq!(app.pending_prompt.as_deref(), Some("after esc"));
+        assert!(app.queued.is_empty());
+
+        app.pending_prompt = None;
+        push(&mut app, "after q");
+        app.page = Some(PageState::Spec(SpecReview {
+            spec: TranscriptSpec {
+                stage: SpecStage::Requirements,
+                text: "req".to_owned(),
+            },
+        }));
+        let action = handle_key(&mut app, key(KeyCode::Char('q')));
+        assert!(matches!(action, Action::SpecLeave));
+        assert!(app.page.is_none());
+        assert_eq!(app.pending_prompt.as_deref(), Some("after q"));
+        assert!(app.queued.is_empty());
+
+        app.pending_prompt = None;
+        push(&mut app, "waits for approval");
+        app.page = Some(PageState::Plan(PlanReview {
+            plan: TranscriptPlan {
+                text: "plan".to_owned(),
+            },
+        }));
+        let action = handle_key(&mut app, key(KeyCode::Char('a')));
+        assert!(matches!(action, Action::PlanApprove));
+        assert!(app.pending_prompt.is_none());
+        assert_eq!(app.queued.len(), 1);
+
+        app.page = Some(PageState::Spec(SpecReview {
+            spec: TranscriptSpec {
+                stage: SpecStage::Tasks,
+                text: "tasks".to_owned(),
+            },
+        }));
+        let action = handle_key(&mut app, key(KeyCode::Char('r')));
+        assert!(matches!(action, Action::SpecRevise(ref prefix) if !prefix.is_empty()));
+        assert!(app.pending_prompt.is_none());
+        assert_eq!(app.queued.len(), 1);
+
+        app.running = true;
+        app.page = Some(PageState::Plan(PlanReview {
+            plan: TranscriptPlan {
+                text: "plan".to_owned(),
+            },
+        }));
+        let _ = handle_key(&mut app, key(KeyCode::Esc));
+        assert!(app.page.is_none());
+        assert!(app.pending_prompt.is_none());
+        assert_eq!(app.queued.len(), 1);
+    }
+
+    #[test]
+    fn running_plan_and_spec_page_actions_wait_close_with_notice_and_keep_state() {
+        use crate::app::copy::{PLAN_APPROVE_WHILE_TURN, SPEC_APPROVE_WHILE_TURN, wait_for_turn};
+        use crate::app::state::{PlanReview, QueuedMessage, SpecActive, SpecReview, StatusTone};
+        use crate::app::transcript::{SpecStage, TranscriptPlan, TranscriptSpec};
+
+        let cases = vec![
+            ("plan", 'a', PLAN_APPROVE_WHILE_TURN.to_owned()),
+            ("plan", 'r', wait_for_turn("Plan mode")),
+            ("plan", 'q', wait_for_turn("Plan mode")),
+            ("spec", 'a', SPEC_APPROVE_WHILE_TURN.to_owned()),
+            ("spec", 'r', wait_for_turn("Spec mode")),
+            ("spec", 'q', wait_for_turn("Spec mode")),
+        ];
+        for (kind, ch, expected_notice) in cases {
+            let mut app = App::new(
+                "s".to_owned(),
+                PathBuf::from("."),
+                dummy_meta(),
+                PathBuf::from("."),
+            );
+            app.running = true;
+            app.plan_mode = true;
+            app.spec_active = Some(SpecActive {
+                slug: "demo".to_owned(),
+                stage: SpecStage::Design,
+            });
+            app.info.spec = app.spec_active.clone();
+            app.set_input("draft stays", 5);
+            app.queued.push(QueuedMessage {
+                text: "next".to_owned(),
+                images: Vec::new(),
+            });
+            app.page = Some(if kind == "plan" {
+                PageState::Plan(PlanReview {
+                    plan: TranscriptPlan {
+                        text: "plan".to_owned(),
+                    },
+                })
+            } else {
+                PageState::Spec(SpecReview {
+                    spec: TranscriptSpec {
+                        stage: SpecStage::Design,
+                        text: "design".to_owned(),
+                    },
+                })
+            });
+
+            let action = handle_key(&mut app, key(KeyCode::Char(ch)));
+
+            assert!(
+                matches!(action, Action::None),
+                "{kind} page '{ch}' must not dispatch an action while running"
+            );
+            assert!(app.page.is_none(), "{kind} page '{ch}' closes immediately");
+            assert_eq!(app.input.text, "draft stays");
+            assert_eq!(app.input.cursor, 5);
+            assert!(app.pending_prompt.is_none());
+            assert_eq!(app.queued.len(), 1);
+            assert!(app.plan_mode);
+            let active = app.spec_active.as_ref().expect("spec remains active");
+            assert_eq!(active.slug, "demo");
+            assert_eq!(active.stage, SpecStage::Design);
+            assert_eq!(app.status.text, expected_notice);
+            assert_eq!(app.status.tone, Some(StatusTone::Notice));
+            assert!(app.status.notice_until.is_some());
         }
     }
 }

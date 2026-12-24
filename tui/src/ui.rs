@@ -12,7 +12,7 @@ use crate::app::copy;
 use crate::app::markdown::{MdLine, MdStyle, render_markdown};
 use crate::app::menus::{Menu, fork_title, is_image_path};
 use crate::app::question::render_question_lines;
-use crate::app::state::{App, PageState, StatusTone};
+use crate::app::state::{App, McpServerRow, McpStatusTone, PageState, StatusTone};
 use crate::app::style::{self, Role};
 use crate::app::transcript::{
     NoteKind, SpecStage, SubagentStatus, TodoStatus, TranscriptTodo, TurnOutcome,
@@ -1419,7 +1419,9 @@ fn page_action_bar(app: &App, width: usize) -> Option<String> {
             Some("↑↓ / PgUp PgDn scroll · Esc close".to_owned())
         }
         PageState::Skills { .. } => Some("↑↓ / PgUp PgDn scroll · Esc close".to_owned()),
-        PageState::Mcps { .. } => Some("↑↓ select · r health check · Esc close".to_owned()),
+        PageState::Mcps { .. } => {
+            Some("↑↓ select · r reconnect · h health check · Esc close".to_owned())
+        }
         PageState::Trust(_) => {
             let full = "[y] Trust this workspace · [s] Trust for this session · [n] Do not trust";
             if display_width(full) <= width {
@@ -1450,6 +1452,134 @@ fn page_action_bar(app: &App, width: usize) -> Option<String> {
 /// 供输入层计算页面最大滚动量：当前宽度下整屏页正文总行数。
 pub fn page_total_lines(app: &App, width: usize) -> usize {
     page_lines(app, width.max(1)).len()
+}
+
+/// 当前整屏页中选中项所在正文行（以 `› ` 开头），供 MCP 页做选中项滚动跟随。
+pub fn page_selected_line(app: &App, width: usize) -> Option<usize> {
+    page_lines(app, width.max(1)).into_iter().position(|line| {
+        let text: String = line.iter().map(|span| span.text.as_str()).collect();
+        text.starts_with("› ")
+    })
+}
+
+fn pad_end_width(text: &str, width: usize) -> String {
+    let visible = truncate_to_width(text, width);
+    let padding = width.saturating_sub(display_width(&visible));
+    format!("{visible}{}", " ".repeat(padding))
+}
+
+fn mcp_status_style(tone: Option<McpStatusTone>) -> Style {
+    let role = match tone {
+        None | Some(McpStatusTone::Notice) => Role::Secondary,
+        Some(McpStatusTone::Warning) => Role::Warning,
+        Some(McpStatusTone::Error) => Role::Error,
+    };
+    role_style(role)
+}
+
+fn mcp_page_lines(
+    width: usize,
+    servers: &[McpServerRow],
+    cursor: usize,
+    status: Option<&str>,
+    status_tone: Option<McpStatusTone>,
+    lines: &mut Vec<StyledLine>,
+) {
+    let columns = width.max(1);
+    if let Some(status) = status.filter(|status| !status.is_empty()) {
+        lines.push(vec![Span::new(
+            format!(
+                "  {}",
+                truncate_to_width(status, columns.saturating_sub(2).max(1))
+            ),
+            mcp_status_style(status_tone),
+        )]);
+    }
+    lines.push(vec![Span::new("Servers", style::bold(Role::Accent))]);
+    if servers.is_empty() {
+        lines.push(vec![Span::new(
+            format!("  {}", copy::NO_MCP_SERVERS),
+            role_style(Role::Secondary),
+        )]);
+    } else {
+        let available = columns.saturating_sub(4).max(1);
+        let widest = servers
+            .iter()
+            .map(|server| display_width(&server.name))
+            .max()
+            .unwrap_or(1)
+            .max(1);
+        let name_width = widest.min(14).min(available);
+        for (index, server) in servers.iter().enumerate() {
+            let selected = index == cursor;
+            let indent = if selected { "› " } else { "  " };
+            let label = if display_width(&server.name) > name_width {
+                truncate_to_width(&server.name, available)
+            } else {
+                pad_end_width(&server.name, name_width)
+            };
+            let head = format!("{indent}{label}  ");
+            let head_width = display_width(&head);
+            let head_style = if selected {
+                style::bold(Role::Accent)
+            } else {
+                role_style(Role::Primary)
+            };
+            let indent_style = Style::default();
+            if columns.saturating_sub(head_width) < 8 {
+                lines.push(vec![Span::new(head, head_style)]);
+                if !server.description.is_empty() {
+                    for raw in wrap_words(&server.description, columns.saturating_sub(2).max(1)) {
+                        lines.push(vec![
+                            Span::new("  ", indent_style),
+                            Span::new(raw, role_style(Role::Secondary)),
+                        ]);
+                    }
+                }
+            } else {
+                let wrapped = if server.description.is_empty() {
+                    Vec::new()
+                } else {
+                    wrap_words(
+                        &server.description,
+                        columns.saturating_sub(head_width).max(1),
+                    )
+                };
+                if wrapped.is_empty() {
+                    lines.push(vec![Span::new(head, head_style)]);
+                } else {
+                    for (line_index, raw) in wrapped.into_iter().enumerate() {
+                        if line_index == 0 {
+                            lines.push(vec![
+                                Span::new(head.clone(), head_style),
+                                Span::new(raw, role_style(Role::Secondary)),
+                            ]);
+                        } else {
+                            lines.push(vec![
+                                Span::new(" ".repeat(head_width), indent_style),
+                                Span::new(raw, role_style(Role::Secondary)),
+                            ]);
+                        }
+                    }
+                }
+            }
+            if let Some(note) = &server.note {
+                for raw in wrap_words(note, columns.saturating_sub(2).max(1)) {
+                    lines.push(vec![
+                        Span::new("  ", indent_style),
+                        Span::new(raw, role_style(Role::Subtle)),
+                    ]);
+                }
+            }
+        }
+    }
+    lines.push(Vec::new());
+    for raw in wrap_words(copy::MCP_CONFIG_NOTE, columns.saturating_sub(2).max(1)) {
+        lines.push(vec![Span::new(
+            format!("  {raw}"),
+            role_style(Role::Secondary),
+        )]);
+    }
 }
 fn page_lines(app: &App, width: usize) -> Vec<StyledLine> {
     let Some(page) = app.page.as_ref() else {
@@ -1511,37 +1641,19 @@ fn page_lines(app: &App, width: usize) -> Vec<StyledLine> {
                 role_style(Role::Subtle),
             )]);
         }
-        PageState::Mcps { entries, cursor } => {
-            if entries.is_empty() {
-                lines.push(vec![Span::new(
-                    "  No MCP servers configured.",
-                    role_style(Role::Secondary),
-                )]);
-                lines.push(Vec::new());
-                lines.push(vec![Span::new(
-                    "  Configure [mcp_servers.<name>] in ~/.moros/config.toml. MCP tools require approval and are not restricted to the workspace.",
-                    role_style(Role::Subtle),
-                )]);
-            } else {
-                lines.push(vec![Span::new("Servers", style::bold(Role::Accent))]);
-                for (index, entry) in entries.iter().enumerate() {
-                    let selected = index == *cursor;
-                    lines.push(vec![
-                        Span::new(
-                            if selected { " › " } else { "   " },
-                            Style::default().fg(style::ACCENT),
-                        ),
-                        Span::new(
-                            entry.clone(),
-                            if selected {
-                                style::bold(Role::Primary)
-                            } else {
-                                role_style(Role::Primary)
-                            },
-                        ),
-                    ]);
-                }
-            }
+        PageState::Mcps {
+            servers,
+            status,
+            status_tone,
+        } => {
+            mcp_page_lines(
+                width,
+                servers,
+                app.mcp_cursor,
+                status.as_deref(),
+                *status_tone,
+                &mut lines,
+            );
         }
         PageState::Trust(trust) => {
             let section = |title: &str, items: &[String], lines: &mut Vec<StyledLine>| {
@@ -1612,7 +1724,9 @@ fn md_to_ui(lines: Vec<MdLine>) -> Vec<StyledLine> {
 // ── 页脚与主渲染 ──────────────────────────────────────────────────────────
 
 fn status_lines(app: &App, width: usize, tick: u64) -> Vec<StyledLine> {
-    if app.status.text.is_empty() {
+    let has_status = !app.status.text.is_empty();
+    let copy_notice = app.status.copy_notice.as_deref();
+    if (!has_status && copy_notice.is_none()) || width == 0 {
         return vec![Vec::new()];
     }
     let tone = app.status.tone;
@@ -1624,39 +1738,56 @@ fn status_lines(app: &App, width: usize, tick: u64) -> Vec<StyledLine> {
     };
     let spinning = matches!(tone, None | Some(StatusTone::Accent))
         || (tone == Some(StatusTone::Warning) && app.running);
-    let symbol = if spinning {
+    let symbol = if !has_status {
+        ""
+    } else if spinning {
         ["◐", "◓", "◑", "◒"][(tick % 4) as usize]
     } else if matches!(tone, Some(StatusTone::Warning | StatusTone::Error)) {
         "!"
     } else {
         "·"
     };
-    let mut spans = vec![
-        Span::new(
-            format!(" {symbol} "),
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-        Span::new(app.status.text.clone(), Style::default().fg(color)),
-    ];
-    if let Some(turn) = app
+    let activity = format!(" {symbol} {}", app.status.text);
+    let running_turn = app
         .turns
         .iter()
         .rev()
-        .find(|turn| turn.outcome == TurnOutcome::Running)
-    {
+        .find(|turn| turn.outcome == TurnOutcome::Running);
+    let mut right_parts = Vec::new();
+    if let Some(turn) = running_turn {
         let elapsed = turn.started_at.elapsed().as_millis() as u64;
-        spans.push(Span::new(
-            format!("  {}", copy::format_duration(elapsed)),
-            role_style(Role::Subtle),
-        ));
-        if app.tokens_used > 0 {
-            spans.push(Span::new(
-                format!("  {} tokens", copy::format_compact_tokens(app.tokens_used)),
-                role_style(Role::Subtle),
-            ));
-        }
+        right_parts.push(copy::format_duration(elapsed));
     }
-    vec![truncate_spans(&spans, width)]
+    if let Some(notice) = copy_notice {
+        right_parts.push(notice.to_owned());
+    } else if running_turn.is_some() && app.tokens_used > 0 {
+        right_parts.push(format!(
+            "{} tokens",
+            copy::format_compact_tokens(app.tokens_used)
+        ));
+    }
+    let right = right_parts.join("  ");
+    let status_width = width.saturating_sub(2);
+    let activity_width = display_width(&activity);
+    let right_width = display_width(&right);
+    let line_plain = if right.is_empty() {
+        truncate_to_width(&activity, status_width)
+    } else if activity_width + right_width + 2 <= status_width {
+        format!(
+            "{activity}{}{right}",
+            " ".repeat(status_width - activity_width - right_width)
+        )
+    } else {
+        truncate_to_width(&format!("{activity}  {right}"), status_width)
+    };
+    let head_width = activity_width.min(display_width(&line_plain));
+    let head = truncate_to_width(&line_plain, head_width);
+    let rest = line_plain.strip_prefix(&head).unwrap_or("");
+    let mut spans = vec![Span::new(head, Style::default().fg(color))];
+    if !rest.is_empty() {
+        spans.push(Span::new(rest.to_owned(), role_style(Role::Subtle)));
+    }
+    vec![spans]
 }
 
 fn queue_lines(app: &App, width: usize) -> Vec<StyledLine> {
@@ -3129,5 +3260,139 @@ mod tests {
             assert!(plain.ends_with(text), "plain={plain}");
             assert_eq!(display_width(&plain), 78);
         }
+    }
+
+    #[test]
+    fn mcps_page_renders_status_rows_notes_and_selected_marker() {
+        let mut app = footer_app();
+        app.mcp_cursor = 1;
+        app.page = Some(PageState::Mcps {
+            servers: vec![
+                McpServerRow {
+                    name: "git".to_owned(),
+                    description: "3 tool(s)".to_owned(),
+                    note: None,
+                },
+                McpServerRow {
+                    name: "docs".to_owned(),
+                    description: "unreachable".to_owned(),
+                    note: Some("spawn failed stderr tail".to_owned()),
+                },
+            ],
+            status: Some("Reconnecting docs…".to_owned()),
+            status_tone: Some(McpStatusTone::Warning),
+        });
+        let lines = page_lines(&app, 60);
+        let texts: Vec<String> = lines.iter().map(|line| line_text(line)).collect();
+        assert_eq!(texts[0], "  Reconnecting docs…");
+        assert_eq!(lines[0][0].style.fg, Some(style::WARNING));
+        assert_eq!(texts[1], "Servers");
+        assert!(texts[2].starts_with("  git"), "git={:?}", texts[2]);
+        assert!(
+            texts[2].contains("3 tool(s)"),
+            "git description={:?}",
+            texts[2]
+        );
+        assert!(texts[3].starts_with("› docs"), "docs={:?}", texts[3]);
+        assert_eq!(lines[3][0].style.fg, Some(style::ACCENT));
+        assert!(
+            texts
+                .iter()
+                .any(|line| line == "  spawn failed stderr tail")
+        );
+        assert!(
+            texts
+                .iter()
+                .any(|line| line.contains("Configure [mcp_servers"))
+        );
+        assert_eq!(page_selected_line(&app, 60), Some(3));
+        assert!(page_total_lines(&app, 60) > 4);
+    }
+
+    #[test]
+    fn mcps_page_empty_state_and_action_bar_match_contract() {
+        let mut app = footer_app();
+        app.page = Some(PageState::Mcps {
+            servers: Vec::new(),
+            status: None,
+            status_tone: None,
+        });
+        let lines = page_lines(&app, 50);
+        let texts: Vec<String> = lines.iter().map(|line| line_text(line)).collect();
+        assert_eq!(texts[0], "Servers");
+        assert_eq!(texts[1], "  No MCP servers configured.");
+        assert!(
+            texts
+                .iter()
+                .any(|line| line.contains("Configure [mcp_servers"))
+        );
+        assert_eq!(page_selected_line(&app, 50), None);
+        let bar = page_action_bar(&app, 50).expect("mcp action bar");
+        assert_eq!(bar, "↑↓ select · r reconnect · h health check · Esc close");
+    }
+
+    #[test]
+    fn mcps_page_narrow_width_falls_back_to_stacked_entries() {
+        let mut app = footer_app();
+        app.page = Some(PageState::Mcps {
+            servers: vec![McpServerRow {
+                name: "very-long-server-name".to_owned(),
+                description: "unreachable with a longer explanation".to_owned(),
+                note: Some("stderr details that wrap too".to_owned()),
+            }],
+            status: Some("MCP health check complete".to_owned()),
+            status_tone: Some(McpStatusTone::Notice),
+        });
+        let lines = page_lines(&app, 20);
+        let texts: Vec<String> = lines.iter().map(|line| line_text(line)).collect();
+        assert!(
+            texts.iter().all(|line| display_width(line) <= 20),
+            "{texts:?}"
+        );
+        assert_eq!(lines[0][0].style.fg, Some(style::SECONDARY));
+        let selected = page_selected_line(&app, 20).expect("selected");
+        assert!(texts[selected].starts_with("› "));
+        assert!(texts[selected + 1].starts_with("  "));
+        assert!(texts[selected + 1].contains("unreachable"));
+    }
+
+    #[test]
+    fn status_line_shows_right_aligned_copy_notice_and_overrides_tokens() {
+        let mut app = footer_app();
+        assert!(status_lines(&app, 40, 0)[0].is_empty());
+
+        app.status.show_copy_notice(copy::COPIED);
+        let line = status_lines(&app, 40, 0);
+        let plain = line_text(&line[0]);
+        assert!(plain.starts_with("  "), "plain={plain:?}");
+        assert!(plain.ends_with("Copied!"), "plain={plain:?}");
+        assert_eq!(display_width(&plain), 38);
+        let notice_span = line[0]
+            .iter()
+            .find(|span| span.text.contains("Copied!"))
+            .expect("notice span");
+        assert_eq!(notice_span.style.fg, Some(style::SUBTLE));
+
+        app.status.set("Thinking…", None);
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: "hi".to_owned(),
+            response: Vec::new(),
+            started_at: Instant::now(),
+            tokens_used: 1234,
+            outcome: TurnOutcome::Running,
+        });
+        app.tokens_used = 1234;
+        app.status.show_copy_notice(copy::COPYING);
+        let line = status_lines(&app, 40, 0);
+        let plain = line_text(&line[0]);
+        assert!(plain.starts_with(" ◐ Thinking…"), "plain={plain:?}");
+        assert!(plain.ends_with("Copying…"), "plain={plain:?}");
+        assert!(!plain.contains("tokens"), "plain={plain:?}");
+        assert_eq!(display_width(&plain), 38);
+
+        app.status.clear_copy_notice();
+        let plain = line_text(&status_lines(&app, 40, 0)[0]);
+        assert!(plain.contains("tokens"), "plain={plain:?}");
+        assert_eq!(display_width(&plain), 38);
     }
 }

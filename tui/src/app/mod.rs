@@ -4,6 +4,7 @@ pub mod approval;
 pub mod copy;
 pub mod input;
 pub mod markdown;
+pub mod mcp;
 pub mod menus;
 pub mod notify;
 pub mod paste;

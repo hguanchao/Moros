@@ -37,6 +37,9 @@ pub struct RuntimeStatus {
     pub phase_started: Option<Instant>,
     pub notice_until: Option<Instant>,
     pub clearing_status: bool,
+    /// 状态行右侧的短复制提示；与主状态文本各自计时。
+    pub copy_notice: Option<String>,
+    pub copy_notice_until: Option<Instant>,
 }
 
 impl RuntimeStatus {
@@ -47,6 +50,7 @@ impl RuntimeStatus {
         self.phase_started = None;
         self.notice_until = None;
         self.clearing_status = false;
+        self.clear_copy_notice();
     }
 
     /// 一次性提示到点自动消失；仍在提示期内返回 false。
@@ -56,6 +60,29 @@ impl RuntimeStatus {
             .is_some_and(|until| Instant::now() >= until)
         {
             self.clear();
+            return true;
+        }
+        false
+    }
+
+    /// 状态行右侧的复制提示：停掉主状态上一轮自动清除计时，使用独立 1.5s 截止。
+    pub fn show_copy_notice(&mut self, label: impl Into<String>) {
+        self.notice_until = None;
+        self.copy_notice = Some(label.into());
+        self.copy_notice_until = Some(Instant::now() + Duration::from_millis(STATUS_CLEAR_MS));
+    }
+
+    pub fn clear_copy_notice(&mut self) {
+        self.copy_notice = None;
+        self.copy_notice_until = None;
+    }
+
+    pub fn expire_copy_notice(&mut self) -> bool {
+        if self
+            .copy_notice_until
+            .is_some_and(|until| Instant::now() >= until)
+        {
+            self.clear_copy_notice();
             return true;
         }
         false
@@ -74,21 +101,25 @@ impl RuntimeStatus {
     }
 
     pub fn notice(&mut self, text: impl Into<String>) {
+        self.clear_copy_notice();
         self.set(text, Some(StatusTone::Notice));
         self.notice_until = Some(Instant::now() + Duration::from_millis(STATUS_CLEAR_MS));
     }
 
     pub fn notice_with_timeout(&mut self, text: impl Into<String>, delay: Duration) {
+        self.clear_copy_notice();
         self.set(text, Some(StatusTone::Notice));
         self.notice_until = Some(Instant::now() + delay);
     }
 
     pub fn warning(&mut self, text: impl Into<String>) {
+        self.clear_copy_notice();
         self.set(text, Some(StatusTone::Warning));
         self.notice_until = Some(Instant::now() + Duration::from_millis(STATUS_ERROR_CLEAR_MS));
     }
 
     pub fn error(&mut self, text: impl Into<String>) {
+        self.clear_copy_notice();
         self.set(text, Some(StatusTone::Error));
         self.notice_until = Some(Instant::now() + Duration::from_millis(STATUS_ERROR_CLEAR_MS));
     }
@@ -216,6 +247,20 @@ pub enum PageKind {
     Sessions,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpServerRow {
+    pub name: String,
+    pub description: String,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpStatusTone {
+    Notice,
+    Warning,
+    Error,
+}
+
 #[derive(Debug, Clone)]
 pub enum PageState {
     Help,
@@ -224,8 +269,9 @@ pub enum PageState {
         project: Vec<String>,
     },
     Mcps {
-        entries: Vec<String>,
-        cursor: usize,
+        servers: Vec<McpServerRow>,
+        status: Option<String>,
+        status_tone: Option<McpStatusTone>,
     },
     Trust(TrustPrompt),
     Plan(PlanReview),
@@ -626,6 +672,14 @@ pub struct RenderLayout {
     pub input_rows: Vec<String>,
 }
 
+/// 启动期 MCP 握手的临时快照：固定分母与初始问题，记录上次轮询时间。
+#[derive(Debug, Clone)]
+pub struct McpStartup {
+    pub total: usize,
+    pub problems: Vec<String>,
+    pub last_poll: Instant,
+}
+
 pub struct App {
     pub session_id: String,
     pub project_root: PathBuf,
@@ -633,6 +687,8 @@ pub struct App {
     pub turns: Vec<TranscriptTurn>,
     pub input: InputBuffer,
     pub queued: Vec<QueuedMessage>,
+    /// Esc 中止并要求立即发送队首；回合收尾读取一次后复位。
+    pub send_queued_after_abort: bool,
     pub status: RuntimeStatus,
     pub running: bool,
     pub paused: bool,
@@ -642,6 +698,8 @@ pub struct App {
     pub latest_plan: Option<TranscriptPlan>,
     pub pending_spec: Option<TranscriptSpec>,
     pub latest_spec: Option<TranscriptSpec>,
+    /// 本回合正常完成并产出待审批计划/规格；即使因草稿未自动开页，也暂停队列续发。
+    pub review_completed: bool,
     pub approval: Option<ApprovalPrompt>,
     pub question: Option<QuestionPromptState>,
     pub menu: Option<Menu>,
@@ -662,7 +720,7 @@ pub struct App {
     pub transcript_width: usize,
     pub workspace_files: Vec<String>,
     pub skills: Vec<crate::app::menus::SkillItem>,
-    pub mcp_entries: Vec<String>,
+    pub mcp_cursor: usize,
     pub exit_armed_until: Option<Instant>,
     pub delete_armed_until: Option<Instant>,
     pub paste_until: Option<Instant>,
@@ -677,6 +735,9 @@ pub struct App {
     pub created_session_ids: HashSet<String>,
     pub last_frame_tick: Instant,
     pub events_sender: Option<std::sync::mpsc::Sender<crate::app::runtime::RuntimeEvent>>,
+    /// 选区复制请求序号与当前生效请求；用于丢弃迟到的旧结果。
+    pub copy_request_seq: u64,
+    pub active_copy_request: Option<u64>,
     pub pending_prompt: Option<String>,
     pub pending_compact: bool,
     pub pending_turn_images: Vec<moros_core::session::SessionImageInput>,
@@ -693,6 +754,10 @@ pub struct App {
     pub configuration_error: Option<String>,
     /// 启动期累积的告警（配置跳过项、会话恢复降级等），进入对话流顶部持久 notice 区。
     pub launch_warnings: Vec<String>,
+    /// 启动握手落定后的顶部问题文本（`Warning:`/`Error:` 汇总）；None 时回退原始 `launch_warnings`。
+    pub startup_problems: Option<String>,
+    /// 启动期 MCP 握手进度状态；落定后清空。
+    pub mcp_startup: Option<McpStartup>,
     /// 运行期 Core 诊断告警，同样进入顶部 notice 区。
     pub runtime_warnings: Vec<String>,
     /// 输入框焦点，独立于终端窗口焦点：点击对话流失焦，编辑动作重新聚焦。
@@ -730,6 +795,7 @@ impl App {
             turns: Vec::new(),
             input: InputBuffer::default(),
             queued: Vec::new(),
+            send_queued_after_abort: false,
             status: RuntimeStatus::default(),
             running: false,
             paused: false,
@@ -739,6 +805,7 @@ impl App {
             latest_plan: None,
             pending_spec: None,
             latest_spec: None,
+            review_completed: false,
             approval: None,
             question: None,
             menu: None,
@@ -759,7 +826,7 @@ impl App {
             transcript_width: 80,
             workspace_files: Vec::new(),
             skills: Vec::new(),
-            mcp_entries: Vec::new(),
+            mcp_cursor: 0,
             exit_armed_until: None,
             delete_armed_until: None,
             paste_until: None,
@@ -773,6 +840,8 @@ impl App {
             created_session_ids: HashSet::new(),
             last_frame_tick: Instant::now(),
             events_sender: None,
+            copy_request_seq: 0,
+            active_copy_request: None,
             pending_prompt: None,
             pending_compact: false,
             pending_turn_images: Vec::new(),
@@ -787,6 +856,8 @@ impl App {
             config_ready: true,
             configuration_error: None,
             launch_warnings: Vec::new(),
+            startup_problems: None,
+            mcp_startup: None,
             runtime_warnings: Vec::new(),
             focused: true,
             layout: std::cell::RefCell::new(RenderLayout::default()),
@@ -797,6 +868,21 @@ impl App {
             drag_mouse_row: None,
             drag_mouse_col: None,
         }
+    }
+
+    /// 取队首作为下一轮待发送提示；已有待发提示或队列为空时不动作。
+    pub fn start_next_queued(&mut self) -> bool {
+        if self.pending_prompt.is_some() || self.queued.is_empty() {
+            return false;
+        }
+        let next = self.queued.remove(0);
+        self.pending_prompt = Some(next.text);
+        self.pending_turn_images = next
+            .images
+            .iter()
+            .map(|item| (*item.image).clone())
+            .collect();
+        true
     }
 
     pub fn clear_attachments(&mut self) {
@@ -840,6 +926,12 @@ impl App {
         if self.input.text.is_empty() {
             self.set_input(prefix, usize::MAX);
         }
+    }
+
+    /// 审批通过后发出下一轮提示前清空正文：对齐旧 TS `host.setInput("")`，保留撤销快照与待发送附件表。
+    pub fn queue_approval_prompt(&mut self, prompt: String) {
+        self.set_input("", 0);
+        self.pending_prompt = Some(prompt);
     }
 
     pub fn clear_input(&mut self) {
@@ -1006,6 +1098,7 @@ impl App {
 
     fn push_turn(&mut self, prompt: String) -> &mut TranscriptTurn {
         self.streamed_text = false;
+        self.review_completed = false;
         self.turns.push(TranscriptTurn {
             prompt,
             response: Vec::new(),
@@ -1066,7 +1159,9 @@ impl App {
 
     /// 启动告警与运行期 Core 诊断合成顶部持久 notice 文本；段落之间空一行。
     pub fn notice_text(&self) -> Option<String> {
-        let startup = (!self.launch_warnings.is_empty()).then(|| self.launch_warnings.join("\n"));
+        let startup = self.startup_problems.clone().or_else(|| {
+            (!self.launch_warnings.is_empty()).then(|| self.launch_warnings.join("\n"))
+        });
         let runtime = (!self.runtime_warnings.is_empty()).then(|| self.runtime_warnings.join("\n"));
         let parts: Vec<&str> = [startup.as_deref(), runtime.as_deref()]
             .into_iter()
@@ -1198,6 +1293,24 @@ mod tests {
     }
 
     #[test]
+    fn notice_text_prefers_settled_startup_problems_over_raw_launch_warnings() {
+        let mut app = test_app();
+        app.launch_warnings
+            .push("Skipped invalid config entry at providers.x: bad".to_owned());
+        app.startup_problems = Some(
+            "Warning: Skipped invalid config entry at providers.x: bad\nMCP server docs: spawn failed"
+                .to_owned(),
+        );
+        app.push_runtime_warning("Session lease heartbeat failed");
+        assert_eq!(
+            app.notice_text().as_deref(),
+            Some(
+                "Warning: Skipped invalid config entry at providers.x: bad\nMCP server docs: spawn failed\n\nWarning: Session lease heartbeat failed"
+            )
+        );
+    }
+
+    #[test]
     fn configuration_reason_prefers_recorded_error_and_falls_back() {
         let mut app = test_app();
         assert!(app.config_ready);
@@ -1208,5 +1321,118 @@ mod tests {
         app.record_config_problem("bad providers.json");
         assert!(!app.config_ready);
         assert_eq!(app.configuration_reason(), "bad providers.json");
+    }
+
+    #[test]
+    fn copy_notice_uses_independent_timer_and_respects_status_writes() {
+        let mut status = RuntimeStatus::default();
+        status.set("Thinking…", None);
+        status.notice_until = Some(Instant::now() + Duration::from_secs(10));
+        status.show_copy_notice(crate::app::copy::COPYING);
+        assert_eq!(
+            status.copy_notice.as_deref(),
+            Some(crate::app::copy::COPYING)
+        );
+        assert!(status.copy_notice_until.is_some());
+        assert!(status.notice_until.is_none());
+
+        status.set("Running tool…", None);
+        assert_eq!(
+            status.copy_notice.as_deref(),
+            Some(crate::app::copy::COPYING)
+        );
+
+        status.notice("Saved");
+        assert!(status.copy_notice.is_none());
+        assert!(status.copy_notice_until.is_none());
+
+        status.show_copy_notice(crate::app::copy::COPIED);
+        status.copy_notice_until = Some(Instant::now() - Duration::from_millis(1));
+        assert!(status.expire_copy_notice());
+        assert!(status.copy_notice.is_none());
+        assert_eq!(status.text, "Saved");
+
+        status.warning("Copy failed");
+        status.show_copy_notice(crate::app::copy::COPYING);
+        status.clear();
+        assert!(status.copy_notice.is_none());
+        assert!(status.copy_notice_until.is_none());
+    }
+
+    #[test]
+    fn start_next_queued_moves_head_with_images_and_guards_pending_prompt() {
+        let mut app = test_app();
+        let image = crate::app::paste::pending_image(
+            "queued.png",
+            moros_core::session::SessionImageInput {
+                media_type: moros_core::events::ImageMediaType::Png,
+                data: "QkJCQg==".to_owned(),
+                width: 2,
+                height: 2,
+                source_url: None,
+            },
+        );
+        app.queued.push(QueuedMessage {
+            text: "first".to_owned(),
+            images: vec![image],
+        });
+        app.queued.push(QueuedMessage {
+            text: "second".to_owned(),
+            images: Vec::new(),
+        });
+        assert!(app.start_next_queued());
+        assert_eq!(app.pending_prompt.as_deref(), Some("first"));
+        assert_eq!(app.pending_turn_images.len(), 1);
+        assert_eq!(app.pending_turn_images[0].data, "QkJCQg==");
+        assert_eq!(app.queued.len(), 1);
+        assert_eq!(app.queued[0].text, "second");
+
+        assert!(!app.start_next_queued());
+        assert_eq!(app.pending_prompt.as_deref(), Some("first"));
+        assert_eq!(app.queued.len(), 1);
+
+        let mut empty = test_app();
+        assert!(!empty.start_next_queued());
+        assert!(empty.pending_prompt.is_none());
+    }
+
+    #[test]
+    fn queue_approval_prompt_clears_draft_and_keeps_undo_snapshot() {
+        let mut app = test_app();
+        app.set_input("draft before approval", 7);
+        app.queue_approval_prompt("implement the approved plan".to_owned());
+        assert_eq!(app.input.text, "");
+        assert_eq!(app.input.cursor, 0);
+        assert_eq!(
+            app.pending_prompt.as_deref(),
+            Some("implement the approved plan")
+        );
+        assert!(app.undo_input());
+        assert_eq!(app.input.text, "draft before approval");
+        assert_eq!(app.input.cursor, 7);
+    }
+
+    #[test]
+    fn start_turn_without_history_skips_history_while_start_turn_records() {
+        let mut app = test_app();
+        app.input.record_history("/plan fix tests");
+        let before = app.input.history.clone();
+        app.start_turn_without_history("fix tests".to_owned());
+        assert_eq!(app.input.history, before);
+        assert_eq!(
+            app.turns.last().map(|turn| turn.prompt.as_str()),
+            Some("fix tests")
+        );
+        assert_eq!(
+            app.turns.last().map(|turn| turn.outcome),
+            Some(crate::app::transcript::TurnOutcome::Running)
+        );
+
+        let mut typed = test_app();
+        typed.start_turn("typed prompt".to_owned());
+        assert_eq!(
+            typed.input.history.last().map(String::as_str),
+            Some("typed prompt")
+        );
     }
 }
