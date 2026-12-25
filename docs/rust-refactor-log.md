@@ -15478,3 +15478,283 @@ Rust 现有 `run_turn` 调 `app.start_turn(prompt.clone())`，而 `start_turn` �
 - 校验：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅 cargo 对 `moros-desktop` 增量目录的 GC warning，非代码告警）；`cargo test -p moros-tui --offline --quiet` 270 passed / 0 failed；`cargo test --workspace --offline --quiet` 1764 passed / 0 failed / 114 suites（基线 1756，+8）；`pnpm check` 通过（prettier、eslint、vitest 42 files / 416 tests、vite build）；`pnpm typecheck` 通过。
 - release：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,868,736 字节，SHA256 `9DC7BB774082FF04868F7B4915E2C2145C68979797150D645A2D6698FF160F9B`，`--version` 输出 `0.1.0`。替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe` 时检测到运行中进程 `moros`（PID 13940）与 `moros-tui`（PID 22116）占用，未强杀，全局 exe 尚未替换；退出运行中的 TUI 后执行 `Copy-Item D:\Environment\Rust\moros-target\release\moros-tui.exe D:\Environment\Rust\.cargo\bin\moros-tui.exe -Force`。
 - 阶段边界：P2“按需补状态栏 chips”已按既定顺序完成，P0 Toast、P1 Banner 行、P1 Turn 状态行、P2 状态栏 chips 全部落地；Grok 专属的 goal/workflow/credit/announcement 等未跟。工作区仍未提交（HEAD 仍为 `df11ec3`），`core/` 零改动。
+## 255. 修复：补全菜单打开时点击输入框无法聚焦
+
+**状态**：已完成（开始前日志 15480 行，完成后日志 15496 行）
+
+**根因**
+- `handle_transcript_chunk` 对命令/文件/技能补全菜单（画在输入框上方）的点击跳过条件只判断 `row1 >= menu_panel_top1`，把下方输入框及页脚也一并跳过；输入框此前一旦失焦（例如先点对话流），再点输入框就无法把 `app.focused` 设回 true。迁移前旧 TS 逻辑也存在同一处边界错误。
+- 模态菜单（模型/推理强度/会话）走独立分支，不受该条件影响；已补回归测试确认点击输入框可恢复聚焦。
+
+**修复**
+- `tui/src/app/dispatch.rs`：点击跳过条件收窄为复用已计算的 `over_inline_menu`（`row1 >= menu_panel_top1 && row1 < inline_menu_bottom1`），只让落在补全面板矩形内的点击不参与输入框焦点判定；输入框与页脚点击恢复正常。
+- 测试：新增 `mouse_click_input_focuses_after_inline_completion_menu_opens`（打开命令补全菜单、点对话流失焦、再点输入框恢复聚焦）与 `mouse_click_input_focuses_after_modal_menu_opens`（模态菜单打开时点击输入框聚焦）。
+
+**校验**
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过；`cargo test -p moros-tui --offline --quiet` 272 passed / 0 failed（基线 270，+2）；`cargo test --workspace --offline --quiet` 1766 passed / 0 failed / 114 suites。
+- release：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,868,736 字节，SHA256 `361D8AD48D478FADC5B3C61C28F1B030C4C19701A75D58214882AE6652DC5416`，`--version` 输出 `0.1.0`。替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe` 时检测到运行中进程 `moros`（PID 15200）与 `moros-tui`（PID 20880）占用，未强杀；退出运行中的 TUI 后执行 `Copy-Item D:\Environment\Rust\moros-target\release\moros-tui.exe D:\Environment\Rust\.cargo\bin\moros-tui.exe -Force`。
+- 阶段边界：本次为鼠标聚焦 bugfix，工作区未提交（HEAD 仍为 `7bceab0`），`core/` 零改动。
+## 256. 修复：恢复思考块、工具行与任务面板双击收起/展开
+
+**状态**：已完成（开始前日志 15496 行，完成后日志 15513 行）
+
+**根因**
+- `7bceab0` 接入语义选词时移除了 `handle_transcript_chunk` 中的双击折叠入口 `toggle_transcript_at_mouse`，同时移除了常驻任务面板头行的双击折叠，导致思考块、工具/工具组、子代理、Todo 卡与任务面板都失去鼠标收起/展开，只能依赖 Ctrl+E，双击只剩选词。
+- 原版 TS 与 `7bceab0^` 的顺序是双击先命中可折叠目标并消费事件，普通文本才走选区；语义选词接入时应保留该优先级。
+
+**修复**
+- `tui/src/app/dispatch.rs`：在补全面板点击保护之后、语义选区之前恢复 `double_click && toggle_transcript_at_mouse(...)`，命中思考块、工具行/工具组、子代理组/成员、Plan/Spec、Todo 卡等目标时直接切换展开状态并返回；恢复常驻任务面板头行双击切换 `current_todo.collapsed`。
+- 保留语义复制：普通回复/表格区域双击选词、三击整段或表格单元格/边框整表的行为不变。
+- 测试：`double_click_does_not_fold_thinking` 更新为 `double_click_folds_thinking_block`（验证折叠与展开往返）；新增 `double_click_folds_tool_row`（工具详情/结果展开与收起）和 `double_click_folds_todo_panel_header`（任务面板头行折叠）。
+
+**校验**
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过；`cargo test -p moros-tui --offline --quiet` 274 passed / 0 failed（基线 272，净 +2）；`cargo test --workspace --offline --quiet` 1768 passed / 0 failed / 114 suites。
+- release：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,868,736 字节，SHA256 `D1A34BBA1C6EB7AE38E5B20B43FDB9A88E6B5993F41C9A395E722BAB3C463366`，`--version` 输出 `0.1.0`。运行中进程 `moros`（PID 15200）与 `moros-tui`（PID 20880）仍占用全局 exe，未强杀；退出运行中的 TUI 后执行 `Copy-Item D:\Environment\Rust\moros-target\release\moros-tui.exe D:\Environment\Rust\.cargo\bin\moros-tui.exe -Force`。
+- 阶段边界：本次为折叠交互回归 bugfix，工作区未提交（HEAD 仍为 `7bceab0`），`core/` 零改动。
+## 2026-12-25 · 第二百五十七条：修复 TUI 审查发现的链接/工具头交互回归与跨行链接合并
+
+**状态**：已完成（开始前日志 15513 行，完成后日志 15534 行）
+
+**背景**：继续审查 TUI 时核对第二百四十七条与第二百四十九条的行为差异，确认 `7bceab0` 在移除 `/word-select` 开关并改为默认语义选词时，额外删除了两项用户此前明确要求且无替代入口的行为：① 鼠标单击可见链接直接打开（仍可用 Alt+Enter 轮跳打开）；② 单击工具行标题把该工具设为 Ctrl+G 查看目标。两者与现有「双击折叠优先、双击/三击语义复制」并不冲突，属于误删回归。
+
+**方案**：
+- 工具头查看目标：单击命中工具头时写回 `viewer_tool = Some(call_id)`；双击折叠仍先于单击处理；链接区域优先走链接点击，不同时改查看目标。
+- 链接单击：按下记录命中的链接目标，释放且未发生拖选复制时进入 `pending_link_open`，等待 `DOUBLE_CLICK_WINDOW`（400ms）后由 `tick` 发出 `Action::OpenLink`；窗口内同位置再次按下（双击）立即取消待打开并走 URL 语义选词复制。实时回合的 live 事件循环也直接处理 `Action::OpenLink`。
+- 校验目标：单测覆盖单击延迟打开、双击取消并复制 URL、拖选不打开、工具头单击设置查看目标；跑 fmt/clippy/TUI 与 workspace 测试并构建 release。
+
+**完成记录（2026-12-25）**：
+- **实际改动（源码 4 文件，+295/-29 行；另日志更新）**：
+  - `tui/src/app/state.rs`（+12）：新增 `PendingLinkOpen { at, target }`、`App.pending_link_press` 与 `App.pending_link_open`，初始化清空。
+  - `tui/src/app/dispatch.rs`（+232/-29 区域，含第 255/256 条累计与本条）：鼠标按下先记录链接命中，双击清除待打开；释放且未拖选时将链接转入 `pending_link_open`，`tick` 超过 `DOUBLE_CLICK_WINDOW` 后发出 `Action::OpenLink`；依次快速单击两个链接时先冲刷上一条。恢复单击工具头写回 `viewer_tool = Some(call_id)`，链接区域优先走链接点击。测试 `single_click_on_link_does_not_open_or_copy` 改为 `single_click_on_link_opens_after_double_click_window`，`double_click_suppresses_direct_link_open` 增加 tick 不打开断言，拖选测试断言不产生待打开。
+  - `tui/src/main.rs`（+15/-3）：`needs_tick` 纳入 `pending_link_open`；live 事件循环与普通 `process_action` 都直接处理 `Action::OpenLink`；测试 `tool_header_click_does_not_select_viewer_target` 改回 `tool_header_click_selects_viewer_target` 并断言 `viewer_tool = Some("call-1")`。
+  - `tui/src/render/transcript/links.rs`（+36/-2）：`build_visible_links` 计算每行去 ANSI 后的 trim-end 显示宽度，跨行同目标链接仅在上行链接恰顶到行尾且下行片段从第 0 列开始时才合并；新增 `separate_same_target_links_on_consecutive_rows_stay_separate`，并把软换行测试改成真实顶行形态。
+- **关键行为**：鼠标单击链接等待 400ms 双击窗口后直接打开；双击链接取消打开并复制 URL；拖选仍优先复制不打开；Alt+O / Alt+Shift+O 轮跳与 Alt+Enter 打开不变；单击工具标题行恢复 Ctrl+G 查看目标；相邻两行同 URL 的独立链接不再被合并成一个轮跳项。
+- **校验**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅桌面增量目录垃圾回收 warning，无代码 warning）；`cargo test -p moros-tui --offline --quiet` **275 passed / 0 failed**；`cargo test --workspace --offline --quiet` **1769 passed / 0 failed / 114 suites**。
+- **release 与安装**：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,875,392 字节，SHA256 `BACE685D8B3E3258835D967D32130F9939406277849E9D567EE36E78CE1B9149`；已采用旧文件改名方式替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`，`--version` 输出 `0.1.0`。运行中进程 `moros`（PID 15200）与 `moros-tui`（PID 20880）未强杀，仍持有改名后的 `moros-tui.exe.old`；退出旧 TUI 后可删除该 `.old` 文件并重启使用新版本。
+- **状态边界**：仅修改 `tui/src/app/{dispatch,state}.rs`、`tui/src/main.rs`、`tui/src/render/transcript/links.rs` 与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 零改动；工作区未提交（HEAD 仍为 `7bceab0`）。
+## 2026-12-25 · 第二百五十八条：对齐 Grok Build 流式 Markdown 渲染
+
+**状态**：已完成（2026-12-25，开始前日志 15534 行）
+
+**调研（六家）**：
+- **Grok Build**：`crates/codegen/xai-grok-markdown/src/streaming.rs` 的 `StreamingMarkdownRenderer` 在流式期间就做完整 Markdown 渲染；每来一个 chunk 追加 `source`，只在顶层完整块边界记 checkpoint，checkpoint 前的 `frozen` 源码/渲染行/链接/表格/代码范围冻结，只重渲染 `checkpoint..末尾` 的 tail；不完整标题、段落、开放代码围栏也即时按 Markdown 样式显示。`finish()` 再对完整源码全量渲染一次兜底，Mermaid/图片提取放在 finish 后。pager 的 `MarkdownContent` 同时增量维护按宽度折行缓存；`session/load` 回放用 `push_chunk_deferred` 批量后渲染一次。
+- **pi**：`packages/tui/src/components/markdown.ts` 每次文本变化仍重新 lex，但 `lexReusingInline` 只对变化块跑 inline pass；按顶层块 `raw`、宽度和下一个块类型缓存 `RenderedBlock`（含高亮代码），流式时只样式化/折行最后一块；存在引用式链接定义时禁用块复用。
+- **Codex**：`codex-rs/tui/src/streaming/render.rs` 的 `StreamingRender` 保留已完成顶层块，仅最后一块可变；开放顶层代码围栏走增量高亮快路径；宽度/渲染模式变化全量重算；遇到引用式链接定义、inline visualization 指令等全局语法时回退全量渲染；最终态全量渲染。
+- **ZCode**：TUI 设计 `docs/design/v2/tui-markdown-rendering.md` 要求 live model text 直接给原生 `<markdown>` 传 `streaming=true`，未闭合代码围栏必须可见且不抛错；Web 侧 `docs/streaming-markdown-reveal.md` 用 Streamdown 按 block 渲染，再以 rehype 插件只改 opacity 做逐字浮现，DOM 文本从首帧完整。
+- **DeepSeek Harness**：`packages/client/ui-primitives` 的 `IncrementalMarkdownParser` 直接渲染 mdast；流式期间保留最后两个块不稳定（最后一块是前沿、倒数第二块是安全裕量），按解析器自身 `position.end.offset` 冻结此前块，只重解析源尾部；单大块退化为全量；非追加输入按 generation 重置；定稿全量解析自愈。
+- **opencode（desktop）**：`session-view/src/timeline/stream_prefix.rs` 在最后一个安全的顶层 CommonMark 空行边界切出 settled prefix（至少 64 字节），整段前缀进 memo，后续 delta 只渲染活动尾块；缩进代码、链接引用定义、display math、HTML 块、Find 命中、多块图片、插件代码块操作、RTL 混排围栏等情况显式回退单次全量渲染。
+
+**六问**：
+1. **是否复杂**：中低。复用现有 `render_markdown_with_meta` 与 `pulldown-cmark`，不引入新解析器；增量状态仅包含源码快照、冻结后缀位置、冻结行/元数据与回退标记，外加视图层按消息缓存。
+2. **是否有更好方案**：每帧全量 Markdown 渲染实现最简单，但流式长回复是 O(N²) 解析/高亮/折行，和 Grok 不一致；引入第三方流式 Markdown 库会带来与现版 `marked` 对齐渲染的样式差异和第二套依赖；Web 的 DOM diff/opacity 方案不适用于终端。主流六家统一选择“流式即 Markdown + 稳定前缀复用”。
+3. **能否最小代码**：可以。用 `pulldown-cmark` 的 offset 事件定位 tail 的最后一个顶层块起点，前面完整块一次性渲染并冻结；其后的最后一块始终可变并重渲染；不改现有 Markdown 样式实现；结束时沿用现有非流式全量渲染路径。
+4. **性能是否最好**：已冻结块不再解析、样式化、代码高亮和折行；每个 chunk 仅处理最后一个顶层块（以及刚跨过块边界时新冻结的那段一次）。保留单大块（长代码围栏/长列表/长段落）退化全量以及引用式链接全局影响时回退全量，与 Grok/Codex/DeepSeek/opencode 的边界一致；视图行拼接仍需克隆输出，属当前整屏重建架构成本。
+5. **主流 harness 逻辑是否一致及对齐**：六家流式期间都显示真正 Markdown，不采用 Moros 现有“流式纯文本、结束再排版”。Grok 用顶层块 checkpoint 冻结 + tail 重渲染 + finish 全量；Codex 保留已完成块、最后一块可变、全局语法回退全量；DeepSeek 留最后两块不稳定；opencode 按顶层空行边界 memo 前缀；pi 按顶层块缓存。本实现对齐 Grok/Codex：保留所有已完成顶层块、最后一块可变、结束全量兜底，引用式链接定义回退全量。
+6. **功能设计是否合理**：合理。流式阶段即刻呈现标题、粗体、列表、引用、表格、代码高亮与 OSC 8 链接，不再出现“原始 Markdown 标记 → 结束后跳版”；流式行补齐 `markdown_meta` 折行分组，语义选词/整段复制在流式期间也生效；宽度变化、文本缩短/非前缀变化重置增量状态；引用式链接定义触发全量兜底，定稿路径现有全量渲染天然自愈。
+
+**设计**：
+- 新增 `tui/src/render/streaming_markdown.rs`：`StreamingMarkdownRenderer` 保存宽、完整 `source` 前缀、`frozen_source_end`、冻结行与 `MarkdownLineMeta`。`render(text, width)` 校验追加/宽度，检测到 `]:` 引用式定义则回退 `render_markdown_with_meta(text, width)`；否则用共用的 `markdown_options()` 扫描当前 tail 的顶层块起点，保留最后两个顶层块作为可变尾部（对齐 DeepSeek 的安全裕量，避免未完成表格行的 Table+Paragraph 临时拆分被错误冻结），冻结倒数第二个顶层块起点之前的稳定前缀，只重渲染尾部两个块并拼接，冻结边界和 tail 折行组号按全局行号平移。
+- `view.rs` 以线程局部 `HashMap<(turn, line, width), StreamingMarkdownRenderer>` 缓存流式消息渲染器，构建视图时收集在用 key 并裁剪失效项；流式 Markdown 分支改为走增量渲染并写入 `markdown_meta`，删除旧纯文本 `streaming_markdown_lines` 路径。
+- 单测覆盖逐字符流式与全量渲染逐行/元数据一致（多块、列表、围栏代码、表格、引用）、已完成顶层块冻结位置、引用式链接定义后仍与全量一致、宽度变化/缩短重置、视图流式与定稿输出一致。
+
+**完成记录（2026-12-25）**：
+- **实际改动（源码 5 文件，+452/-167 行；另日志更新）**：
+  - `tui/src/render/streaming_markdown.rs`（新增，281 行）：`StreamingMarkdownRenderer { width, source, frozen_source_end, frozen_lines, frozen_meta, full_fallback }`；`render` 校验宽度/前缀、引用式链接定义回退全量、`stable_freeze_boundary` 保留最后两个顶层块可变、`append_frozen` 与尾部行/元数据按全局行号平移拼接；内含 5 个单测。
+  - `tui/src/render/markdown.rs`（+23/-6）：抽出 `pub(crate) fn markdown_options()` 供流式模块共用，新增 `pub(crate) fn blank_markdown_line(width)`，全量渲染行为不变。
+  - `tui/src/render/mod.rs`（+1）：注册 `pub mod streaming_markdown;`。
+  - `tui/src/render/transcript/view.rs`（+74/-160）：新增线程局部 `STREAMING_MARKDOWN_CACHE: RefCell<HashMap<(ti, li, width), StreamingMarkdownRenderer>>`；流式 Markdown 分支接入增量渲染并写入 `markdown_meta`，构建结束裁剪失效缓存；删除旧纯文本流式函数 `streaming_markdown_lines`、`append_streaming_character`、`streaming_row`、`complete_control_prefix_length` 及无用 import；新增视图测试 `streaming_markdown_renders_like_final_across_frames`。
+  - `tui/src/render/oracle_md_tests.rs`（+73/-1）：8 个旧 TS `transcript.json` case 含流式 Markdown 行，过滤流式行后继续对其余转录内容的行与 `lineMeta` 做严格前缀差分（所有 8 个宽度 case 通过），流式尾部由上述新单测覆盖，并保留 `streaming_cases_skipped` 计数。
+- **关键行为**：流式阶段即按 Markdown 渲染标题、粗体、斜体、行内码、链接、嵌套列表、引用、表格、围栏代码与尾段；已稳定的顶层前缀被冻结复用，未完成的最后两个块持续重渲染；开放代码围栏、未完成表格行实时呈现；引用式链接定义、宽度变化、非前缀文本回退/重置；流式行带折行元数据，语义选词与复制在流式期间可用；定稿时走原有全量渲染路径，输出与流式末帧一致。
+- **校验**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅 `moros-desktop` 增量目录垃圾回收 warning，无代码 warning）；`cargo test -p moros-tui --offline --quiet` **281 passed / 0 failed**；`cargo test --workspace --offline --quiet` 首次因已知 Windows 夹具偶发 `moros-core --test review::reviewer_honors_external_cancellation`（`WouldBlock` 10035）失败，单独重跑 `cargo test -p moros-core --test review --offline --quiet` **10 passed / 0 failed**，再跑整个 workspace 全绿 **1775 passed / 0 failed / 114 suites**。
+- **release 与安装**：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,883,072 字节，SHA256 `4CC8F4B496A2F735CD283C02E366F5DF7209C59839E502A4A95A1C81766AEDE0`；已通过旧文件改名方式替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（当前哈希一致）。运行中进程 `moros`（PID 15200）与 `moros-tui`（PID 20880）未强杀，仍持有改名后的 `moros-tui.exe.old`；退出旧 TUI 后重启即可使用含流式 Markdown 的新版本，并可清理 `.old` 备份文件。
+- **状态边界**：仅修改 `tui/src/render/{streaming_markdown.rs,markdown.rs,mod.rs,transcript/view.rs,oracle_md_tests.rs}` 与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 零改动；工作区仍未提交（HEAD 仍为 `7bceab0`），等待用户验收流式 Markdown 实际效果。
+## 259. 修复：底部状态栏上下文移回左侧信息组
+
+**状态**：已完成（开始前日志 15570 行，完成后日志 15586 行）
+**原因**：P2 对齐 Grok 状态栏 chips 时将 `context` 从左侧信息组迁到右侧右对齐 chips，导致状态栏变成左侧项目/模型/缓存、右侧上下文与审批徽标。用户反馈上下文跑到右边，恢复旧版/旧 TS 的左侧 `模型 | 上下文 | 缓存` 布局；右侧仍保留队列、后台任务、MCP 与悬停链接 chips。
+
+**改动（+79/-78 行）**：
+- `tui/src/render/footer.rs`：`info_line_with_chips` 不再把 context 放入右侧 chips 候选与 `ChipSlot`；左侧按旧版降级顺序装填 `项目/模型/上下文/缓存`、`模型/上下文/缓存`、`上下文/缓存`、`上下文`、截断上下文；上下文保留 >=80% WARNING、>=95% ERROR 阈值配色；右侧 chips 只装填 link、queue、tasks、MCP，继续按剩余预算与 `INFO_LEFT_FLOOR=24` / `LINK_MIN_WIDTH=12` 截断；删除无用的 `ChipSlot::Context` 与 `pick_info_text`。
+- `tui/src/render/footer.rs` 测试：更新 chips 排序断言为“上下文在左、右侧 chips 按 queue < tasks < MCP < badges”；更新窄宽降级断言（上下文始终在左侧，不挤占右侧 chips 预算）；更新 `chips: Some(empty)` 布局断言为左侧保留 `📊 … | ⚡ …%`。
+- `tui/src/main.rs`：整屏测试 `footer_info_line_shows_status_chips_and_link_hint_stays_in_status_line` 改为断言 `context < link < queue < tasks < mcp < badge`。
+
+**校验**：
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅桌面增量目录 GC warning）。
+- `cargo test -p moros-tui --offline --quiet` **281 passed / 0 failed**；`cargo test --workspace --offline --quiet` **1775 passed / 0 failed / 114 suites**。
+
+**release 与安装**：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,883,584 字节，SHA256 `1B4E871DEC6CC6BDF9B26E77B50055A6A5F9C25EAA253369C45CC1B454BD5C26`；已通过旧文件改名方式替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（哈希一致）。运行中进程 `moros`（PID 21736）与 `moros-tui`（PID 21332）未强杀，退出旧 TUI 重启后生效。
+
+**状态边界**：仅修改 `tui/src/render/footer.rs`、`tui/src/main.rs` 与 `docs/rust-refactor-log.md`，`core/`、`cli/`、`desktop/` 零改动；工作区未提交（HEAD `7bceab0`）。
+## 260. 删除：审批通过 Toast 提示
+
+**状态**：已完成（开始前日志 15587 行，完成后日志 15604 行）
+
+**原因**：`approval.granted` 事件在审批通过后会弹出 `Approval granted for this session` / `Approval granted by model review` / `Approval granted` Toast，浮在对话流右下角且对用户没有新增信息（审批面板关闭与工具调用行已能表达结果）。
+
+**改动**：
+- `tui/src/app/runtime.rs`：删除 `apply_core_event` 中 `approval.granted` 分支，事件落到默认忽略分支，不再产生任何 Toast；`approval.requested`、`approval.denied`、`approval.reviewed` 保持不变。
+- `tui/src/app/runtime.rs` 测试：新增 `approval_granted_does_not_emit_toast`，覆盖普通通过、`sessionApproved: true`、`reviewed: true` 三种 payload 均不产生 toast。
+
+**校验**：
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅桌面增量目录 GC warning）。
+- `cargo test -p moros-tui --offline --quiet` **282 passed / 0 failed**；`cargo test --workspace --offline --quiet` **1776 passed / 0 failed / 114 suites**。
+
+**release 与安装**：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,883,584 字节，SHA256 `C12A8AAD84FF8CFC91A4C5F4D9AF5419C57630A69CC56BFF024880E44B875E72`；已替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（哈希一致）。运行中进程 `moros`（PID 9844）与 `moros-tui`（PID 940）未强杀，退出重启后生效。
+
+**状态边界**：仅修改 `tui/src/app/runtime.rs` 与 `docs/rust-refactor-log.md`，`core/`、`cli/`、`desktop/` 零改动；工作区未提交（HEAD `7bceab0`）。
+## 261. 删除：全部 Toast 浮层提示
+
+**状态**：已完成（开始前日志 15604 行，完成后日志 15625 行）
+
+**原因**：用户要求去掉全部 Toast 浮层提示，避免右下角悬浮提示覆盖对话流内容。
+
+**改动**：
+- `tui/src/app/view_bridge.rs`：删除 Toast 浮层渲染块（`toast_snapshot`、右下角 `ScreenCell`、`fit_toast_text`）、`FrameCache.toast` / `last_toast_placement` / `toast_occludes`，以及链接命中、选区端点、语义选区、折叠命中中的 Toast 遮挡判断；移除 `toast_text` 与 `display_width` 未用导入。
+- `tui/src/app/dispatch.rs`：删除鼠标处理中的 `over_toast` 拦截（点击/拖选不再需要避开 Toast），`over_stop` 直接判断停止按钮。
+- `tui/src/app/toast.rs`：模块注释更新为当前不再渲染 Toast 浮层，状态仅保留供内部事件与测试使用。
+- `tui/src/main.rs`：删除 4 个 Toast 浮层测试（渲染位置、长文截断、点击遮挡、sticky 优先），合并为 1 个回归测试 `toast_state_never_renders_overlay`，覆盖瞬时复制反馈、长文 notice 与 sticky 均不出现在 `ScreenFrame.lines` / `cells`。
+
+**行为影响**：所有 Toast 消息（复制反馈、命令结果、短错误提示、sticky 提示）不再显示在界面上；banner、turn 状态行、底部状态栏与弹窗不受影响。
+
+**校验**：
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅桌面增量目录 GC warning）。
+- `cargo test -p moros-tui --offline --quiet` **279 passed / 0 failed**；`cargo test --workspace --offline --quiet` **1773 passed / 0 failed / 114 suites**。
+
+**release 与安装**：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,877,952 字节，SHA256 `5AFBA73510A8298F24653981EFC084941087FB4A6A40420867CAE9994D7CCBBB`；已替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（哈希一致）。运行中进程 `moros`（PID 24400）与 `moros-tui`（PID 2496）未强杀，退出重启后生效。
+
+**状态边界**：仅修改 `tui/src/app/{view_bridge,dispatch,toast}.rs`、`tui/src/main.rs` 与 `docs/rust-refactor-log.md`，`core/`、`cli/`、`desktop/` 零改动；工作区未提交（HEAD `7bceab0`）。
+
+## 262. 对齐：短提示回状态行、后台任务 watcher、移除 [stop] 与 Grok 文案
+
+**状态**：已完成（2026-12-25，开始前日志 15625 行）
+
+**调研（六家）**：
+- **Grok Build**：`views/turn_status.rs` 运行态为一行 `spinner + activity + phase timer + queued hint`，右侧 `turn elapsed + ⇣tokens + [↓]/[stop]`；idle 且有后台 watcher 时切为脉冲图标 + `1 command · 2 monitors still running`（可按类型和单复数）；暂停/阻塞时 `waiting · N queued, Enter to send now`、`agent idle ~ waiting on your edit`；`session_starting_since` 有值时显示 `Starting session…`。Toast 是独立浮层（用户已否决 Moros 恢复浮层）；ephemeral tips 在 prompt 上方 banner 槽；底部另有 shortcuts 栏。状态活动文案：`Thinking…`、`Responding…`、`Preparing tool call…`、`Compacting…`、`Waiting for response…`、`Waiting for subagent…`、`Cancelling…`、`Running…`、`Waiting…`。
+- **pi**：`components/status-indicator.ts` 用单行 `Loader` 承载 working/retry/compaction/branchSummary，中断提示以键位文案 `esc to interrupt` 放进消息本身，无鼠标点击停止按钮；`components/footer.ts` 只做持久化 pwd/token/context 信息。
+- **Codex**：`status_indicator_widget.rs` 在 composer 上方画一行独立活动条：动画 header、独立时钟、可选 `Esc` 中断提示、统一执行后台进程摘要；溢出时挂到下一行；中断走键位而非鼠标按钮。`footer_hint.rs` 负责底部快捷键提示带。
+- **ZCode**：TUI 未发现独立 Turn 状态行，运行/中断提示依赖 footer/命令中心；后台 agent 以状态文本进入上下文（`compact-task-status.ts` 的 `Background agent "…" is still running.`），没有点击式停止控件。
+- **DeepSeek Harness**：Web 侧 `RunningStatus.tsx` 在回合内容后展示独立运行时钟 + shimmer 行（`Deep diving for …`），`CommandStatusRow.tsx` 承载命令活动；停止/反馈是界面按钮或显式 toast 组件，不是终端浮层。
+- **opencode**：TUI `plugins/prompt_footer.rs` 把活动、提示与状态组合到 prompt footer 单槽，通过 `hidden()`/`kept()` 保持行高稳定；中断通过键位绑定，未采用可点击 `[stop]`。
+
+**六问**：
+1. **是否复杂**：中低。改动集中在 TUI 展示层：`build_runtime_status` 增加 toast 分支，`TurnStatusView` 去掉 `[stop]` 并增加 idle watcher 形态，`App` 增加活跃后台任务集合，若干状态文案常量对齐。
+2. **是否有更好方案**：不做新的浮层或额外状态行——复用完整页脚本来就常驻占位的运行状态行展示短提示；Turn 行在运行/Review 时保留，idle 且有后台任务时显示 watcher 行；用户已明确否决 Toast 浮层，故不恢复浮层。后台任务提示不做点击跳转（Moros TUI 没有 tasks 页面，不造假入口）。
+3. **能否最小代码**：可以。`ToastState` 已有瞬时/sticky、TTL 与 `expire()`，状态行直接读取 `app.toast.active()`；后台任务仅按 Core 事件的 `taskId` 维护 `BTreeSet<String>`；删除 `[stop]` 相关命中几何、hover 字段与视图结构；不改 Core 协议、不加页面、不新增依赖。
+4. **性能是否最好**：空闲且无后台任务时不增加任何重绘；有后台任务时仅在现有 100ms 动画 tick 中更新脉冲图标（显示层按 4 帧慢脉冲），集合增删 O(log n)，状态行解析 O(1)。不引入全页重排或额外模型调用。
+5. **主流 harness 逻辑是否一致及对齐**：一致。Grok/Codex/pi 都把实时活动放在输入框上方独立一行、用键位 Esc/Ctrl+C 中断而不依赖鼠标 stop；Grok 在回合结束后保留后台 watcher 一行提示，DeepSeek/opencode 用独立时钟或 footer 槽承载活动。本实现对齐 Grok 的状态行结构、watcher cue 与活动文案；停止入口保留 Esc/Ctrl+C，不引入 `[↓]` 或 shortcuts 栏。
+6. **功能设计是否合理**：合理。① 恢复被删 Toast 的可见性且不遮挡对话流：所有 `app.toast` 短提示/错误/双按确认在运行状态行显示，过期后恢复原有非 Turn 状态或悬停链接；② 后台 shell 任务运行时 idle Turn 行显示 `1 command still running` 脉冲 cue，任务全部结束后自动收起；③ 去掉 `[stop]` 后 turn 行只保留活动、计时、token、queued 提示，不再保留无效鼠标命中/悬停态；④ 对齐有直接对应关系的 Grok 文案（`Waiting for response…`、`Responding…`、`Preparing tool call…`、`Compacting…`、`Cancelling…`、`Running…`、`Waiting…`、`1 command still running`）。Core 无对应状态的 `Starting session…`、`drain_blocked`、`parked`、`[↓]` 与 shortcuts 栏不做空壳。
+
+**设计**：
+- `tui/src/app/toast.rs`：模块注释改为提示改由底部运行状态行内联展示（不画浮层）。
+- `tui/src/app/view_bridge.rs`：`build_runtime_status` 优先读取 `app.toast.active()`，按 tone 映射 `Notice/Warning/Error` 与 `!`/`·` 符号；无 toast 时保持悬停链接 > 非 Turn `app.status` 的现有顺序。`turn_status_visible` 纳入 `!app.background_tasks.is_empty()`；`build_turn_status` 支持 idle watcher 形态（脉冲图标 + `N command(s) still running`），运行/Review 形态去掉 `can_stop` 与 `hovered_stop`；删除 stop overlay 几何与 `FRAME_CACHE.stop_button`。
+- `tui/src/render/turn_status.rs`：删除 `can_stop`/`StopButtonHit`/`stop` 字段与 `[stop]` 渲染/命中；增加 `watchers` 形态（强调色脉冲符号 + 次要文本标签，无计时/token/queued）；其余活动行右侧只保留回合计时与 token。
+- `tui/src/app/state.rs`：移除 `stop_hovered`；新增 `background_tasks: BTreeSet<String>`；`tui/src/app/runtime.rs` 在 `background-task.started/finished` 维护该集合；`tui/src/app/dispatch.rs` 删除 stop hover/点击处理与 `over_stop`。
+- `tui/src/main.rs`：`advance_animation_if_due` 与 `needs_tick` 纳入活跃后台任务以驱动 watcher 脉冲；更新整屏测试（toast 内联显示在状态行且不出现在浮层 `ScreenFrame.cells`、watcher 行、无 `[stop]` 命中）。
+- `tui/src/app/copy.rs` 与 `tui/src/render/copy.rs`：对齐 Grok 活动/停止文案：`WAITING_FOR_MODEL -> Waiting for response…`、`WRITING_RESPONSE -> Responding…`、`WRITING_TOOL_CALL -> Preparing tool call…`、`RUNNING_TOOL -> Running…`、`COMPACTING -> Compacting…`、`STOPPING -> Cancelling…`、fallback `WORKING -> Waiting…`（如存在旧测试断言同步更新）。
+
+**校验目标**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test -p moros-tui --offline --quiet`、`cargo test --workspace --offline --quiet`；构建 release 并替换全局 `moros-tui.exe`；补完本条记录。
+
+**完成记录（2026-12-25）**：
+- **短提示回状态行（P0）**：`build_runtime_status` 先读取 `app.toast.active()`，在完整页脚常驻的运行状态行内联显示短提示/错误/双按确认（Info/Success -> `Notice` + `·`，Warning/Error -> 对应 warning/error 配色 + `!`），过期或被清除后自动恢复悬停链接或原非 Turn 状态；`ScreenFrame.cells` 不产生任何 Toast 浮层或遮挡。
+- **后台任务 watcher（P1）**：`App.background_tasks: BTreeSet<String>` 由 `background-task.started/finished` 事件维护（切换/新建/删除/Fork 会话清空）；idle 且非空时 Turn 行显示脉冲图标（`MONITOR_FRAMES`：`○ ◎ ◉ ◎`）+ `1 command still running` / `N commands still running`，启动/停止阶段均驱动现有 100ms 动画 tick，任务全部结束后 Turn 行自动收起；footer Tasks chip 同步计入活跃后台命令数。运行/Review 时活动行优先，不叠加 watcher 行。
+- **移除 `[stop]`**：删除 `TurnStatusView.can_stop/hovered_stop`、`StopButtonHit`、`TurnStatusRender.stop`、`last_stop_button_placement`、`FrameCache.stop_button`、`App.stop_hovered`、鼠标 hover 变色与点击中止分支及旧 dispatch 测试；Esc/Ctrl+C 中断路径保持不变，Turn 行右侧只保留回合计时与 token。
+- **文案对齐 Grok Build**：`Waiting for response…`、`Responding…`、`Preparing tool call…`、`Running…`、`Compacting…`、`Cancelling…`、fallback `Waiting…`、watchers `N command(s) still running`；移除旧 `[stop]` 后不再有停止按钮字样。
+- **未做/边界**：`Starting session…`（Moros 启动/切会话为本地同步创建，无异步握手帧）、`drain_blocked`/`parked`/等待用户输入脉冲（由审批/提问全屏面板或其他既有状态承载，Core 无对应事件）、`[↓] send to bg`（Core 无前台转后台操作）、watchers 点击跳转（TUI 无 tasks 页面，不造假入口）、P2 shortcuts 栏（可选未纳入本轮范围）。
+- **改动文件**：`tui/src/app/copy.rs`、`tui/src/app/dispatch.rs`、`tui/src/app/runtime.rs`、`tui/src/app/state.rs`、`tui/src/app/toast.rs`、`tui/src/app/view_bridge.rs`、`tui/src/main.rs`、`tui/src/render/copy.rs`、`tui/src/render/turn_status.rs`、`tui/src/term/theme.rs`、`docs/rust-refactor-log.md`。
+- **校验**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅 `moros-desktop` 增量目录 GC warning）；`cargo test -p moros-tui --offline --quiet` 281 passed / 0 failed；`cargo test --workspace --offline --quiet` 1775 passed / 0 failed / 114 suites。
+- **构建与安装**：`cargo build -p moros-tui --release --offline --locked --quiet` 成功，release `D:\Environment\Rust\moros-target\release\moros-tui.exe` 18,884,608 字节，SHA256 `9DB71ED778861B0BBEAADABD0707E99DCDD30CF8B5DE158CB596D2A31418ECAC`；已备份替换全局 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（备份 `moros-tui.exe.bak.20261225222059`），哈希一致。
+- **Git 状态**：HEAD `7bceab0`，本轮及此前未提交改动均未 commit。
+## 263. 修复：移除自动改名 `Session renamed` 状态行提示
+
+**状态**：已完成（2026-12-25）
+
+**调研（六家）**：Grok Build 未对自动会话标题派生弹 toast，标题本身体现在会话列表/标题；pi、Codex、ZCode、DeepSeek Harness、opencode 的瞬时提示用于用户动作结果或错误，不给自动派生标题事件单独提示。状态行在上一轮已承接 `app.toast` 内联展示，因此 Core 自动标题事件会短暂占用运行状态行，属于噪音。
+
+**六问**：
+1. **是否复杂**：低，仅 `apply_core_event` 的 `session.renamed` 分支。
+2. **是否有更好方案**：静默同步 `app.meta.title`，不改会话列表、不恢复浮层；自动改名通知不显示。
+3. **能否最小代码**：可以，删一行 `toast.notice`，保留标题同步并补单测。
+4. **性能是否最好**：零额外开销。
+5. **主流 harness 是否一致**：一致，自动标题不提示。
+6. **设计是否合理**：合理，首条消息后自动改名可见于标题/会话列表，不再占用状态行。
+
+**设计**：`tui/src/app/runtime.rs` 的 `session.renamed` 分支更新 `app.meta.title = title`（非空时）但不调用 `app.toast.notice`；新增测试断言不发 toast 且标题同步；其余事件提示先盘点候选，不扩大改动。
+
+**校验目标**：TUI 全测、fmt、clippy、workspace 测试、release 构建替换全局 exe。
+
+**完成记录（2026-12-25）**：`tui/src/app/runtime.rs` 的 `session.renamed` 分支不再调用 `toast.notice`，改为非空标题时静默同步 `app.meta.title`；新增 `session_renamed_updates_title_without_toast` 单测。`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅 `moros-desktop` 增量目录 GC 既有 warning）；`cargo test -p moros-tui --offline` 282 passed / 0 failed；`cargo test --workspace --offline` 1776 passed / 0 failed / 114 suites。release `moros-tui.exe`（18,884,608 字节，SHA256 `576362C3D19B10B9618B50489AA310FD68A2C0ED7A857F45E42A65167E06FE63`）已备份旧版并替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`。Core 无改动，未提交。
+
+## 264. 对齐：删除冗余提示，短提示右对齐且优先于耗时/token
+
+**状态**：已完成（2026-12-25）
+
+**调研（六家）**：
+- **Grok Build**：`agent_view/render.rs` 将 toast 画在 scrollback 右下角（`x = right - (w+1)`、`y = bottom - 1`，accent_user 加粗）；`views/turn_status.rs` 左侧活动/阶段计时、右侧 turn timer + `⇣tokens`；`views/agent_status.rs` 右侧 chips 右对齐。审批面板、提问面板与文件工具行已表达状态，无需重复 toast。
+- **Codex**：`status_indicator_widget.rs` 在 composer 上方单行状态条承载 live clock、内联消息与后台进程摘要，避免垂直布局抖动；审批/提问/文件改动由面板与 transcript 表达。
+- **pi**：`components/status-indicator.ts` 用单行 Loader 展示 working/retry/compaction，`components/footer.ts` 只放持久 pwd/token/context，不给自动标题、审批或文件改动单独弹提示。
+- **opencode**：`packages/tui/src/ui/toast.tsx` 的 toast 右上角绝对定位（`top:1 right:2`），`prompt_footer` 单槽承载活动/提示/状态；toast 用于动作结果与错误，不重复面板信息。
+- **DeepSeek Harness**：`RunningStatus.tsx` 独立单行运行时钟，toast 组件用于连接/账号/复制等反馈；审批/提问/文件改动走会话流。
+- **ZCode**：TUI 事件处理层（`app-session-event-handler.ts` 等）把审批、提问与文件改动落到面板/侧栏/transcript，没有为这三类事件弹全局短提示。
+
+**六问**：
+1. **是否复杂**：中低，仅 TUI 展示与事件映射：删 3 个 toast 分支、状态行新增右对齐、Turn 状态行支持右侧 notice 并优先于耗时/token。
+2. **是否有更好方案**：有——继续不恢复浮层；空闲时短提示在运行状态行右对齐，运行/后台 watcher 时直接放到紧贴输入框上方的 Turn 状态行右侧，占原本计时/token 的右侧位置，toast 存活期间隐藏耗时/token（提示优先级更高），过期后恢复。
+3. **能否最小代码**：可以。复用现有 `ToastState` 与 `TurnStatusView`；`TurnStatusView` 增加一个 `notice` 字段；`RuntimeStatus` 增加默认 false 的 `right_align` 字段，旧 oracle/fixture 不变；不改 Core、不新增依赖。
+4. **性能是否最好**：纯格式化增加 O(text) 宽度扫描，每帧仅一次；无额外分配循环/定时器，toast 仍由现有 100ms 动画 tick 过期。
+5. **主流 harness 逻辑是否一致及对齐**：一致方向是反馈靠右且不遮挡主内容；Grok 浮层右对齐（Moros 坚持不恢复浮层）、Codex/pi 单行状态条、opencode 右上 toast。Moros 采用“布局内右对齐”的折中：空闲在状态行右侧，运行在 Turn 行右侧；同时对齐删除审批/提问/文件改动的重复提示。
+6. **功能设计是否合理**：合理。删除 `approval.requested`（审批面板即提示）、`question.asked`（提问面板即展示）、`file.changed`（工具行已展示、连续改文件会互相覆盖），保留用户动作结果、错误与重要状态；提示右对齐后视觉更接近 Grok 右下角反馈且不挡对话内容，并与 `1.7s ⇣12K` 冲突时提示优先。
+
+**设计**：
+- `tui/src/app/runtime.rs`：删除 `apply_core_event` 的 `approval.requested`、`question.asked`、`file.changed` 三个 `toast.notice` 分支；新增回归测试断言三类事件均不产生 toast。
+- `tui/src/render/footer.rs`：`RuntimeStatus` 增加 `#[serde(default)] right_align: bool`（默认 false 保持旧输出）；`status_line` 对 right_align 走右对齐渲染，保留 2 列右边距和现有 tone 颜色/符号，超宽截断。
+- `tui/src/render/turn_status.rs`：新增 `TurnNotice { symbol, text, tone }`，`TurnStatusView` 增加 `notice: Option<TurnNotice>`；渲染优先级：notice 存在时右侧只显示右对齐 notice，隐藏 elapsed/tokens（耗时与计费显示），左侧保留活动/label/阶段/queued 并可为 notice 让宽；watcher 行同样支持右侧 notice；超窄时提示按可用宽度截断并加省略号。
+- `tui/src/app/view_bridge.rs`：抽取 toast notice 构造；`build_turn_status` 把当前 toast 挂到 `TurnStatusView.notice`；`build_runtime_status(app, include_toast)` 仅在无 Turn 行（空闲/窄屏等）时把 toast 以 right_align=true 放进状态行，否则回退链接提示/非 Turn 状态；`build_screen_frame` 先渲染 turn_line 再构建 status，避免重复显示。
+- 测试：footer 右对齐/截断；turn_status notice 覆盖 timer/token 且窄宽截断；整屏测试空闲 toast 右对齐、运行中 toast 位于 Turn 行右侧且隐藏耗时/token、过期恢复；runtime 删除事件不产生 toast。
+
+**校验目标**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test -p moros-tui --offline --quiet`、`cargo test --workspace --offline --quiet`；构建 release 并替换全局 `moros-tui.exe`；补完本条记录。
+
+**完成记录（2026-12-25）**：
+- `tui/src/app/runtime.rs`：删除 `approval.requested`、`question.asked`、`file.changed` 三个 toast 分支；新增 `redundant_panel_and_file_notices_do_not_emit_toast` 覆盖三类事件。
+- `tui/src/render/footer.rs`：`RuntimeStatus` 增加 `right_align`（serde 默认 false，不改变旧 oracle 输出）；空闲状态行 toast 右对齐到右侧 2 列边距，保留 tone 配色与截断；新增 `right_aligned_status_keeps_right_margin_and_tone`。
+- `tui/src/render/turn_status.rs`：新增 `TurnNotice` 与 `TurnStatusView.notice`；运行时右侧优先渲染 notice 并隐藏 `elapsed/tokens`（提示消失后恢复）；watcher 行同样支持右侧 notice；窄宽下保留活动前缀并按可用宽度截断提示（省略号）；新增 notice 优先级/窄宽/配色/watcher 测试。
+- `tui/src/app/view_bridge.rs`：抽出 `toast_notice_parts`，`build_turn_status` 注入当前 toast notice，`build_runtime_status(app, include_toast)` 仅在无 Turn 行时把 toast 作为 right_align 状态行；`build_screen_frame` 先渲染 Turn 行再构建状态行，避免重复。
+- `tui/src/main.rs`：更新 toast 回归断言（空闲右对齐 2 列边距、截断不越界、无 overlay cell）；新增 `toast_moves_to_right_of_turn_row_and_outranks_elapsed_and_tokens`（运行中提示位于 Turn 行右侧并隐藏耗时/`⇣12K`，过期后恢复且不重复）。
+- 校验：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅 `moros-desktop` 增量目录 GC 既有 warning）；`cargo test -p moros-tui --offline` 287 passed / 0 failed；`cargo test --workspace --offline` 1781 passed / 0 failed / 114 suites；`cargo build -p moros-tui --release --offline --locked` 生成 18,888,704 字节，SHA256 `D7E1B3C8EE5FE633974FE8601D94AFFBBFF00E5D14DF690B288B747C05CAA756`，已备份旧版并替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（哈希一致）。Core 无改动，未提交。
+## 265. 精简：缩短瞬时提示与状态提示文案
+
+**状态**：已完成（2026-12-25，开始前日志 15722 行，完成后日志 15760 行）
+
+**调研（六家）**：
+- **Grok Build**：模型切换提示为 `Switched to {display_name} ({eff} effort)` / `Switched to {display_name}`（`app/dispatch/session/lifecycle.rs`），只报告切换结果，不附加“下回合生效”说明；Toast 普遍为短动作句（`Copied!`、`Switched to mode: X`、`Plan ready for review`、`No plan written yet.`），压缩活动为单行 `Compacting…`（`views/turn_status.rs`）。
+- **pi**：`components/status-indicator.ts` 的压缩提示为 `Compacting context... (esc to cancel)`、重试提示为 `Retrying (n/max) in Ns... (esc to cancel)`，把动作、进度与键位压在一行，说明尽量短。
+- **Codex**：`status_indicator_widget.rs` 单行活动条展示 `Compacting context (<elapsed> • esc to interrupt)` 等短提示，状态行只承载动作/计时/键位。
+- **ZCode**：`docs/ui/model-switch-toast.md` 明确“Toast 只反馈切换结果，不追加性能影响说明”，文案为 `Switched from {fromModel} to {toModel}` / `已从 {fromModel} 切换至 {toModel}`，直接支持去掉模型/强度切换提示的 `applies from the next turn` 赘述。
+- **DeepSeek Harness**：`RunningStatus.tsx` 等把运行活动压缩为单行短句，Toast 用于动作结果/错误；完整细节保留在面板或会话流，不把长解释塞进状态提示。
+- **opencode**：TUI toast 用于动作反馈，`prompt_footer` 单槽保持单行状态；长信息交给面板/会话内容，瞬时提示保持简短。
+
+**六问**：
+1. **是否复杂**：低，集中在 `app/copy.rs`、`render/copy.rs`、`runtime.rs`、`input.rs`、`mcp.rs`、`main.rs` 的字符串与对应断言，无结构改动。
+2. **是否有更好方案**：有——统一短式“对象 → 结果”（`Model → X`、`Effort → X`、`Mode → X`），动作提示保留动作 + 必要键位/下一步，去掉重复主语、解释性从句和 `Usage:` 前缀；错误诊断保留原因，完整明细继续由对话流/面板承载。
+3. **能否最小代码**：可以，只修改字符串/少量未使用局部变量，并同步 app/render 两套 copy 与硬编码断言；不改 Core 协议、不加状态、不新增依赖。
+4. **性能是否最好**：字符串更短，格式化/宽度扫描与状态行渲染成本不增反降；无额外分配或渲染路径变化。
+5. **主流 harness 逻辑是否一致及对齐**：一致。Grok/ZCode 的模型切换提示只报结果，Codex/pi 运行提示保持动作 + 键位短句；Moros 采用同方向的最短中文/英文界面文案（界面为英文），不引入 Grok 的浮层。
+6. **功能设计是否合理**：合理。截图中的 `Model switched to … · applies from the next turn` 精简为 `Model → …`；强度切换、计划/规格就绪、审批等待、Review 运行/等待、清空撤销、图片/附件提示、队列溢出、MCP 连接进度、Core 事件 toast 同步收紧；错误细节与对话流记录不删，避免丢失诊断信息。
+
+**设计**：
+- `tui/src/app/copy.rs`：`model_switched` → `Model → {target}`；`effort_set` → `Effort → {level}`；`PLAN_READY` / `SPEC_READY` → `Plan ready · double-click to review` / `Spec ready · double-click to review`；审批等待 → `Turn running · wait to approve`；`REVIEW_RUNNING_CANCEL` → `Review running · Ctrl+C to cancel`；`REVIEW_ALREADY_RUNNING` → `Review already running`；`CLEARED` 保持；`SPEC_USAGE` 去掉 `Usage: `；`IMAGE_STILL_READING` → `Still reading image · retry`；`IMAGE_URL_UNSUPPORTED` → `Can't load images from URLs`；`attached_without_vision` → `Attached {name} · model can't read images`；图片超限 → `Image {name}: {bytes} (max {limit})` / `Images total {total} (max {limit})`；`plugin_commands_blocked` → `Plugins blocked in Plan mode` / `Plugins blocked during spec`；`mcp_connecting_status` → `Connecting MCP · {ready}/{total} ready…`；`wait_for_turn` → `{command}: turn still running`；`review_blocks` → `{action}: review still running`。
+- `tui/src/render/copy.rs`：同步上述重复定义（`queued_overflow` → `{queued} queued · showing first {shown}`、`effort_set` 去掉冗余后缀并收为单参、相关状态常量同步）。
+- `tui/src/app/runtime.rs`：Core 事件 toast 精简：`Compacting · {count} messages`、`Context compacted`、`Plan approved`、`Rolled back · {files}`、`Mode → {to}`、`Model → {to}`、`Task started: {id}`、`Task {id}: {status} · exit {exit}`。
+- `tui/src/app/input.rs`：队列溢出文案同步；硬编码图片占位提示断言同步。
+- `tui/src/app/mcp.rs`：连接前缀与断言同步 `Connecting MCP · `。
+- `tui/src/main.rs`：新建/删除会话 toast 精简为 `New session` / `Session deleted`；信任跳过警告同步 `Skills skipped · workspace not trusted`；更新删除会话断言。
+- 新增 copy 单测锁定关键短文案，防止回退到冗长说明。
+
+**校验目标**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --offline -- -D warnings`、`cargo test -p moros-tui --offline --quiet`、`cargo test --workspace --offline --quiet`；构建 release 并替换全局 `moros-tui.exe`；补完本条记录。
+**完成记录（2026-12-25）**：
+- **文案精简**：`app/copy.rs` 与 `render/copy.rs` 同步缩短：`Model → {target}`、`Effort → {level}`、`Plan ready · double-click to review`、`Spec ready · double-click to review`、`Turn running · wait to approve`、`Review running · Ctrl+C to cancel`、`Review already running`、`/spec <goal> · /spec resume <name> · /spec leave`、`Still reading image · retry`、`Can't load images from URLs`、`Attached {name} · model can't read images`、`Image {name}: {bytes} (max {limit})`、`Images total {total} (max {limit})`、`Plugins blocked in Plan mode` / `Plugins blocked during spec`、`Connecting MCP · {ready}/{total} ready…`、`{command}: turn still running`、`{action}: review still running`、`{queued} queued · showing first {shown}`、`Skills skipped · workspace not trusted`；`render::copy::effort_set` 去掉冗余分支并收为单参。
+- **Core 事件 Toast**：`Compacting · {count} messages`、`Context compacted`、`Plan approved`、`Rolled back · {files}`、`Mode → {to}`、`Model → {to}`、`Task started: {id}`、`Task {id}: {status} · exit {exit}`；完整事件/明细仍保留在会话事件与对话流中。
+- **会话与输入提示**：新建/删除会话 toast 精简为 `New session` / `Session deleted`（删除后回退新会话为 `Session deleted · new session started`）；队列溢出与无视觉模型占位提示使用短文案；同步更新 `mcp.rs` 连接前缀及 `input.rs`、`main.rs`、`runtime.rs` 断言；新增 `short_notices_drop_redundant_explanations` 单测。
+- **改动文件**：`tui/src/app/copy.rs`、`tui/src/render/copy.rs`、`tui/src/app/runtime.rs`、`tui/src/app/input.rs`、`tui/src/app/mcp.rs`、`tui/src/main.rs`、`docs/rust-refactor-log.md`。
+- **校验**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 退出码 0（仅 `moros-desktop` 增量目录 GC 既有 warning）；`cargo test -p moros-tui --offline --quiet` 288 passed / 0 failed；`cargo test --workspace --offline --quiet` 1782 passed / 0 failed / 114 suites。
+- **构建与安装**：`cargo build -p moros-tui --release --offline --locked --quiet` 成功，release `D:\Environment\Rust\moros-target\release\moros-tui.exe` 18,887,680 字节，SHA256 `1F4EFAF6BBCE666BB5B851DB6E547F0EEADF2CAB5F25E7F812E44B592C4EE9B3`；旧全局 `D:\Environment\Rust\.cargo\bin\moros-tui.exe` 备份为 `moros-tui.exe.bak.20261225225518` 并替换，哈希一致；运行中的旧 TUI 需重启后生效。
+- **状态边界**：`core/`、`cli/`、`desktop/` 零改动；工作区未提交（HEAD `7bceab0`）。

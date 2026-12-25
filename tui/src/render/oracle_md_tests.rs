@@ -405,11 +405,82 @@ fn oracle_transcript() {
     let mut layout_cases = 0usize;
     let mut sticky_windows_skipped = 0usize;
     let mut sticky_point_cases_skipped = 0usize;
+    let mut streaming_cases_skipped = 0usize;
 
     for (ci, case) in data.as_array().unwrap().iter().enumerate() {
         let terminal_width = case["terminalWidth"].as_u64().unwrap() as usize;
         let turns = parse_turns(&case["turns"]);
         let notice = case["notice"].as_str();
+        // 流式 Markdown 已改为 Grok Build 风格“边输出边按 Markdown 渲染”，不再与旧 TS
+        // 纯文本流式基线逐字节一致。过滤流式行后，其余转录内容的行与元数据仍是旧夹具的前缀，
+        // 继续逐字节差分；流式尾部由 streaming_markdown/view 单测覆盖。
+        let has_streaming = turns.iter().any(|turn| {
+            turn.response
+                .iter()
+                .any(|line| matches!(line, TranscriptLine::Markdown(md) if md.streaming))
+        });
+        if has_streaming {
+            let prefix_turns: Vec<TranscriptTurn> = turns
+                .iter()
+                .map(|turn| TranscriptTurn {
+                    prompt: turn.prompt.clone(),
+                    response: turn
+                        .response
+                        .iter()
+                        .filter(
+                            |line| !matches!(line, TranscriptLine::Markdown(md) if md.streaming),
+                        )
+                        .cloned()
+                        .collect(),
+                })
+                .collect();
+            let view = build_transcript_view(terminal_width, &prefix_turns, notice, NOW);
+            let ev = &case["view"];
+            let exp_lines = ev["lines"].as_array().unwrap();
+            assert!(view.lines.len() <= exp_lines.len());
+            let expected_prefix = Value::Array(exp_lines[..view.lines.len()].to_vec());
+            if case["hasCode"].as_bool().unwrap() {
+                for (i, (a, e)) in view
+                    .lines
+                    .iter()
+                    .zip(exp_lines[..view.lines.len()].iter())
+                    .enumerate()
+                {
+                    assert_eq!(
+                        crate::term::text::strip_ansi(a),
+                        crate::term::text::strip_ansi(e.as_str().unwrap()),
+                        "streaming-prefix transcript[{ci}] visible text line {i}"
+                    );
+                }
+            } else {
+                assert_lines_eq(
+                    &view.lines,
+                    &expected_prefix,
+                    &format!("streaming-prefix transcript[{ci}] lines"),
+                );
+            }
+            let exp_meta = ev["lineMeta"].as_array().unwrap();
+            assert_eq!(view.line_meta.len(), view.lines.len());
+            for (i, (m, em)) in view
+                .line_meta
+                .iter()
+                .zip(exp_meta[..view.line_meta.len()].iter())
+                .enumerate()
+            {
+                assert_eq!(
+                    m.content_start,
+                    em["contentStart"].as_u64().unwrap() as usize,
+                    "streaming-prefix lineMeta[{i}] contentStart"
+                );
+                assert_eq!(
+                    m.soft_wrap,
+                    em["softWrap"].as_bool().unwrap(),
+                    "streaming-prefix lineMeta[{i}] softWrap"
+                );
+            }
+            streaming_cases_skipped += 1;
+            continue;
+        }
         let view = build_transcript_view(terminal_width, &turns, notice, NOW);
         let ev = &case["view"];
         let has_code = case["hasCode"].as_bool().unwrap();
@@ -596,6 +667,7 @@ fn oracle_transcript() {
     println!(
         "transcript strict cases={strict_cases}, code-layout cases={layout_cases}, \
          sticky windows skipped={sticky_windows_skipped}, \
-         sticky point cases skipped={sticky_point_cases_skipped}"
+         sticky point cases skipped={sticky_point_cases_skipped}, \
+         streaming TS-oracle cases skipped={streaming_cases_skipped}"
     );
 }

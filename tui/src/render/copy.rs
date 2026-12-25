@@ -101,23 +101,22 @@ pub fn risk_label(risk: &str) -> Option<&'static str> {
 
 // ── status.ts ────────────────────────────────────────────────────────────────
 pub mod status {
-    pub const WAITING_FOR_MODEL: &str = "Waiting for model…";
+    pub const WAITING_FOR_MODEL: &str = "Waiting for response…";
     pub const WAITING_FOR_SUBAGENT: &str = "Waiting for subagent…";
     pub const THINKING: &str = "Thinking…";
-    pub const WRITING_RESPONSE: &str = "Writing response…";
-    pub const WRITING_TOOL_CALL: &str = "Writing tool call…";
-    pub const RUNNING_TOOL: &str = "Running tool…";
-    pub const COMPACTING: &str = "Compacting context…";
-    pub const STOPPING: &str = "Stopping…";
+    pub const WRITING_RESPONSE: &str = "Responding…";
+    pub const WRITING_TOOL_CALL: &str = "Preparing tool call…";
+    pub const RUNNING_TOOL: &str = "Running…";
+    pub const COMPACTING: &str = "Compacting…";
+    pub const STOPPING: &str = "Cancelling…";
     pub const ERROR: &str = "Error";
     pub const CONFIGURATION_INVALID: &str = "Configuration unavailable";
     pub const SESSION_STORAGE_UNAVAILABLE: &str =
         "Session storage unavailable · this session won't be saved";
     pub const AGENT_NOT_CONNECTED: &str = "Agent runtime isn't available";
-    pub const PLUGIN_COMMANDS_IN_PLAN: &str = "Plugin commands don't run in Plan mode";
-    pub const PLUGIN_COMMANDS_IN_SPEC: &str =
-        "Plugin commands don't run while a spec is in progress";
-    pub const SKILLS_SKIPPED: &str = "Workspace skills skipped · this workspace isn't trusted";
+    pub const PLUGIN_COMMANDS_IN_PLAN: &str = "Plugins blocked in Plan mode";
+    pub const PLUGIN_COMMANDS_IN_SPEC: &str = "Plugins blocked during spec";
+    pub const SKILLS_SKIPPED: &str = "Skills skipped · workspace not trusted";
     pub const RESTORING_CHECKPOINT: &str = "Restoring checkpoint…";
     pub const READING_CHECKPOINTS: &str = "Reading checkpoints…";
     pub const EXPORTING: &str = "Exporting…";
@@ -138,20 +137,18 @@ pub mod status {
     pub const COPY_SENT_TO_TERMINAL: &str = "Copy sent to terminal";
     pub const COPIED: &str = "Copied!";
     pub const NOTHING_TO_VIEW: &str = "Nothing to view yet";
-    pub const PLAN_READY: &str = "Plan ready · double-click the plan card to review";
-    pub const SPEC_READY: &str = "Spec document ready · double-click the spec card to review";
-    pub const REVIEW_ALREADY_RUNNING: &str = "A review is already running";
-    pub const REVIEW_RUNNING_CANCEL: &str = "A review is running · press Ctrl+C to cancel it";
+    pub const PLAN_READY: &str = "Plan ready · double-click to review";
+    pub const SPEC_READY: &str = "Spec ready · double-click to review";
+    pub const REVIEW_ALREADY_RUNNING: &str = "Review already running";
+    pub const REVIEW_RUNNING_CANCEL: &str = "Review running · Ctrl+C to cancel";
     pub const IMAGES_UNSUPPORTED: &str = "Image input isn't available · no image source configured";
     pub const PLAN_UNAVAILABLE: &str = "Plan mode isn't available in this session";
     pub const SPEC_UNAVAILABLE: &str = "Specs aren't available in this session";
     pub const EXPORT_UNAVAILABLE: &str = "Session export isn't available in this session";
     pub const REVIEW_UNAVAILABLE: &str = "Code review isn't available in this session";
     pub const CHECKPOINTS_UNAVAILABLE: &str = "Checkpoints aren't available in this workspace";
-    pub const APPROVE_WHILE_TURN: &str =
-        "Wait for the running turn to finish, then approve the plan";
-    pub const SPEC_APPROVE_WHILE_TURN: &str =
-        "Wait for the running turn to finish, then approve the spec";
+    pub const APPROVE_WHILE_TURN: &str = "Turn running · wait to approve";
+    pub const SPEC_APPROVE_WHILE_TURN: &str = "Turn running · wait to approve";
     pub const CLEAR_ARMED: &str = "Esc again to clear";
     pub const CLEARED: &str = "Input cleared · Ctrl+Z to undo";
     pub const RESTORED: &str = "Input restored";
@@ -175,15 +172,15 @@ pub fn retry_status(attempt: u64, max_attempts: u64, reason: &str) -> String {
 }
 
 pub fn wait_for_turn(command: &str) -> String {
-    format!("{command}: wait for the running turn to finish")
+    format!("{command}: turn still running")
 }
 
 pub fn review_blocks(action: &str) -> String {
-    format!("{action}: a review is running, try again when it ends")
+    format!("{action}: review still running")
 }
 
 pub fn queued_overflow(queued: usize, shown: usize) -> String {
-    format!("{queued} messages queued · showing the first {shown}")
+    format!("{queued} queued · showing first {shown}")
 }
 
 pub fn reconnecting(name: &str) -> String {
@@ -208,14 +205,14 @@ pub fn command_failed(name: &str) -> String {
 
 pub const REVISE_PLAN_PREFIX: &str = "Revise the plan: ";
 pub const REVISE_SPEC_PREFIX: &str = "Revise the spec: ";
-pub const SPEC_USAGE: &str = "Usage: /spec <goal> · /spec resume <name> · /spec leave";
+pub const SPEC_USAGE: &str = "/spec <goal> · /spec resume <name> · /spec leave";
 
 pub fn spec_in_progress(slug: &str, stage: &str) -> String {
     format!("Spec \"{slug}\" · {stage} stage")
 }
 
 pub fn mcp_connecting_status(ready: usize, total: usize) -> String {
-    format!("Connecting to MCP servers ({ready}/{total} ready)…")
+    format!("Connecting MCP · {ready}/{total} ready…")
 }
 
 pub fn pending_confirm(action: &str, key: &str) -> String {
@@ -223,18 +220,11 @@ pub fn pending_confirm(action: &str, key: &str) -> String {
 }
 
 pub fn model_switched(target: &str) -> String {
-    format!("Model switched to {target} · applies from the next turn")
+    format!("Model → {target}")
 }
 
-pub fn effort_set(level: &str, from_next_turn: bool) -> String {
-    format!(
-        "Effort set to {level}{}",
-        if from_next_turn {
-            " · applies from the next turn"
-        } else {
-            ""
-        }
-    )
+pub fn effort_set(level: &str) -> String {
+    format!("Effort → {level}")
 }
 
 pub fn switched_session(id: &str) -> String {
@@ -604,19 +594,19 @@ pub fn too_many_images(max: usize) -> String {
 }
 
 pub fn image_too_large(name: &str, bytes: &str, limit: &str) -> String {
-    format!("Image {name} is {bytes}; the limit is {limit}")
+    format!("Image {name}: {bytes} (max {limit})")
 }
 
 pub fn images_too_large(total: &str, limit: &str) -> String {
-    format!("Attached images total {total}; the limit is {limit}")
+    format!("Images total {total} (max {limit})")
 }
 
 pub fn attached_without_vision(name: &str) -> String {
-    format!("Attached {name} · this model can't read images, so it gets a placeholder")
+    format!("Attached {name} · model can't read images")
 }
 
-pub const IMAGE_STILL_READING: &str = "Still reading an image; try again in a moment";
-pub const IMAGE_URL_UNSUPPORTED: &str = "This build can't load images from URLs";
+pub const IMAGE_STILL_READING: &str = "Still reading image · retry";
+pub const IMAGE_URL_UNSUPPORTED: &str = "Can't load images from URLs";
 
 pub fn paste_chip_lines(lines: usize) -> String {
     format!("{lines} {}", if lines == 1 { "line" } else { "lines" })

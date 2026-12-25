@@ -1,6 +1,6 @@
 //! TUI 状态与输入编辑：光标、撤销、历史、队列、面板与整屏页。
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -688,6 +688,13 @@ pub struct HighlightedLink {
     pub target: String,
 }
 
+/// 鼠标单击链接后等待双击窗口再打开，避免双击复制 URL 时误开浏览器。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingLinkOpen {
+    pub at: Instant,
+    pub target: String,
+}
+
 pub struct App {
     pub session_id: String,
     pub project_root: PathBuf,
@@ -695,6 +702,8 @@ pub struct App {
     pub turns: Vec<TranscriptTurn>,
     pub input: InputBuffer,
     pub queued: Vec<QueuedMessage>,
+    /// 当前会话仍活跃的后台任务 ID，用于 idle Turn 状态行的 still running watcher cue。
+    pub background_tasks: BTreeSet<String>,
     /// Esc 中止并要求立即发送队首；回合收尾读取一次后复位。
     pub send_queued_after_abort: bool,
     pub status: RuntimeStatus,
@@ -746,7 +755,6 @@ pub struct App {
     pub active_text_index: Option<usize>,
     pub active_thinking_index: Option<usize>,
     pub button_hovered: bool,
-    pub stop_hovered: bool,
     pub pin_prompt_once: bool,
     pub spinner_frame: usize,
     pub sweep_phase: f64,
@@ -756,6 +764,9 @@ pub struct App {
     pub drag_scroll: Option<DragScrollState>,
     pub pending_copy_text: Option<String>,
     pub highlighted_link: Option<HighlightedLink>,
+    /// 鼠标按下时命中的链接，释放且未拖选时转入 `pending_link_open`。
+    pub pending_link_press: Option<String>,
+    pub pending_link_open: Option<PendingLinkOpen>,
     pub review_running: bool,
     pub review_started_at: Option<Instant>,
     pub review_cancel: Option<tokio_util::sync::CancellationToken>,
@@ -823,6 +834,7 @@ impl App {
             turns: Vec::new(),
             input: InputBuffer::default(),
             queued: Vec::new(),
+            background_tasks: BTreeSet::new(),
             send_queued_after_abort: false,
             status: RuntimeStatus::default(),
             toast: crate::app::toast::ToastState::default(),
@@ -870,7 +882,6 @@ impl App {
             active_text_index: None,
             active_thinking_index: None,
             button_hovered: false,
-            stop_hovered: false,
             pin_prompt_once: false,
             spinner_frame: 0,
             sweep_phase: 0.0,
@@ -880,6 +891,8 @@ impl App {
             drag_scroll: None,
             pending_copy_text: None,
             highlighted_link: None,
+            pending_link_press: None,
+            pending_link_open: None,
             review_running: false,
             review_started_at: None,
             review_cancel: None,

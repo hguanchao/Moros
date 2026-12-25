@@ -169,7 +169,10 @@ impl TuiTerminal {
 type Service = Arc<SessionService>;
 
 fn advance_animation_if_due(app: &mut App, last_spin: &mut Instant) -> bool {
-    let active = app.running || app.review_running || app.mcp_startup.is_some();
+    let active = app.running
+        || app.review_running
+        || app.mcp_startup.is_some()
+        || !app.background_tasks.is_empty();
     if !active {
         *last_spin = Instant::now();
         return false;
@@ -718,6 +721,12 @@ async fn handle_live_action(
         }
         Action::AttachImage { source, at } => {
             attach_image(app, service, &source, at).await;
+            LiveFlow::Continue
+        }
+        Action::OpenLink(target) => {
+            if let Err(error) = crate::app::link::open_link(&target) {
+                app.toast.error(format!("Couldn't open link: {error}"));
+            }
             LiveFlow::Continue
         }
         Action::OpenLatestPlan => {
@@ -1614,6 +1623,7 @@ async fn create_and_switch_session(
     app.info.approval = Some(ApprovalMode::Ask);
     service.set_session_approval(session, ApprovalMode::Ask);
     app.queued.clear();
+    app.background_tasks.clear();
     app.send_queued_after_abort = false;
     app.page = None;
     app.page_scroll = 0;
@@ -2236,8 +2246,7 @@ async fn process_action(
                         .is_none_or(|trust| trust.files.is_empty());
                     app.trust = None;
                     if files_empty {
-                        app.toast
-                            .warning("Workspace skills skipped · this workspace isn't trusted");
+                        app.toast.warning("Skills skipped · workspace not trusted");
                     } else {
                         let _ = service.deny_workspace_trust(&app.project_root, None).await;
                         app.exit_requested = true;
@@ -2353,7 +2362,7 @@ async fn process_action(
             }
             match create_and_switch_session(service, session, app).await {
                 Ok(()) => {
-                    app.toast.notice(format!("New session {}", app.session_id));
+                    app.toast.notice("New session");
                     resubscribe = true;
                 }
                 Err(error) => app.toast.error(format!("Error: {error}")),
@@ -2378,16 +2387,13 @@ async fn process_action(
                     let metas = service
                         .list_sessions(Some(app.project_root.as_path()))
                         .await;
-                    let mut note = format!("Deleted session {old_id}");
+                    let mut note = "Session deleted".to_owned();
                     let mut target_created = false;
                     let target = match metas.last() {
                         Some(next_meta) => match service.open_session(&next_meta.id).await {
                             Ok(target) => Ok(target),
-                            Err(error) => {
-                                note = format!(
-                                    "Deleted session {old_id}; could not open {} ({error}); started a new session",
-                                    next_meta.id
-                                );
+                            Err(_error) => {
+                                note = "Session deleted · new session started".to_owned();
                                 target_created = true;
                                 create_tui_session(service, &app.project_root).await
                             }
@@ -2423,6 +2429,7 @@ async fn process_action(
                                 app.spec_active = None;
                                 app.info.spec = None;
                                 app.queued.clear();
+                                app.background_tasks.clear();
                                 app.send_queued_after_abort = false;
                                 app.page = None;
                                 app.page_scroll = 0;
@@ -2475,6 +2482,7 @@ async fn process_action(
                             app.spec_active = None;
                             app.info.spec = None;
                             app.queued.clear();
+                            app.background_tasks.clear();
                             app.send_queued_after_abort = false;
                             reset_conversation_attachments(app);
                             app.status.clear();
@@ -2537,6 +2545,7 @@ async fn process_action(
                                 app.spec_active = None;
                                 app.info.spec = None;
                                 app.queued.clear();
+                                app.background_tasks.clear();
                                 app.send_queued_after_abort = false;
                                 reset_conversation_attachments(app);
                                 app.status.clear();
@@ -2953,13 +2962,15 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
             let needs_tick = app.review_running
                 || app.running
                 || app.mcp_startup.is_some()
+                || !app.background_tasks.is_empty()
                 || app.toast.has_transient()
                 || app.banner.has_active()
                 || app.exit_armed_until.is_some()
                 || app.delete_armed_until.is_some()
                 || app.input.esc_clear_armed
                 || app.drag_scroll.is_some()
-                || app.dragging_scrollbar;
+                || app.dragging_scrollbar
+                || app.pending_link_open.is_some();
             let timeout = if needs_tick { 33 } else { 200 };
             let actions = {
                 #[cfg(windows)]
@@ -3614,7 +3625,7 @@ mod tests {
     }
 
     #[test]
-    fn tool_header_click_does_not_select_viewer_target() {
+    fn tool_header_click_selects_viewer_target() {
         let mut app = test_app();
         app.turns.push(crate::app::transcript::TranscriptTurn {
             prompt: "hi".to_owned(),
@@ -3666,10 +3677,10 @@ mod tests {
             modifiers: crossterm::event::KeyModifiers::NONE,
         };
         let _ = handle_mouse(&mut app, click(header_row0 as u16));
-        assert_eq!(app.viewer_tool.as_deref(), None);
+        assert_eq!(app.viewer_tool.as_deref(), Some("call-1"));
         let bottom_row = (app.layout.borrow().height - 2) as u16;
         let _ = handle_mouse(&mut app, click(bottom_row));
-        assert_eq!(app.viewer_tool.as_deref(), None);
+        assert_eq!(app.viewer_tool.as_deref(), Some("call-1"));
     }
 
     async fn plugin_test_setup(
@@ -4009,32 +4020,97 @@ mod tests {
     }
 
     #[test]
-    fn toast_renders_bottom_right_without_touching_status_line() {
+    fn toast_messages_render_in_status_line_without_overlay() {
         let mut app = test_app();
         app.start_turn_without_history("hello".to_owned());
         app.has_input = true;
         app.status.set("Thinking…", None);
-        app.toast.copy_success(crate::app::copy::COPIED);
 
+        app.toast.copy_success(crate::app::copy::COPIED);
         let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
-        let main_height = app.layout.borrow().main_height;
-        let placement =
-            crate::app::view_bridge::last_toast_placement().expect("toast placement recorded");
-        assert_eq!(
-            placement.row, main_height,
-            "toast sits on last transcript row"
-        );
-        assert_eq!(
-            placement.column,
-            80 - placement.width,
-            "toast keeps one column of right padding"
-        );
-        let cell = frame
-            .cells
+        let plain: Vec<String> = frame
+            .lines
             .iter()
-            .find(|cell| cell.row == placement.row && cell.column == placement.column)
-            .expect("toast overlay cell exists");
-        assert_eq!(crate::term::text::strip_ansi(&cell.text), " Copied! ");
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        let copied = plain
+            .iter()
+            .find(|line| line.contains("Copied!"))
+            .unwrap_or_else(|| panic!("toast left the status line: {plain:?}"));
+        assert!(
+            copied.trim_start().starts_with("· Copied!"),
+            "success toast uses neutral status symbol: {copied:?}"
+        );
+        assert!(
+            copied.ends_with("· Copied!  "),
+            "idle toast sits on the right edge with 2-column right margin: {copied:?}"
+        );
+        assert!(
+            plain.iter().all(|line| !line.contains("Thinking…")),
+            "toast temporarily occupies the runtime status row: {plain:?}"
+        );
+        assert!(
+            frame
+                .cells
+                .iter()
+                .all(|cell| !crate::term::text::strip_ansi(&cell.text).contains("Copied!")),
+            "toast must never render as an overlay cell"
+        );
+
+        app.toast.error("Copy failed");
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        let failed = frame
+            .lines
+            .iter()
+            .find(|line| line.contains("Copy failed"))
+            .expect("error toast line");
+        assert!(
+            crate::term::text::strip_ansi(failed)
+                .trim_start()
+                .starts_with("! Copy failed"),
+            "error toast uses warning symbol: {failed:?}"
+        );
+        assert!(
+            crate::term::text::strip_ansi(failed).ends_with("! Copy failed  "),
+            "error toast sits on the right edge: {failed:?}"
+        );
+        assert!(failed.contains(crate::term::theme::ERROR));
+        assert!(
+            frame
+                .cells
+                .iter()
+                .all(|cell| !crate::term::text::strip_ansi(&cell.text).contains("Copy failed"))
+        );
+
+        app.toast.notice("x".repeat(200));
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 30, 20);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(
+            plain
+                .iter()
+                .any(|line| line.trim_start().starts_with("· xxx")),
+            "long toast stays in status line: {plain:?}"
+        );
+        assert!(
+            plain
+                .iter()
+                .all(|line| crate::term::text::display_width(line) <= 30),
+            "long toast truncates to screen width: {plain:?}"
+        );
+        assert!(
+            frame
+                .cells
+                .iter()
+                .all(|cell| !crate::term::text::strip_ansi(&cell.text).contains("xxx")),
+            "long toast must not become an overlay"
+        );
+
+        app.toast.clear_transient();
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
         let plain: Vec<String> = frame
             .lines
             .iter()
@@ -4042,104 +4118,90 @@ mod tests {
             .collect();
         assert!(
             plain.iter().any(|line| line.contains("Thinking…")),
-            "running status line stays visible: {plain:?}"
-        );
-        assert!(
-            plain.iter().all(|line| !line.contains("Copied!")),
-            "copy feedback must not occupy footer lines: {plain:?}"
-        );
-    }
-
-    #[test]
-    fn toast_truncates_long_text_with_ellipsis() {
-        let mut app = test_app();
-        app.has_input = true;
-        app.toast.notice("x".repeat(200));
-
-        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 30, 20);
-        let placement =
-            crate::app::view_bridge::last_toast_placement().expect("toast placement recorded");
-        assert!(placement.width <= 28, "keeps left/right padding");
-        let cell = frame
-            .cells
-            .iter()
-            .find(|cell| cell.row == placement.row && cell.column == placement.column)
-            .expect("toast overlay cell exists");
-        let text = crate::term::text::strip_ansi(&cell.text);
-        assert!(text.starts_with(' '), "leading padding: {text}");
-        assert!(text.ends_with('…'), "truncated tail: {text}");
-    }
-
-    #[test]
-    fn clicking_toast_does_not_start_transcript_selection() {
-        let mut app = test_app();
-        app.start_turn_without_history("hello".to_owned());
-        for i in 0..40 {
-            app.turns.last_mut().unwrap().response.push(
-                crate::app::transcript::TranscriptLine::Plain(format!(
-                    "underlying transcript line {i} that stays clickable outside toast"
-                )),
-            );
-        }
-        app.has_input = true;
-        app.toast.notice("Copied!");
-
-        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
-        app.follow = false;
-        app.scroll_top = app.transcript_max_scroll;
-        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
-        let placement =
-            crate::app::view_bridge::last_toast_placement().expect("toast placement recorded");
-        let row_line = crate::term::text::strip_ansi(&frame.lines[placement.row - 1]);
-        assert!(
-            row_line.contains("underlying transcript line"),
-            "toast row must overlay real transcript text: {row_line:?}"
+            "underlying status returns after toast expires: {plain:?}"
         );
 
-        let click = |column: u16| crossterm::event::MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column,
-            row: (placement.row - 1) as u16,
-            modifiers: crossterm::event::KeyModifiers::NONE,
-        };
-        let _ = handle_mouse(&mut app, click(0));
-        assert!(
-            app.selection.is_some(),
-            "same row outside toast must remain selectable"
-        );
-        app.selection = None;
-        let _ = handle_mouse(&mut app, click((placement.column - 1) as u16));
-        assert!(
-            app.selection.is_none(),
-            "click inside toast must not select underlying transcript"
-        );
-    }
-
-    #[test]
-    fn sticky_toast_renders_and_yields_to_transient_toast() {
-        let mut app = test_app();
-        app.has_input = true;
         app.toast.sticky("Reconnecting…");
         let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
-        crate::app::view_bridge::last_toast_placement().expect("sticky toast placement");
-        let cell_text = |frame: &crate::term::screen::ScreenFrame| {
-            let p = crate::app::view_bridge::last_toast_placement().expect("toast placement");
-            let cell = frame
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(
+            plain.iter().any(|line| line.contains("Reconnecting…")),
+            "sticky toast stays visible in status line: {plain:?}"
+        );
+        assert!(
+            frame
                 .cells
                 .iter()
-                .find(|cell| cell.row == p.row && cell.column == p.column)
-                .expect("toast overlay cell exists");
-            crate::term::text::strip_ansi(&cell.text).to_owned()
-        };
-        assert_eq!(cell_text(&frame), " Reconnecting… ");
+                .all(|cell| !crate::term::text::strip_ansi(&cell.text).contains("Reconnecting…"))
+        );
+    }
 
-        app.toast.success("Done");
-        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
-        assert_eq!(cell_text(&frame), " Done ");
+    #[test]
+    fn toast_moves_to_right_of_turn_row_and_outranks_elapsed_and_tokens() {
+        let mut app = test_app();
+        app.running = true;
+        app.start_turn_without_history("hello".to_owned());
+        app.has_input = true;
+        app.status.set_turn("Waiting for response…");
+        let turn = app.turns.last_mut().unwrap();
+        turn.tokens_used = 12_000;
+        turn.started_at = std::time::Instant::now() - std::time::Duration::from_secs(80);
+        app.toast.copy_success(crate::app::copy::COPIED);
+
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 100, 24);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        let turn_line = plain
+            .iter()
+            .find(|line| line.contains("Waiting for response…"))
+            .unwrap_or_else(|| panic!("turn row missing: {plain:?}"));
+        assert!(
+            turn_line.ends_with("· Copied!"),
+            "toast should sit on the right of the turn row: {turn_line:?}"
+        );
+        assert!(
+            !turn_line.contains("⇣") && !turn_line.contains("1m20s"),
+            "toast outranks elapsed/tokens on the right: {turn_line:?}"
+        );
+        assert_eq!(
+            plain.iter().filter(|line| line.contains("Copied!")).count(),
+            1,
+            "toast must not duplicate on runtime status row: {plain:?}"
+        );
+        assert!(
+            frame
+                .cells
+                .iter()
+                .all(|cell| !crate::term::text::strip_ansi(&cell.text).contains("Copied!")),
+            "toast must never render as an overlay cell"
+        );
 
         app.toast.clear_transient();
-        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
-        assert_eq!(cell_text(&frame), " Reconnecting… ");
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 100, 24);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(
+            plain.iter().all(|line| !line.contains("Copied!")),
+            "toast disappears after expiry: {plain:?}"
+        );
+        let restored = plain
+            .iter()
+            .find(|line| line.contains("Waiting for response…"))
+            .expect("turn row restored");
+        assert!(
+            restored.contains("1m20s") && restored.contains("⇣12K"),
+            "elapsed/tokens return after toast expires: {restored:?}"
+        );
     }
 
     #[test]
@@ -4219,10 +4281,6 @@ mod tests {
             .map(|line| crate::term::text::strip_ansi(line))
             .collect();
         assert!(!idle_plain.iter().any(|line| line.contains("[stop]")));
-        assert!(
-            crate::app::view_bridge::last_stop_button_placement().is_none(),
-            "idle has no stop button"
-        );
 
         app.running = true;
         app.status.set_turn(crate::app::copy::THINKING);
@@ -4239,8 +4297,13 @@ mod tests {
             .collect();
         let idx = plain
             .iter()
-            .position(|line| line.contains("Thinking…") && line.contains("[stop]"))
+            .position(|line| line.contains("Thinking…"))
             .unwrap_or_else(|| panic!("turn status row missing: {plain:?}"));
+        assert!(
+            !plain[idx].contains("[stop]"),
+            "[stop] button is removed from turn row: {:?}",
+            plain[idx]
+        );
         assert!(
             plain[idx - 1].trim().is_empty(),
             "bottom status line stays blank when only turn activity exists: {:?}",
@@ -4251,9 +4314,6 @@ mod tests {
             "turn row sits directly above input top border: {:?}",
             plain[idx + 1]
         );
-        let hit = crate::app::view_bridge::last_stop_button_placement().expect("stop hit");
-        assert_eq!(hit.row, idx + 1);
-        assert_eq!(hit.hit_column + hit.hit_width - 1, 80);
 
         app.running = false;
         let stopped_frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
@@ -4263,9 +4323,94 @@ mod tests {
                 .lines
                 .iter()
                 .map(|line| crate::term::text::strip_ansi(line))
-                .any(|line| line.contains("[stop]")),
+                .any(|line| line.contains("Thinking…")),
             "turn row disappears after turn ends"
         );
+    }
+
+    #[test]
+    fn idle_background_tasks_show_grok_watcher_cue_and_clear_when_done() {
+        let mut app = test_app();
+        app.has_input = true;
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 100, 24);
+        let idle_height = app.layout.borrow().main_height;
+
+        app.background_tasks.insert("task-1".to_owned());
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 100, 24);
+        assert_eq!(app.layout.borrow().main_height + 1, idle_height);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        let watcher = plain
+            .iter()
+            .find(|line| line.contains("1 command still running"))
+            .unwrap_or_else(|| panic!("watcher cue missing: {plain:?}"));
+        assert!(watcher.contains('○'), "first pulse frame: {watcher:?}");
+        assert!(
+            watcher
+                .trim_start()
+                .starts_with("○ 1 command still running")
+        );
+        assert!(!plain.iter().any(|line| line.contains("[stop]")));
+        assert!(
+            plain.last().is_some_and(|line| line.contains("◆ 1 task")),
+            "tasks chip counts background commands: {:?}",
+            plain.last()
+        );
+
+        app.spinner_frame = 4;
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 100, 24);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        let watcher = plain
+            .iter()
+            .find(|line| line.contains("1 command still running"))
+            .unwrap();
+        assert!(watcher.contains('◎'), "pulse advances: {watcher:?}");
+
+        app.background_tasks.insert("task-2".to_owned());
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 100, 24);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(
+            plain
+                .iter()
+                .any(|line| line.contains("2 commands still running")),
+            "plural watcher cue: {plain:?}"
+        );
+
+        app.running = true;
+        app.status.set_turn(crate::app::copy::THINKING);
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 100, 24);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(plain.iter().any(|line| line.contains("Thinking…")));
+        assert!(
+            plain.iter().all(|line| !line.contains("still running")),
+            "active turn activity takes over the row: {plain:?}"
+        );
+
+        app.running = false;
+        app.background_tasks.clear();
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 100, 24);
+        assert_eq!(app.layout.borrow().main_height, idle_height);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(plain.iter().all(|line| !line.contains("still running")));
     }
 
     #[test]
@@ -4291,7 +4436,7 @@ mod tests {
             .expect("queue line");
         let turn_idx = plain
             .iter()
-            .position(|line| line.contains("Running tool…"))
+            .position(|line| line.contains("Running…"))
             .expect("turn row");
         let banner_idx = plain
             .iter()
@@ -4303,7 +4448,7 @@ mod tests {
             "turn row shows queued count and hint: {:?}",
             plain[turn_idx]
         );
-        assert!(plain[turn_idx].ends_with("[stop]"));
+        assert!(!plain[turn_idx].contains("[stop]"));
     }
 
     #[test]
@@ -4331,9 +4476,11 @@ mod tests {
         assert!(!notice.contains("⇣"));
         let turn = plain
             .iter()
-            .find(|line| line.contains("Working…") && line.contains("[stop]"))
+            .find(|line| line.contains("Waiting…"))
             .unwrap_or_else(|| panic!("turn row fallback missing: {plain:?}"));
+        assert!(turn.contains('⠋') || turn.contains('⠙') || turn.contains('⠹'));
         assert!(!turn.contains("Reading clipboard…"));
+        assert!(!turn.contains("[stop]"));
     }
 
     #[test]
@@ -4371,10 +4518,16 @@ mod tests {
         assert!(
             plain
                 .iter()
-                .any(|line| line.contains("Reviewing changes…") && line.ends_with("[stop]")),
-            "review uses turn row: {plain:?}"
+                .any(|line| line.contains("Reviewing changes…") && !line.contains("[stop]")),
+            "review uses turn row without stop button: {plain:?}"
         );
-        assert!(crate::app::view_bridge::last_stop_button_placement().is_some());
+        assert!(plain.iter().all(|line| !line.contains("[stop]")));
+
+        let mut idle = test_app();
+        assert!(!crate::app::view_bridge::turn_status_visible(&idle, 80));
+        idle.background_tasks.insert("task-1".to_owned());
+        assert!(crate::app::view_bridge::turn_status_visible(&idle, 80));
+        assert!(!crate::app::view_bridge::turn_status_visible(&idle, 15));
     }
 
     #[test]
@@ -4437,7 +4590,10 @@ mod tests {
         let mcp = info.find("MCP 2/3").unwrap();
         let context = info.find("📊 12K / 128K").unwrap();
         let badge = info.find("ASK").unwrap();
-        assert!(link < queue && queue < tasks && tasks < mcp && mcp < context && context < badge);
+        assert!(
+            context < link && link < queue && queue < tasks && tasks < mcp && mcp < badge,
+            "context stays on left, chips precede badge: {info:?}"
+        );
         assert!(crate::term::text::display_width(info) <= 120);
     }
 
@@ -4858,10 +5014,7 @@ mod startup_catalog_tests {
         assert!(service.open_session(&old_id).await.is_err());
         assert!(!app.created_session_ids.contains(&old_id));
         assert!(!app.created_session_ids.contains(&target_id));
-        assert_eq!(
-            app.toast.active_text(),
-            Some(format!("Deleted session {old_id}").as_str())
-        );
+        assert_eq!(app.toast.active_text(), Some("Session deleted"));
         service.release_session_lease(&app.session_id).await;
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));

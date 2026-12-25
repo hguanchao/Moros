@@ -641,8 +641,7 @@ pub(crate) fn submit_input(app: &mut App) -> Action {
         };
         if count > crate::app::copy::QUEUE_MAX_VISIBLE {
             app.toast.notice(format!(
-                "{} messages queued · showing the first {}",
-                count,
+                "{count} queued · showing first {}",
                 crate::app::copy::QUEUE_MAX_VISIBLE
             ));
         }
@@ -1315,7 +1314,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             app.toast.active_text(),
-            Some("Attached pic.png · this model can't read images, so it gets a placeholder")
+            Some("Attached pic.png · model can't read images")
         );
         assert_eq!(
             app.toast.active_tone(),
@@ -1327,7 +1326,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             app.toast.active_text(),
-            Some("Attached pic-2.png · this model can't read images, so it gets a placeholder")
+            Some("Attached pic-2.png · model can't read images")
         );
         assert_eq!(
             app.toast.active_tone(),

@@ -1,5 +1,6 @@
 //! 对话流整屏视图构建、渲染与命中，逐行对应 `app/transcript/view.ts`。
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use regex::Regex;
@@ -13,6 +14,7 @@ use crate::render::detail::{expand_tabs, strip_line_controls};
 use crate::render::format::format_duration;
 use crate::render::markdown::render_markdown_with_meta;
 use crate::render::markers::highlight_image_markers;
+use crate::render::streaming_markdown::StreamingMarkdownRenderer;
 use crate::render::todo::todo_card_lines;
 use crate::render::transcript::scroll::{
     VisibleLine, compute_sticky_layout, line_index_at_row, scroll_state, scrollable_lines,
@@ -30,13 +32,17 @@ use crate::render::transcript::tool::{
 use crate::render::transcript::types::*;
 use crate::term::color::{Rgb, mix_color};
 use crate::term::text::{
-    character_width, colored_line, display_width, graphemes, sanitize_for_display,
-    truncate_to_width, wrap_text, wrapped_lines,
+    character_width, display_width, graphemes, truncate_to_width, wrap_text, wrapped_lines,
 };
 use crate::term::theme::{DETAIL_BG, DIFF_DELETE_BG, DIFF_INSERT_BG, ERROR, IMAGE, WARNING};
 
 /// 顶出头淡出混入的终端底色（深色主题 #0C0C0C）。
 const STICKY_FADE_BG: Rgb = Rgb::new(12, 12, 12);
+
+thread_local! {
+    static STREAMING_MARKDOWN_CACHE: RefCell<HashMap<(usize, usize, usize), StreamingMarkdownRenderer>> =
+        RefCell::new(HashMap::new());
+}
 
 pub fn content_width(terminal_width: usize) -> usize {
     terminal_width.saturating_sub(GUTTER_WIDTH)
@@ -131,6 +137,7 @@ pub fn build_transcript_view(
     let mut subagent_failure_rows: Vec<SubagentFailureSpan> = Vec::new();
     let mut plain_rows: HashSet<usize> = HashSet::new();
     let mut markdown_meta: HashMap<usize, (u32, bool)> = HashMap::new();
+    let mut streaming_keys: HashSet<(usize, usize, usize)> = HashSet::new();
 
     let mut previous_had_response = false;
 
@@ -184,21 +191,29 @@ pub fn build_transcript_view(
                     ));
                 }
                 TranscriptLine::Markdown(md) => {
-                    if md.streaming {
-                        lines.extend(streaming_markdown_lines(&md.text, width));
+                    let base = lines.len();
+                    let (md_lines, md_meta) = if md.streaming {
+                        let key = (ti, li, width);
+                        streaming_keys.insert(key);
+                        STREAMING_MARKDOWN_CACHE.with(|cache| {
+                            cache
+                                .borrow_mut()
+                                .entry(key)
+                                .or_default()
+                                .render(&md.text, width)
+                        })
                     } else {
-                        let base = lines.len();
-                        let (md_lines, md_meta) = render_markdown_with_meta(&md.text, width);
-                        for (offset, row_meta) in md_meta.into_iter().enumerate() {
-                            if let Some(group) = row_meta.wrap_group {
-                                markdown_meta.insert(
-                                    base + offset,
-                                    (base as u32 + group, row_meta.join_space_before),
-                                );
-                            }
+                        render_markdown_with_meta(&md.text, width)
+                    };
+                    for (offset, row_meta) in md_meta.into_iter().enumerate() {
+                        if let Some(group) = row_meta.wrap_group {
+                            markdown_meta.insert(
+                                base + offset,
+                                (base as u32 + group, row_meta.join_space_before),
+                            );
                         }
-                        lines.extend(md_lines);
                     }
+                    lines.extend(md_lines);
                 }
                 TranscriptLine::Thinking(block) => {
                     let block_start = lines.len();
@@ -324,6 +339,12 @@ pub fn build_transcript_view(
         });
         previous_had_response = !turn.response.is_empty();
     }
+
+    STREAMING_MARKDOWN_CACHE.with(|cache| {
+        cache
+            .borrow_mut()
+            .retain(|key, _| streaming_keys.contains(key));
+    });
 
     let (line_meta, line_meta_state) = build_line_meta(
         &lines,
@@ -675,152 +696,6 @@ pub fn subagent_failure_row_in_view(
 }
 
 // ---------------- 内部排版 ----------------
-
-fn streaming_markdown_lines(text: &str, width: usize) -> Vec<String> {
-    let prefix_width = display_width(RESPONSE_INDENT);
-    let content_width = width.saturating_sub(prefix_width);
-
-    let raw = text;
-    let mut safe_length = complete_control_prefix_length(raw);
-    if safe_length > 0 && raw.as_bytes()[safe_length - 1] == b'\r' {
-        safe_length -= 1;
-    }
-    let cleaned = sanitize_for_display(&raw[..safe_length]);
-    let chars = graphemes(&cleaned);
-    let ends_with_newline = chars.last().copied() == Some("\n");
-    let process_count = if ends_with_newline {
-        chars.len()
-    } else {
-        chars.len().saturating_sub(1)
-    };
-
-    let mut rows: Vec<String> = Vec::new();
-    let mut line = String::new();
-    let mut used = 0usize;
-    for ch in &chars[..process_count] {
-        append_streaming_character(&mut rows, &mut line, &mut used, ch, width);
-    }
-
-    let mut visible_rows = rows;
-    let mut tail_line = line;
-    let mut tail_used = used;
-    for ch in &chars[process_count..] {
-        let char_width = character_width(ch);
-        if content_width > 0 && tail_used + char_width > content_width && !tail_line.is_empty() {
-            visible_rows.push(streaming_row(&tail_line, width));
-            tail_line.clear();
-            tail_used = 0;
-        }
-        if content_width > 0 {
-            tail_line.push_str(ch);
-            tail_used += char_width;
-        }
-    }
-    visible_rows.push(streaming_row(&tail_line, width));
-    visible_rows
-}
-
-fn append_streaming_character(
-    rows: &mut Vec<String>,
-    line: &mut String,
-    used: &mut usize,
-    ch: &str,
-    width: usize,
-) {
-    let content_width = width.saturating_sub(display_width(RESPONSE_INDENT));
-    if ch == "\n" {
-        rows.push(streaming_row(line, width));
-        line.clear();
-        *used = 0;
-        return;
-    }
-    if content_width == 0 {
-        return;
-    }
-    let char_width = character_width(ch);
-    if *used + char_width > content_width && !line.is_empty() {
-        rows.push(streaming_row(line, width));
-        line.clear();
-        *used = 0;
-    }
-    line.push_str(ch);
-    *used += char_width;
-}
-
-fn streaming_row(line: &str, width: usize) -> String {
-    colored_line(
-        &format!("{RESPONSE_INDENT}{line}"),
-        width,
-        MESSAGE_TEXT_COLOR,
-    )
-}
-
-fn complete_control_prefix_length(text: &str) -> usize {
-    let bytes = text.as_bytes();
-    let mut index = 0usize;
-    while index < bytes.len() {
-        if bytes[index] != 0x1b {
-            index += 1;
-            continue;
-        }
-        let Some(&introducer) = bytes.get(index + 1) else {
-            return index;
-        };
-        if introducer == b'[' {
-            let mut end = index + 2;
-            while end < bytes.len() && !(0x40..=0x7e).contains(&bytes[end]) {
-                end += 1;
-            }
-            if end == bytes.len() {
-                return index;
-            }
-            index = end + 1;
-            continue;
-        }
-        if introducer == b']' {
-            let mut end = index + 2;
-            while end < bytes.len() {
-                if bytes[end] == 0x07 {
-                    break;
-                }
-                if bytes[end] == 0x1b && bytes.get(end + 1) == Some(&b'\\') {
-                    break;
-                }
-                end += 1;
-            }
-            if end == bytes.len() {
-                return index;
-            }
-            index = if bytes[end] == 0x1b { end + 2 } else { end + 1 };
-            continue;
-        }
-        if matches!(introducer, b'P' | b'_' | b'^' | b'X') {
-            let mut end = index + 2;
-            while end + 1 < bytes.len() && !(bytes[end] == 0x1b && bytes[end + 1] == b'\\') {
-                end += 1;
-            }
-            if end + 1 >= bytes.len() {
-                return index;
-            }
-            index = end + 2;
-            continue;
-        }
-        let mut end = index + 1;
-        while end < bytes.len() && (0x20..=0x2f).contains(&bytes[end]) {
-            end += 1;
-        }
-        if end == bytes.len() {
-            return index;
-        }
-        let final_byte = bytes[end];
-        if (0x30..=0x7e).contains(&final_byte) {
-            index = end + 1;
-        } else {
-            index += 2;
-        }
-    }
-    text.len()
-}
 
 fn plain_row_content_start(line: &str) -> usize {
     if line.starts_with(PROMPT_BG) {
@@ -1472,5 +1347,44 @@ mod tests {
         assert_eq!(fade_ansi_line(line, 1.0), line);
         let faded = fade_ansi_line(line, 1.0 / 3.0);
         assert_eq!(faded, "\x1b[1;38;2;85;86;87;48;2;15;16;18mX\x1b[0m");
+    }
+
+    #[test]
+    fn streaming_markdown_renders_like_final_across_frames() {
+        let build = |text: &str, streaming: bool| {
+            let turns = vec![TranscriptTurn {
+                prompt: "q".to_string(),
+                response: vec![TranscriptLine::Markdown(TranscriptMarkdown {
+                    text: text.to_string(),
+                    streaming,
+                })],
+            }];
+            build_transcript_view(40, &turns, None, 0.0)
+        };
+        let first = "# 标题\n\n这是 **粗体** 和 `代码` 的流式内容，用来验证折行元数据在流式期间也生效。\n\n第二";
+        let mut streaming_view = build(first, true);
+        assert!(
+            streaming_view
+                .line_meta
+                .iter()
+                .any(|meta| meta.wrap_group.is_some()),
+            "streaming markdown must fill wrap metadata"
+        );
+        let plain: Vec<String> = streaming_view
+            .lines
+            .iter()
+            .map(|line| strip_ansi(line).trim_end().to_string())
+            .collect();
+        assert!(
+            !plain.iter().any(|line| line.contains("# 标题")),
+            "streaming markdown must not show raw heading markers: {plain:?}"
+        );
+        assert!(plain.iter().any(|line| line.contains("标题")));
+
+        let full = "# 标题\n\n这是 **粗体** 和 `代码` 的流式内容，用来验证折行元数据在流式期间也生效。\n\n第二段继续输出。";
+        streaming_view = build(full, true);
+        let final_view = build(full, false);
+        assert_eq!(streaming_view.lines, final_view.lines);
+        assert_eq!(streaming_view.line_meta, final_view.line_meta);
     }
 }

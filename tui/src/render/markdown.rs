@@ -739,6 +739,26 @@ fn plain_text_of(tokens: &[InlineToken]) -> String {
     out
 }
 
+pub(crate) fn markdown_options() -> Options {
+    let mut opts = Options::empty();
+    opts.insert(Options::ENABLE_TABLES);
+    opts.insert(Options::ENABLE_STRIKETHROUGH);
+    opts.insert(Options::ENABLE_TASKLISTS);
+    opts.insert(Options::ENABLE_HEADING_ATTRIBUTES);
+    opts
+}
+
+pub(crate) fn blank_markdown_line(width: usize) -> String {
+    paint_row(
+        &Row {
+            spans: Vec::new(),
+            fill: None,
+            wrap: None,
+        },
+        width,
+    )
+}
+
 struct MarkdownBuilder<'a, 'b> {
     parser: std::iter::Peekable<pulldown_cmark::OffsetIter<'a>>,
     source: &'a str,
@@ -747,13 +767,10 @@ struct MarkdownBuilder<'a, 'b> {
 
 impl<'a> MarkdownBuilder<'a, '_> {
     fn new(text: &'a str) -> Self {
-        let mut opts = Options::empty();
-        opts.insert(Options::ENABLE_TABLES);
-        opts.insert(Options::ENABLE_STRIKETHROUGH);
-        opts.insert(Options::ENABLE_TASKLISTS);
-        opts.insert(Options::ENABLE_HEADING_ATTRIBUTES);
         Self {
-            parser: Parser::new_ext(text, opts).into_offset_iter().peekable(),
+            parser: Parser::new_ext(text, markdown_options())
+                .into_offset_iter()
+                .peekable(),
             source: text,
             _marker: std::marker::PhantomData,
         }

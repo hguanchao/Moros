@@ -46,6 +46,13 @@ pub struct RuntimeStatus {
     pub sweep: Option<f64>,
     #[serde(default)]
     pub tone: Option<RuntimeTone>,
+    /// 短提示（toast）右对齐显示，保持 2 列右边距；默认 false 保持旧 oracle 左对齐。
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub right_align: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -367,7 +374,6 @@ enum ChipSlot {
     Queue,
     Tasks,
     Mcp,
-    Context,
 }
 
 impl ChipSlot {
@@ -377,7 +383,6 @@ impl ChipSlot {
             Self::Queue => 1,
             Self::Tasks => 2,
             Self::Mcp => 3,
-            Self::Context => 4,
         }
     }
 }
@@ -419,19 +424,10 @@ fn chips_plain_width(chips: &[RenderChip]) -> usize {
     items + separators
 }
 
-fn pick_info_text(groups: &[&[&str]], budget: usize) -> String {
-    for group in groups {
-        let candidate = group.join(" | ");
-        if display_width(&candidate) <= budget {
-            return candidate;
-        }
-    }
-    String::new()
-}
-
-/// 启用 chips 后的 info 行：左侧项目/模型/缓存，右侧右对齐 chips + 原有 PLAN/SPEC/模式 badges。
-/// chips 之间用 ` │ ` 分隔；context 常驻并按宽度预算参与优先装填，悬停链接按 Grok 规则
-/// 以剩余预算前置并截断，为左侧信息保留 `INFO_LEFT_FLOOR`。
+/// 启用 chips 后的 info 行：左侧项目/模型/上下文/缓存，右侧右对齐动态 chips + badges。
+/// 上下文沿用旧版左侧信息组与降级顺序，不参与右侧 chips；右侧 chips 仅包含悬停链接、
+/// 队列、后台任务与 MCP，之间用 ` │ ` 分隔。悬停链接按 Grok 规则以剩余预算前置并截断，
+/// 为左侧信息保留 `INFO_LEFT_FLOOR`。
 fn info_line_with_chips(width: usize, info: &FooterInfo, chips: &[FooterChip]) -> String {
     let (shown, badge_width) = fit_badges(width, info);
     let show_badges = !shown.is_empty();
@@ -450,14 +446,11 @@ fn info_line_with_chips(width: usize, info: &FooterInfo, chips: &[FooterChip]) -
         format_context(info.context_used, info.context_window)
     );
     let context_tone = context_chip_tone(info.context_used, info.context_window);
+    let context_color = chip_color(context_tone);
     let find_chip = |kind: FooterChipKind| chips.iter().find(|chip| chip.kind == kind);
 
-    // 按优先级装填常驻 chips：context > queue > tasks > MCP。
-    let mut candidates: Vec<RenderChip> = vec![RenderChip {
-        slot: ChipSlot::Context,
-        text: context_text.clone(),
-        tone: context_tone,
-    }];
+    // 按优先级装填右侧 chips：queue > tasks > MCP。
+    let mut candidates: Vec<RenderChip> = Vec::new();
     for (kind, slot) in [
         (FooterChipKind::Queue, ChipSlot::Queue),
         (FooterChipKind::Tasks, ChipSlot::Tasks),
@@ -486,7 +479,6 @@ fn info_line_with_chips(width: usize, info: &FooterInfo, chips: &[FooterChip]) -
             selected.push(chip);
         }
     }
-    let context_shown = selected.iter().any(|chip| chip.slot == ChipSlot::Context);
     selected.sort_by_key(|chip| chip.slot.display_rank());
 
     // 与 Grok `push_front("link_url")` 对齐：先扣掉已有 chips 与分隔符，再扣左侧地板；
@@ -530,42 +522,44 @@ fn info_line_with_chips(width: usize, info: &FooterInfo, chips: &[FooterChip]) -
     };
     let model = format!("🤖 {} · 🧠 {}", info.model, info.effort);
     let cache = format!("⚡ {}%", js_round(info.cache_hit_rate * 100.0) as i64);
+    let context = context_text.as_str();
 
-    let text = if context_shown {
-        let full = [location.as_str(), model.as_str(), cache.as_str()];
-        let model_cache = [model.as_str(), cache.as_str()];
-        let cache_only = [cache.as_str()];
-        let groups: [&[&str]; 3] = [&full, &model_cache, &cache_only];
-        let mut text = pick_info_text(&groups, left_budget);
-        if text.is_empty() && left_budget > 0 {
-            text = truncate_to_width(&model, left_budget).trim_end().to_owned();
-        }
-        text
-    } else {
-        let all = [
-            location.as_str(),
-            model.as_str(),
-            context_text.as_str(),
-            cache.as_str(),
-        ];
-        let model_context_cache = [model.as_str(), context_text.as_str(), cache.as_str()];
-        let context_cache = [context_text.as_str(), cache.as_str()];
-        let context_only = [context_text.as_str()];
-        let groups: [&[&str]; 4] = [&all, &model_context_cache, &context_cache, &context_only];
-        let mut text = pick_info_text(&groups, left_budget);
-        if text.is_empty() && left_budget > 0 {
-            text = truncate_to_width(&context_text, left_budget)
-                .trim_end()
-                .to_owned();
-        }
-        text
-    };
+    let all = [location.as_str(), model.as_str(), context, cache.as_str()];
+    let model_context_cache = [model.as_str(), context, cache.as_str()];
+    let context_cache = [context, cache.as_str()];
+    let context_only = [context];
+    let groups: [&[&str]; 4] = [&all, &model_context_cache, &context_cache, &context_only];
 
     let mut out = String::new();
-    let text_width = display_width(&text);
-    if !text.is_empty() {
-        out.push_str(&format!("{TEXT_SECONDARY}{text}{RESET}"));
+    let mut text_width = 0usize;
+    let mut picked = None;
+    for group in groups {
+        if display_width(&group.join(" | ")) <= left_budget {
+            picked = Some(group);
+            break;
+        }
     }
+    if let Some(group) = picked {
+        for (i, part) in group.iter().enumerate() {
+            if i > 0 {
+                out.push_str(&format!("{TEXT_SECONDARY} | {RESET}"));
+            }
+            let color = if *part == context {
+                context_color
+            } else {
+                TEXT_SECONDARY
+            };
+            out.push_str(&format!("{color}{part}{RESET}"));
+        }
+        text_width = display_width(&group.join(" | "));
+    } else if left_budget > 0 {
+        let truncated = truncate_to_width(&context_text, left_budget)
+            .trim_end()
+            .to_owned();
+        text_width = display_width(&truncated);
+        out.push_str(&format!("{context_color}{truncated}{RESET}"));
+    }
+
     if total_right_width == 0 {
         return out;
     }
@@ -614,6 +608,9 @@ fn status_line(width: usize, status: Option<&RuntimeStatus>) -> String {
     let Some(status) = status else {
         return String::new();
     };
+    if status.right_align {
+        return right_aligned_notice_line(width, status);
+    }
     let tokens = status
         .tokens
         .map(|t| format!("⇣{}", format_compact_tokens(t)));
@@ -633,6 +630,23 @@ fn status_line(width: usize, status: Option<&RuntimeStatus>) -> String {
         sweep: status.sweep,
     };
     status_bar_line(&props, width)
+}
+
+fn right_aligned_notice_line(width: usize, status: &RuntimeStatus) -> String {
+    let status_width = width.saturating_sub(INFO_RIGHT_MARGIN);
+    let trailing = width.saturating_sub(status_width);
+    let text = truncate_to_width(&format!(" {} {}", status.symbol, status.text), status_width);
+    let pad = status_width.saturating_sub(display_width(&text));
+    let color = match status.tone {
+        Some(RuntimeTone::Warning) => WARNING,
+        Some(RuntimeTone::Error) => ERROR,
+        _ => TEXT_SECONDARY,
+    };
+    format!(
+        "{}{color}{text}{RESET}{}",
+        " ".repeat(pad),
+        " ".repeat(trailing)
+    )
 }
 
 fn colored(text: &str, color: &str) -> String {
@@ -688,7 +702,36 @@ mod tests {
     }
 
     #[test]
-    fn chips_line_orders_status_before_badges() {
+    fn right_aligned_status_keeps_right_margin_and_tone() {
+        let status = RuntimeStatus {
+            symbol: "·".to_owned(),
+            text: "Copied!".to_owned(),
+            phase_ms: None,
+            elapsed_ms: None,
+            tokens: None,
+            sweep: None,
+            tone: Some(RuntimeTone::Notice),
+            right_align: true,
+        };
+        let line = status_line(40, Some(&status));
+        let plain = strip_terminal_styles(&line);
+        assert_eq!(display_width(&plain), 40);
+        assert!(plain.ends_with("· Copied!  "), "{plain:?}");
+        assert!(line.contains(TEXT_SECONDARY) && line.contains(RESET));
+
+        let error = RuntimeStatus {
+            tone: Some(RuntimeTone::Error),
+            text: "x".repeat(80),
+            ..status
+        };
+        let raw = status_line(20, Some(&error));
+        let plain = strip_terminal_styles(&raw);
+        assert_eq!(display_width(&plain), 20);
+        assert!(raw.contains(ERROR));
+    }
+
+    #[test]
+    fn chips_line_keeps_context_on_left_and_orders_status_before_badges() {
         let info = info(Some(vec![
             chip(FooterChipKind::Mcp, "MCP 2/3", ChipTone::Warning),
             chip(FooterChipKind::Queue, "2 queued", ChipTone::Accent),
@@ -699,19 +742,20 @@ mod tests {
         assert!(line.contains("◆ 1 task"));
         assert!(line.contains("MCP 2/3"));
         assert!(line.contains("📊 12K / 128K"));
+        assert!(line.contains("📊 12K / 128K | ⚡ 98%"));
         assert!(line.contains(" │ "));
+        let context = line.find("📊 12K / 128K").unwrap();
         let queue = line.find("2 queued").unwrap();
         let tasks = line.find("◆ 1 task").unwrap();
         let mcp = line.find("MCP 2/3").unwrap();
-        let context = line.find("📊 12K / 128K").unwrap();
         let badge = line.find("ASK").unwrap();
-        assert!(queue < tasks && tasks < mcp && mcp < context && context < badge);
+        assert!(context < queue && queue < tasks && tasks < mcp && mcp < badge);
         assert!(line.ends_with("ASK"));
         assert!(display_width(&line) <= 140);
     }
 
     #[test]
-    fn context_chip_escalates_tone_at_thresholds() {
+    fn context_escalates_tone_at_thresholds() {
         let mut info = info(Some(Vec::new()));
         let raw = info_line(100, Some(&info));
         assert!(!raw.contains(WARNING) && !raw.contains(ERROR));
@@ -744,34 +788,35 @@ mod tests {
         assert!(line.find('↗').unwrap() < line.find("1 queued").unwrap());
         assert!(display_width(&line) <= 96);
 
-        let narrow = plain_info_line(60, &info);
+        let narrow = plain_info_line(48, &info);
         assert!(
             !narrow.contains('↗'),
             "link must drop below LINK_MIN: {narrow}"
         );
-        assert!(display_width(&narrow) <= 60);
+        assert!(display_width(&narrow) <= 48);
     }
 
     #[test]
-    fn narrow_width_drops_lower_priority_chips_before_context_and_falls_back() {
+    fn narrow_width_drops_lower_priority_chips_and_keeps_context_on_left() {
         let info = info(Some(vec![
             chip(FooterChipKind::Mcp, "MCP 2/3", ChipTone::Warning),
             chip(FooterChipKind::Queue, "2 queued", ChipTone::Accent),
             chip(FooterChipKind::Tasks, "◆ 1 task", ChipTone::Accent),
         ]));
         let line = plain_info_line(64, &info);
-        assert!(line.contains("2 queued"));
-        assert!(line.contains("📊 12K / 128K"));
-        assert!(!line.contains("MCP 2/3"));
-        assert!(!line.contains("◆ 1 task"));
-
-        let tiny = plain_info_line(40, &info);
-        assert!(tiny.contains("2 queued"));
+        let context = line.find("📊 12K / 128K").unwrap();
+        let queue = line.find("2 queued").unwrap();
         assert!(
-            tiny.contains("📊"),
-            "context falls back to left group: {tiny}"
+            context < queue,
+            "context stays left of right-aligned chips: {line}"
         );
-        assert!(display_width(&tiny) <= 40);
+        assert!(display_width(&line) <= 64);
+
+        let narrow = plain_info_line(40, &info);
+        assert!(narrow.contains("📊 12K / 128K"));
+        assert!(!narrow.contains("MCP 2/3"));
+        assert!(!narrow.contains("◆ 1 task"));
+        assert!(display_width(&narrow) <= 40);
     }
 
     #[test]
@@ -781,8 +826,10 @@ mod tests {
         assert!(!legacy.contains(" │ "));
         assert!(strip_terminal_styles(&legacy).contains("📁 Moros · 🌿 main | 🤖 gpt-5 · 🧠 high"));
         info.chips = Some(Vec::new());
-        let next = info_line(100, Some(&info));
-        assert!(strip_terminal_styles(&next).ends_with("📊 12K / 128K  ASK"));
+        let next = strip_terminal_styles(&info_line(100, Some(&info)));
+        assert!(next.contains("📊 12K / 128K | ⚡ 98%"));
+        assert_eq!(next.matches("📊").count(), 1);
+        assert!(next.ends_with("ASK"));
     }
 
     #[test]

@@ -7,7 +7,7 @@ use moros_core::mcp::{McpConnectionStatus, McpStatus};
 use crate::app::copy;
 use crate::app::state::{App, McpServerRow, McpStartup, McpStatusTone, McpSummary, PageState};
 
-const MCP_CONNECTING_PREFIX: &str = "Connecting to MCP servers (";
+const MCP_CONNECTING_PREFIX: &str = "Connecting MCP · ";
 
 /// 详情折叠成单行：折叠所有空白并去掉首尾空白。
 pub fn normalize_detail(detail: &str) -> String {
@@ -328,7 +328,7 @@ mod tests {
             status("off", McpConnectionStatus::Disabled, ""),
         ];
         begin_mcp_startup(&mut app, &initial);
-        assert_eq!(app.status.text, "Connecting to MCP servers (1/3 ready)…");
+        assert_eq!(app.status.text, "Connecting MCP · 1/3 ready…");
         let startup = app.mcp_startup.as_ref().expect("startup loading");
         assert_eq!(startup.total, 3);
         assert!(startup.problems.is_empty());
@@ -340,7 +340,7 @@ mod tests {
             status("off", McpConnectionStatus::Disabled, ""),
         ];
         assert!(tick_mcp_startup(&mut app, &one_more_ready));
-        assert_eq!(app.status.text, "Connecting to MCP servers (2/3 ready)…");
+        assert_eq!(app.status.text, "Connecting MCP · 2/3 ready…");
         assert!(!tick_mcp_startup(&mut app, &one_more_ready));
 
         let all_done = vec![

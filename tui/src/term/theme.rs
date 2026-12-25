@@ -40,6 +40,8 @@ pub const SYNTAX_OPERATOR: &str = "\x1b[38;2;167;176;186m";
 pub const RESET: &str = "\x1b[0m";
 
 pub const SPINNER_FRAMES: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+/// 后台任务 watcher cue 的脉冲图标帧，单列宽，对齐 Grok Build `monitor_icon_frames`。
+pub const MONITOR_FRAMES: [&str; 4] = ["○", "◎", "◉", "◎"];
 
 pub fn spinner_frame(frame: usize) -> &'static str {
     SPINNER_FRAMES[frame % SPINNER_FRAMES.len()]

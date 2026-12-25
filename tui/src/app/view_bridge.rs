@@ -15,7 +15,6 @@ use crate::app::transcript::{SubagentStatus, TranscriptHit, TranscriptHitTarget,
 use crate::kit::input::input_metrics;
 use crate::kit::menu::{MENU_MAX_VISIBLE, MenuListState as KitMenuState, keep_visible};
 use crate::kit::sweep::AnimationFrame;
-use crate::kit::toast::toast_text;
 use crate::render::approval::{
     APPROVAL_PANEL_BASE_HEIGHT, ApprovalAnswer, ApprovalPromptData, approval_action_at,
     approval_panel_height, approval_preview_scroll_limit, render_approval_panel,
@@ -58,14 +57,14 @@ use crate::render::transcript::view::{
     tool_header_in_view,
 };
 use crate::render::turn_status::{
-    TURN_STATUS_MIN_WIDTH, TurnStatusRender, TurnStatusView, render_turn_status,
+    TURN_STATUS_MIN_WIDTH, TurnNotice, TurnStatusView, render_turn_status,
 };
 use crate::term::ansi::RESET;
 use crate::term::screen::{
     CursorPosition, OverlayPlacement, ScreenCell, ScreenFrame, overlay_cells,
 };
-use crate::term::text::{display_width, truncate_to_width};
-use crate::term::theme::{SPINNER_FRAMES, WARNING};
+use crate::term::text::truncate_to_width;
+use crate::term::theme::{MONITOR_FRAMES, SPINNER_FRAMES, WARNING};
 
 pub const WHEEL_STEP: usize = 3;
 pub const SCROLL_BUTTON_THRESHOLD: usize = 5;
@@ -121,20 +120,10 @@ struct FrameCache {
     max_scroll: usize,
     transcript_shown: bool,
     button: Option<OverlayPlacement>,
-    stop_button: Option<OverlayPlacement>,
-    toast: Option<OverlayPlacement>,
     menu_geom: Option<MenuMouseGeom>,
     approval_geom: Option<ApprovalMouseGeom>,
     todo_panel_header_row1: Option<usize>,
     links: Vec<VisibleLink>,
-}
-
-impl FrameCache {
-    fn toast_occludes(&self, row1: usize, col1: usize) -> bool {
-        self.toast
-            .as_ref()
-            .is_some_and(|placement| crate::term::screen::overlay_hit(placement, row1, col1))
-    }
 }
 
 thread_local! {
@@ -174,14 +163,6 @@ pub fn last_button_placement() -> Option<OverlayPlacement> {
     FRAME_CACHE.with(|cache| cache.borrow().button)
 }
 
-pub fn last_stop_button_placement() -> Option<OverlayPlacement> {
-    FRAME_CACHE.with(|cache| cache.borrow().stop_button)
-}
-
-pub fn last_toast_placement() -> Option<OverlayPlacement> {
-    FRAME_CACHE.with(|cache| cache.borrow().toast)
-}
-
 pub fn last_todo_panel_header_row1() -> Option<usize> {
     FRAME_CACHE.with(|cache| cache.borrow().todo_panel_header_row1)
 }
@@ -207,9 +188,6 @@ pub fn link_at_last_view(row1: usize, col1: usize) -> Option<String> {
     FRAME_CACHE.with(|cache| {
         let cache = cache.borrow();
         if !cache.transcript_shown || row1 == 0 || col1 == 0 || row1 > cache.main_height {
-            return None;
-        }
-        if cache.toast_occludes(row1, col1) {
             return None;
         }
         cache
@@ -246,9 +224,6 @@ pub fn selection_point_on_last_view(
 ) -> Option<TextPointBridge> {
     FRAME_CACHE.with(|cache| {
         let cache = cache.borrow();
-        if cache.toast_occludes(row1, col1) {
-            return None;
-        }
         let view = cache.view.as_ref()?;
         let p = selection_point(view, main_height, scroll_top, row1, col1)?;
         Some(TextPointBridge {
@@ -268,9 +243,6 @@ pub fn semantic_selection_on_last_view(
 ) -> Option<(SelectionRegion, String)> {
     FRAME_CACHE.with(|cache| {
         let cache = cache.borrow();
-        if cache.toast_occludes(row1, col1) {
-            return None;
-        }
         let view = cache.view.as_ref()?;
         let hit = selection_point(view, main_height, scroll_top, row1, col1)?;
         let selection =
@@ -363,9 +335,6 @@ pub fn toggle_target_on_last_view(
     width: usize,
 ) -> Option<TranscriptHit> {
     if row1 == 0 || row1 > main_height || col1 == 0 || col1 >= width.saturating_sub(1) {
-        return None;
-    }
-    if FRAME_CACHE.with(|cache| cache.borrow().toast_occludes(row1, col1)) {
         return None;
     }
     with_last_view(|view| {
@@ -503,7 +472,8 @@ pub fn is_compact_footer(app: &App) -> bool {
     is_menu_open(app) || app.page.is_some()
 }
 
-/// 独立 Turn 状态行是否显示（活动回合/Review 且无页面、审批、提问或菜单时）。
+/// 独立 Turn 状态行是否显示（活动回合/Review，或 idle 且仍有后台任务 watcher；
+/// 无页面、审批、提问或菜单时）。
 pub fn turn_status_visible(app: &App, width: usize) -> bool {
     width >= TURN_STATUS_MIN_WIDTH
         && !is_compact_footer(app)
@@ -511,7 +481,7 @@ pub fn turn_status_visible(app: &App, width: usize) -> bool {
         && app.page.is_none()
         && app.approval.is_none()
         && app.question.is_none()
-        && (app.running || app.review_running)
+        && (app.running || app.review_running || !app.background_tasks.is_empty())
 }
 
 fn risk_slug(risk: &moros_core::harness::RiskLevel) -> String {
@@ -909,7 +879,42 @@ fn page_content_and_actions(app: &mut App, width: usize) -> (Vec<String>, Vec<St
     }
 }
 
-fn build_runtime_status(app: &App) -> Option<RenderRuntimeStatus> {
+fn toast_notice_parts(app: &App) -> Option<(String, String, Option<RuntimeTone>)> {
+    let toast = app.toast.active()?;
+    let tone = match toast.tone {
+        crate::kit::toast::ToastTone::Warning => Some(RuntimeTone::Warning),
+        crate::kit::toast::ToastTone::Error => Some(RuntimeTone::Error),
+        crate::kit::toast::ToastTone::Info | crate::kit::toast::ToastTone::Success => {
+            Some(RuntimeTone::Notice)
+        }
+    };
+    let symbol = match toast.tone {
+        crate::kit::toast::ToastTone::Warning | crate::kit::toast::ToastTone::Error => "!",
+        crate::kit::toast::ToastTone::Info | crate::kit::toast::ToastTone::Success => "·",
+    };
+    Some((symbol.to_owned(), toast.text.clone(), tone))
+}
+
+fn build_toast_turn_notice(app: &App) -> Option<TurnNotice> {
+    let (symbol, text, tone) = toast_notice_parts(app)?;
+    Some(TurnNotice { symbol, text, tone })
+}
+
+fn build_runtime_status(app: &App, include_toast: bool) -> Option<RenderRuntimeStatus> {
+    // Toast 浮层已移除：短提示/错误/双按确认改在布局内状态行右对齐展示，
+    // 有 Turn 状态行时让位给 Turn 行右侧；过期后恢复原有状态或悬停链接。
+    if include_toast && let Some((symbol, text, tone)) = toast_notice_parts(app) {
+        return Some(RenderRuntimeStatus {
+            symbol,
+            text,
+            phase_ms: None,
+            elapsed_ms: None,
+            tokens: None,
+            sweep: None,
+            tone,
+            right_align: true,
+        });
+    }
     if let Some(_link) = &app.highlighted_link {
         return Some(RenderRuntimeStatus {
             symbol: "↗".to_owned(),
@@ -919,6 +924,7 @@ fn build_runtime_status(app: &App) -> Option<RenderRuntimeStatus> {
             tokens: None,
             sweep: None,
             tone: Some(RuntimeTone::Notice),
+            right_align: false,
         });
     }
     if app.status.text.is_empty() || app.status.turn_activity {
@@ -943,12 +949,26 @@ fn build_runtime_status(app: &App) -> Option<RenderRuntimeStatus> {
         tokens: None,
         sweep: None,
         tone,
+        right_align: false,
     })
 }
 
 fn build_turn_status(app: &App) -> Option<TurnStatusView> {
     if !app.running && !app.review_running {
-        return None;
+        if app.background_tasks.is_empty() {
+            return None;
+        }
+        let count = app.background_tasks.len();
+        return Some(TurnStatusView {
+            symbol: MONITOR_FRAMES[(app.spinner_frame / 4) % MONITOR_FRAMES.len()].to_owned(),
+            label: format!(
+                "{count} command{} still running",
+                if count == 1 { "" } else { "s" }
+            ),
+            watchers: count,
+            notice: build_toast_turn_notice(app),
+            ..Default::default()
+        });
     }
     let has_activity = app.status.turn_activity && !app.status.text.is_empty();
     let (label, base_tone) = if has_activity {
@@ -1021,10 +1041,10 @@ fn build_turn_status(app: &App) -> Option<TurnStatusView> {
         elapsed_ms,
         tokens,
         queued: if app.running { app.queued.len() } else { 0 },
-        can_stop: true,
+        watchers: 0,
         tone,
         sweep,
-        hovered_stop: app.stop_hovered,
+        notice: build_toast_turn_notice(app),
     })
 }
 
@@ -1065,7 +1085,8 @@ fn build_footer_chips(app: &App) -> Vec<FooterChip> {
             tone: ChipTone::Accent,
         });
     }
-    let background_tasks = running_subagent_count(app) + usize::from(app.review_running);
+    let background_tasks =
+        running_subagent_count(app) + usize::from(app.review_running) + app.background_tasks.len();
     if background_tasks > 0 {
         chips.push(FooterChip {
             kind: FooterChipKind::Tasks,
@@ -1183,14 +1204,14 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
     let todo_h = panel_lines.len();
 
     let footer_info = build_footer_info(app);
-    let status = build_runtime_status(app);
-    let turn_render: Option<TurnStatusRender> = if turn_status_visible(app, width) {
-        build_turn_status(app).and_then(|view| render_turn_status(&view, width))
+    let turn_line = if turn_status_visible(app, width) {
+        build_turn_status(app)
+            .and_then(|view| render_turn_status(&view, width))
+            .map(|render| render.line)
     } else {
         None
     };
-    let turn_line = turn_render.as_ref().map(|render| render.line.clone());
-    let queue_h = queue_height(app.queued.len());
+    let status = build_runtime_status(app, turn_line.is_none());
     let banner_line = app.banner.render_line(width);
     let footer: Vec<String> = if app.trust.is_some()
         || app.page.is_some()
@@ -1449,10 +1470,6 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
     };
 
     let mut cells: Vec<ScreenCell> = Vec::new();
-    let toast_snapshot = app
-        .toast
-        .active()
-        .map(|toast| (toast.text.clone(), toast.tone));
 
     // 对话流最右列滚动条。
     let mut layout_scrollbar: Option<(u16, u16, u16)> = None;
@@ -1513,41 +1530,6 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
             btn.placement.width as u16,
         ));
         button_hit_overlay = Some(btn.placement);
-    }
-
-    // 独立 Toast 浮层：覆盖在对话流/页面内容右下角，不占布局高度；弹层面板打开时让位。
-    let mut toast_overlay: Option<OverlayPlacement> = None;
-    if !layout_overflow
-        && main_height > 0
-        && !is_trust_screen
-        && app.approval.is_none()
-        && app.question.is_none()
-        && let Some((text, tone)) = toast_snapshot
-    {
-        let row = if is_page_screen {
-            main_height.saturating_sub(page_action_height(app)).max(1)
-        } else {
-            main_height
-        };
-        let avail = width.saturating_sub(2);
-        if let Some(fitted) = fit_toast_text(&text, avail) {
-            let toast_width = display_width(&fitted);
-            let column = width.saturating_sub(toast_width);
-            if toast_width > 0 && column >= 1 && row <= rows {
-                cells.push(ScreenCell {
-                    row,
-                    column,
-                    text: toast_text(&fitted, tone),
-                });
-                toast_overlay = Some(OverlayPlacement {
-                    row,
-                    column,
-                    width: toast_width,
-                    hit_column: column,
-                    hit_width: toast_width,
-                });
-            }
-        }
     }
 
     // 审批面板鼠标几何（approvalPanelTop = 对话流底部 = 实际可见行内 main_height）。
@@ -1653,36 +1635,6 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
         layout.input_rows = input_rows;
     }
 
-    let turn_stop_overlay = if !layout_overflow && !footer.is_empty() && turn_render.is_some() {
-        turn_render.as_ref().and_then(|render| {
-            let hit = render.stop?;
-            let footer_start0 = main_lines.len() + panel_lines.len() + menu_lines.len();
-            let turn_row0 = footer_start0 + 2 + queue_h;
-            let row1 = turn_row0 as isize - start as isize + 1;
-            if row1 >= 1
-                && row1 <= rows as isize
-                && hit.col0 + hit.width <= width
-                && turn_row0 >= start
-                && turn_row0 < end
-            {
-                Some(OverlayPlacement {
-                    row: row1 as usize,
-                    column: hit.col0 + 1,
-                    width: hit.width,
-                    hit_column: hit.col0 + 1,
-                    hit_width: hit.width,
-                })
-            } else {
-                None
-            }
-        })
-    } else {
-        None
-    };
-    if turn_stop_overlay.is_none() {
-        app.stop_hovered = false;
-    }
-
     FRAME_CACHE.with(|cache| {
         let mut c = cache.borrow_mut();
         c.view = Some(view);
@@ -1692,8 +1644,6 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
         c.max_scroll = max_scroll;
         c.transcript_shown = transcript_shown;
         c.button = button_hit_overlay;
-        c.stop_button = turn_stop_overlay;
-        c.toast = toast_overlay;
         c.menu_geom = menu_geom;
         c.approval_geom = approval_geom;
         c.todo_panel_header_row1 = todo_header_row1.filter(|_| !layout_overflow);
@@ -1711,25 +1661,6 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
 
 fn layout_main_width_safe(app: &App) -> usize {
     app.layout.borrow().main_width.max(1)
-}
-
-/// 给 toast 两侧留 1 个空格；超宽时截断正文并以 `…` 结尾，至少保留 4 列才显示。
-fn fit_toast_text(text: &str, avail_width: usize) -> Option<String> {
-    if avail_width < 4 {
-        return None;
-    }
-    let body = text.trim();
-    if body.is_empty() {
-        return None;
-    }
-    let full = format!(" {body} ");
-    if display_width(&full) <= avail_width {
-        return Some(full);
-    }
-    let head_width = avail_width.saturating_sub(display_width("…") + 1);
-    let head = truncate_to_width(body, head_width);
-    let fitted = format!(" {}…", head.trim_end());
-    (display_width(&fitted) <= avail_width).then_some(fitted)
 }
 
 fn toggle_target_on_last_view_unpublished(

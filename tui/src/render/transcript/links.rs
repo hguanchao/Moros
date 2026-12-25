@@ -34,10 +34,13 @@ struct RawSegment {
 /// 从可见的 ANSI 行解析 OSC 8 链接并合并软换行片段。
 pub fn build_visible_links(lines: &[String]) -> Vec<VisibleLink> {
     let mut rows: Vec<Vec<RawSegment>> = Vec::with_capacity(lines.len());
+    let mut row_widths: Vec<usize> = Vec::with_capacity(lines.len());
     for (row0, line) in lines.iter().enumerate() {
         rows.push(parse_row_links(line, row0 + 1));
+        let plain = crate::term::text::strip_ansi(line);
+        row_widths.push(crate::term::text::display_width_raw(plain.trim_end()));
     }
-    group_visible_links(rows)
+    group_visible_links(rows, &row_widths)
 }
 
 fn parse_row_links(line: &str, row: usize) -> Vec<RawSegment> {
@@ -110,12 +113,14 @@ fn osc8_uri(sequence: &str) -> Option<&str> {
     Some(uri)
 }
 
-fn group_visible_links(rows: Vec<Vec<RawSegment>>) -> Vec<VisibleLink> {
+fn group_visible_links(rows: Vec<Vec<RawSegment>>, row_widths: &[usize]) -> Vec<VisibleLink> {
     let mut links: Vec<VisibleLink> = Vec::new();
-    // 上一行最后一个片段所属的链接与列尾；下一行首片段同目标时视为软换行延续。
-    let mut previous_row_last: Option<(usize, usize)> = None;
+    // 上一行最后一个片段所属的链接、行号与列尾；下一行首片段同目标、首列开始且上一行
+    // 链接恰好顶到行尾时，才视为软换行延续，避免相邻两行的独立同名链接被合并。
+    let mut previous_row_last: Option<(usize, usize, usize)> = None;
     for (row0, spans) in rows.into_iter().enumerate() {
         let row = row0 + 1;
+        let previous_row_width = row0.checked_sub(1).and_then(|i| row_widths.get(i)).copied();
         let mut current_row_last: Option<(usize, usize)> = None;
         let mut first_in_row = true;
         for span in spans {
@@ -123,8 +128,11 @@ fn group_visible_links(rows: Vec<Vec<RawSegment>>) -> Vec<VisibleLink> {
                 end == span.start && links[group].target == span.target
             });
             let continues_next_row = first_in_row
-                && previous_row_last.is_some_and(|(group, prev_row)| {
-                    prev_row + 1 == row && links[group].target == span.target
+                && span.start == 0
+                && previous_row_last.is_some_and(|(group, prev_row, prev_end)| {
+                    prev_row + 1 == row
+                        && previous_row_width == Some(prev_end)
+                        && links[group].target == span.target
                 });
             let group = if continues_same_row {
                 let group = current_row_last.map(|(group, _)| group).unwrap_or(0);
@@ -133,7 +141,7 @@ fn group_visible_links(rows: Vec<Vec<RawSegment>>) -> Vec<VisibleLink> {
                 }
                 group
             } else if continues_next_row {
-                let group = previous_row_last.map(|(group, _)| group).unwrap_or(0);
+                let group = previous_row_last.map(|(group, _, _)| group).unwrap_or(0);
                 links[group].segments.push(LinkSegment {
                     row: span.row,
                     start: span.start,
@@ -154,7 +162,7 @@ fn group_visible_links(rows: Vec<Vec<RawSegment>>) -> Vec<VisibleLink> {
             current_row_last = Some((group, span.end));
             first_in_row = false;
         }
-        previous_row_last = current_row_last.map(|(group, _)| (group, row));
+        previous_row_last = current_row_last.map(|(group, end)| (group, row, end));
     }
     links
 }
@@ -286,12 +294,22 @@ mod tests {
 
     #[test]
     fn merges_wrapped_link_segments_across_rows() {
-        let first = format!("前缀 {} 尾", osc8("https://a.test", "文档"));
+        let first = format!("前缀 {}", osc8("https://a.test", "文档"));
         let second = format!("{} 续", osc8("https://a.test", "后段"));
         let links = build_visible_links(&[first, second]);
         assert_eq!(links.len(), 1);
         assert_eq!(links[0].segments.len(), 2);
         assert_eq!(links[0].segments[1].row, 2);
+    }
+
+    #[test]
+    fn separate_same_target_links_on_consecutive_rows_stay_separate() {
+        let first = format!("- {}", osc8("https://a.test", "docs"));
+        let second = format!("- {}", osc8("https://a.test", "docs"));
+        let links = build_visible_links(&[first, second]);
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0].segments.len(), 1);
+        assert_eq!(links[1].segments.len(), 1);
     }
 
     #[test]

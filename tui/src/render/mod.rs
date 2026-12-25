@@ -13,6 +13,7 @@ pub mod pages;
 pub mod panels;
 pub mod question;
 pub mod scroll_button;
+pub mod streaming_markdown;
 pub mod todo;
 pub mod transcript;
 pub mod turn_status;

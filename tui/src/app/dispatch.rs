@@ -211,6 +211,14 @@ pub fn tick(app: &mut App) -> Option<Vec<Action>> {
     if app.banner.tick() {
         changed = true;
     }
+    if let Some(pending) = app.pending_link_open.take() {
+        if now.duration_since(pending.at) >= DOUBLE_CLICK_WINDOW {
+            actions.push(Action::OpenLink(pending.target));
+            changed = true;
+        } else {
+            app.pending_link_open = Some(pending);
+        }
+    }
 
     if changed { Some(actions) } else { None }
 }
@@ -1803,12 +1811,6 @@ fn handle_transcript_chunk(
         let hover = motion && (event.button & MOUSE_BUTTON_MASK) == 3;
         let over_inline_menu =
             completion_open && row1 >= menu_panel_top1 && row1 < inline_menu_bottom1;
-        let over_toast = view_bridge::last_toast_placement()
-            .is_some_and(|placement| crate::term::screen::overlay_hit(&placement, row1, col1));
-        let over_stop = !over_toast
-            && (app.running || app.review_running)
-            && view_bridge::last_stop_button_placement()
-                .is_some_and(|b| crate::term::screen::overlay_hit(&b, row1, col1));
 
         if hover {
             if app
@@ -1823,12 +1825,14 @@ fn handle_transcript_chunk(
                 && bottom_button
                     .as_ref()
                     .is_some_and(|b| crate::term::screen::overlay_hit(b, row1, col1));
-            app.stop_hovered = over_stop;
             continue;
         }
 
-        if event.press && (event.button & MOUSE_WHEEL_BIT) == 0 {
-            app.highlighted_link = None;
+        if event.press {
+            app.pending_link_press = None;
+            if (event.button & MOUSE_WHEEL_BIT) == 0 {
+                app.highlighted_link = None;
+            }
         }
 
         if event.press && (event.button & MOUSE_WHEEL_BIT) != 0 {
@@ -1839,23 +1843,6 @@ fn handle_transcript_chunk(
                 wheel_steps += 1;
             }
         } else if event.press && left && !motion {
-            if over_toast {
-                app.last_click = None;
-                app.dragging_scrollbar = false;
-                app.drag_scroll = None;
-                continue;
-            }
-            if over_stop {
-                app.last_click = None;
-                app.dragging_scrollbar = false;
-                app.drag_scroll = None;
-                app.selection = None;
-                let action = abort_turn_action(app);
-                if !matches!(action, Action::None) {
-                    actions.push(action);
-                }
-                return actions;
-            }
             if button_shown
                 && bottom_button
                     .as_ref()
@@ -1871,10 +1858,46 @@ fn handle_transcript_chunk(
 
             let clicks = track_click(app, event);
             let double_click = clicks >= 2;
+            if double_click {
+                app.pending_link_press = None;
+                app.pending_link_open = None;
+            }
 
-            if completion_open && row1 >= menu_panel_top1 {
+            if over_inline_menu {
                 app.last_click = None;
                 continue;
+            }
+
+            if double_click && toggle_transcript_at_mouse(app, row1, col1, main_height, width) {
+                return actions;
+            }
+
+            if double_click
+                && app.current_todo.is_some()
+                && view_bridge::todo_panel_height(app, width, screen_rows(app)) > 0
+                && view_bridge::last_todo_panel_header_row1() == Some(row1)
+                && col1 < width.saturating_sub(1)
+            {
+                if let Some(todo) = app.current_todo.as_mut() {
+                    todo.collapsed = !todo.collapsed;
+                }
+                app.last_click = None;
+                return actions;
+            }
+
+            if col1 < width.saturating_sub(1) {
+                if let Some(target) = view_bridge::link_at_last_view(row1, col1) {
+                    if !double_click {
+                        app.pending_link_press = Some(target);
+                    }
+                } else if let Some(call_id) = view_bridge::tool_call_id_at_tool_header(
+                    &app.turns,
+                    main_height,
+                    app.scroll_top,
+                    row1,
+                ) {
+                    app.viewer_tool = Some(call_id);
+                }
             }
 
             app.drag_scroll = None;
@@ -1914,9 +1937,6 @@ fn handle_transcript_chunk(
                 app.dragging_scrollbar = false;
             }
         } else if event.press && left && motion {
-            if over_toast {
-                continue;
-            }
             if app.dragging_scrollbar {
                 drag_row = Some(row1);
             } else if let Some(anchor) = app.selection.as_ref().map(|s| s.anchor) {
@@ -1933,6 +1953,7 @@ fn handle_transcript_chunk(
         } else if !event.press {
             app.dragging_scrollbar = false;
             app.drag_scroll = None;
+            let pressed_link = app.pending_link_press.take();
             let mut dragged = false;
             if let Some(selection) = app.selection.take() {
                 let region = view_bridge::selection_region_of(
@@ -1953,6 +1974,15 @@ fn handle_transcript_chunk(
                         app.pending_copy_text = Some(text);
                     }
                 }
+            }
+            if !dragged && let Some(target) = pressed_link {
+                if let Some(previous) = app.pending_link_open.take() {
+                    actions.push(Action::OpenLink(previous.target));
+                }
+                app.pending_link_open = Some(crate::app::state::PendingLinkOpen {
+                    at: Instant::now(),
+                    target,
+                });
             }
             if !dragged && col1 < width.saturating_sub(1) {
                 let clicks = app
@@ -3301,7 +3331,7 @@ mod tests {
     }
 
     #[test]
-    fn single_click_on_link_does_not_open_or_copy() {
+    fn single_click_on_link_opens_after_double_click_window() {
         reset_machine();
         let mut app = link_test_app();
         let (row1, col1) = find_plain_position(&mut app, "first");
@@ -3311,10 +3341,23 @@ mod tests {
             !actions
                 .iter()
                 .any(|action| matches!(action, Action::OpenLink(_))),
-            "single click must not open links: {actions:?}"
+            "single click waits for the double-click window: {actions:?}"
         );
         assert!(app.pending_copy_text.is_none());
         assert!(app.selection.is_none());
+        assert_eq!(
+            app.pending_link_open.as_ref().map(|p| p.target.as_str()),
+            Some("https://one.test")
+        );
+
+        app.pending_link_open.as_mut().unwrap().at =
+            Instant::now() - DOUBLE_CLICK_WINDOW - Duration::from_millis(1);
+        let actions = tick(&mut app).expect("tick must flush the pending link click");
+        assert!(
+            matches!(actions.as_slice(), [Action::OpenLink(target)] if target == "https://one.test"),
+            "unexpected actions: {actions:?}"
+        );
+        assert!(app.pending_link_open.is_none());
     }
 
     #[test]
@@ -3332,6 +3375,8 @@ mod tests {
             "drag must not open a link: {actions:?}"
         );
         assert!(app.pending_copy_text.is_some());
+        assert!(app.pending_link_open.is_none());
+        assert!(tick(&mut app).is_none());
     }
 
     #[test]
@@ -3379,92 +3424,6 @@ mod tests {
         assert!(app.highlighted_link.is_some());
         handle_raw_chunk(&mut app, "\x1b");
         assert!(app.highlighted_link.is_none());
-    }
-
-    #[test]
-    fn stop_button_hover_click_aborts_sends_queued_and_cancels_review() {
-        reset_machine();
-        let mut app = test_app();
-        app.has_input = true;
-        app.running = true;
-        app.status.set_turn(crate::app::copy::THINKING);
-        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
-        let hit = view_bridge::last_stop_button_placement().expect("stop button placement");
-
-        let hover = handle_raw_chunk(
-            &mut app,
-            &format!("\x1b[<35;{};{}M", hit.hit_column, hit.row),
-        );
-        assert!(hover.is_empty());
-        assert!(app.stop_hovered);
-        let frame = view_bridge::build_screen_frame(&mut app, 80, 24);
-        let stop_line = frame
-            .lines
-            .iter()
-            .find(|line| crate::term::text::strip_ansi(line).contains("[stop]"))
-            .expect("turn row");
-        assert!(
-            stop_line.contains(crate::term::theme::ERROR),
-            "hovered stop uses error color"
-        );
-
-        let actions = handle_raw_chunk(
-            &mut app,
-            &format!("\x1b[<0;{};{}M", hit.hit_column, hit.row),
-        );
-        assert!(
-            matches!(actions.as_slice(), [Action::Abort]),
-            "click without queue returns Abort: {actions:?}"
-        );
-        assert_eq!(app.status.text, crate::app::copy::STOPPING);
-        assert!(app.status.turn_activity);
-        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
-        assert!(
-            view_bridge::last_stop_button_placement().is_some(),
-            "stopping keeps stop clickable"
-        );
-
-        app.queued.push(crate::app::state::QueuedMessage {
-            text: "next".to_owned(),
-            images: Vec::new(),
-        });
-        app.send_queued_after_abort = false;
-        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
-        let hit = view_bridge::last_stop_button_placement().unwrap();
-        let actions = handle_raw_chunk(
-            &mut app,
-            &format!("\x1b[<0;{};{}M", hit.hit_column, hit.row),
-        );
-        assert!(
-            matches!(actions.as_slice(), [Action::AbortAndSend]),
-            "click with queue sends immediately: {actions:?}"
-        );
-        assert!(app.send_queued_after_abort);
-        handle_raw_chunk(&mut app, "\x1b[<35;1;1M");
-        assert!(!app.stop_hovered);
-
-        let mut review = test_app();
-        review.has_input = true;
-        review.review_running = true;
-        review.review_started_at = Some(Instant::now());
-        review.status.set_turn(crate::app::copy::REVIEWING);
-        let _ = view_bridge::build_screen_frame(&mut review, 80, 24);
-        let hit = view_bridge::last_stop_button_placement().expect("review stop button");
-        let actions = handle_raw_chunk(
-            &mut review,
-            &format!("\x1b[<0;{};{}M", hit.hit_column, hit.row),
-        );
-        assert!(
-            matches!(actions.as_slice(), [Action::CancelReview]),
-            "review stop cancels review: {actions:?}"
-        );
-        assert_eq!(review.status.text, crate::app::copy::CANCELLING_REVIEW);
-        assert!(review.status.turn_activity);
-        let _ = view_bridge::build_screen_frame(&mut review, 80, 24);
-        assert!(
-            view_bridge::last_stop_button_placement().is_some(),
-            "cancelling review keeps stop clickable"
-        );
     }
 
     fn click_mouse(app: &mut App, row1: usize, col1: usize, count: u8) -> Vec<Action> {
@@ -3610,16 +3569,6 @@ mod tests {
         reset_machine();
         let mut app = link_test_app();
         let (row1, col1) = find_plain_position(&mut app, "first");
-        let actions = click_mouse(&mut app, row1, col1, 1);
-        assert!(
-            !actions
-                .iter()
-                .any(|action| matches!(action, Action::OpenLink(_))),
-            "single click must not open links: {actions:?}"
-        );
-        assert!(app.selection.is_none());
-
-        app.last_click = None;
         let actions = click_mouse(&mut app, row1, col1, 2);
         assert!(
             !actions
@@ -3627,12 +3576,19 @@ mod tests {
                 .any(|action| matches!(action, Action::OpenLink(_))),
             "double click must copy instead of opening: {actions:?}"
         );
+        let tick_actions = tick(&mut app).unwrap_or_default();
+        assert!(
+            !tick_actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenLink(_))),
+            "double click must cancel the pending single-click open: {tick_actions:?}"
+        );
         assert_eq!(app.pending_copy_text.as_deref(), Some("first"));
         assert!(app.selection.as_ref().is_some_and(|s| s.persistent));
     }
 
     #[test]
-    fn double_click_does_not_fold_thinking() {
+    fn double_click_folds_thinking_block() {
         reset_machine();
         let mut app = test_app();
         app.has_input = true;
@@ -3659,8 +3615,93 @@ mod tests {
             unreachable!()
         };
         assert!(
+            thinking.expanded,
+            "double-click expands a collapsed thinking block"
+        );
+
+        let (row1, col1) = find_plain_position(&mut app, "Thought");
+        click_mouse(&mut app, row1, col1, 2);
+        let crate::app::transcript::TranscriptLine::Thinking(thinking) = &app.turns[0].response[0]
+        else {
+            unreachable!()
+        };
+        assert!(
             !thinking.expanded,
-            "double-click must select text instead of folding thinking"
+            "double-click collapses an expanded thinking block"
+        );
+    }
+
+    #[test]
+    fn double_click_folds_tool_row() {
+        reset_machine();
+        let mut app = test_app();
+        app.has_input = true;
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: "ask".to_owned(),
+            response: vec![crate::app::transcript::TranscriptLine::Tool(
+                crate::app::transcript::TranscriptTool {
+                    name: "bash".to_owned(),
+                    detail: "git status".to_owned(),
+                    full_detail: None,
+                    detail_kind: "command",
+                    link_target: None,
+                    detail_expanded: false,
+                    metric: None,
+                    is_error: false,
+                    duration_ms: Some(12),
+                    started_at: None,
+                    call_id: "call-1".to_owned(),
+                    group: None,
+                    result: Some("clean".to_owned()),
+                    result_expanded: false,
+                },
+            )],
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: crate::app::transcript::TurnOutcome::Done,
+        });
+        let (row1, col1) = find_plain_position(&mut app, "bash");
+        click_mouse(&mut app, row1, col1, 2);
+        let crate::app::transcript::TranscriptLine::Tool(tool) = &app.turns[0].response[0] else {
+            unreachable!()
+        };
+        assert!(
+            tool.detail_expanded && tool.result_expanded,
+            "double-click expands tool row"
+        );
+
+        let (row1, col1) = find_plain_position(&mut app, "bash");
+        click_mouse(&mut app, row1, col1, 2);
+        let crate::app::transcript::TranscriptLine::Tool(tool) = &app.turns[0].response[0] else {
+            unreachable!()
+        };
+        assert!(
+            !tool.detail_expanded && !tool.result_expanded,
+            "double-click collapses tool row"
+        );
+    }
+
+    #[test]
+    fn double_click_folds_todo_panel_header() {
+        reset_machine();
+        let mut app = test_app();
+        app.has_input = true;
+        app.current_todo = Some(crate::app::transcript::TranscriptTodo {
+            items: vec![crate::app::transcript::TodoItem {
+                content: "ship fix".to_owned(),
+                status: crate::app::transcript::TodoStatus::Pending,
+            }],
+            explanation: None,
+            running: false,
+            collapsed: false,
+            task_started_at: None,
+        });
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        let row1 = view_bridge::last_todo_panel_header_row1().expect("todo panel header");
+        click_mouse(&mut app, row1, 4, 2);
+        assert!(
+            app.current_todo.as_ref().is_some_and(|todo| todo.collapsed),
+            "double-click collapses todo panel header"
         );
     }
 
@@ -3709,5 +3750,53 @@ mod tests {
         let up_step = page_scroll_rows(main_height, sticky_down);
         handle_raw_chunk(&mut app, "\x1b[5~");
         assert_eq!(app.scroll_top, after_down.saturating_sub(up_step));
+    }
+
+    #[test]
+    fn mouse_click_input_focuses_after_inline_completion_menu_opens() {
+        reset_machine();
+        let mut app = test_app();
+        app.has_input = true;
+        app.set_input("/mo", 3);
+        app.input.cursor = app.input.char_count();
+        let _ = refresh_menu_after_input(&mut app);
+        assert!(matches!(app.menu, Some(Menu::Command { .. })));
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        let geom = view_bridge::last_menu_geom().expect("inline command menu geom");
+        let input_top0 = app.layout.borrow().input_top.expect("input box row");
+        let input_row1 = usize::from(input_top0) + 1;
+        assert!(
+            input_row1 >= geom.panel_top1 + geom.height,
+            "input box must sit below the completion menu"
+        );
+
+        // 单击对话流让输入框失焦；补全菜单仍打开。
+        click_mouse(&mut app, 1, 4, 1);
+        assert!(!app.focused, "clicking transcript blurs the input");
+        assert!(matches!(app.menu, Some(Menu::Command { .. })));
+
+        click_mouse(&mut app, input_row1, 4, 1);
+        assert!(app.focused, "clicking the input box must focus it");
+    }
+
+    #[test]
+    fn mouse_click_input_focuses_after_modal_menu_opens() {
+        reset_machine();
+        let mut app = test_app();
+        app.has_input = true;
+        app.menu = Some(Menu::Model {
+            state: Default::default(),
+            items: vec![crate::app::menus::ModelItem {
+                provider: "test-provider".to_owned(),
+                model: "test-model".to_owned(),
+                name: Some("Test Model".to_owned()),
+                current: true,
+            }],
+        });
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        let input_top0 = app.layout.borrow().input_top.expect("input box row");
+        app.focused = false;
+        click_mouse(&mut app, usize::from(input_top0) + 1, 4, 1);
+        assert!(app.focused, "clicking the input box must focus it");
     }
 }

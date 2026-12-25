@@ -1090,37 +1090,10 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
                 .get("messageCount")
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
-            app.toast
-                .notice(format!("Compacting context · {count} messages"));
+            app.toast.notice(format!("Compacting · {count} messages"));
         }
         "compaction.done" => {
-            let from = payload.get("fromSeq").and_then(Value::as_u64).unwrap_or(0);
-            let to = payload.get("toSeq").and_then(Value::as_u64).unwrap_or(0);
-            let chars = payload
-                .get("summaryChars")
-                .and_then(Value::as_u64)
-                .unwrap_or(0);
-            app.toast.notice(format!(
-                "Context compacted · events {from}–{to} ({chars} chars)"
-            ));
-        }
-        "approval.requested" => {
-            let tool = payload.get("tool").and_then(Value::as_str).unwrap_or("");
-            app.toast.notice(format!("Approval requested: {tool}"));
-        }
-        "approval.granted" => {
-            let message = if payload
-                .get("sessionApproved")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                "Approval granted for this session"
-            } else if payload.get("reviewed").and_then(Value::as_bool) == Some(true) {
-                "Approval granted by model review"
-            } else {
-                "Approval granted"
-            };
-            app.toast.notice(message);
+            app.toast.notice("Context compacted");
         }
         "approval.denied" => {
             let tool = payload.get("tool").and_then(Value::as_str).unwrap_or("");
@@ -1134,27 +1107,12 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
             let tool = payload.get("tool").and_then(Value::as_str).unwrap_or("");
             app.toast.notice(format!("Review {decision}: {tool}"));
         }
-        "question.asked" => {
-            let headers: Vec<&str> = payload
-                .get("questions")
-                .and_then(Value::as_array)
-                .map(|items| {
-                    items
-                        .iter()
-                        .filter_map(|item| item.get("header").and_then(Value::as_str))
-                        .collect()
-                })
-                .unwrap_or_default();
-            app.toast
-                .notice(format!("Question: {}", headers.join(", ")));
-        }
         "question.answered" => {
             let outcome = payload.get("outcome").and_then(Value::as_str).unwrap_or("");
             app.toast.notice(format!("Question {outcome}"));
         }
         "plan.approved" => {
-            let path = payload.get("path").and_then(Value::as_str).unwrap_or("");
-            app.toast.notice(format!("Plan approved: {path}"));
+            app.toast.notice("Plan approved");
         }
         "limit.blocked" => {
             let message = payload
@@ -1164,19 +1122,7 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
                 .unwrap_or("Request blocked by policy");
             app.toast.notice(message);
         }
-        "file.changed" => {
-            let op = payload.get("op").and_then(Value::as_str).unwrap_or("");
-            let verb = match op {
-                "create" => "created",
-                "delete" => "deleted",
-                _ => "modified",
-            };
-            let path = payload.get("path").and_then(Value::as_str).unwrap_or("");
-            app.toast
-                .notice(format!("File {verb}: {path} (use /diff {})", record.seq));
-        }
         "rollback.done" => {
-            let scope = payload.get("scope").and_then(Value::as_str).unwrap_or("");
             let files = payload
                 .get("files")
                 .and_then(Value::as_array)
@@ -1193,8 +1139,7 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
             } else {
                 files.as_str()
             };
-            app.toast
-                .notice(format!("Rollback {scope} complete: {files}"));
+            app.toast.notice(format!("Rolled back · {files}"));
         }
         "breakpoint.paused" => {
             let reason = payload.get("reason").and_then(Value::as_str).unwrap_or("");
@@ -1205,27 +1150,18 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
             app.toast.notice(format!("Resumed: {reason}"));
         }
         "mode.switched" => {
-            let from = payload.get("from").and_then(Value::as_str).unwrap_or("");
             let to = payload.get("to").and_then(Value::as_str).unwrap_or("");
-            app.toast.notice(format!("Mode: {from} → {to}"));
+            app.toast.notice(format!("Mode → {to}"));
         }
         "model.changed" => {
-            let from = payload.get("from").and_then(Value::as_str).unwrap_or("");
             let to = payload.get("to").and_then(Value::as_str).unwrap_or("");
-            let suffix = if payload
-                .get("appliesNextTurn")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            {
-                " (next turn)"
-            } else {
-                ""
-            };
-            app.toast.notice(format!("Model: {from} → {to}{suffix}"));
+            app.toast.notice(format!("Model → {to}"));
         }
         "session.renamed" => {
             let title = payload.get("title").and_then(Value::as_str).unwrap_or("");
-            app.toast.notice(format!("Session renamed: {title}"));
+            if !title.is_empty() {
+                app.meta.title = title.to_owned();
+            }
         }
         "session.archived" => {
             let archived = payload
@@ -1240,15 +1176,18 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
         }
         "background-task.started" => {
             let task_id = payload.get("taskId").and_then(Value::as_str).unwrap_or("");
-            app.toast
-                .notice(format!("Background task started: {task_id}"));
+            if !task_id.is_empty() {
+                app.background_tasks.insert(task_id.to_owned());
+            }
+            app.toast.notice(format!("Task started: {task_id}"));
         }
         "background-task.finished" => {
             let task_id = payload.get("taskId").and_then(Value::as_str).unwrap_or("");
+            app.background_tasks.remove(task_id);
             let status = payload.get("status").and_then(Value::as_str).unwrap_or("");
             let exit = payload.get("exitCode").and_then(Value::as_i64).unwrap_or(0);
             app.toast
-                .notice(format!("Background task {task_id}: {status} (exit {exit})"));
+                .notice(format!("Task {task_id}: {status} · exit {exit}"));
         }
         "error" => {
             let message = payload
@@ -1710,6 +1649,159 @@ mod copy_feedback_tests {
         let mut empty = test_app();
         load_history(&mut empty, &[]);
         assert!(!empty.has_input, "brand-new session keeps startup screen");
+    }
+
+    #[test]
+    fn approval_granted_does_not_emit_toast() {
+        for payload in [
+            serde_json::json!({ "tool": "web_fetch", "decisionMs": 0 }),
+            serde_json::json!({ "tool": "web_fetch", "decisionMs": 1, "sessionApproved": true }),
+            serde_json::json!({ "tool": "web_fetch", "decisionMs": 2, "reviewed": true }),
+        ] {
+            let record: EventRecord = serde_json::from_value(serde_json::json!({
+                "seq": 1,
+                "ts": "t",
+                "type": "approval.granted",
+                "payload": payload
+            }))
+            .unwrap();
+            let mut app = test_app();
+            apply_runtime_event(&mut app, RuntimeEvent::Core(record));
+            assert!(
+                app.toast.active().is_none(),
+                "approval.granted must not show toast for payload {payload}"
+            );
+        }
+    }
+
+    #[test]
+    fn session_renamed_updates_title_without_toast() {
+        let record: EventRecord = serde_json::from_value(serde_json::json!({
+            "seq": 1,
+            "ts": "t",
+            "type": "session.renamed",
+            "payload": { "title": "你能做什么" }
+        }))
+        .unwrap();
+        let mut app = test_app();
+        apply_runtime_event(&mut app, RuntimeEvent::Core(record));
+        assert_eq!(app.meta.title, "你能做什么");
+        assert!(
+            app.toast.active().is_none(),
+            "automatic session rename must not occupy the status line"
+        );
+    }
+
+    #[test]
+    fn redundant_panel_and_file_notices_do_not_emit_toast() {
+        for (ty, payload) in [
+            (
+                "approval.requested",
+                serde_json::json!({
+                    "id": "approval-1",
+                    "tool": "bash",
+                    "args": { "command": "ls" },
+                    "reason": "run command"
+                }),
+            ),
+            (
+                "question.asked",
+                serde_json::json!({
+                    "id": "question-1",
+                    "toolCallId": "call-1",
+                    "questions": [{
+                        "header": "Pick one",
+                        "question": "Which one?",
+                        "options": [{ "label": "A" }],
+                        "multiSelect": false
+                    }]
+                }),
+            ),
+            (
+                "file.changed",
+                serde_json::json!({
+                    "path": "src/main.rs",
+                    "op": "modify",
+                    "snapshotId": "snapshot-1"
+                }),
+            ),
+        ] {
+            let record: EventRecord = serde_json::from_value(serde_json::json!({
+                "seq": 7,
+                "ts": "t",
+                "type": ty,
+                "payload": payload
+            }))
+            .unwrap();
+            let mut app = test_app();
+            apply_runtime_event(&mut app, RuntimeEvent::Core(record));
+            assert!(
+                app.toast.active().is_none(),
+                "{ty} must not occupy the status line"
+            );
+        }
+    }
+
+    #[test]
+    fn background_task_events_track_active_watchers_and_emit_toast() {
+        let mut app = test_app();
+        let event = |seq: u64, ty: &str, payload: serde_json::Value| -> EventRecord {
+            serde_json::from_value(serde_json::json!({
+                "seq": seq,
+                "ts": "t",
+                "type": ty,
+                "payload": payload
+            }))
+            .unwrap()
+        };
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::Core(event(
+                1,
+                "background-task.started",
+                serde_json::json!({ "taskId": "task-a" }),
+            )),
+        );
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::Core(event(
+                2,
+                "background-task.started",
+                serde_json::json!({ "taskId": "task-b" }),
+            )),
+        );
+        assert_eq!(app.background_tasks.len(), 2);
+        assert!(
+            app.toast
+                .active_text()
+                .is_some_and(|text| text.contains("Task started"))
+        );
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::Core(event(
+                3,
+                "background-task.finished",
+                serde_json::json!({ "taskId": "task-a", "status": "exited", "exitCode": 0 }),
+            )),
+        );
+        assert_eq!(app.background_tasks.len(), 1);
+        assert!(app.background_tasks.contains("task-b"));
+        assert!(
+            app.toast
+                .active_text()
+                .is_some_and(|text| text.contains("Task task-a"))
+        );
+
+        apply_runtime_event(
+            &mut app,
+            RuntimeEvent::Core(event(
+                4,
+                "background-task.finished",
+                serde_json::json!({ "taskId": "task-b", "status": "stopped", "exitCode": 143 }),
+            )),
+        );
+        assert!(app.background_tasks.is_empty());
     }
 }
 

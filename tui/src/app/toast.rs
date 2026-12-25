@@ -3,7 +3,7 @@
 //! 对齐 Grok Build 的 `toast` / `sticky_toast` 双层结构：
 //! - 瞬时 toast 有自己的超时，新瞬时 toast 覆盖旧瞬时 toast，不影响 sticky；
 //! - sticky 是常驻提示，仅在瞬时 toast 不存在或过期后显示；
-//! - 两者都只保存清洗后的单行文本，渲染与鼠标遮挡由 `view_bridge` 负责。
+//! - 两者都只保存清洗后的单行文本；当前 TUI 不绘制 Toast 浮层，改由底部运行状态行内联展示。
 
 use std::time::{Duration, Instant};
 
