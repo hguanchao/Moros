@@ -24,80 +24,52 @@ pub enum StatusTone {
     Notice,
 }
 
-/// 对应原 `runtime/constants.ts`：普通提示 1.5s、警告/错误 8s、撤销提示 4s。
-pub const STATUS_CLEAR_MS: u64 = 1500;
-pub const STATUS_ERROR_CLEAR_MS: u64 = 8000;
+/// 撤销提示与清空确认提示的停留时长。
 pub const UNDO_HINT_MS: u64 = 4000;
 
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeStatus {
     pub text: String,
     pub tone: Option<StatusTone>,
+    /// 是否为当前回合/Review 的活动状态（显示在独立 Turn 状态行）。
+    pub turn_activity: bool,
     pub started: Option<Instant>,
     pub phase_started: Option<Instant>,
-    pub notice_until: Option<Instant>,
     pub clearing_status: bool,
     pub status_tokens: u64,
     pub elapsed_ms: Option<u64>,
-    /// 状态行右侧的短复制提示；与主状态文本各自计时。
-    pub copy_notice: Option<String>,
-    pub copy_notice_until: Option<Instant>,
 }
 
 impl RuntimeStatus {
     pub fn clear(&mut self) {
         self.text.clear();
         self.tone = None;
+        self.turn_activity = false;
         self.started = None;
         self.phase_started = None;
-        self.notice_until = None;
         self.clearing_status = false;
         self.status_tokens = 0;
         self.elapsed_ms = None;
-        self.clear_copy_notice();
-    }
-
-    /// 一次性提示到点自动消失；仍在提示期内返回 false。
-    pub fn expire_notice(&mut self) -> bool {
-        if self
-            .notice_until
-            .is_some_and(|until| Instant::now() >= until)
-        {
-            self.clear();
-            return true;
-        }
-        false
-    }
-
-    /// 状态行右侧的复制提示：停掉主状态上一轮自动清除计时，使用独立 1.5s 截止。
-    pub fn show_copy_notice(&mut self, label: impl Into<String>) {
-        self.notice_until = None;
-        self.copy_notice = Some(label.into());
-        self.copy_notice_until = Some(Instant::now() + Duration::from_millis(STATUS_CLEAR_MS));
-    }
-
-    pub fn clear_copy_notice(&mut self) {
-        self.copy_notice = None;
-        self.copy_notice_until = None;
-    }
-
-    pub fn expire_copy_notice(&mut self) -> bool {
-        if self
-            .copy_notice_until
-            .is_some_and(|until| Instant::now() >= until)
-        {
-            self.clear_copy_notice();
-            return true;
-        }
-        false
     }
 
     pub fn set(&mut self, text: impl Into<String>, tone: Option<StatusTone>) {
+        self.set_raw(text, tone, false);
+    }
+
+    pub fn set_turn(&mut self, text: impl Into<String>) {
+        self.set_raw(text, None, true);
+    }
+
+    pub fn set_turn_tone(&mut self, text: impl Into<String>, tone: Option<StatusTone>) {
+        self.set_raw(text, tone, true);
+    }
+
+    fn set_raw(&mut self, text: impl Into<String>, tone: Option<StatusTone>, turn_activity: bool) {
         let raw = crate::term::text::strip_ansi(&text.into());
         let mut cleaned = String::with_capacity(raw.len());
         let mut in_ws = false;
         for ch in raw.chars() {
-            if ch == '\r' || ch == '\n' || ch == '\t' {
+            if ch == '\r' || ch == '\n' || ch == '\t' || ch.is_control() {
                 if !in_ws {
                     cleaned.push(' ');
                     in_ws = true;
@@ -110,35 +82,11 @@ impl RuntimeStatus {
         self.phase_started = Some(Instant::now());
         self.text = cleaned.trim().to_string();
         self.tone = tone;
+        self.turn_activity = turn_activity;
         self.started = None;
         self.status_tokens = 0;
         self.elapsed_ms = None;
-        self.notice_until = None;
         self.clearing_status = false;
-    }
-
-    pub fn notice(&mut self, text: impl Into<String>) {
-        self.clear_copy_notice();
-        self.set(text, Some(StatusTone::Notice));
-        self.notice_until = Some(Instant::now() + Duration::from_millis(STATUS_CLEAR_MS));
-    }
-
-    pub fn notice_with_timeout(&mut self, text: impl Into<String>, delay: Duration) {
-        self.clear_copy_notice();
-        self.set(text, Some(StatusTone::Notice));
-        self.notice_until = Some(Instant::now() + delay);
-    }
-
-    pub fn warning(&mut self, text: impl Into<String>) {
-        self.clear_copy_notice();
-        self.set(text, Some(StatusTone::Warning));
-        self.notice_until = Some(Instant::now() + Duration::from_millis(STATUS_ERROR_CLEAR_MS));
-    }
-
-    pub fn error(&mut self, text: impl Into<String>) {
-        self.clear_copy_notice();
-        self.set(text, Some(StatusTone::Error));
-        self.notice_until = Some(Instant::now() + Duration::from_millis(STATUS_ERROR_CLEAR_MS));
     }
 }
 
@@ -665,11 +613,21 @@ pub struct TextPoint {
     pub col: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClickState {
+    pub at: Instant,
+    pub row: u16,
+    pub col: u16,
+    pub count: u8,
+}
+
 #[derive(Debug, Clone)]
 pub struct Selection {
     pub anchor: TextPoint,
     pub focus: TextPoint,
     pub dragging: bool,
+    /// 语义选区（双击/三击）在释放后保持高亮，直到 Esc、滚轮、翻页或下一次点击。
+    pub persistent: bool,
 }
 
 /// 最近一帧的屏幕布局快照，供鼠标命中测试使用。
@@ -716,6 +674,20 @@ pub struct McpStartup {
     pub last_poll: Instant,
 }
 
+/// 非 disabled MCP server 的连接汇总，供状态栏 MCP chip 展示。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct McpSummary {
+    pub connected: usize,
+    pub total: usize,
+}
+
+/// 键盘轮跳当前高亮的可见链接（索引对应最近一帧的可见链接列表）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HighlightedLink {
+    pub index: usize,
+    pub target: String,
+}
+
 pub struct App {
     pub session_id: String,
     pub project_root: PathBuf,
@@ -726,6 +698,10 @@ pub struct App {
     /// Esc 中止并要求立即发送队首；回合收尾读取一次后复位。
     pub send_queued_after_abort: bool,
     pub status: RuntimeStatus,
+    /// 独立 Toast 层：瞬时/常驻提示，不占状态行或布局高度。
+    pub toast: crate::app::toast::ToastState,
+    /// 输入框上方 Banner 行：模式切换 Banner 与 ephemeral tip。
+    pub banner: crate::app::banner::BannerState,
     pub running: bool,
     pub paused: bool,
     pub tokens_used: u64,
@@ -770,6 +746,7 @@ pub struct App {
     pub active_text_index: Option<usize>,
     pub active_thinking_index: Option<usize>,
     pub button_hovered: bool,
+    pub stop_hovered: bool,
     pub pin_prompt_once: bool,
     pub spinner_frame: usize,
     pub sweep_phase: f64,
@@ -778,16 +755,15 @@ pub struct App {
     pub layout_overflow: bool,
     pub drag_scroll: Option<DragScrollState>,
     pub pending_copy_text: Option<String>,
+    pub highlighted_link: Option<HighlightedLink>,
     pub review_running: bool,
+    pub review_started_at: Option<Instant>,
     pub review_cancel: Option<tokio_util::sync::CancellationToken>,
     pub config_home: PathBuf,
     /// 本次 TUI 进程新建的会话 ID；退出或切走时仅清理其中仍为空的会话。
     pub created_session_ids: HashSet<String>,
     pub last_frame_tick: Instant,
     pub events_sender: Option<std::sync::mpsc::Sender<crate::app::runtime::RuntimeEvent>>,
-    /// 选区复制请求序号与当前生效请求；用于丢弃迟到的旧结果。
-    pub copy_request_seq: u64,
-    pub active_copy_request: Option<u64>,
     pub pending_prompt: Option<String>,
     pub pending_compact: bool,
     pub pending_turn_images: Vec<moros_core::session::SessionImageInput>,
@@ -808,6 +784,8 @@ pub struct App {
     pub startup_problems: Option<String>,
     /// 启动期 MCP 握手进度状态；落定后清空。
     pub mcp_startup: Option<McpStartup>,
+    /// 最近一次 MCP 状态快照的连接汇总；启动握手期 chip 隐藏，落定后展示。
+    pub mcp_summary: Option<McpSummary>,
     /// 运行期 Core 诊断告警，同样进入顶部 notice 区。
     pub runtime_warnings: Vec<String>,
     /// 输入框焦点，独立于终端窗口焦点：点击对话流失焦，编辑动作重新聚焦。
@@ -815,7 +793,7 @@ pub struct App {
     pub layout: std::cell::RefCell<RenderLayout>,
     pub selection: Option<Selection>,
     pub viewer_tool: Option<String>,
-    pub last_click: Option<(Instant, u16, u16)>,
+    pub last_click: Option<ClickState>,
     pub dragging_scrollbar: bool,
     pub drag_mouse_row: Option<u16>,
     pub drag_mouse_col: Option<u16>,
@@ -847,6 +825,8 @@ impl App {
             queued: Vec::new(),
             send_queued_after_abort: false,
             status: RuntimeStatus::default(),
+            toast: crate::app::toast::ToastState::default(),
+            banner: crate::app::banner::BannerState::default(),
             running: false,
             paused: false,
             tokens_used: 0,
@@ -890,6 +870,7 @@ impl App {
             active_text_index: None,
             active_thinking_index: None,
             button_hovered: false,
+            stop_hovered: false,
             pin_prompt_once: false,
             spinner_frame: 0,
             sweep_phase: 0.0,
@@ -898,14 +879,14 @@ impl App {
             layout_overflow: false,
             drag_scroll: None,
             pending_copy_text: None,
+            highlighted_link: None,
             review_running: false,
+            review_started_at: None,
             review_cancel: None,
             config_home,
             created_session_ids: HashSet::new(),
             last_frame_tick: Instant::now(),
             events_sender: None,
-            copy_request_seq: 0,
-            active_copy_request: None,
             pending_prompt: None,
             pending_compact: false,
             pending_turn_images: Vec::new(),
@@ -922,6 +903,7 @@ impl App {
             launch_warnings: Vec::new(),
             startup_problems: None,
             mcp_startup: None,
+            mcp_summary: None,
             runtime_warnings: Vec::new(),
             focused: true,
             layout: std::cell::RefCell::new(RenderLayout::default()),
@@ -940,6 +922,7 @@ impl App {
             return false;
         }
         let next = self.queued.remove(0);
+        self.banner.clear_tip(crate::app::banner::TipKind::SendNow);
         self.pending_prompt = Some(next.text);
         self.pending_turn_images = next
             .images
@@ -983,9 +966,8 @@ impl App {
         self.input.history_index = None;
         self.input.esc_clear_since = None;
         self.input.esc_clear_armed = false;
-        if self.status.text == crate::app::copy::CLEARED {
-            self.status.clear();
-        }
+        self.toast.clear_transient_if(crate::app::copy::CLEARED);
+        self.banner.clear_on_input_edit();
         if matches!(
             self.menu,
             Some(Menu::Model { .. } | Menu::Effort { .. } | Menu::Session { .. })
@@ -1144,7 +1126,7 @@ impl App {
         self.pending_images.push(stored);
         self.menu = None;
         if !self.model_accepts_images {
-            self.status
+            self.toast
                 .warning(crate::app::copy::attached_without_vision(&unique));
         }
         Ok(())
@@ -1260,7 +1242,7 @@ impl App {
     /// 运行期 Core 非致命诊断：完整文本进入顶部 notice，状态行给短提示并自动清除。
     pub fn push_runtime_warning(&mut self, message: &str) {
         self.runtime_warnings.push(format!("Warning: {message}"));
-        self.status
+        self.toast
             .warning(crate::app::transcript::sanitize_line(message));
     }
 
@@ -1279,6 +1261,8 @@ impl App {
             ApprovalMode::Yolo => ApprovalMode::Ask,
         };
         self.info.approval = Some(self.approval_mode);
+        let badge = self.approval_badge();
+        self.banner.show_mode_switch(badge);
         self.approval_mode
     }
 
@@ -1375,7 +1359,14 @@ mod tests {
                 "Skipped invalid config entry at providers.x: bad\n\nWarning: Session lease heartbeat failed"
             )
         );
-        assert_eq!(app.status.text, "Session lease heartbeat failed");
+        assert_eq!(
+            app.toast.active_text(),
+            Some("Session lease heartbeat failed")
+        );
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Warning)
+        );
         assert_eq!(app.runtime_warnings.len(), 1);
     }
 
@@ -1411,39 +1402,24 @@ mod tests {
     }
 
     #[test]
-    fn copy_notice_uses_independent_timer_and_respects_status_writes() {
-        let mut status = RuntimeStatus::default();
-        status.set("Thinking…", None);
-        status.notice_until = Some(Instant::now() + Duration::from_secs(10));
-        status.show_copy_notice(crate::app::copy::COPYING);
-        assert_eq!(
-            status.copy_notice.as_deref(),
-            Some(crate::app::copy::COPYING)
-        );
-        assert!(status.copy_notice_until.is_some());
-        assert!(status.notice_until.is_none());
+    fn status_line_and_toast_layer_do_not_overwrite_each_other() {
+        let mut app = test_app();
+        app.status.set("Thinking…", None);
+        app.toast.copy_success(crate::app::copy::COPIED);
+        assert_eq!(app.toast.active_text(), Some(crate::app::copy::COPIED));
 
-        status.set("Running tool…", None);
-        assert_eq!(
-            status.copy_notice.as_deref(),
-            Some(crate::app::copy::COPYING)
-        );
+        app.status.set("Running tool…", None);
+        assert_eq!(app.status.text, "Running tool…");
+        assert_eq!(app.toast.active_text(), Some(crate::app::copy::COPIED));
+        assert!(app.toast.transient_until().is_some());
 
-        status.notice("Saved");
-        assert!(status.copy_notice.is_none());
-        assert!(status.copy_notice_until.is_none());
+        app.toast.notice("Saved");
+        assert_eq!(app.toast.active_text(), Some("Saved"));
+        assert_eq!(app.status.text, "Running tool…");
 
-        status.show_copy_notice(crate::app::copy::COPIED);
-        status.copy_notice_until = Some(Instant::now() - Duration::from_millis(1));
-        assert!(status.expire_copy_notice());
-        assert!(status.copy_notice.is_none());
-        assert_eq!(status.text, "Saved");
-
-        status.warning("Copy failed");
-        status.show_copy_notice(crate::app::copy::COPYING);
-        status.clear();
-        assert!(status.copy_notice.is_none());
-        assert!(status.copy_notice_until.is_none());
+        app.status.clear();
+        assert!(app.status.text.is_empty());
+        assert_eq!(app.toast.active_text(), Some("Saved"));
     }
 
     #[test]

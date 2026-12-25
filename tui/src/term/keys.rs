@@ -185,11 +185,10 @@ fn kitty_key_to_legacy(code: u32, mods: u32) -> Option<String> {
         if shift && !alt && !ctrl {
             return None;
         }
-        return Some(if ctrl || alt {
-            String::new()
-        } else {
-            "\r".to_owned()
-        });
+        if alt && !ctrl {
+            return Some("\x1b\r".to_owned());
+        }
+        return Some(if ctrl { String::new() } else { "\r".to_owned() });
     }
     if code == 9 {
         if shift && !alt && !ctrl {

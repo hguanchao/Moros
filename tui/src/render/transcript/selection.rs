@@ -287,7 +287,7 @@ pub fn strip_terminal_styles(line: &str) -> String {
     out
 }
 
-fn escape_length(line: &str, index: usize) -> usize {
+pub(super) fn escape_length(line: &str, index: usize) -> usize {
     let bytes = line.as_bytes();
     let next = bytes.get(index + 1).copied();
     if next == Some(b'[') {

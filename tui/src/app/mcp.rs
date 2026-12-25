@@ -5,7 +5,7 @@ use std::time::Instant;
 use moros_core::mcp::{McpConnectionStatus, McpStatus};
 
 use crate::app::copy;
-use crate::app::state::{App, McpServerRow, McpStartup, McpStatusTone, PageState};
+use crate::app::state::{App, McpServerRow, McpStartup, McpStatusTone, McpSummary, PageState};
 
 const MCP_CONNECTING_PREFIX: &str = "Connecting to MCP servers (";
 
@@ -34,8 +34,21 @@ pub fn server_rows(statuses: Vec<McpStatus>) -> Vec<McpServerRow> {
     statuses.into_iter().map(server_row).collect()
 }
 
+/// 汇总本次快照的非 disabled server 总数与 connected 数。
+pub fn summarize_statuses(statuses: &[McpStatus]) -> McpSummary {
+    let active = statuses
+        .iter()
+        .filter(|status| status.status != McpConnectionStatus::Disabled);
+    let total = active.clone().count();
+    let connected = active
+        .filter(|status| status.status == McpConnectionStatus::Connected)
+        .count();
+    McpSummary { connected, total }
+}
+
 /// 打开 `/mcps` 页面：刷新清单、夹紧跨页面保留的游标、清空上次操作状态与滚动。
 pub fn open_page(app: &mut App, statuses: Vec<McpStatus>) {
+    app.mcp_summary = Some(summarize_statuses(&statuses));
     let servers = server_rows(statuses);
     app.mcp_cursor = app.mcp_cursor.min(servers.len().saturating_sub(1));
     app.page = Some(PageState::Mcps {
@@ -48,6 +61,7 @@ pub fn open_page(app: &mut App, statuses: Vec<McpStatus>) {
 
 /// 页面打开期间刷新实时快照；清单或夹紧后的游标变化时返回 true。
 pub fn refresh_servers(app: &mut App, statuses: Vec<McpStatus>) -> bool {
+    app.mcp_summary = Some(summarize_statuses(&statuses));
     let servers = server_rows(statuses);
     let new_cursor = app.mcp_cursor.min(servers.len().saturating_sub(1));
     let cursor_changed = app.mcp_cursor != new_cursor;
@@ -115,6 +129,7 @@ pub fn settle_mcp_startup(problems: &[String], statuses: &[McpStatus]) -> Option
 
 /// 启动进入界面前调用：无 connecting 立即落定问题；有则固定分母与初始问题并写入首次进度。
 pub fn begin_mcp_startup(app: &mut App, statuses: &[McpStatus]) {
+    app.mcp_summary = Some(summarize_statuses(statuses));
     let connecting = statuses
         .iter()
         .filter(|status| status.status == McpConnectionStatus::Connecting)
@@ -142,6 +157,10 @@ pub fn begin_mcp_startup(app: &mut App, statuses: &[McpStatus]) {
 
 /// 启动握手期间刷新进度；返回是否需要重绘。落定后退出加载状态并汇总问题。
 pub fn tick_mcp_startup(app: &mut App, statuses: &[McpStatus]) -> bool {
+    if app.mcp_startup.is_none() {
+        return false;
+    }
+    app.mcp_summary = Some(summarize_statuses(statuses));
     let Some(startup) = app.mcp_startup.as_mut() else {
         return false;
     };
@@ -445,5 +464,60 @@ mod tests {
         assert!(tick_mcp_startup(&mut app, &connected));
         assert_eq!(app.status.text, "Running tool…");
         assert_eq!(app.startup_problems, None);
+    }
+
+    #[test]
+    fn summary_counts_connected_active_servers_and_ignores_disabled() {
+        let statuses = vec![
+            status("git", McpConnectionStatus::Connected, "1 tool(s)"),
+            status("docs", McpConnectionStatus::Unreachable, "failed"),
+            status("slow", McpConnectionStatus::Connecting, ""),
+            status("off", McpConnectionStatus::Disabled, ""),
+        ];
+        assert_eq!(
+            summarize_statuses(&statuses),
+            McpSummary {
+                connected: 1,
+                total: 3
+            }
+        );
+
+        let mut app = test_app();
+        begin_mcp_startup(&mut app, &statuses);
+        assert_eq!(
+            app.mcp_summary,
+            Some(McpSummary {
+                connected: 1,
+                total: 3
+            })
+        );
+        let settled = vec![
+            status("git", McpConnectionStatus::Connected, "1 tool(s)"),
+            status("docs", McpConnectionStatus::Connected, "2 tool(s)"),
+            status("slow", McpConnectionStatus::Unreachable, "timeout"),
+            status("off", McpConnectionStatus::Disabled, ""),
+        ];
+        assert!(tick_mcp_startup(&mut app, &settled));
+        assert!(app.mcp_startup.is_none());
+        assert_eq!(
+            app.mcp_summary,
+            Some(McpSummary {
+                connected: 2,
+                total: 3
+            })
+        );
+
+        let mut only_disabled = test_app();
+        begin_mcp_startup(
+            &mut only_disabled,
+            &[status("off", McpConnectionStatus::Disabled, "")],
+        );
+        assert_eq!(
+            only_disabled.mcp_summary,
+            Some(McpSummary {
+                connected: 0,
+                total: 0
+            })
+        );
     }
 }

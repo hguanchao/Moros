@@ -1,7 +1,7 @@
 //! 键盘分派：固定顺序对齐原 `app/input/dispatch.ts`。
 
 #[cfg(test)]
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crossterm::event::KeyEvent;
 use moros_core::events::QuestionOutcome;
@@ -75,6 +75,7 @@ pub enum Action {
     ResolveQuestion(QuestionOutcome),
     OpenLatestPlan,
     OpenLatestSpec,
+    OpenLink(String),
     PluginCommand {
         name: String,
         args: String,
@@ -128,7 +129,7 @@ fn known_command(name: &str) -> bool {
 /// 配置不可用：状态行只给短提示，对话流追加带原因的独立命令回合。
 fn report_config_unavailable(app: &mut App, prompt: &str) {
     app.menu = None;
-    app.status.notice(crate::app::copy::CONFIGURATION_INVALID);
+    app.toast.notice(crate::app::copy::CONFIGURATION_INVALID);
     let reason = app.configuration_reason();
     app.command_note(
         prompt.to_owned(),
@@ -142,7 +143,7 @@ fn route_command(app: &mut App, name: &str, args: &str) -> Action {
     let args = args.trim();
     if !known_command(name) {
         app.menu = None;
-        app.status
+        app.toast
             .warning(crate::app::copy::unknown_command(&format!("/{name}")));
         return Action::None;
     }
@@ -150,7 +151,7 @@ fn route_command(app: &mut App, name: &str, args: &str) -> Action {
     if app.running && !matches!(name, "help" | "model" | "effort") {
         app.menu = None;
         app.command_menu_dismissed = true;
-        app.status
+        app.toast
             .notice(crate::app::copy::wait_for_turn(&format!("/{name}")));
         return Action::None;
     }
@@ -165,7 +166,7 @@ fn route_command(app: &mut App, name: &str, args: &str) -> Action {
     if crate::app::plugin::is_plugin_command(name) {
         app.set_input("", 0);
         if app.plan_mode || app.spec_active.is_some() {
-            app.status
+            app.toast
                 .notice(crate::app::copy::plugin_commands_blocked(app.plan_mode));
             return Action::None;
         }
@@ -576,22 +577,27 @@ pub(crate) fn expand_paste_at_click(app: &mut App, row: usize, col: usize) -> bo
 
 pub(crate) fn submit_input(app: &mut App) -> Action {
     if app.review_running {
-        app.status.notice(crate::app::copy::REVIEW_RUNNING_CANCEL);
+        app.toast.notice(crate::app::copy::REVIEW_RUNNING_CANCEL);
         return Action::None;
     }
     if app.image_loading {
-        app.status.notice(crate::app::copy::IMAGE_STILL_READING);
+        app.toast.notice(crate::app::copy::IMAGE_STILL_READING);
         return Action::None;
     }
     let raw = app.input.text.clone();
     let prompt = raw.trim().to_owned();
     if prompt.is_empty() {
-        if raw.is_empty() && !app.running && !app.queued.is_empty() {
+        if raw.is_empty() && !app.queued.is_empty() {
+            if app.running {
+                app.banner.clear_tip(crate::app::banner::TipKind::SendNow);
+                return Action::AbortAndSend;
+            }
             return Action::DrainQueue;
         }
         return Action::None;
     }
     app.input.esc_clear_armed = false;
+    app.banner.clear_on_submit();
     if let Some(rest) = prompt.strip_prefix('/') {
         let selected = match app.menu.as_ref() {
             Some(Menu::Command { items, state }) => {
@@ -634,12 +640,13 @@ pub(crate) fn submit_input(app: &mut App) -> Action {
             app.queued.len()
         };
         if count > crate::app::copy::QUEUE_MAX_VISIBLE {
-            app.status.notice(format!(
+            app.toast.notice(format!(
                 "{} messages queued · showing the first {}",
                 count,
                 crate::app::copy::QUEUE_MAX_VISIBLE
             ));
         }
+        app.banner.show_send_now_tip();
         refresh_inline_menu(app);
         return Action::None;
     }
@@ -761,7 +768,7 @@ pub(crate) fn open_latest_viewer(app: &mut App) {
             app.page = Some(PageState::Viewer(crate::app::state::Viewer { title, text }));
             app.page_scroll = 0;
         }
-        None => app.status.notice(crate::app::copy::NOTHING_TO_VIEW),
+        None => app.toast.notice(crate::app::copy::NOTHING_TO_VIEW),
     }
 }
 /// 供菜单补全：输入变化后刷新触发菜单。
@@ -966,6 +973,10 @@ mod tests {
         let action = handle_key(&mut app, key(KeyCode::Enter));
         assert!(matches!(action, Action::None));
         assert_eq!(app.queued.len(), 1);
+        assert_eq!(
+            app.banner.active_tip_kind(),
+            Some(crate::app::banner::TipKind::SendNow)
+        );
         assert!(app.input.undo.is_empty());
         let _ = handle_key(&mut app, key_mod(KeyCode::Char('z'), KeyModifiers::CONTROL));
         assert!(app.input.text.is_empty());
@@ -1303,24 +1314,24 @@ mod tests {
         app.insert_image_marker_at("pic.png", sample_image("QkJCQg=="), 0)
             .unwrap();
         assert_eq!(
-            app.status.text,
-            "Attached pic.png · this model can't read images, so it gets a placeholder"
+            app.toast.active_text(),
+            Some("Attached pic.png · this model can't read images, so it gets a placeholder")
         );
         assert_eq!(
-            app.status.tone,
-            Some(crate::app::state::StatusTone::Warning)
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Warning)
         );
-        assert!(app.status.notice_until.is_some());
+        assert!(app.toast.transient_until().is_some());
 
         app.insert_image_marker_at("pic.png", sample_image("RkFBQQ=="), 999)
             .unwrap();
         assert_eq!(
-            app.status.text,
-            "Attached pic-2.png · this model can't read images, so it gets a placeholder"
+            app.toast.active_text(),
+            Some("Attached pic-2.png · this model can't read images, so it gets a placeholder")
         );
         assert_eq!(
-            app.status.tone,
-            Some(crate::app::state::StatusTone::Warning)
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Warning)
         );
     }
 
@@ -1333,43 +1344,12 @@ mod tests {
             PathBuf::from("."),
         );
         app.model_accepts_images = true;
-        app.status.notice("before");
+        app.status.set("before", None);
         app.insert_image_marker_at("pic.png", sample_image("QkJCQg=="), 0)
             .unwrap();
         assert_eq!(app.status.text, "before");
-        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Notice));
+        assert!(app.toast.active().is_none());
         assert_eq!(app.pending_images.len(), 1);
-    }
-
-    #[test]
-    fn runtime_status_matches_original_clear_durations() {
-        let check = |until: Option<Instant>, before: Instant, expected_ms: u64| {
-            let until = until.expect("timeout set");
-            let elapsed = until.duration_since(before).as_millis() as u64;
-            assert!(
-                (expected_ms.saturating_sub(50)..=expected_ms + 50).contains(&elapsed),
-                "expected ~{expected_ms}ms, got {elapsed}ms"
-            );
-        };
-        let mut status = crate::app::state::RuntimeStatus::default();
-        let before = Instant::now();
-        status.notice("plain");
-        check(status.notice_until, before, 1500);
-
-        let before = Instant::now();
-        status.warning("warn");
-        check(status.notice_until, before, 8000);
-
-        let before = Instant::now();
-        status.error("error");
-        check(status.notice_until, before, 8000);
-
-        let before = Instant::now();
-        status.notice_with_timeout(
-            crate::app::copy::RESTORED,
-            Duration::from_millis(crate::app::state::UNDO_HINT_MS),
-        );
-        check(status.notice_until, before, 4000);
     }
 
     #[test]
@@ -2122,6 +2102,7 @@ mod tests {
         assert_eq!(names("re"), vec!["review"]);
         assert_eq!(names("summary"), vec!["compact"]);
         assert_eq!(names("MCP SERVER"), vec!["mcps"]);
+        assert!(names("word").is_empty());
         assert!(names("no-such-command").is_empty());
     }
 
@@ -2347,12 +2328,45 @@ mod tests {
         assert_eq!(app.input.text, "/xyz");
         assert!(app.menu.is_none());
         assert_eq!(
-            app.status.tone,
-            Some(crate::app::state::StatusTone::Warning)
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Warning)
         );
-        assert_eq!(app.status.text, crate::app::copy::unknown_command("/xyz"));
-        assert!(app.status.notice_until.is_some());
+        assert_eq!(
+            app.toast.active_text(),
+            Some(crate::app::copy::unknown_command("/xyz").as_str())
+        );
+        assert!(app.toast.transient_until().is_some());
         assert!(app.input.history.is_empty());
+    }
+
+    #[test]
+    fn removed_word_select_command_is_rejected_as_unknown() {
+        let mut app = App::new(
+            "s".to_owned(),
+            PathBuf::from("."),
+            dummy_meta(),
+            PathBuf::from("."),
+        );
+        app.set_input("/word-select", usize::MAX);
+        let _ = refresh_menu_after_input(&mut app);
+        assert!(matches!(
+            app.menu.as_ref(),
+            Some(Menu::Command { items, .. }) if items.is_empty()
+        ));
+        assert!(matches!(
+            handle_key(&mut app, key(KeyCode::Enter)),
+            Action::None
+        ));
+        assert_eq!(app.input.text, "/word-select");
+        assert!(app.selection.is_none());
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Warning)
+        );
+        assert_eq!(
+            app.toast.active_text(),
+            Some(crate::app::copy::unknown_command("/word-select").as_str())
+        );
     }
 
     #[test]
@@ -2373,7 +2387,10 @@ mod tests {
         assert_eq!(app.input.text, "/compact");
         assert!(app.menu.is_none());
         assert!(app.command_menu_dismissed);
-        assert_eq!(app.status.text, crate::app::copy::wait_for_turn("/compact"));
+        assert_eq!(
+            app.toast.active_text(),
+            Some(crate::app::copy::wait_for_turn("/compact").as_str())
+        );
         assert!(app.input.history.is_empty());
 
         app.running = false;
@@ -2387,7 +2404,10 @@ mod tests {
         ));
         assert_eq!(app.input.text, "/he");
         assert!(matches!(app.menu, Some(Menu::Command { .. })));
-        assert_eq!(app.status.text, crate::app::copy::IMAGE_STILL_READING);
+        assert_eq!(
+            app.toast.active_text(),
+            Some(crate::app::copy::IMAGE_STILL_READING)
+        );
         assert!(app.page.is_none());
         assert!(app.input.history.is_empty());
     }
@@ -2465,7 +2485,7 @@ mod tests {
         assert!(matches!(handle_key(&mut app, ctrl_c), Action::CancelReview));
         assert_eq!(app.status.text, crate::app::copy::CANCELLING_REVIEW);
         assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Notice));
-        assert!(app.status.notice_until.is_none());
+        assert!(app.toast.active().is_none());
         assert!(app.exit_armed_until.is_some());
 
         assert!(matches!(handle_key(&mut app, ctrl_c), Action::Quit));
@@ -2504,8 +2524,8 @@ mod tests {
         ));
         assert!(app.input.text.is_empty());
         assert_eq!(
-            app.status.text,
-            crate::app::copy::plugin_commands_blocked(true)
+            app.toast.active_text(),
+            Some(crate::app::copy::plugin_commands_blocked(true))
         );
 
         app.plan_mode = false;
@@ -2520,8 +2540,8 @@ mod tests {
         ));
         assert!(app.input.text.is_empty());
         assert_eq!(
-            app.status.text,
-            crate::app::copy::plugin_commands_blocked(false)
+            app.toast.active_text(),
+            Some(crate::app::copy::plugin_commands_blocked(false))
         );
     }
 
@@ -2547,7 +2567,10 @@ mod tests {
         assert!(app.pending_images.is_empty());
         assert!(app.input.undo.is_empty());
         assert_eq!(app.input.history, vec![expected_prompt.clone()]);
-        assert_eq!(app.status.text, crate::app::copy::CONFIGURATION_INVALID);
+        assert_eq!(
+            app.toast.active_text(),
+            Some(crate::app::copy::CONFIGURATION_INVALID)
+        );
         let turn = app.turns.last().unwrap();
         assert_eq!(turn.prompt, expected_prompt);
         assert!(matches!(
@@ -2573,7 +2596,10 @@ mod tests {
                 Action::None
             ));
             assert!(app.input.text.is_empty());
-            assert_eq!(app.status.text, crate::app::copy::CONFIGURATION_INVALID);
+            assert_eq!(
+                app.toast.active_text(),
+                Some(crate::app::copy::CONFIGURATION_INVALID)
+            );
             let turn = app.turns.last().unwrap();
             assert_eq!(turn.prompt, command);
             assert!(matches!(
@@ -2626,7 +2652,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_enter_drains_queue_only_when_idle_and_input_is_empty() {
+    fn empty_enter_drains_queue_when_idle_and_send_now_aborts_when_running() {
         let mut app = App::new(
             "s".to_owned(),
             PathBuf::from("."),
@@ -2649,11 +2675,13 @@ mod tests {
         ));
         app.set_input("", 0);
         app.running = true;
+        app.banner.show_send_now_tip();
         assert!(matches!(
             handle_key(&mut app, key(KeyCode::Enter)),
-            Action::None
+            Action::AbortAndSend
         ));
         assert_eq!(app.queued.len(), 1);
+        assert_eq!(app.banner.active_tip_kind(), None);
     }
 
     #[test]
@@ -2760,7 +2788,7 @@ mod tests {
     #[test]
     fn running_plan_and_spec_page_actions_wait_close_with_notice_and_keep_state() {
         use crate::app::copy::{PLAN_APPROVE_WHILE_TURN, SPEC_APPROVE_WHILE_TURN, wait_for_turn};
-        use crate::app::state::{PlanReview, QueuedMessage, SpecActive, SpecReview, StatusTone};
+        use crate::app::state::{PlanReview, QueuedMessage, SpecActive, SpecReview};
         use crate::app::transcript::{SpecStage, TranscriptPlan, TranscriptSpec};
 
         let cases = vec![
@@ -2820,9 +2848,12 @@ mod tests {
             let active = app.spec_active.as_ref().expect("spec remains active");
             assert_eq!(active.slug, "demo");
             assert_eq!(active.stage, SpecStage::Design);
-            assert_eq!(app.status.text, expected_notice);
-            assert_eq!(app.status.tone, Some(StatusTone::Notice));
-            assert!(app.status.notice_until.is_some());
+            assert_eq!(app.toast.active_text(), Some(expected_notice.as_str()));
+            assert_eq!(
+                app.toast.active_tone(),
+                Some(crate::kit::toast::ToastTone::Info)
+            );
+            assert!(app.toast.has_transient());
         }
     }
 

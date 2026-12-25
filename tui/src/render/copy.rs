@@ -135,7 +135,6 @@ pub mod status {
     pub const EXPORT_FAILED: &str = "Export failed";
     pub const REVIEW_FAILED: &str = "Review failed";
     pub const COPY_FAILED: &str = "Copy failed";
-    pub const COPYING: &str = "Copying…";
     pub const COPY_SENT_TO_TERMINAL: &str = "Copy sent to terminal";
     pub const COPIED: &str = "Copied!";
     pub const NOTHING_TO_VIEW: &str = "Nothing to view yet";
@@ -364,6 +363,14 @@ pub const KEY_HINTS: &[(&str, &str)] = &[
         "Take the last queued message back into the prompt",
     ),
     ("Alt+Down", "Discard the last queued message"),
+    (
+        "Alt+O / Alt+Shift+O",
+        "Highlight the next or previous visible link",
+    ),
+    (
+        "Alt+Enter",
+        "Open the highlighted link · Esc clears the highlight",
+    ),
     ("PgUp / PgDn", "Scroll the conversation or this page"),
     (
         "Ctrl+E",
@@ -383,7 +390,11 @@ pub const KEY_HINTS: &[(&str, &str)] = &[
     ),
     (
         "Double-click",
-        "Expand or collapse thinking, tool groups, or a pasted marker",
+        "Select a word or URL · Esc clears the persistent selection first",
+    ),
+    (
+        "Triple-click",
+        "Select a paragraph, table cell, or whole table on a border",
     ),
     (
         "y / a / n",

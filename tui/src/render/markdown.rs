@@ -1164,10 +1164,23 @@ struct Span {
     link: Option<String>,
 }
 
+#[derive(Clone, Copy)]
+struct WrapInfo {
+    group: u32,
+    join_space: bool,
+}
+
 #[derive(Clone)]
 struct Row {
     spans: Vec<Span>,
     fill: Option<String>,
+    wrap: Option<WrapInfo>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MarkdownLineMeta {
+    pub wrap_group: Option<u32>,
+    pub join_space_before: bool,
 }
 
 enum Atom {
@@ -1498,13 +1511,20 @@ fn plain_inline(tokens: &[InlineToken]) -> String {
     parts.join("").trim().to_string()
 }
 
-fn wrap_atoms(atoms: &[Atom], limit: usize) -> Vec<Vec<Span>> {
+struct WrappedRows {
+    rows: Vec<Vec<Span>>,
+    space_before: Vec<bool>,
+}
+
+fn wrap_atoms(atoms: &[Atom], limit: usize) -> WrappedRows {
     let mut rows: Vec<Vec<Span>> = vec![Vec::new()];
+    let mut space_before: Vec<bool> = vec![false];
     let mut used = 0usize;
 
     for atom in atoms {
         let Atom::Span(span) = atom else {
             rows.push(Vec::new());
+            space_before.push(false);
             used = 0;
             continue;
         };
@@ -1527,14 +1547,17 @@ fn wrap_atoms(atoms: &[Atom], limit: usize) -> Vec<Vec<Span>> {
                                 cur.truncate(sp);
                             }
                             rows.push(carry);
+                            space_before.push(true);
                             used = carry_width;
                         } else {
                             rows.push(Vec::new());
+                            space_before.push(true);
                             used = 0;
                         }
                     }
                     _ => {
                         rows.push(Vec::new());
+                        space_before.push(false);
                         used = 0;
                     }
                 }
@@ -1549,7 +1572,7 @@ fn wrap_atoms(atoms: &[Atom], limit: usize) -> Vec<Vec<Span>> {
             used += width;
         }
     }
-    rows
+    WrappedRows { rows, space_before }
 }
 
 fn push_wrapped(
@@ -1574,15 +1597,26 @@ fn push_wrapped(
     }
 
     for segment in &segments {
-        let wrapped = wrap_atoms(segment, limit);
-        for (index, line) in wrapped.into_iter().enumerate() {
+        let WrappedRows {
+            rows: wrapped_rows,
+            space_before,
+        } = wrap_atoms(segment, limit);
+        let group = rows.len() as u32;
+        for (index, line) in wrapped_rows.into_iter().enumerate() {
             let mut spans = if index == 0 {
                 first_prefix.clone()
             } else {
                 rest_prefix.clone()
             };
             spans.extend(line);
-            rows.push(Row { spans, fill: None });
+            rows.push(Row {
+                spans,
+                fill: None,
+                wrap: Some(WrapInfo {
+                    group,
+                    join_space: index > 0 && space_before.get(index).copied().unwrap_or(false),
+                }),
+            });
         }
     }
 }
@@ -1610,6 +1644,7 @@ fn push_gap(rows: &mut Vec<Row>, spaced: bool) {
     rows.push(Row {
         spans: Vec::new(),
         fill: None,
+        wrap: None,
     });
 }
 
@@ -1757,7 +1792,11 @@ fn append_block(token: &Block, width: usize, indent: usize, rows: &mut Vec<Row>,
                 style: BORDER.to_string(),
                 link: None,
             });
-            rows.push(Row { spans, fill: None });
+            rows.push(Row {
+                spans,
+                fill: None,
+                wrap: None,
+            });
         }
         Block::Table {
             header,
@@ -1815,6 +1854,7 @@ fn append_list_item(
             rows.push(Row {
                 spans: prefix(indent, &marker),
                 fill: None,
+                wrap: None,
             });
             first = false;
         }
@@ -1827,6 +1867,7 @@ fn append_list_item(
         rows.push(Row {
             spans: prefix(indent, &marker),
             fill: None,
+            wrap: None,
         });
     }
 }
@@ -1856,6 +1897,7 @@ fn with_bar(row: Row, indent: usize) -> Row {
     Row {
         spans: out,
         fill: row.fill,
+        wrap: row.wrap,
     }
 }
 
@@ -1872,6 +1914,7 @@ fn append_code(text: &str, lang: Option<&str>, width: usize, indent: usize, rows
     rows.push(Row {
         spans: spaces(band_start),
         fill: Some(CODE_BG.to_string()),
+        wrap: None,
     });
     for (index, line) in code_lines.iter().enumerate() {
         let mut spans = spaces(band_start);
@@ -1899,11 +1942,13 @@ fn append_code(text: &str, lang: Option<&str>, width: usize, indent: usize, rows
         rows.push(Row {
             spans,
             fill: Some(CODE_BG.to_string()),
+            wrap: None,
         });
     }
     rows.push(Row {
         spans: spaces(band_start),
         fill: Some(CODE_BG.to_string()),
+        wrap: None,
     });
 }
 
@@ -1993,7 +2038,11 @@ fn table_border(left: &str, middle: &str, right: &str, widths: &[usize], indent:
         style: BORDER.to_string(),
         link: None,
     });
-    Row { spans, fill: None }
+    Row {
+        spans,
+        fill: None,
+        wrap: None,
+    }
 }
 
 fn push_table_rows(
@@ -2045,7 +2094,11 @@ fn push_table_rows(
             style: BORDER.to_string(),
             link: None,
         });
-        rows.push(Row { spans, fill: None });
+        rows.push(Row {
+            spans,
+            fill: None,
+            wrap: None,
+        });
     }
 }
 
@@ -2149,8 +2202,13 @@ fn append_html(text: &str, width: usize, indent: usize, rows: &mut Vec<Row>) {
 
 /// Markdown 助手回复排版（对应 `createMarkdownRenderer(theme)(text, width)`）。
 pub fn render_markdown(text: &str, width: usize) -> Vec<String> {
+    render_markdown_with_meta(text, width).0
+}
+
+/// 与 `render_markdown` 相同，同时返回每行逻辑折行分组与换行 joiner 元数据。
+pub fn render_markdown_with_meta(text: &str, width: usize) -> (Vec<String>, Vec<MarkdownLineMeta>) {
     if width == 0 || text.is_empty() {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     }
     let mut builder = MarkdownBuilder::new(text);
     let tokens = builder.parse_blocks();
@@ -2159,7 +2217,15 @@ pub fn render_markdown(text: &str, width: usize) -> Vec<String> {
         append_block(token, width, INDENT, &mut rows, true);
     }
     trim_blank_edges(&mut rows);
-    rows.iter().map(|row| paint_row(row, width)).collect()
+    let lines = rows.iter().map(|row| paint_row(row, width)).collect();
+    let meta = rows
+        .iter()
+        .map(|row| MarkdownLineMeta {
+            wrap_group: row.wrap.map(|wrap| wrap.group),
+            join_space_before: row.wrap.is_some_and(|wrap| wrap.join_space),
+        })
+        .collect();
+    (lines, meta)
 }
 
 #[allow(dead_code)]

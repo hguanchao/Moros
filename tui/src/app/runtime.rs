@@ -1,7 +1,7 @@
 //! 运行时事件翻译：Core 事件、流式增量与回合收尾写入对话流。
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use moros_core::events::EventRecord;
 use serde_json::Value;
@@ -60,23 +60,16 @@ pub enum RuntimeEvent {
     McpHealthCheckDone {
         result: Result<Vec<String>, String>,
     },
-    /// 选区复制后台写入的结果；request_id 不是当前请求时忽略。
-    CopyFinished {
-        request_id: u64,
-        system_clipboard: bool,
-        text: String,
-    },
 }
 
 pub fn apply_copy_outcome(app: &mut App, system_clipboard: bool, osc52_written: bool) {
     if system_clipboard {
-        app.status.show_copy_notice(crate::app::copy::COPIED);
+        app.toast.copy_success(crate::app::copy::COPIED);
     } else if osc52_written {
-        app.status
-            .show_copy_notice(crate::app::copy::COPY_SENT_TO_TERMINAL);
+        app.toast
+            .copy_success(crate::app::copy::COPY_SENT_TO_TERMINAL);
     } else {
-        app.status.clear_copy_notice();
-        app.status.warning(crate::app::copy::COPY_FAILED);
+        app.toast.warning(crate::app::copy::COPY_FAILED);
     }
 }
 
@@ -189,7 +182,7 @@ fn append_line_active(app: &mut App, line: TranscriptLine) {
 
 fn append_reasoning(app: &mut App, delta: &str) {
     if delta.is_empty() {
-        app.status.set(THINKING, None);
+        app.status.set_turn(THINKING);
         return;
     }
     let has_running = app
@@ -207,7 +200,7 @@ fn append_reasoning(app: &mut App, delta: &str) {
 
     if !has_running {
         if delta.trim().is_empty() {
-            app.status.set(THINKING, None);
+            app.status.set_turn(THINKING);
             return;
         }
         if app.turns.is_empty() {
@@ -243,7 +236,7 @@ fn append_reasoning(app: &mut App, delta: &str) {
             block.partial = rest;
         }
     }
-    app.status.set(THINKING, None);
+    app.status.set_turn(THINKING);
 }
 
 fn first_line(text: &str, limit: usize) -> String {
@@ -321,7 +314,7 @@ fn handle_plan_start(app: &mut App, tool: &str, args: &Value) -> bool {
     append_line_active(app, TranscriptLine::Plan(plan.clone()));
     app.latest_plan = Some(plan.clone());
     app.pending_plan = Some(plan);
-    app.status.set(WAITING_FOR_MODEL, None);
+    app.status.set_turn(WAITING_FOR_MODEL);
     true
 }
 
@@ -360,7 +353,7 @@ fn handle_spec_start(app: &mut App, tool: &str, args: &Value) -> bool {
     append_line_active(app, TranscriptLine::Spec(card.clone()));
     app.pending_spec = Some(card.clone());
     app.latest_spec = Some(card);
-    app.status.set(WAITING_FOR_MODEL, None);
+    app.status.set_turn(WAITING_FOR_MODEL);
     true
 }
 
@@ -374,7 +367,7 @@ fn handle_todo_start(app: &mut App, tool: &str, args: &Value) -> bool {
     let clock = crate::app::bridge::Clock::now();
     if card_render.items.is_empty() {
         app.current_todo = None;
-        app.status.set(RUNNING_TOOL, None);
+        app.status.set_turn(RUNNING_TOOL);
         return true;
     }
     if crate::render::todo::todo_card_finished(&card_render) {
@@ -382,7 +375,7 @@ fn handle_todo_start(app: &mut App, tool: &str, args: &Value) -> bool {
         card.running = false;
         append_line_active(app, TranscriptLine::Todo(card));
         app.current_todo = None;
-        app.status.set(RUNNING_TOOL, None);
+        app.status.set_turn(RUNNING_TOOL);
         return true;
     }
 
@@ -412,7 +405,7 @@ fn handle_todo_start(app: &mut App, tool: &str, args: &Value) -> bool {
         None
     };
     app.current_todo = Some(card);
-    app.status.set(RUNNING_TOOL, None);
+    app.status.set_turn(RUNNING_TOOL);
     true
 }
 
@@ -462,7 +455,7 @@ fn handle_subagent_start(app: &mut App, tool: &str, call_id: &str, args: &Value)
                 }));
         }
     }
-    app.status.set(WAITING_FOR_SUBAGENT, None);
+    app.status.set_turn(WAITING_FOR_SUBAGENT);
     true
 }
 
@@ -537,7 +530,7 @@ fn handle_tool_start(app: &mut App, tool: &str, call_id: &str, args: &Value) {
     if let Some(turn) = app.turns.last_mut() {
         append_tool_line(&mut turn.response, line, false);
     }
-    app.status.set(tool_running(&name), None);
+    app.status.set_turn(tool_running(&name));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -559,7 +552,7 @@ fn handle_tool_end(
             })
         });
         if !has_tool_line {
-            app.status.set(WAITING_FOR_MODEL, None);
+            app.status.set_turn(WAITING_FOR_MODEL);
             return;
         }
     }
@@ -574,14 +567,11 @@ fn handle_tool_end(
                 _ => false,
             })
         });
-        app.status.set(
-            if has_running {
-                WAITING_FOR_SUBAGENT
-            } else {
-                WAITING_FOR_MODEL
-            },
-            None,
-        );
+        app.status.set_turn(if has_running {
+            WAITING_FOR_SUBAGENT
+        } else {
+            WAITING_FOR_MODEL
+        });
         return;
     }
 
@@ -635,7 +625,7 @@ fn handle_tool_end(
         }
         turn.response = crate::app::bridge::response_from_render(&r_lines, &clock);
     }
-    app.status.set(WAITING_FOR_MODEL, None);
+    app.status.set_turn(WAITING_FOR_MODEL);
 }
 
 pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
@@ -644,7 +634,7 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
             app.streamed_text = true;
             close_thinking(app);
             append_assistant_text(app, &delta);
-            app.status.set(WRITING_RESPONSE, None);
+            app.status.set_turn(WRITING_RESPONSE);
         }
         RuntimeEvent::Reasoning(delta) => append_reasoning(app, &delta),
         RuntimeEvent::Warning(message) => {
@@ -665,7 +655,7 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
             close_thinking(app);
             let reason_raw = short_reason("Stream interrupted");
             let reason = trim_ellipsis(&reason_raw);
-            app.status.set(
+            app.status.set_turn_tone(
                 retry_status(1, 3, reason),
                 Some(crate::app::state::StatusTone::Warning),
             );
@@ -692,7 +682,7 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
             }
         }
         RuntimeEvent::Notice(message) => {
-            app.status.notice(message);
+            app.toast.notice(message);
         }
         RuntimeEvent::Core(record) => apply_core_event(app, record),
         RuntimeEvent::CompactionStart {
@@ -703,7 +693,7 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
             app.append_line(TranscriptLine::Plain(format!(
                 "Compacting context · {messages} messages · ~{tokens_before} tokens"
             )));
-            app.status.set(crate::app::copy::COMPACTING, None);
+            app.status.set_turn(crate::app::copy::COMPACTING);
         }
         RuntimeEvent::CompactionEnd {
             tokens_before,
@@ -737,7 +727,7 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
         }
         RuntimeEvent::ReviewProgress(line) => {
             if app.review_running {
-                app.status.set(line, None);
+                app.status.set_turn(line);
             }
         }
         RuntimeEvent::ReviewDone {
@@ -772,24 +762,13 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
         RuntimeEvent::ReviewFailed(error) => {
             app.review_running = false;
             app.review_cancel = None;
-            app.status.error(crate::app::copy::REVIEW_FAILED);
+            app.status.clear();
+            app.toast.error(crate::app::copy::REVIEW_FAILED);
             app.command_note(
                 "/review",
                 format!("Error: review failed · {error}"),
                 crate::app::transcript::NoteKind::Error,
             );
-        }
-        RuntimeEvent::CopyFinished {
-            request_id,
-            system_clipboard,
-            text,
-        } => {
-            if app.active_copy_request != Some(request_id) {
-                return;
-            }
-            app.active_copy_request = None;
-            let osc52_written = !system_clipboard && crate::write_osc52(&text);
-            apply_copy_outcome(app, system_clipboard, osc52_written);
         }
         RuntimeEvent::McpHealthCheckDone { result } => match result {
             Ok(results) => {
@@ -811,12 +790,15 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
                 app.append_command_turn("/mcps", lines);
             }
             Err(error) => {
+                if app.status.text == crate::app::copy::CHECKING_MCP {
+                    app.status.clear();
+                }
                 crate::app::mcp::set_page_status(
                     app,
                     Some(crate::app::copy::MCP_HEALTH_CHECK_FAILED.to_owned()),
                     Some(crate::app::state::McpStatusTone::Error),
                 );
-                app.status.error(crate::app::copy::MCP_HEALTH_CHECK_FAILED);
+                app.toast.error(crate::app::copy::MCP_HEALTH_CHECK_FAILED);
                 app.command_note(
                     "/mcps",
                     crate::app::copy::failure("MCP health check", &error),
@@ -838,12 +820,15 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
                 app.append_command_turn("/mcps", vec![TranscriptLine::Plain(message)]);
             }
             Err(error) => {
+                if app.status.text == crate::app::copy::reconnecting(&name) {
+                    app.status.clear();
+                }
                 crate::app::mcp::set_page_status(
                     app,
                     Some(crate::app::copy::MCP_RECONNECT_FAILED.to_owned()),
                     Some(crate::app::state::McpStatusTone::Error),
                 );
-                app.status.error(crate::app::copy::MCP_RECONNECT_FAILED);
+                app.toast.error(crate::app::copy::MCP_RECONNECT_FAILED);
                 app.command_note(
                     "/mcps",
                     crate::app::copy::failure("MCP reconnect", &error),
@@ -950,26 +935,9 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
             app.active_text_index = None;
             app.active_thinking_index = None;
 
-            if aborted {
-                app.status.clear();
-            } else if failed {
-                app.status
-                    .set(ERROR, Some(crate::app::state::StatusTone::Error));
-                let (elapsed_ms, tokens) = app
-                    .turns
-                    .last()
-                    .map(|turn| {
-                        (
-                            turn.started_at.elapsed().as_millis() as u64,
-                            turn.tokens_used,
-                        )
-                    })
-                    .unwrap_or((0, 0));
-                app.status.elapsed_ms = Some(elapsed_ms);
-                app.status.status_tokens = tokens;
-                app.status.notice_until = Some(Instant::now() + Duration::from_millis(8000));
-            } else {
-                app.status.clear();
+            app.status.clear();
+            if failed {
+                app.toast.error(ERROR);
             }
 
             if aborted || failed {
@@ -979,7 +947,7 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
                 app.review_completed = completed_plan.is_some() || completed_spec.is_some();
                 if let Some(plan) = completed_plan {
                     if draft_present {
-                        app.status.notice(PLAN_READY);
+                        app.toast.notice(PLAN_READY);
                     } else {
                         app.menu = None;
                         app.selection = None;
@@ -991,7 +959,7 @@ pub fn apply_runtime_event(app: &mut App, event: RuntimeEvent) {
                 }
                 if let Some(spec) = completed_spec {
                     if draft_present {
-                        app.status.notice(SPEC_READY);
+                        app.toast.notice(SPEC_READY);
                     } else {
                         app.menu = None;
                         app.selection = None;
@@ -1022,7 +990,7 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
                 app.streamed_text = true;
                 close_thinking(app);
                 append_assistant_text(app, text);
-                app.status.set(WRITING_RESPONSE, None);
+                app.status.set_turn(WRITING_RESPONSE);
             }
             if payload.get("usage").and_then(Value::as_object).is_some() {
                 let usage = payload.get("usage").unwrap();
@@ -1045,7 +1013,7 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
             }
         }
         "tool.call" => {
-            app.status.set(WRITING_TOOL_CALL, None);
+            app.status.set_turn(WRITING_TOOL_CALL);
             let tool = payload.get("tool").and_then(Value::as_str).unwrap_or("");
             let call_id = payload
                 .get("toolCallId")
@@ -1122,7 +1090,7 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
                 .get("messageCount")
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
-            app.status
+            app.toast
                 .notice(format!("Compacting context · {count} messages"));
         }
         "compaction.done" => {
@@ -1132,13 +1100,13 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
                 .get("summaryChars")
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
-            app.status.notice(format!(
+            app.toast.notice(format!(
                 "Context compacted · events {from}–{to} ({chars} chars)"
             ));
         }
         "approval.requested" => {
             let tool = payload.get("tool").and_then(Value::as_str).unwrap_or("");
-            app.status.notice(format!("Approval requested: {tool}"));
+            app.toast.notice(format!("Approval requested: {tool}"));
         }
         "approval.granted" => {
             let message = if payload
@@ -1152,11 +1120,11 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
             } else {
                 "Approval granted"
             };
-            app.status.notice(message);
+            app.toast.notice(message);
         }
         "approval.denied" => {
             let tool = payload.get("tool").and_then(Value::as_str).unwrap_or("");
-            app.status.notice(format!("Approval denied: {tool}"));
+            app.toast.notice(format!("Approval denied: {tool}"));
         }
         "approval.reviewed" => {
             let decision = payload
@@ -1164,7 +1132,7 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
                 .and_then(Value::as_str)
                 .unwrap_or("");
             let tool = payload.get("tool").and_then(Value::as_str).unwrap_or("");
-            app.status.notice(format!("Review {decision}: {tool}"));
+            app.toast.notice(format!("Review {decision}: {tool}"));
         }
         "question.asked" => {
             let headers: Vec<&str> = payload
@@ -1177,16 +1145,16 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
                         .collect()
                 })
                 .unwrap_or_default();
-            app.status
+            app.toast
                 .notice(format!("Question: {}", headers.join(", ")));
         }
         "question.answered" => {
             let outcome = payload.get("outcome").and_then(Value::as_str).unwrap_or("");
-            app.status.notice(format!("Question {outcome}"));
+            app.toast.notice(format!("Question {outcome}"));
         }
         "plan.approved" => {
             let path = payload.get("path").and_then(Value::as_str).unwrap_or("");
-            app.status.notice(format!("Plan approved: {path}"));
+            app.toast.notice(format!("Plan approved: {path}"));
         }
         "limit.blocked" => {
             let message = payload
@@ -1194,7 +1162,7 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
                 .and_then(Value::as_str)
                 .or_else(|| payload.get("kind").and_then(Value::as_str))
                 .unwrap_or("Request blocked by policy");
-            app.status.notice(message);
+            app.toast.notice(message);
         }
         "file.changed" => {
             let op = payload.get("op").and_then(Value::as_str).unwrap_or("");
@@ -1204,7 +1172,7 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
                 _ => "modified",
             };
             let path = payload.get("path").and_then(Value::as_str).unwrap_or("");
-            app.status
+            app.toast
                 .notice(format!("File {verb}: {path} (use /diff {})", record.seq));
         }
         "rollback.done" => {
@@ -1225,21 +1193,21 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
             } else {
                 files.as_str()
             };
-            app.status
+            app.toast
                 .notice(format!("Rollback {scope} complete: {files}"));
         }
         "breakpoint.paused" => {
             let reason = payload.get("reason").and_then(Value::as_str).unwrap_or("");
-            app.status.notice(format!("Paused: {reason}"));
+            app.toast.notice(format!("Paused: {reason}"));
         }
         "breakpoint.resumed" => {
             let reason = payload.get("reason").and_then(Value::as_str).unwrap_or("");
-            app.status.notice(format!("Resumed: {reason}"));
+            app.toast.notice(format!("Resumed: {reason}"));
         }
         "mode.switched" => {
             let from = payload.get("from").and_then(Value::as_str).unwrap_or("");
             let to = payload.get("to").and_then(Value::as_str).unwrap_or("");
-            app.status.notice(format!("Mode: {from} → {to}"));
+            app.toast.notice(format!("Mode: {from} → {to}"));
         }
         "model.changed" => {
             let from = payload.get("from").and_then(Value::as_str).unwrap_or("");
@@ -1253,18 +1221,18 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
             } else {
                 ""
             };
-            app.status.notice(format!("Model: {from} → {to}{suffix}"));
+            app.toast.notice(format!("Model: {from} → {to}{suffix}"));
         }
         "session.renamed" => {
             let title = payload.get("title").and_then(Value::as_str).unwrap_or("");
-            app.status.notice(format!("Session renamed: {title}"));
+            app.toast.notice(format!("Session renamed: {title}"));
         }
         "session.archived" => {
             let archived = payload
                 .get("archived")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            app.status.notice(if archived {
+            app.toast.notice(if archived {
                 "Session archived"
             } else {
                 "Session unarchived"
@@ -1272,14 +1240,14 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
         }
         "background-task.started" => {
             let task_id = payload.get("taskId").and_then(Value::as_str).unwrap_or("");
-            app.status
+            app.toast
                 .notice(format!("Background task started: {task_id}"));
         }
         "background-task.finished" => {
             let task_id = payload.get("taskId").and_then(Value::as_str).unwrap_or("");
             let status = payload.get("status").and_then(Value::as_str).unwrap_or("");
             let exit = payload.get("exitCode").and_then(Value::as_i64).unwrap_or(0);
-            app.status
+            app.toast
                 .notice(format!("Background task {task_id}: {status} (exit {exit})"));
         }
         "error" => {
@@ -1298,8 +1266,7 @@ fn apply_core_event(app: &mut App, record: EventRecord) {
             if let Some(turn) = app.turns.last_mut() {
                 turn.outcome = TurnOutcome::Error;
             }
-            app.status
-                .set(ERROR, Some(crate::app::state::StatusTone::Error));
+            app.toast.error(ERROR);
         }
         _ => {}
     }
@@ -1662,7 +1629,7 @@ mod copy_feedback_tests {
     use std::path::PathBuf;
 
     use crate::app::copy;
-    use crate::app::state::{App, StatusTone};
+    use crate::app::state::App;
 
     fn test_app() -> App {
         App::new(
@@ -1687,56 +1654,28 @@ mod copy_feedback_tests {
     #[test]
     fn copy_outcome_reports_confirmed_unconfirmed_and_failure() {
         let mut app = test_app();
-        app.status.set("Thinking…", None);
+        app.status.set_turn("Thinking…");
         apply_copy_outcome(&mut app, true, false);
-        assert_eq!(app.status.copy_notice.as_deref(), Some(copy::COPIED));
+        assert_eq!(app.toast.active_text(), Some(copy::COPIED));
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Success)
+        );
         assert_eq!(app.status.text, "Thinking…");
-        assert!(app.status.copy_notice_until.is_some());
+        assert!(app.toast.transient_until().is_some());
 
         apply_copy_outcome(&mut app, false, true);
-        assert_eq!(
-            app.status.copy_notice.as_deref(),
-            Some(copy::COPY_SENT_TO_TERMINAL)
-        );
+        assert_eq!(app.toast.active_text(), Some(copy::COPY_SENT_TO_TERMINAL));
         assert_eq!(app.status.text, "Thinking…");
 
         apply_copy_outcome(&mut app, false, false);
-        assert!(app.status.copy_notice.is_none());
-        assert_eq!(app.status.text, copy::COPY_FAILED);
-        assert_eq!(app.status.tone, Some(StatusTone::Warning));
-        assert!(app.status.notice_until.is_some());
-    }
-
-    #[test]
-    fn stale_copy_completion_is_ignored_until_current_request_arrives() {
-        let mut app = test_app();
-        app.status.set("Thinking…", None);
-        app.copy_request_seq = 2;
-        app.active_copy_request = Some(2);
-        app.status.show_copy_notice(copy::COPYING);
-
-        apply_runtime_event(
-            &mut app,
-            RuntimeEvent::CopyFinished {
-                request_id: 1,
-                system_clipboard: true,
-                text: "old".to_owned(),
-            },
+        assert_eq!(app.toast.active_text(), Some(copy::COPY_FAILED));
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Warning)
         );
-        assert_eq!(app.status.copy_notice.as_deref(), Some(copy::COPYING));
-        assert_eq!(app.active_copy_request, Some(2));
-
-        apply_runtime_event(
-            &mut app,
-            RuntimeEvent::CopyFinished {
-                request_id: 2,
-                system_clipboard: true,
-                text: "new".to_owned(),
-            },
-        );
-        assert_eq!(app.status.copy_notice.as_deref(), Some(copy::COPIED));
-        assert_eq!(app.active_copy_request, None);
         assert_eq!(app.status.text, "Thinking…");
+        assert!(app.toast.transient_until().is_some());
     }
 
     #[test]
@@ -1782,7 +1721,7 @@ mod plan_review_tests {
 
     use crate::app::copy;
     use crate::app::menus::{Menu, MenuListState};
-    use crate::app::state::{App, PageState, Selection, StatusTone, TextPoint};
+    use crate::app::state::{App, PageState, Selection, TextPoint};
     use crate::app::transcript::{SpecStage, TranscriptPlan, TranscriptSpec};
 
     fn test_app() -> App {
@@ -1831,6 +1770,7 @@ mod plan_review_tests {
             anchor: TextPoint { line: 1, col: 1 },
             focus: TextPoint { line: 1, col: 2 },
             dragging: false,
+            persistent: false,
         });
         app.page_scroll = 12;
 
@@ -1849,7 +1789,7 @@ mod plan_review_tests {
         assert_eq!(app.page_scroll, 0);
         assert!(app.menu.is_none());
         assert!(app.selection.is_none());
-        assert!(app.status.notice_until.is_none());
+        assert!(app.toast.active().is_none());
         assert!(app.status.text.is_empty());
         assert!(app.review_completed);
         assert!(app.pending_plan.is_none());
@@ -1873,7 +1813,7 @@ mod plan_review_tests {
             Some(PageState::Spec(ref review))
                 if review.spec.stage == SpecStage::Design && review.spec.text == "design body"
         ));
-        assert!(app.status.notice_until.is_none());
+        assert!(app.toast.active().is_none());
         assert!(app.review_completed);
     }
 
@@ -1901,11 +1841,17 @@ mod plan_review_tests {
             assert!(app.page.is_none());
             assert_eq!(app.input.text, "keep this draft");
             assert_eq!(app.input.cursor, 4);
-            assert_eq!(app.status.text, expected);
-            assert_eq!(app.status.tone, Some(StatusTone::Notice));
-            let until = app.status.notice_until.expect("ready notice has timeout");
+            assert_eq!(app.toast.active_text(), Some(expected));
+            assert_eq!(
+                app.toast.active_tone(),
+                Some(crate::kit::toast::ToastTone::Info)
+            );
+            let until = app
+                .toast
+                .transient_until()
+                .expect("ready toast has timeout");
             assert!(until > before);
-            assert!(until <= before + Duration::from_millis(1600));
+            assert!(until <= before + Duration::from_millis(3200));
             assert!(app.review_completed);
             assert!(app.pending_plan.is_none());
             assert!(app.pending_spec.is_none());
@@ -1929,6 +1875,7 @@ mod plan_review_tests {
         assert!(aborted.pending_plan.is_none());
         assert!(aborted.pending_spec.is_none());
         assert!(!aborted.review_completed);
+        assert!(aborted.status.text.is_empty());
 
         let mut failed = test_app();
         failed.pending_spec = Some(sample_spec(SpecStage::Requirements, "spec"));
@@ -1943,7 +1890,12 @@ mod plan_review_tests {
         assert!(failed.page.is_none());
         assert!(failed.pending_spec.is_none());
         assert!(!failed.review_completed);
-        assert_eq!(failed.status.tone, Some(StatusTone::Error));
+        assert!(failed.status.text.is_empty());
+        assert_eq!(failed.toast.active_text(), Some(ERROR));
+        assert_eq!(
+            failed.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
+        );
     }
 
     #[test]

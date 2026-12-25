@@ -11,17 +11,19 @@ use crate::app::copy::TERMINAL_TOO_SMALL;
 use crate::app::menus::Menu;
 use crate::app::question::QuestionPromptState as AppQuestionState;
 use crate::app::state::{App, ApprovalPrompt, McpStatusTone, PageState, StatusTone, TrustAnswer};
-use crate::app::transcript::{TranscriptHit, TranscriptHitTarget, TranscriptLine};
+use crate::app::transcript::{SubagentStatus, TranscriptHit, TranscriptHitTarget, TranscriptLine};
 use crate::kit::input::input_metrics;
 use crate::kit::menu::{MENU_MAX_VISIBLE, MenuListState as KitMenuState, keep_visible};
 use crate::kit::sweep::AnimationFrame;
+use crate::kit::toast::toast_text;
 use crate::render::approval::{
     APPROVAL_PANEL_BASE_HEIGHT, ApprovalAnswer, ApprovalPromptData, approval_action_at,
     approval_panel_height, approval_preview_scroll_limit, render_approval_panel,
 };
 use crate::render::footer::{
-    FooterInfo, FooterLayout, RuntimeStatus as RenderRuntimeStatus, RuntimeTone, input_view_lines,
-    queue_height, render_footer,
+    ChipTone, FooterChip, FooterChipKind, FooterInfo, FooterLayout,
+    RuntimeStatus as RenderRuntimeStatus, RuntimeTone, input_view_lines, queue_height,
+    render_footer,
 };
 use crate::render::pages::{
     MCP_ACTION_HEIGHT, PLAN_ACTION_HEIGHT, SPEC_ACTION_HEIGHT, SkillPageEntry, SkillScope,
@@ -41,7 +43,10 @@ use crate::render::question::{
 };
 use crate::render::scroll_button::{ScrollButtonPlacement, scroll_button_placement};
 use crate::render::todo::{TODO_PANEL_MAX_ITEMS, todo_panel_lines};
-use crate::render::transcript::scroll::{line_index_at_row, scrollbar_column, thumb};
+use crate::render::transcript::links::{VisibleLink, build_visible_links, highlight_link_segments};
+use crate::render::transcript::scroll::{
+    compute_sticky_layout, line_index_at_row, scroll_state, scrollbar_column, thumb,
+};
 use crate::render::transcript::selection::{
     SelectionPoint, SelectionRegion, selection_point, selection_spans, selection_text,
 };
@@ -52,11 +57,14 @@ use crate::render::transcript::view::{
     thinking_block_in_view, todo_header_in_view, tool_block_in_view, tool_group_header_in_view,
     tool_header_in_view,
 };
+use crate::render::turn_status::{
+    TURN_STATUS_MIN_WIDTH, TurnStatusRender, TurnStatusView, render_turn_status,
+};
 use crate::term::ansi::RESET;
 use crate::term::screen::{
     CursorPosition, OverlayPlacement, ScreenCell, ScreenFrame, overlay_cells,
 };
-use crate::term::text::truncate_to_width;
+use crate::term::text::{display_width, truncate_to_width};
 use crate::term::theme::{SPINNER_FRAMES, WARNING};
 
 pub const WHEEL_STEP: usize = 3;
@@ -113,9 +121,20 @@ struct FrameCache {
     max_scroll: usize,
     transcript_shown: bool,
     button: Option<OverlayPlacement>,
+    stop_button: Option<OverlayPlacement>,
+    toast: Option<OverlayPlacement>,
     menu_geom: Option<MenuMouseGeom>,
     approval_geom: Option<ApprovalMouseGeom>,
     todo_panel_header_row1: Option<usize>,
+    links: Vec<VisibleLink>,
+}
+
+impl FrameCache {
+    fn toast_occludes(&self, row1: usize, col1: usize) -> bool {
+        self.toast
+            .as_ref()
+            .is_some_and(|placement| crate::term::screen::overlay_hit(placement, row1, col1))
+    }
 }
 
 thread_local! {
@@ -155,8 +174,67 @@ pub fn last_button_placement() -> Option<OverlayPlacement> {
     FRAME_CACHE.with(|cache| cache.borrow().button)
 }
 
+pub fn last_stop_button_placement() -> Option<OverlayPlacement> {
+    FRAME_CACHE.with(|cache| cache.borrow().stop_button)
+}
+
+pub fn last_toast_placement() -> Option<OverlayPlacement> {
+    FRAME_CACHE.with(|cache| cache.borrow().toast)
+}
+
 pub fn last_todo_panel_header_row1() -> Option<usize> {
     FRAME_CACHE.with(|cache| cache.borrow().todo_panel_header_row1)
+}
+
+/// 最近一帧可见对话流中的逻辑链接数量（无对话流或页面时为 0）。
+pub fn last_visible_link_count() -> usize {
+    FRAME_CACHE.with(|cache| cache.borrow().links.len())
+}
+
+/// 最近一帧第 `index` 条可见链接的目标。
+pub fn last_visible_link_target(index: usize) -> Option<String> {
+    FRAME_CACHE.with(|cache| {
+        cache
+            .borrow()
+            .links
+            .get(index)
+            .map(|link| link.target.clone())
+    })
+}
+
+/// 1 基屏幕行列命中的可见链接目标。
+pub fn link_at_last_view(row1: usize, col1: usize) -> Option<String> {
+    FRAME_CACHE.with(|cache| {
+        let cache = cache.borrow();
+        if !cache.transcript_shown || row1 == 0 || col1 == 0 || row1 > cache.main_height {
+            return None;
+        }
+        if cache.toast_occludes(row1, col1) {
+            return None;
+        }
+        cache
+            .links
+            .iter()
+            .find(|link| link.contains(row1, col1))
+            .map(|link| link.target.clone())
+    })
+}
+
+/// 给定滚动顶时，当前吸顶头占用的屏幕行数（含间隔行）。
+pub fn sticky_header_rows_for_scroll(scroll_top: usize) -> usize {
+    FRAME_CACHE.with(|cache| {
+        let cache = cache.borrow();
+        if !cache.transcript_shown {
+            return 0;
+        }
+        let Some(view) = cache.view.as_ref() else {
+            return 0;
+        };
+        let (top,) = scroll_state(view, cache.main_height, scroll_top);
+        compute_sticky_layout(top, cache.main_height, &view.prompts)
+            .header_rows()
+            .min(cache.main_height)
+    })
 }
 
 /// 用最近一帧的 `TranscriptView` 计算选区端点；`row1`/`col1` 为 1 基屏幕坐标。
@@ -168,12 +246,42 @@ pub fn selection_point_on_last_view(
 ) -> Option<TextPointBridge> {
     FRAME_CACHE.with(|cache| {
         let cache = cache.borrow();
+        if cache.toast_occludes(row1, col1) {
+            return None;
+        }
         let view = cache.view.as_ref()?;
         let p = selection_point(view, main_height, scroll_top, row1, col1)?;
         Some(TextPointBridge {
             line: p.line,
             cell: p.cell,
         })
+    })
+}
+
+/// 用最近一帧 `TranscriptView` 计算语义选区（双击选词 / 三击整段或表格），返回选区和复制文本。
+pub fn semantic_selection_on_last_view(
+    main_height: usize,
+    scroll_top: usize,
+    row1: usize,
+    col1: usize,
+    click_count: u8,
+) -> Option<(SelectionRegion, String)> {
+    FRAME_CACHE.with(|cache| {
+        let cache = cache.borrow();
+        if cache.toast_occludes(row1, col1) {
+            return None;
+        }
+        let view = cache.view.as_ref()?;
+        let hit = selection_point(view, main_height, scroll_top, row1, col1)?;
+        let selection =
+            crate::render::transcript::semantic::semantic_selection(view, hit, click_count)?;
+        Some((
+            SelectionRegion {
+                anchor: selection.anchor,
+                focus: selection.focus,
+            },
+            selection.text,
+        ))
     })
 }
 
@@ -255,6 +363,9 @@ pub fn toggle_target_on_last_view(
     width: usize,
 ) -> Option<TranscriptHit> {
     if row1 == 0 || row1 > main_height || col1 == 0 || col1 >= width.saturating_sub(1) {
+        return None;
+    }
+    if FRAME_CACHE.with(|cache| cache.borrow().toast_occludes(row1, col1)) {
         return None;
     }
     with_last_view(|view| {
@@ -390,6 +501,17 @@ pub fn is_modal_menu_open(app: &App) -> bool {
 
 pub fn is_compact_footer(app: &App) -> bool {
     is_menu_open(app) || app.page.is_some()
+}
+
+/// 独立 Turn 状态行是否显示（活动回合/Review 且无页面、审批、提问或菜单时）。
+pub fn turn_status_visible(app: &App, width: usize) -> bool {
+    width >= TURN_STATUS_MIN_WIDTH
+        && !is_compact_footer(app)
+        && app.trust.is_none()
+        && app.page.is_none()
+        && app.approval.is_none()
+        && app.question.is_none()
+        && (app.running || app.review_running)
 }
 
 fn risk_slug(risk: &moros_core::harness::RiskLevel) -> String {
@@ -603,7 +725,7 @@ pub fn menu_height_of(app: &App, width: usize, rows: usize, limit: usize) -> usi
 
 fn footer_height_formula(
     app: &App,
-    _width: usize,
+    width: usize,
     _rows: usize,
     menu_h: usize,
     input_lines: usize,
@@ -614,10 +736,16 @@ fn footer_height_formula(
     if app.page.is_some() || app.trust.is_some() {
         return 0;
     }
+    let banner_h = usize::from(app.banner.has_visible(width));
     if !is_compact_footer(app) {
-        return FULL_FOOTER_FIXED_LINES + queue_height(app.queued.len()) + input_lines;
+        let turn_h = usize::from(turn_status_visible(app, width));
+        return FULL_FOOTER_FIXED_LINES
+            + queue_height(app.queued.len())
+            + turn_h
+            + input_lines
+            + banner_h;
     }
-    COMPACT_FOOTER_FIXED_LINES + input_lines + menu_h
+    COMPACT_FOOTER_FIXED_LINES + input_lines + menu_h + banner_h
 }
 
 pub fn footer_height(app: &App, width: usize, rows: usize) -> usize {
@@ -782,43 +910,80 @@ fn page_content_and_actions(app: &mut App, width: usize) -> (Vec<String>, Vec<St
 }
 
 fn build_runtime_status(app: &App) -> Option<RenderRuntimeStatus> {
-    let has_copy = app.status.copy_notice.is_some();
-    if app.status.text.is_empty() && !has_copy {
+    if let Some(_link) = &app.highlighted_link {
+        return Some(RenderRuntimeStatus {
+            symbol: "↗".to_owned(),
+            text: "Alt+Enter open · Esc".to_owned(),
+            phase_ms: None,
+            elapsed_ms: None,
+            tokens: None,
+            sweep: None,
+            tone: Some(RuntimeTone::Notice),
+        });
+    }
+    if app.status.text.is_empty() || app.status.turn_activity {
         return None;
     }
+    // 底部状态行只承载非 Turn 的短状态/notice：不再显示 spinner、阶段/回合耗时或 token。
     let tone = match app.status.tone {
         Some(StatusTone::Warning) => Some(RuntimeTone::Warning),
         Some(StatusTone::Error) => Some(RuntimeTone::Error),
         Some(StatusTone::Notice) => Some(RuntimeTone::Notice),
         Some(StatusTone::Accent) | None => None,
     };
-    let active = app.running;
-    let ongoing = app.status.tone.is_none() || matches!(app.status.tone, Some(StatusTone::Warning));
-    let spinning = app.status.tone.is_none()
-        || (matches!(app.status.tone, Some(StatusTone::Warning)) && active);
-    let symbol = if app.status.text.is_empty() {
-        String::new()
-    } else if spinning {
-        SPINNER_FRAMES[app.spinner_frame % SPINNER_FRAMES.len()].to_owned()
-    } else {
-        match app.status.tone {
-            Some(StatusTone::Warning) | Some(StatusTone::Error) => "!".to_owned(),
-            _ => "·".to_owned(),
-        }
+    let symbol = match app.status.tone {
+        Some(StatusTone::Warning) | Some(StatusTone::Error) => "!",
+        _ => "·",
     };
-    let sweep = if app.status.tone.is_none() {
-        Some(app.sweep_phase)
+    Some(RenderRuntimeStatus {
+        symbol: symbol.to_owned(),
+        text: app.status.text.clone(),
+        phase_ms: None,
+        elapsed_ms: None,
+        tokens: None,
+        sweep: None,
+        tone,
+    })
+}
+
+fn build_turn_status(app: &App) -> Option<TurnStatusView> {
+    if !app.running && !app.review_running {
+        return None;
+    }
+    let has_activity = app.status.turn_activity && !app.status.text.is_empty();
+    let (label, base_tone) = if has_activity {
+        let tone = match app.status.tone {
+            Some(StatusTone::Warning) => Some(RuntimeTone::Warning),
+            Some(StatusTone::Error) => Some(RuntimeTone::Error),
+            Some(StatusTone::Notice) => Some(RuntimeTone::Notice),
+            Some(StatusTone::Accent) | None => None,
+        };
+        (app.status.text.clone(), tone)
+    } else if app.review_running {
+        (crate::app::copy::REVIEWING.to_owned(), None)
+    } else if app.paused {
+        (
+            crate::app::copy::PAUSED.to_owned(),
+            Some(RuntimeTone::Notice),
+        )
     } else {
-        None
+        (crate::app::copy::WORKING.to_owned(), None)
     };
-    let phase_ms = if active && ongoing {
-        app.status
-            .phase_started
-            .map(|t| t.elapsed().as_secs_f64() * 1000.0)
-    } else {
-        None
-    };
-    let elapsed_ms = if active {
+    let tone =
+        if label == crate::app::copy::STOPPING || label == crate::app::copy::CANCELLING_REVIEW {
+            Some(RuntimeTone::Error)
+        } else {
+            base_tone
+        };
+    let phase_ms =
+        if has_activity && label != crate::app::copy::PAUSED && tone != Some(RuntimeTone::Error) {
+            app.status
+                .phase_started
+                .map(|t| t.elapsed().as_secs_f64() * 1000.0)
+        } else {
+            None
+        };
+    let elapsed_ms = if app.running {
         app.turns
             .last()
             .filter(|t| t.outcome == crate::app::transcript::TurnOutcome::Running)
@@ -828,12 +993,13 @@ fn build_runtime_status(app: &App) -> Option<RenderRuntimeStatus> {
                     .started
                     .map(|t| t.elapsed().as_secs_f64() * 1000.0)
             })
+    } else if app.review_running {
+        app.review_started_at
+            .map(|t| t.elapsed().as_secs_f64() * 1000.0)
     } else {
-        app.status.elapsed_ms.filter(|&v| v > 0).map(|v| v as f64)
-    };
-    let tokens = if has_copy {
         None
-    } else if active {
+    };
+    let tokens = if app.running {
         app.turns
             .last()
             .map(|t| t.tokens_used as f64)
@@ -843,16 +1009,89 @@ fn build_runtime_status(app: &App) -> Option<RenderRuntimeStatus> {
     } else {
         None
     };
-    Some(RenderRuntimeStatus {
-        symbol,
-        text: app.status.text.clone(),
+    let sweep = if tone.is_none() {
+        Some(app.sweep_phase)
+    } else {
+        None
+    };
+    Some(TurnStatusView {
+        symbol: SPINNER_FRAMES[app.spinner_frame % SPINNER_FRAMES.len()].to_owned(),
+        label,
         phase_ms,
         elapsed_ms,
         tokens,
-        token_label: app.status.copy_notice.clone(),
-        sweep,
+        queued: if app.running { app.queued.len() } else { 0 },
+        can_stop: true,
         tone,
+        sweep,
+        hovered_stop: app.stop_hovered,
     })
+}
+
+fn running_subagent_count(app: &App) -> usize {
+    app.turns
+        .last()
+        .map(|turn| {
+            turn.response
+                .iter()
+                .filter_map(|line| match line {
+                    TranscriptLine::SubagentGroup(group) => Some(
+                        group
+                            .members
+                            .iter()
+                            .filter(|member| member.status == SubagentStatus::Running)
+                            .count(),
+                    ),
+                    _ => None,
+                })
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+fn build_footer_chips(app: &App) -> Vec<FooterChip> {
+    let mut chips = Vec::new();
+    if let Some(link) = &app.highlighted_link {
+        chips.push(FooterChip {
+            kind: FooterChipKind::Link,
+            text: format!("↗ {}", link.target),
+            tone: ChipTone::Link,
+        });
+    }
+    if !app.queued.is_empty() {
+        chips.push(FooterChip {
+            kind: FooterChipKind::Queue,
+            text: format!("{} queued", app.queued.len()),
+            tone: ChipTone::Accent,
+        });
+    }
+    let background_tasks = running_subagent_count(app) + usize::from(app.review_running);
+    if background_tasks > 0 {
+        chips.push(FooterChip {
+            kind: FooterChipKind::Tasks,
+            text: format!(
+                "◆ {background_tasks} task{}",
+                if background_tasks == 1 { "" } else { "s" }
+            ),
+            tone: ChipTone::Accent,
+        });
+    }
+    if app.mcp_startup.is_none()
+        && let Some(summary) = app.mcp_summary
+        && summary.total > 0
+    {
+        let tone = if summary.connected == summary.total {
+            ChipTone::Accent
+        } else {
+            ChipTone::Warning
+        };
+        chips.push(FooterChip {
+            kind: FooterChipKind::Mcp,
+            text: format!("MCP {}/{}", summary.connected, summary.total),
+            tone,
+        });
+    }
+    chips
 }
 
 fn build_footer_info(app: &App) -> FooterInfo {
@@ -893,6 +1132,7 @@ fn build_footer_info(app: &App) -> FooterInfo {
         ),
         plan_mode,
         spec,
+        chips: Some(build_footer_chips(app)),
     }
 }
 
@@ -944,6 +1184,14 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
 
     let footer_info = build_footer_info(app);
     let status = build_runtime_status(app);
+    let turn_render: Option<TurnStatusRender> = if turn_status_visible(app, width) {
+        build_turn_status(app).and_then(|view| render_turn_status(&view, width))
+    } else {
+        None
+    };
+    let turn_line = turn_render.as_ref().map(|render| render.line.clone());
+    let queue_h = queue_height(app.queued.len());
+    let banner_line = app.banner.render_line(width);
     let footer: Vec<String> = if app.trust.is_some()
         || app.page.is_some()
         || app.approval.is_some()
@@ -960,6 +1208,8 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
             &FooterLayout {
                 leading_gap: Some(false),
                 show_status: Some(false),
+                turn_status: None,
+                banner: banner_line,
                 cursor: Some(app.input.cursor),
                 command_length,
                 queued: Vec::new(),
@@ -975,6 +1225,8 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
             &FooterLayout {
                 leading_gap: None,
                 show_status: None,
+                turn_status: turn_line,
+                banner: banner_line,
                 cursor: Some(app.input.cursor),
                 command_length,
                 queued: app.queued.iter().map(|q| q.text.clone()).collect(),
@@ -1017,7 +1269,7 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
         && (app.has_input || !app.input.text.is_empty() || notice.is_some());
 
     let mut page_scrollbar_info: Option<(usize, Vec<String>, usize, usize)> = None;
-    let (main_lines, todo_header_row1, is_trust_screen, is_page_screen) =
+    let (mut main_lines, todo_header_row1, is_trust_screen, is_page_screen) =
         if let Some(trust) = &trust_ref {
             let trust_input = TrustPageInput {
                 root: app.project_root.display().to_string(),
@@ -1076,6 +1328,7 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
             (lines, None, false, true)
         } else {
             let mut lines = if transcript_shown {
+                let persistent_selection = app.selection.as_ref().is_some_and(|s| s.persistent);
                 let sel = app.selection.as_ref().map(|s| {
                     selection_region_of(
                         TextPointBridge {
@@ -1088,7 +1341,9 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
                         },
                     )
                 });
-                let sel_ref = sel.as_ref().filter(|r| selection_spans(r));
+                let sel_ref = sel
+                    .as_ref()
+                    .filter(|r| persistent_selection || selection_spans(r));
                 render_transcript_view(&view, main_height, scroll_top, Some(&anim), sel_ref)
             } else {
                 vec![String::new(); main_height]
@@ -1102,6 +1357,25 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
             };
             (lines, header_row1, false, false)
         };
+
+    let visible_links = if transcript_shown && !is_page_screen && !is_trust_screen {
+        let links = build_visible_links(&main_lines);
+        match app.highlighted_link.as_ref() {
+            Some(highlighted)
+                if links
+                    .get(highlighted.index)
+                    .is_some_and(|link| link.target == highlighted.target) =>
+            {
+                highlight_link_segments(&mut main_lines, &links[highlighted.index].segments);
+            }
+            Some(_) => app.highlighted_link = None,
+            None => {}
+        }
+        links
+    } else {
+        app.highlighted_link = None;
+        Vec::new()
+    };
 
     let mut all_lines: Vec<String> = Vec::new();
     all_lines.extend(main_lines.iter().cloned());
@@ -1175,6 +1449,10 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
     };
 
     let mut cells: Vec<ScreenCell> = Vec::new();
+    let toast_snapshot = app
+        .toast
+        .active()
+        .map(|toast| (toast.text.clone(), toast.tone));
 
     // 对话流最右列滚动条。
     let mut layout_scrollbar: Option<(u16, u16, u16)> = None;
@@ -1235,6 +1513,41 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
             btn.placement.width as u16,
         ));
         button_hit_overlay = Some(btn.placement);
+    }
+
+    // 独立 Toast 浮层：覆盖在对话流/页面内容右下角，不占布局高度；弹层面板打开时让位。
+    let mut toast_overlay: Option<OverlayPlacement> = None;
+    if !layout_overflow
+        && main_height > 0
+        && !is_trust_screen
+        && app.approval.is_none()
+        && app.question.is_none()
+        && let Some((text, tone)) = toast_snapshot
+    {
+        let row = if is_page_screen {
+            main_height.saturating_sub(page_action_height(app)).max(1)
+        } else {
+            main_height
+        };
+        let avail = width.saturating_sub(2);
+        if let Some(fitted) = fit_toast_text(&text, avail) {
+            let toast_width = display_width(&fitted);
+            let column = width.saturating_sub(toast_width);
+            if toast_width > 0 && column >= 1 && row <= rows {
+                cells.push(ScreenCell {
+                    row,
+                    column,
+                    text: toast_text(&fitted, tone),
+                });
+                toast_overlay = Some(OverlayPlacement {
+                    row,
+                    column,
+                    width: toast_width,
+                    hit_column: column,
+                    hit_width: toast_width,
+                });
+            }
+        }
     }
 
     // 审批面板鼠标几何（approvalPanelTop = 对话流底部 = 实际可见行内 main_height）。
@@ -1340,6 +1653,36 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
         layout.input_rows = input_rows;
     }
 
+    let turn_stop_overlay = if !layout_overflow && !footer.is_empty() && turn_render.is_some() {
+        turn_render.as_ref().and_then(|render| {
+            let hit = render.stop?;
+            let footer_start0 = main_lines.len() + panel_lines.len() + menu_lines.len();
+            let turn_row0 = footer_start0 + 2 + queue_h;
+            let row1 = turn_row0 as isize - start as isize + 1;
+            if row1 >= 1
+                && row1 <= rows as isize
+                && hit.col0 + hit.width <= width
+                && turn_row0 >= start
+                && turn_row0 < end
+            {
+                Some(OverlayPlacement {
+                    row: row1 as usize,
+                    column: hit.col0 + 1,
+                    width: hit.width,
+                    hit_column: hit.col0 + 1,
+                    hit_width: hit.width,
+                })
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+    if turn_stop_overlay.is_none() {
+        app.stop_hovered = false;
+    }
+
     FRAME_CACHE.with(|cache| {
         let mut c = cache.borrow_mut();
         c.view = Some(view);
@@ -1349,9 +1692,12 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
         c.max_scroll = max_scroll;
         c.transcript_shown = transcript_shown;
         c.button = button_hit_overlay;
+        c.stop_button = turn_stop_overlay;
+        c.toast = toast_overlay;
         c.menu_geom = menu_geom;
         c.approval_geom = approval_geom;
         c.todo_panel_header_row1 = todo_header_row1.filter(|_| !layout_overflow);
+        c.links = visible_links;
     });
 
     ScreenFrame {
@@ -1365,6 +1711,25 @@ pub fn build_screen_frame(app: &mut App, width: usize, rows: usize) -> ScreenFra
 
 fn layout_main_width_safe(app: &App) -> usize {
     app.layout.borrow().main_width.max(1)
+}
+
+/// 给 toast 两侧留 1 个空格；超宽时截断正文并以 `…` 结尾，至少保留 4 列才显示。
+fn fit_toast_text(text: &str, avail_width: usize) -> Option<String> {
+    if avail_width < 4 {
+        return None;
+    }
+    let body = text.trim();
+    if body.is_empty() {
+        return None;
+    }
+    let full = format!(" {body} ");
+    if display_width(&full) <= avail_width {
+        return Some(full);
+    }
+    let head_width = avail_width.saturating_sub(display_width("…") + 1);
+    let head = truncate_to_width(body, head_width);
+    let fitted = format!(" {}…", head.trim_end());
+    (display_width(&fitted) <= avail_width).then_some(fitted)
 }
 
 fn toggle_target_on_last_view_unpublished(

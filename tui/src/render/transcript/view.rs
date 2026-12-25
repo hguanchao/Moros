@@ -1,6 +1,6 @@
 //! 对话流整屏视图构建、渲染与命中，逐行对应 `app/transcript/view.ts`。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use regex::Regex;
 use std::sync::OnceLock;
@@ -11,11 +11,12 @@ use crate::render::copy::transcript as TRANSCRIPT;
 use crate::render::describe::sanitize_line;
 use crate::render::detail::{expand_tabs, strip_line_controls};
 use crate::render::format::format_duration;
-use crate::render::markdown::render_markdown;
+use crate::render::markdown::render_markdown_with_meta;
 use crate::render::markers::highlight_image_markers;
 use crate::render::todo::todo_card_lines;
 use crate::render::transcript::scroll::{
-    line_index_at_row, scroll_state, scrollable_lines, scrollbar_column, visible_indexes,
+    VisibleLine, compute_sticky_layout, line_index_at_row, scroll_state, scrollable_lines,
+    scrollbar_column, visible_rows,
 };
 use crate::render::transcript::selection::{
     SelectionRegion, highlight_selection, selection_range, strip_terminal_styles,
@@ -27,11 +28,15 @@ use crate::render::transcript::tool::{
     has_expandable_detail, tool_group_lines, tool_lines, tool_result_lines,
 };
 use crate::render::transcript::types::*;
+use crate::term::color::{Rgb, mix_color};
 use crate::term::text::{
     character_width, colored_line, display_width, graphemes, sanitize_for_display,
     truncate_to_width, wrap_text, wrapped_lines,
 };
 use crate::term::theme::{DETAIL_BG, DIFF_DELETE_BG, DIFF_INSERT_BG, ERROR, IMAGE, WARNING};
+
+/// 顶出头淡出混入的终端底色（深色主题 #0C0C0C）。
+const STICKY_FADE_BG: Rgb = Rgb::new(12, 12, 12);
 
 pub fn content_width(terminal_width: usize) -> usize {
     terminal_width.saturating_sub(GUTTER_WIDTH)
@@ -125,6 +130,7 @@ pub fn build_transcript_view(
     let mut subagent_headers: Vec<HeaderSpan> = Vec::new();
     let mut subagent_failure_rows: Vec<SubagentFailureSpan> = Vec::new();
     let mut plain_rows: HashSet<usize> = HashSet::new();
+    let mut markdown_meta: HashMap<usize, (u32, bool)> = HashMap::new();
 
     let mut previous_had_response = false;
 
@@ -142,7 +148,8 @@ pub fn build_transcript_view(
             lines.push(" ".repeat(width));
         }
 
-        let prompt_lines = prompt_block(&turn.prompt, width);
+        let sticky_variants = prompt_block_variants(&turn.prompt, width);
+        let prompt_lines = sticky_variants[PROMPT_MAX_LINES].clone();
         let start = lines.len();
         let plen = prompt_lines.len();
         lines.extend(prompt_lines);
@@ -180,7 +187,17 @@ pub fn build_transcript_view(
                     if md.streaming {
                         lines.extend(streaming_markdown_lines(&md.text, width));
                     } else {
-                        lines.extend(render_markdown(&md.text, width));
+                        let base = lines.len();
+                        let (md_lines, md_meta) = render_markdown_with_meta(&md.text, width);
+                        for (offset, row_meta) in md_meta.into_iter().enumerate() {
+                            if let Some(group) = row_meta.wrap_group {
+                                markdown_meta.insert(
+                                    base + offset,
+                                    (base as u32 + group, row_meta.join_space_before),
+                                );
+                            }
+                        }
+                        lines.extend(md_lines);
                     }
                 }
                 TranscriptLine::Thinking(block) => {
@@ -303,12 +320,18 @@ pub fn build_transcript_view(
             start,
             height: plen,
             response_start,
+            sticky_variants,
         });
         previous_had_response = !turn.response.is_empty();
     }
 
-    let (line_meta, line_meta_state) =
-        build_line_meta(&lines, &plain_rows, 0, EMPTY_LINE_META_STATE);
+    let (line_meta, line_meta_state) = build_line_meta(
+        &lines,
+        &plain_rows,
+        &markdown_meta,
+        0,
+        EMPTY_LINE_META_STATE,
+    );
     TranscriptView {
         width,
         lines,
@@ -349,6 +372,23 @@ pub fn transcript_metrics(
     )
 }
 
+impl TranscriptView {
+    pub fn sticky_prompt_line(
+        &self,
+        prompt_idx: usize,
+        render_height: usize,
+        line: usize,
+    ) -> Option<&str> {
+        let prompt = self.prompts.get(prompt_idx)?;
+        let content_lines = render_height.saturating_sub(2).clamp(1, PROMPT_MAX_LINES);
+        prompt
+            .sticky_variants
+            .get(content_lines)?
+            .get(line)
+            .map(String::as_str)
+    }
+}
+
 pub fn render_transcript_view(
     view: &TranscriptView,
     height: usize,
@@ -365,34 +405,54 @@ pub fn render_transcript_view(
     }
 
     let (top,) = scroll_state(view, rows, scroll_top);
-    let indexes = visible_indexes(view, rows, top);
-    let visible: Vec<String> = indexes
+    let specs = visible_rows(view, rows, top);
+    let pushed_prompt = compute_sticky_layout(top, rows, &view.prompts)
+        .pushed
+        .map(|pushed| (pushed.prompt_idx, pushed.pushed_opacity()));
+    let visible: Vec<String> = specs
         .iter()
-        .map(|&index| {
-            let line = if let Some(f) = frame {
-                if let Some(live) = view.live_lines.get(&index) {
-                    animated_subagent_line(live, f, view.width)
+        .map(|spec| match *spec {
+            VisibleLine::PromptHeader {
+                prompt_idx,
+                render_height,
+                line,
+            } => {
+                let rendered = view
+                    .sticky_prompt_line(prompt_idx, render_height, line)
+                    .unwrap_or(" ")
+                    .to_string();
+                match pushed_prompt {
+                    Some((idx, opacity)) if idx == prompt_idx => fade_ansi_line(&rendered, opacity),
+                    _ => rendered,
+                }
+            }
+            VisibleLine::HeaderGap => " ".repeat(view.width),
+            VisibleLine::Source(index) => {
+                let line = if let Some(f) = frame {
+                    if let Some(live) = view.live_lines.get(&index) {
+                        animated_subagent_line(live, f, view.width)
+                    } else {
+                        view.lines
+                            .get(index)
+                            .cloned()
+                            .unwrap_or_else(|| " ".repeat(view.width))
+                    }
                 } else {
                     view.lines
                         .get(index)
                         .cloned()
                         .unwrap_or_else(|| " ".repeat(view.width))
-                }
-            } else {
-                view.lines
+                };
+                let Some(sel) = selection else { return line };
+                let meta = view
+                    .line_meta
                     .get(index)
-                    .cloned()
-                    .unwrap_or_else(|| " ".repeat(view.width))
-            };
-            let Some(sel) = selection else { return line };
-            let meta = view
-                .line_meta
-                .get(index)
-                .copied()
-                .unwrap_or(PLAIN_LINE_META);
-            match selection_range(index, sel, visible_text_width(&line), meta.content_start) {
-                Some(range) => highlight_selection(&line, &range),
-                None => line,
+                    .copied()
+                    .unwrap_or(PLAIN_LINE_META);
+                match selection_range(index, sel, visible_text_width(&line), meta.content_start) {
+                    Some(range) => highlight_selection(&line, &range),
+                    None => line,
+                }
             }
         })
         .collect();
@@ -413,6 +473,73 @@ pub fn render_transcript_view(
             )
         })
         .collect()
+}
+
+/// 把一行 ANSI 文本中的 24 位前景/背景色按透明度向终端底色混色，
+/// 对应 Grok Build 对 pushed 提示头调用 `fade_region` 的效果。
+fn fade_ansi_line(line: &str, opacity: f32) -> String {
+    if opacity >= 1.0 || line.is_empty() {
+        return line.to_string();
+    }
+    let opacity = opacity.clamp(0.0, 1.0);
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] != '\x1b' {
+            out.push(chars[i]);
+            i += 1;
+            continue;
+        }
+        if chars.get(i + 1) == Some(&'[') {
+            let mut j = i + 2;
+            while j < chars.len() && ('\u{30}'..='\u{3f}').contains(&chars[j]) {
+                j += 1;
+            }
+            let param_end = j;
+            while j < chars.len() && ('\u{20}'..='\u{2f}').contains(&chars[j]) {
+                j += 1;
+            }
+            if j < chars.len() && ('\u{40}'..='\u{7e}').contains(&chars[j]) {
+                if chars[j] == 'm' && param_end == j {
+                    let params: String = chars[i + 2..j].iter().collect();
+                    out.push_str(&fade_sgr_params(&params, opacity));
+                } else {
+                    out.extend(&chars[i..=j]);
+                }
+                i = j + 1;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn fade_sgr_params(params: &str, opacity: f32) -> String {
+    let raw: Vec<&str> = params.split(';').collect();
+    let mut out: Vec<String> = Vec::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        if (raw[i] == "38" || raw[i] == "48")
+            && i + 4 < raw.len()
+            && raw[i + 1] == "2"
+            && let (Ok(r), Ok(g), Ok(b)) = (
+                raw[i + 2].parse::<u8>(),
+                raw[i + 3].parse::<u8>(),
+                raw[i + 4].parse::<u8>(),
+            )
+        {
+            let faded = mix_color(STICKY_FADE_BG, Rgb::new(r, g, b), f64::from(opacity));
+            out.push(format!("{};2;{};{};{}", raw[i], faded.r, faded.g, faded.b));
+            i += 5;
+            continue;
+        }
+        out.push(raw[i].to_string());
+        i += 1;
+    }
+    format!("\x1b[{}m", out.join(";"))
 }
 
 // ---------------- 命中查询（返回 turn/response 定位符，调用方直接改原数据） ----------------
@@ -736,6 +863,7 @@ fn file_row_meta_re() -> &'static Regex {
 fn build_line_meta(
     lines: &[String],
     plain_rows: &HashSet<usize>,
+    markdown_meta: &HashMap<usize, (u32, bool)>,
     offset: usize,
     initial: LineMetaState,
 ) -> (Vec<LineMeta>, LineMetaState) {
@@ -749,6 +877,8 @@ fn build_line_meta(
             meta.push(LineMeta {
                 content_start: plain_row_content_start(line),
                 soft_wrap: false,
+                wrap_group: None,
+                join_space_before: false,
             });
             in_detail = false;
             content_start = 0;
@@ -759,9 +889,15 @@ fn build_line_meta(
             || line.contains(DIFF_INSERT_BG)
             || line.contains(DIFF_DELETE_BG);
         if !detail {
+            let (wrap_group, join_space_before) = markdown_meta
+                .get(&(index + offset))
+                .copied()
+                .map_or((None, false), |(group, join)| (Some(group), join));
             meta.push(LineMeta {
                 content_start: body_content_start(line),
                 soft_wrap: false,
+                wrap_group,
+                join_space_before,
             });
             in_detail = false;
             content_start = 0;
@@ -782,6 +918,8 @@ fn build_line_meta(
             meta.push(LineMeta {
                 content_start,
                 soft_wrap: false,
+                wrap_group: None,
+                join_space_before: false,
             });
             in_detail = false;
             diff_band = trimmed.starts_with("@@");
@@ -794,6 +932,8 @@ fn build_line_meta(
             meta.push(LineMeta {
                 content_start,
                 soft_wrap: false,
+                wrap_group: None,
+                join_space_before: false,
             });
             in_detail = true;
             diff_band = true;
@@ -804,6 +944,8 @@ fn build_line_meta(
             meta.push(LineMeta {
                 content_start,
                 soft_wrap: false,
+                wrap_group: None,
+                join_space_before: false,
             });
             in_detail = true;
             diff_band = false;
@@ -813,6 +955,8 @@ fn build_line_meta(
             meta.push(LineMeta {
                 content_start,
                 soft_wrap: true,
+                wrap_group: None,
+                join_space_before: false,
             });
             continue;
         }
@@ -1081,9 +1225,24 @@ fn thinking_blank_line(width: usize) -> String {
     )
 }
 
-fn prompt_block(prompt: &str, width: usize) -> Vec<String> {
+fn prompt_block_variants(prompt: &str, width: usize) -> Vec<Vec<String>> {
     let prefix_width = display_width(PROMPT_PREFIX).min(width);
-    let lines = wrap_prompt(prompt, width.saturating_sub(prefix_width), PROMPT_MAX_LINES);
+    let limit = width.saturating_sub(prefix_width);
+    let wrapped = wrap_text(prompt, limit);
+    let mut variants = vec![Vec::new()];
+    for max_lines in 1..=PROMPT_MAX_LINES {
+        variants.push(prompt_block_from_wrapped(&wrapped, limit, width, max_lines));
+    }
+    variants
+}
+
+fn prompt_block_from_wrapped(
+    wrapped: &[String],
+    limit: usize,
+    width: usize,
+    max_lines: usize,
+) -> Vec<String> {
+    let lines = limit_prompt_lines(wrapped, limit, max_lines);
     let content: Vec<String> = lines
         .iter()
         .enumerate()
@@ -1113,12 +1272,11 @@ fn notice_lines(text: &str, width: usize) -> Vec<String> {
     wrapped_lines(text, &format!("{RESPONSE_INDENT}! "), width, WARNING)
 }
 
-fn wrap_prompt(text: &str, limit: usize, max_lines: usize) -> Vec<String> {
-    let lines = wrap_text(text, limit);
-    if lines.len() <= max_lines {
-        return lines;
+fn limit_prompt_lines(wrapped: &[String], limit: usize, max_lines: usize) -> Vec<String> {
+    if wrapped.len() <= max_lines {
+        return wrapped.to_vec();
     }
-    let mut visible: Vec<String> = lines.into_iter().take(max_lines).collect();
+    let mut visible: Vec<String> = wrapped.iter().take(max_lines).cloned().collect();
     let last_text = visible.get(max_lines - 1).cloned().unwrap_or_default();
     let mut last: Vec<&str> = graphemes(&last_text);
     let mut used = display_width(&last.join(""));
@@ -1131,4 +1289,188 @@ fn wrap_prompt(text: &str, limit: usize, max_lines: usize) -> Vec<String> {
         *slot = format!("{}…", last.join(""));
     }
     visible
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::transcript::scroll::line_index_at_row;
+    use crate::term::text::strip_ansi;
+
+    fn plain_turn(prompt: &str, answers: &[&str]) -> TranscriptTurn {
+        TranscriptTurn {
+            prompt: prompt.to_string(),
+            response: answers
+                .iter()
+                .map(|text| TranscriptLine::Plain((*text).to_string()))
+                .collect(),
+        }
+    }
+
+    fn plain_rows(lines: &[String]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|line| {
+                let plain = strip_ansi(line);
+                let mut chars: Vec<char> = plain.chars().collect();
+                if chars.len() >= 2 {
+                    chars.truncate(chars.len() - 2);
+                }
+                chars.into_iter().collect::<String>().trim_end().to_string()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sticky_header_keeps_full_prompt_rows_and_gap_while_scrolling() {
+        let turns = vec![plain_turn(
+            "line one\nline two\nline three",
+            &[
+                "answer one",
+                "answer two",
+                "answer three",
+                "answer four",
+                "answer five",
+                "answer six",
+            ],
+        )];
+        let view = build_transcript_view(40, &turns, None, 0.0);
+        assert_eq!(view.prompts[0].height, 5);
+
+        // top=1：5 行提示块整块吸顶（不再压缩成 2 行），随后保留 1 行间隔；
+        // 正文从源行 7 开始，回复首行被吸顶区域覆盖。
+        let rows = plain_rows(&render_transcript_view(&view, 8, 1, None, None));
+        assert!(rows[0].is_empty(), "top padding: {:?}", rows[0]);
+        assert!(rows[1].contains("line one"), "line1: {:?}", rows[1]);
+        assert!(rows[2].contains("line two"), "line2: {:?}", rows[2]);
+        assert!(rows[3].contains("line three"), "line3: {:?}", rows[3]);
+        assert!(rows[4].is_empty(), "bottom padding: {:?}", rows[4]);
+        assert!(rows[5].is_empty(), "header gap: {:?}", rows[5]);
+        assert!(rows[6].contains("answer two"), "response: {:?}", rows[6]);
+        assert!(rows[7].contains("answer three"), "response: {:?}", rows[7]);
+
+        // top=3：pinned 头高度保持不变，只是下方正文随滚动上移。
+        let rows3 = plain_rows(&render_transcript_view(&view, 8, 3, None, None));
+        assert!(rows3[0].is_empty(), "top padding: {:?}", rows3[0]);
+        assert!(rows3[1].contains("line one"), "line1: {:?}", rows3[1]);
+        assert!(rows3[2].contains("line two"), "line2: {:?}", rows3[2]);
+        assert!(rows3[3].contains("line three"), "line3: {:?}", rows3[3]);
+        assert!(rows3[4].is_empty(), "bottom padding: {:?}", rows3[4]);
+        assert!(rows3[5].is_empty(), "header gap: {:?}", rows3[5]);
+        assert!(rows3[6].contains("answer four"), "response: {:?}", rows3[6]);
+        assert!(rows3[7].contains("answer five"), "response: {:?}", rows3[7]);
+    }
+
+    #[test]
+    fn short_two_turn_session_pins_last_prompt_to_top() {
+        let turns = vec![
+            plain_turn("first prompt", &["first answer"]),
+            plain_turn("second prompt", &["second answer"]),
+        ];
+        let view = build_transcript_view(40, &turns, None, 0.0);
+        let rows = plain_rows(&render_transcript_view(&view, 22, usize::MAX, None, None));
+        assert!(rows[0].is_empty(), "top padding: {:?}", rows[0]);
+        assert!(rows[1].contains("second prompt"), "row1: {:?}", rows[1]);
+        assert!(rows[3].is_empty(), "separator: {:?}", rows[3]);
+        assert!(rows[4].contains("second answer"), "row4: {:?}", rows[4]);
+        assert!(
+            !rows.iter().any(|row| row.contains("first prompt")),
+            "first prompt should be scrolled above the viewport: {:?}",
+            rows
+        );
+    }
+
+    #[test]
+    fn pushed_header_shows_bottom_rows_and_next_prompt_stays_inline() {
+        let answers: Vec<String> = (1..=10).map(|i| format!("answer {i}")).collect();
+        let refs: Vec<&str> = answers.iter().map(String::as_str).collect();
+        let turns = vec![
+            plain_turn("first prompt", &refs),
+            plain_turn("second prompt", &["second answer 1", "second answer 2"]),
+        ];
+        let view = build_transcript_view(40, &turns, None, 0.0);
+        let second = view.prompts[1].start;
+        let top = second - 3;
+        let raw = render_transcript_view(&view, 10, top, None, None);
+        let rows = plain_rows(&raw);
+        assert!(rows[0].contains("first prompt"), "row0: {:?}", rows[0]);
+        assert!(rows[1].is_empty(), "clipped bottom padding: {:?}", rows[1]);
+        assert!(rows[2].is_empty(), "separator: {:?}", rows[2]);
+        assert!(rows[3].is_empty(), "next prompt top padding: {:?}", rows[3]);
+        assert!(rows[4].contains("second prompt"), "row4: {:?}", rows[4]);
+        assert_eq!(line_index_at_row(&view, 10, top, 1), None);
+        assert_eq!(line_index_at_row(&view, 10, top, 4), Some(second));
+        assert_eq!(line_index_at_row(&view, 10, top, 5), Some(second + 1));
+    }
+
+    #[test]
+    fn pushed_header_fades_toward_background_like_grok() {
+        let turns = vec![
+            plain_turn(
+                "line one\nline two\nline three",
+                &[
+                    "answer one",
+                    "answer two",
+                    "answer three",
+                    "answer four",
+                    "answer five",
+                    "answer six",
+                ],
+            ),
+            plain_turn("second prompt", &["second answer"]),
+        ];
+        let view = build_transcript_view(40, &turns, None, 0.0);
+        let second = view.prompts[1].start;
+
+        // 顶出 2 行：opacity = 2 / (5 + 1) = 1/3，提示文字与背景都向 #0C0C0C 混色。
+        let top = second - 3;
+        let raw = render_transcript_view(&view, 8, top, None, None);
+        assert!(raw[0].contains("line three"), "row0: {:?}", raw[0]);
+        assert!(
+            raw[0].contains("\x1b[38;2;85;86;87m"),
+            "faded fg: {:?}",
+            raw[0]
+        );
+        assert!(
+            raw[0].contains("\x1b[48;2;15;16;18m"),
+            "faded bg: {:?}",
+            raw[0]
+        );
+        assert!(
+            !raw[0].contains("\x1b[38;2;230;233;237m") && !raw[0].contains("\x1b[48;2;22;25;29m"),
+            "original colors must be blended: {:?}",
+            raw[0]
+        );
+
+        // 顶出 1 行（只剩底部留白）：opacity = 1 / 6，底色几乎融入终端底色。
+        let blank_raw = render_transcript_view(&view, 8, second - 2, None, None);
+        assert!(
+            blank_raw[0].contains("\x1b[48;2;14;14;15m"),
+            "faded padding bg: {:?}",
+            blank_raw[0]
+        );
+        assert!(plain_rows(&blank_raw)[0].is_empty());
+
+        // pinned 阶段不淡出，保持原色。
+        let pinned_raw = render_transcript_view(&view, 8, 1, None, None);
+        assert!(
+            pinned_raw[1].contains("line one"),
+            "row1: {:?}",
+            pinned_raw[1]
+        );
+        assert!(
+            pinned_raw[1].contains("\x1b[38;2;230;233;237m")
+                && pinned_raw[1].contains("\x1b[48;2;22;25;29m"),
+            "pinned header keeps original colors: {:?}",
+            pinned_raw[1]
+        );
+    }
+
+    #[test]
+    fn fade_ansi_line_preserves_non_color_sgr_and_reset() {
+        let line = "\x1b[1;38;2;230;233;237;48;2;22;25;29mX\x1b[0m";
+        assert_eq!(fade_ansi_line(line, 1.0), line);
+        let faded = fade_ansi_line(line, 1.0 / 3.0);
+        assert_eq!(faded, "\x1b[1;38;2;85;86;87;48;2;15;16;18mX\x1b[0m");
+    }
 }

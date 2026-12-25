@@ -41,6 +41,8 @@ pub fn command_description(name: &str) -> &str {
 }
 
 pub const WAITING_FOR_MODEL: &str = "Waiting for model…";
+pub const WORKING: &str = "Working…";
+pub const PAUSED: &str = "Paused";
 pub const WAITING_FOR_SUBAGENT: &str = "Waiting for subagent…";
 pub const THINKING: &str = "Thinking…";
 pub const WRITING_RESPONSE: &str = "Writing response…";
@@ -62,7 +64,6 @@ pub const READING_IMAGE: &str = "Reading image…";
 pub const READING_CLIPBOARD: &str = "Reading clipboard…";
 pub const READING_CLIPBOARD_IMAGE: &str = "Reading clipboard image…";
 pub const DOWNLOADING_IMAGE: &str = "Downloading image…";
-pub const COPYING: &str = "Copying…";
 pub const COPIED: &str = "Copied!";
 pub const COPY_SENT_TO_TERMINAL: &str = "Copy sent to terminal";
 pub const COPY_FAILED: &str = "Copy failed";
@@ -232,7 +233,11 @@ pub const KEY_HINTS: &[(&str, &str)] = &[
     ),
     (
         "Double-click",
-        "Expand or collapse thinking, tool groups, or a pasted marker",
+        "Select a word or URL · Esc clears the persistent selection first",
+    ),
+    (
+        "Triple-click",
+        "Select a paragraph, table cell, or whole table on a border",
     ),
     (
         "y / a / n",

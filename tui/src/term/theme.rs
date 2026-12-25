@@ -19,6 +19,9 @@ pub const IMAGE: &str = "\x1b[38;2;97;175;239m";
 pub const ACCENT_DIM: Rgb = Rgb::new(47, 125, 109);
 pub const SWEEP_HIGHLIGHT: Rgb = Rgb::new(255, 255, 255);
 pub const SELECTED_TEXT: &str = "\x1b[1;38;2;255;255;255m";
+/// 键盘轮跳当前链接时的反显开关，关闭后恢复链接原有颜色/下划线。
+pub const LINK_ACTIVE: &str = "\x1b[7m";
+pub const LINK_ACTIVE_OFF: &str = "\x1b[27m";
 pub const BOLD_OFF: &str = "\x1b[22m";
 pub const BORDER: &str = "\x1b[38;2;42;49;56m";
 pub const SCROLLBAR: &str = "\x1b[38;2;58;67;76m";

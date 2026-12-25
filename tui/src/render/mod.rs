@@ -15,6 +15,7 @@ pub mod question;
 pub mod scroll_button;
 pub mod todo;
 pub mod transcript;
+pub mod turn_status;
 
 #[cfg(test)]
 mod oracle_md_tests;

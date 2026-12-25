@@ -132,22 +132,30 @@ pub enum TranscriptLine {
     Markdown(TranscriptMarkdown),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PromptRange {
     pub start: usize,
     pub height: usize,
     pub response_start: usize,
+    /// 吸顶展示用的提示块变体，下标为内容行预算 1..=3（各自含上下留白）。
+    pub sticky_variants: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LineMeta {
     pub content_start: usize,
     pub soft_wrap: bool,
+    /// Markdown 预折行逻辑行分组；同一组的行由渲染器软换行产生。
+    pub wrap_group: Option<u32>,
+    /// 该行作为同一 wrap 组续行时，上一行与它之间是否吞掉了一个空格。
+    pub join_space_before: bool,
 }
 
 pub const PLAIN_LINE_META: LineMeta = LineMeta {
     content_start: 0,
     soft_wrap: false,
+    wrap_group: None,
+    join_space_before: false,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -23,7 +23,8 @@ use crate::app::input::{
 };
 use crate::app::menus::Menu;
 use crate::app::state::{
-    App, DragScrollState, PageState, Selection, StatusTone, TextPoint, TrustAnswer,
+    App, ClickState, DragScrollState, HighlightedLink, PageState, Selection, StatusTone, TextPoint,
+    TrustAnswer,
 };
 use crate::app::transcript::{TranscriptToggle, toggle_last_expandable, toggle_transcript_at};
 use crate::app::view_bridge::{self, MenuMouseGeom, TextPointBridge};
@@ -189,9 +190,7 @@ pub fn tick(app: &mut App) -> Option<Vec<Action>> {
     {
         app.input.esc_clear_armed = false;
         app.input.esc_clear_since = None;
-        if app.status.text == CLEAR_ARMED {
-            app.status.clear();
-        }
+        app.toast.clear_transient_if(CLEAR_ARMED);
         changed = true;
     }
 
@@ -207,6 +206,9 @@ pub fn tick(app: &mut App) -> Option<Vec<Action>> {
         }
     });
     if should_drag_tick && tick_drag_scroll(app) {
+        changed = true;
+    }
+    if app.banner.tick() {
         changed = true;
     }
 
@@ -315,7 +317,7 @@ fn handle_text(app: &mut App, text: &str) -> Vec<Action> {
         }
         if decoded.contains("\x0c") {
             if app.page.is_some() {
-                app.status.notice("Close the current page first");
+                app.toast.notice("Close the current page first");
                 return Vec::new();
             }
             app.menu = Some(Menu::Session {
@@ -331,7 +333,7 @@ fn handle_text(app: &mut App, text: &str) -> Vec<Action> {
                 return vec![Action::DeleteSession];
             }
             app.delete_armed_until = Some(now + EXIT_CONFIRM_WINDOW);
-            app.status
+            app.toast
                 .notice("Ctrl+D: press again to delete the current session");
             return Vec::new();
         }
@@ -428,21 +430,32 @@ fn menu_move_keyboard(app: &mut App, delta: isize) {
 // scroll.ts
 // ---------------------------------------------------------------------------
 
-fn track_click(app: &mut App, ev: &MouseInput) -> bool {
+fn track_click(app: &mut App, ev: &MouseInput) -> u8 {
     let now = Instant::now();
-    let double = app.last_click.is_some_and(|(at, row, col)| {
-        now.duration_since(at) <= DOUBLE_CLICK_WINDOW
-            && row == ev.row as u16
-            && (col as i32 - ev.column).abs() <= 1
+    let count = match app.last_click {
+        Some(prev)
+            if now.duration_since(prev.at) <= DOUBLE_CLICK_WINDOW
+                && prev.row == ev.row as u16
+                && (prev.col as i32 - ev.column).abs() <= 1 =>
+        {
+            (prev.count + 1).min(3)
+        }
+        _ => 1,
+    };
+    app.last_click = Some(ClickState {
+        at: now,
+        row: ev.row as u16,
+        col: ev.column as u16,
+        count,
     });
-    app.last_click = Some((now, ev.row as u16, ev.column as u16));
-    double
+    count
 }
 
 fn apply_wheel_scroll(app: &mut App, steps: isize) {
     if steps == 0 {
         return;
     }
+    app.highlighted_link = None;
     let limit = max_scroll_of(app);
     app.scroll_top =
         (app.scroll_top as isize + steps * WHEEL_STEP).clamp(0, limit as isize) as usize;
@@ -450,25 +463,95 @@ fn apply_wheel_scroll(app: &mut App, steps: isize) {
 }
 
 fn apply_drag_scroll(app: &mut App, row1: usize, main_height: usize) {
+    app.highlighted_link = None;
     let limit = max_scroll_of(app);
     app.scroll_top = view_bridge::scrollbar_scroll_top_for_row(row1, main_height, limit);
     app.follow = app.scroll_top >= limit;
 }
 
+/// PgUp/PgDn 步长对齐 Grok Build `scrollback/state/nav.rs::page_scroll_rows`：
+/// 扣除当前吸顶头占用行与 2 行重叠，至少滚动 1 行。
+fn page_scroll_rows(main_height: usize, sticky_header_rows: usize) -> usize {
+    main_height
+        .saturating_sub(sticky_header_rows)
+        .saturating_sub(2)
+        .max(1)
+}
+
 fn handle_scroll_key(app: &mut App, keys: &str, main_height: usize) -> bool {
     match scroll_key(keys) {
         Some(ScrollKey::PageUp) => {
-            app.scroll_top = app.scroll_top.saturating_sub(main_height);
+            let step = page_scroll_rows(
+                main_height,
+                view_bridge::sticky_header_rows_for_scroll(app.scroll_top),
+            );
+            app.highlighted_link = None;
+            app.scroll_top = app.scroll_top.saturating_sub(step);
             app.follow = app.scroll_top >= max_scroll_of(app);
             true
         }
         Some(ScrollKey::PageDown) => {
+            let step = page_scroll_rows(
+                main_height,
+                view_bridge::sticky_header_rows_for_scroll(app.scroll_top),
+            );
+            app.highlighted_link = None;
             let limit = max_scroll_of(app);
-            app.scroll_top = (app.scroll_top + main_height).min(limit);
+            app.scroll_top = (app.scroll_top + step).min(limit);
             app.follow = app.scroll_top >= limit;
             true
         }
         None => false,
+    }
+}
+
+/// Alt+O（下一个）/ Alt+Shift+O（上一个）轮跳当前可见链接；返回本块累计方向。
+fn link_nav_step(keys: &str) -> Option<isize> {
+    let bytes = keys.as_bytes();
+    let mut step = 0isize;
+    let mut index = 0usize;
+    while index + 1 < bytes.len() {
+        if bytes[index] == 0x1b && matches!(bytes[index + 1], b'o' | b'O') {
+            step += if bytes[index + 1] == b'o' { 1 } else { -1 };
+            index += 2;
+        } else {
+            index += 1;
+        }
+    }
+    (step != 0).then_some(step)
+}
+
+fn cycle_visible_link(app: &mut App, forward: bool) {
+    let count = view_bridge::last_visible_link_count();
+    if count == 0 {
+        app.highlighted_link = None;
+        return;
+    }
+    let next = match app.highlighted_link.as_ref().map(|link| link.index) {
+        Some(index) if index < count => {
+            if forward {
+                (index + 1) % count
+            } else {
+                (index + count - 1) % count
+            }
+        }
+        _ => {
+            if forward {
+                0
+            } else {
+                count - 1
+            }
+        }
+    };
+    if let Some(target) = view_bridge::last_visible_link_target(next) {
+        app.highlighted_link = Some(HighlightedLink {
+            index: next,
+            target,
+        });
+        app.selection = None;
+        app.drag_scroll = None;
+    } else {
+        app.highlighted_link = None;
     }
 }
 
@@ -563,6 +646,7 @@ fn tick_drag_scroll(app: &mut App) -> bool {
         return false;
     }
     app.scroll_top = next;
+    app.highlighted_link = None;
     app.follow = next >= limit;
     let main_height = main_height_of(app);
     let row1 = scroll.row.clamp(1, main_height.max(1));
@@ -571,6 +655,7 @@ fn tick_drag_scroll(app: &mut App) -> bool {
             anchor: selection.anchor,
             focus: point,
             dragging: true,
+            persistent: false,
         });
     }
     true
@@ -655,7 +740,7 @@ fn on_ctrl_c(app: &mut App) -> Action {
             return Action::Quit;
         }
         app.exit_armed_until = Some(now + EXIT_CONFIRM_WINDOW);
-        app.status.set(STOPPING, None);
+        app.status.set_turn(STOPPING);
         return Action::Abort;
     }
     if app.review_running {
@@ -664,7 +749,8 @@ fn on_ctrl_c(app: &mut App) -> Action {
             return Action::Quit;
         }
         app.exit_armed_until = Some(now + EXIT_CONFIRM_WINDOW);
-        app.status.set(CANCELLING_REVIEW, Some(StatusTone::Notice));
+        app.status
+            .set_turn_tone(CANCELLING_REVIEW, Some(StatusTone::Notice));
         return Action::CancelReview;
     }
     if app.page.is_some() {
@@ -686,8 +772,26 @@ fn on_ctrl_c(app: &mut App) -> Action {
         return Action::Quit;
     }
     app.exit_armed_until = Some(now + EXIT_CONFIRM_WINDOW);
-    app.status.notice("Ctrl+C: press again to exit");
+    app.toast.notice("Ctrl+C: press again to exit");
     Action::None
+}
+
+fn abort_turn_action(app: &mut App) -> Action {
+    if app.running {
+        app.status.set_turn(STOPPING);
+        if !app.queued.is_empty() {
+            app.send_queued_after_abort = true;
+            Action::AbortAndSend
+        } else {
+            Action::Abort
+        }
+    } else if app.review_running {
+        app.status
+            .set_turn_tone(CANCELLING_REVIEW, Some(StatusTone::Notice));
+        Action::CancelReview
+    } else {
+        Action::None
+    }
 }
 
 fn close_page_dismiss_only(app: &mut App) {
@@ -712,10 +816,12 @@ fn clear_draft(app: &mut App) -> bool {
     app.input.esc_clear_armed = false;
     app.input.esc_clear_since = None;
     let _ = refresh_menu_after_input(app);
-    app.status.notice_with_timeout(
-        CLEARED,
-        Duration::from_millis(crate::app::state::UNDO_HINT_MS),
-    );
+    if !app.banner.show_undo_tip() {
+        app.toast.notice_with_timeout(
+            CLEARED,
+            Duration::from_millis(crate::app::state::UNDO_HINT_MS),
+        );
+    }
     true
 }
 
@@ -917,7 +1023,7 @@ fn handle_approval_chunk(app: &mut App, text: &str, mouse: &[MouseInput]) -> Act
         if row1 > main_height {
             continue;
         }
-        if track_click(app, event)
+        if track_click(app, event) >= 2
             && toggle_transcript_at_mouse(app, row1, col1, main_height, panel_width)
         {
             return Action::None;
@@ -1452,7 +1558,7 @@ fn handle_page_chunk(app: &mut App, text: &str, mouse: &[MouseInput]) -> Action 
             "a" => {
                 close_page_dismiss_only(app);
                 if app.running {
-                    app.status.notice(PLAN_APPROVE_WHILE_TURN);
+                    app.toast.notice(PLAN_APPROVE_WHILE_TURN);
                     return Action::None;
                 }
                 return Action::PlanApprove;
@@ -1460,7 +1566,7 @@ fn handle_page_chunk(app: &mut App, text: &str, mouse: &[MouseInput]) -> Action 
             "r" => {
                 close_page_dismiss_only(app);
                 if app.running {
-                    app.status.notice(wait_for_turn("Plan mode"));
+                    app.toast.notice(wait_for_turn("Plan mode"));
                     return Action::None;
                 }
                 return Action::PlanRevise(REVISE_PLAN_PREFIX.to_owned());
@@ -1468,7 +1574,7 @@ fn handle_page_chunk(app: &mut App, text: &str, mouse: &[MouseInput]) -> Action 
             "q" => {
                 if app.running {
                     close_page_dismiss_only(app);
-                    app.status.notice(wait_for_turn("Plan mode"));
+                    app.toast.notice(wait_for_turn("Plan mode"));
                     return Action::None;
                 }
                 close_page_and_resume_queue(app);
@@ -1482,7 +1588,7 @@ fn handle_page_chunk(app: &mut App, text: &str, mouse: &[MouseInput]) -> Action 
             "a" => {
                 close_page_dismiss_only(app);
                 if app.running {
-                    app.status.notice(SPEC_APPROVE_WHILE_TURN);
+                    app.toast.notice(SPEC_APPROVE_WHILE_TURN);
                     return Action::None;
                 }
                 return Action::SpecApprove;
@@ -1490,7 +1596,7 @@ fn handle_page_chunk(app: &mut App, text: &str, mouse: &[MouseInput]) -> Action 
             "r" => {
                 close_page_dismiss_only(app);
                 if app.running {
-                    app.status.notice(wait_for_turn("Spec mode"));
+                    app.toast.notice(wait_for_turn("Spec mode"));
                     return Action::None;
                 }
                 return Action::SpecRevise(REVISE_SPEC_PREFIX.to_owned());
@@ -1498,7 +1604,7 @@ fn handle_page_chunk(app: &mut App, text: &str, mouse: &[MouseInput]) -> Action 
             "q" => {
                 if app.running {
                     close_page_dismiss_only(app);
-                    app.status.notice(wait_for_turn("Spec mode"));
+                    app.toast.notice(wait_for_turn("Spec mode"));
                     return Action::None;
                 }
                 close_page_and_resume_queue(app);
@@ -1644,9 +1750,22 @@ fn handle_transcript_chunk(
     let main_height = main_height_of(app);
     let without_mouse = strip_mouse_events(&strip_focus_events(text));
 
+    // Esc 优先清除持久语义选区，不触发清空输入或中断回合。
+    if without_mouse == "\x1b"
+        && app
+            .selection
+            .as_ref()
+            .is_some_and(|selection| selection.persistent)
+    {
+        app.selection = None;
+        app.drag_scroll = None;
+        return actions;
+    }
     if !without_mouse.is_empty() && app.selection.is_some() {
         app.selection = None;
         app.drag_scroll = None;
+        app.banner
+            .clear_tip(crate::app::banner::TipKind::WordSelect);
     }
 
     let completion_open = matches!(
@@ -1684,9 +1803,19 @@ fn handle_transcript_chunk(
         let hover = motion && (event.button & MOUSE_BUTTON_MASK) == 3;
         let over_inline_menu =
             completion_open && row1 >= menu_panel_top1 && row1 < inline_menu_bottom1;
+        let over_toast = view_bridge::last_toast_placement()
+            .is_some_and(|placement| crate::term::screen::overlay_hit(&placement, row1, col1));
+        let over_stop = !over_toast
+            && (app.running || app.review_running)
+            && view_bridge::last_stop_button_placement()
+                .is_some_and(|b| crate::term::screen::overlay_hit(&b, row1, col1));
 
         if hover {
-            if app.selection.is_some() {
+            if app
+                .selection
+                .as_ref()
+                .is_some_and(|selection| selection.dragging)
+            {
                 app.selection = None;
                 app.drag_scroll = None;
             }
@@ -1694,7 +1823,12 @@ fn handle_transcript_chunk(
                 && bottom_button
                     .as_ref()
                     .is_some_and(|b| crate::term::screen::overlay_hit(b, row1, col1));
+            app.stop_hovered = over_stop;
             continue;
+        }
+
+        if event.press && (event.button & MOUSE_WHEEL_BIT) == 0 {
+            app.highlighted_link = None;
         }
 
         if event.press && (event.button & MOUSE_WHEEL_BIT) != 0 {
@@ -1705,6 +1839,23 @@ fn handle_transcript_chunk(
                 wheel_steps += 1;
             }
         } else if event.press && left && !motion {
+            if over_toast {
+                app.last_click = None;
+                app.dragging_scrollbar = false;
+                app.drag_scroll = None;
+                continue;
+            }
+            if over_stop {
+                app.last_click = None;
+                app.dragging_scrollbar = false;
+                app.drag_scroll = None;
+                app.selection = None;
+                let action = abort_turn_action(app);
+                if !matches!(action, Action::None) {
+                    actions.push(action);
+                }
+                return actions;
+            }
             if button_shown
                 && bottom_button
                     .as_ref()
@@ -1718,36 +1869,11 @@ fn handle_transcript_chunk(
                 return actions;
             }
 
-            let double_click = track_click(app, event);
-            if double_click && toggle_transcript_at_mouse(app, row1, col1, main_height, width) {
-                return actions;
-            }
-
-            if col1 < width.saturating_sub(1)
-                && let Some(call_id) = view_bridge::tool_call_id_at_tool_header(
-                    &app.turns,
-                    main_height,
-                    app.scroll_top,
-                    row1,
-                )
-            {
-                app.viewer_tool = Some(call_id);
-            }
-
-            if double_click
-                && app.current_todo.is_some()
-                && view_bridge::todo_panel_height(app, width, screen_rows(app)) > 0
-                && view_bridge::last_todo_panel_header_row1() == Some(row1)
-                && col1 < width.saturating_sub(1)
-            {
-                if let Some(todo) = app.current_todo.as_mut() {
-                    todo.collapsed = !todo.collapsed;
-                }
-                app.last_click = None;
-                return actions;
-            }
+            let clicks = track_click(app, event);
+            let double_click = clicks >= 2;
 
             if completion_open && row1 >= menu_panel_top1 {
+                app.last_click = None;
                 continue;
             }
 
@@ -1757,6 +1883,7 @@ fn handle_transcript_chunk(
                     anchor: p,
                     focus: p,
                     dragging: true,
+                    persistent: false,
                 });
             } else {
                 app.selection = None;
@@ -1787,6 +1914,9 @@ fn handle_transcript_chunk(
                 app.dragging_scrollbar = false;
             }
         } else if event.press && left && motion {
+            if over_toast {
+                continue;
+            }
             if app.dragging_scrollbar {
                 drag_row = Some(row1);
             } else if let Some(anchor) = app.selection.as_ref().map(|s| s.anchor) {
@@ -1796,12 +1926,14 @@ fn handle_transcript_chunk(
                         anchor,
                         focus: point,
                         dragging: true,
+                        persistent: false,
                     });
                 }
             }
         } else if !event.press {
             app.dragging_scrollbar = false;
             app.drag_scroll = None;
+            let mut dragged = false;
             if let Some(selection) = app.selection.take() {
                 let region = view_bridge::selection_region_of(
                     TextPointBridge {
@@ -1813,10 +1945,54 @@ fn handle_transcript_chunk(
                         cell: selection.focus.col,
                     },
                 );
-                let text = view_bridge::selection_text_on_last_view(&region);
                 let spanned = crate::render::transcript::selection::selection_spans(&region);
-                if spanned && !text.trim().is_empty() {
-                    app.pending_copy_text = Some(text);
+                if selection.dragging && spanned {
+                    dragged = true;
+                    let text = view_bridge::selection_text_on_last_view(&region);
+                    if !text.trim().is_empty() {
+                        app.pending_copy_text = Some(text);
+                    }
+                }
+            }
+            if !dragged && col1 < width.saturating_sub(1) {
+                let clicks = app
+                    .last_click
+                    .filter(|click| {
+                        click.row == row1 as u16 && (click.col as i32 - col1 as i32).abs() <= 1
+                    })
+                    .map(|click| click.count)
+                    .unwrap_or(1);
+                if clicks >= 2
+                    && let Some((region, text)) = view_bridge::semantic_selection_on_last_view(
+                        main_height,
+                        app.scroll_top,
+                        row1,
+                        col1,
+                        clicks,
+                    )
+                {
+                    app.selection = Some(Selection {
+                        anchor: TextPoint {
+                            line: region.anchor.line,
+                            col: region.anchor.cell,
+                        },
+                        focus: TextPoint {
+                            line: region.focus.line,
+                            col: region.focus.cell,
+                        },
+                        dragging: false,
+                        persistent: true,
+                    });
+                    if !text.trim().is_empty() {
+                        app.pending_copy_text = Some(text);
+                    }
+                    if clicks == 2 {
+                        app.banner.show_word_select_tip();
+                    }
+                    app.focused = false;
+                    app.highlighted_link = None;
+                    app.drag_scroll = None;
+                    app.dragging_scrollbar = false;
                 }
             }
         }
@@ -1858,13 +2034,40 @@ fn handle_transcript_chunk(
     let command_open = matches!(app.menu, Some(Menu::Command { .. }));
     let file_open = matches!(app.menu, Some(Menu::File { .. }));
 
+    if !pasting && !command_open && !file_open && !modal_open {
+        if let Some(step) = link_nav_step(&without_mouse) {
+            if view_bridge::last_visible_link_count() == 0 {
+                app.highlighted_link = None;
+            } else {
+                for _ in 0..step.unsigned_abs() {
+                    cycle_visible_link(app, step > 0);
+                }
+            }
+            return actions;
+        }
+        if without_mouse == "\x1b\r" && app.highlighted_link.is_some() {
+            if let Some(link) = app.highlighted_link.take() {
+                actions.push(Action::OpenLink(link.target));
+            }
+            return actions;
+        }
+        if without_mouse == "\x1b" && app.highlighted_link.is_some() {
+            app.highlighted_link = None;
+            return actions;
+        }
+        if app.highlighted_link.is_some() && !without_mouse.is_empty() {
+            app.highlighted_link = None;
+        }
+    }
+
     if without_mouse == "\x07" && !pasting && !command_open && !file_open && !modal_open {
         open_latest_viewer(app);
         return actions;
     }
 
     if without_mouse == "\x1a" && !pasting && app.undo_input() {
-        app.status.notice(RESTORED);
+        app.banner.clear_tip(crate::app::banner::TipKind::Undo);
+        app.toast.notice(RESTORED);
         push_action(&mut actions, refresh_menu_after_input(app));
         return actions;
     }
@@ -1876,7 +2079,7 @@ fn handle_transcript_chunk(
 
     if without_mouse == "\x16" && !pasting {
         app.focused = true;
-        app.status.notice("Reading clipboard…");
+        app.status.set("Reading clipboard…", None);
         actions.push(Action::ReadClipboard);
         return actions;
     }
@@ -1901,13 +2104,10 @@ fn handle_transcript_chunk(
     }
 
     if !command_open {
-        if without_mouse == "\x1b" && app.running {
-            app.status.set(STOPPING, None);
-            if !app.queued.is_empty() {
-                app.send_queued_after_abort = true;
-                actions.push(Action::AbortAndSend);
-            } else {
-                actions.push(Action::Abort);
+        if without_mouse == "\x1b" && (app.running || app.review_running) {
+            let action = abort_turn_action(app);
+            if !matches!(action, Action::None) {
+                actions.push(action);
             }
             return actions;
         }
@@ -1921,7 +2121,8 @@ fn handle_transcript_chunk(
             } else {
                 app.input.esc_clear_armed = true;
                 app.input.esc_clear_since = Some(Instant::now());
-                app.status.set(CLEAR_ARMED, Some(StatusTone::Notice));
+                app.toast
+                    .notice_with_timeout(CLEAR_ARMED, CLEAR_CONFIRM_WINDOW);
             }
             return actions;
         }
@@ -1946,10 +2147,14 @@ fn handle_transcript_chunk(
                 format!("{}\n{}", recalled.text, app.input.text)
             };
             app.set_input(combined, usize::MAX);
+            app.banner.clear_tip(crate::app::banner::TipKind::SendNow);
             push_action(&mut actions, refresh_menu_after_input(app));
             return actions;
         }
         if matches!(queue_edit, Some(QueuedEditKey::Discard)) && app.queued.pop().is_some() {
+            if app.queued.is_empty() {
+                app.banner.clear_tip(crate::app::banner::TipKind::SendNow);
+            }
             return actions;
         }
     }
@@ -1988,9 +2193,8 @@ fn handle_transcript_chunk(
     let edit = edit_input(app, &previous, app.input.cursor, &without_mouse, pasting);
     if edit.text != previous {
         app.input.history_index = None;
-        if app.status.text == CLEARED {
-            app.status.clear();
-        }
+        app.toast.clear_transient_if(CLEARED);
+        app.banner.clear_on_input_edit();
         app.command_menu_dismissed = false;
         app.file_menu_dismissed = false;
         app.skill_menu_dismissed = false;
@@ -2590,7 +2794,11 @@ mod tests {
         let a1 = handle_raw_chunk(&mut app, "\x03");
         assert!(a1.is_empty());
         assert!(app.input.text.is_empty());
-        assert_eq!(app.status.text, crate::app::copy::CLEARED);
+        assert_eq!(
+            app.banner.active_tip_kind(),
+            Some(crate::app::banner::TipKind::Undo)
+        );
+        assert_eq!(app.toast.active_text(), None);
         assert!(app.exit_armed_until.is_none());
 
         handle_raw_chunk(&mut app, "\x1a");
@@ -2602,7 +2810,7 @@ mod tests {
         assert!(a2.is_empty());
         assert!(app.exit_armed_until.is_some());
         assert!(!app.exit_requested);
-        assert_eq!(app.status.text, "Ctrl+C: press again to exit");
+        assert_eq!(app.toast.active_text(), Some("Ctrl+C: press again to exit"));
         let a3 = handle_raw_chunk(&mut app, "\x03");
         assert!(matches!(a3.as_slice(), [Action::Quit]));
         assert!(app.exit_requested);
@@ -2858,6 +3066,16 @@ mod tests {
             "Shift+Tab cycles approval mode in idle"
         );
         assert!(st.iter().any(|a| matches!(a, Action::SetApproval(_))) || !st.is_empty());
+        assert_eq!(
+            app2.banner.mode_text(),
+            Some("Switched to mode: AUTO"),
+            "Shift+Tab shows mode switch banner"
+        );
+        assert_eq!(
+            app2.toast.active_text(),
+            None,
+            "mode switch must not use the toast channel"
+        );
     }
 
     #[test]
@@ -3052,5 +3270,444 @@ mod tests {
             "hello world from moros".contains(&copied),
             "copied text {copied:?} should come from the line"
         );
+    }
+
+    fn link_test_app() -> App {
+        let mut app = test_app();
+        app.has_input = true;
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: "ask".to_owned(),
+            response: vec![crate::app::transcript::TranscriptLine::Markdown {
+                text: "See [first](https://one.test) and [second](https://two.test).".to_owned(),
+                streaming: false,
+            }],
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: crate::app::transcript::TurnOutcome::Done,
+        });
+        app
+    }
+
+    fn find_plain_position(app: &mut App, needle: &str) -> (usize, usize) {
+        let frame = view_bridge::build_screen_frame(app, 80, 24);
+        for (row0, line) in frame.lines.iter().enumerate() {
+            let plain = crate::render::transcript::selection::strip_terminal_styles(line);
+            if let Some(pos) = plain.find(needle) {
+                let col1 = crate::term::text::display_width(&plain[..pos]) + 1;
+                return (row0 + 1, col1);
+            }
+        }
+        panic!("missing rendered text {needle:?}");
+    }
+
+    #[test]
+    fn single_click_on_link_does_not_open_or_copy() {
+        reset_machine();
+        let mut app = link_test_app();
+        let (row1, col1) = find_plain_position(&mut app, "first");
+        handle_raw_chunk(&mut app, &format!("\x1b[<0;{col1};{row1}M"));
+        let actions = handle_raw_chunk(&mut app, &format!("\x1b[<0;{col1};{row1}m"));
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenLink(_))),
+            "single click must not open links: {actions:?}"
+        );
+        assert!(app.pending_copy_text.is_none());
+        assert!(app.selection.is_none());
+    }
+
+    #[test]
+    fn drag_starting_on_link_copies_without_opening() {
+        reset_machine();
+        let mut app = link_test_app();
+        let (row1, col1) = find_plain_position(&mut app, "first");
+        handle_raw_chunk(&mut app, &format!("\x1b[<0;{col1};{row1}M"));
+        handle_raw_chunk(&mut app, &format!("\x1b[<32;{};{row1}M", col1 + 3));
+        let actions = handle_raw_chunk(&mut app, &format!("\x1b[<0;{};{row1}m", col1 + 3));
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenLink(_))),
+            "drag must not open a link: {actions:?}"
+        );
+        assert!(app.pending_copy_text.is_some());
+    }
+
+    #[test]
+    fn keyboard_cycles_highlights_and_opens_visible_links() {
+        reset_machine();
+        let mut app = link_test_app();
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        handle_raw_chunk(&mut app, "\x1bo");
+        assert_eq!(
+            app.highlighted_link.as_ref().map(|l| l.target.as_str()),
+            Some("https://one.test")
+        );
+        let frame = view_bridge::build_screen_frame(&mut app, 80, 24);
+        assert!(frame.lines.iter().any(|line| line.contains("\x1b[7m")));
+        assert!(frame.lines.iter().any(|line| {
+            crate::render::transcript::selection::strip_terminal_styles(line)
+                .contains("Alt+Enter open")
+        }));
+
+        assert_eq!(view_bridge::last_visible_link_count(), 2);
+        assert_eq!(
+            view_bridge::last_visible_link_target(1).as_deref(),
+            Some("https://two.test")
+        );
+        handle_raw_chunk(&mut app, "\x1bo");
+        assert_eq!(
+            app.highlighted_link.as_ref().map(|l| l.target.as_str()),
+            Some("https://two.test")
+        );
+        // Kitty 编码的 Alt+Shift+O 回到上一条。
+        handle_raw_chunk(&mut app, "\x1b[111;4u");
+        assert_eq!(
+            app.highlighted_link.as_ref().map(|l| l.target.as_str()),
+            Some("https://one.test")
+        );
+
+        let actions = handle_raw_chunk(&mut app, "\x1b\r");
+        assert!(
+            matches!(actions.as_slice(), [Action::OpenLink(target)] if target == "https://one.test"),
+            "unexpected actions: {actions:?}"
+        );
+        assert!(app.highlighted_link.is_none());
+
+        handle_raw_chunk(&mut app, "\x1bo");
+        assert!(app.highlighted_link.is_some());
+        handle_raw_chunk(&mut app, "\x1b");
+        assert!(app.highlighted_link.is_none());
+    }
+
+    #[test]
+    fn stop_button_hover_click_aborts_sends_queued_and_cancels_review() {
+        reset_machine();
+        let mut app = test_app();
+        app.has_input = true;
+        app.running = true;
+        app.status.set_turn(crate::app::copy::THINKING);
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        let hit = view_bridge::last_stop_button_placement().expect("stop button placement");
+
+        let hover = handle_raw_chunk(
+            &mut app,
+            &format!("\x1b[<35;{};{}M", hit.hit_column, hit.row),
+        );
+        assert!(hover.is_empty());
+        assert!(app.stop_hovered);
+        let frame = view_bridge::build_screen_frame(&mut app, 80, 24);
+        let stop_line = frame
+            .lines
+            .iter()
+            .find(|line| crate::term::text::strip_ansi(line).contains("[stop]"))
+            .expect("turn row");
+        assert!(
+            stop_line.contains(crate::term::theme::ERROR),
+            "hovered stop uses error color"
+        );
+
+        let actions = handle_raw_chunk(
+            &mut app,
+            &format!("\x1b[<0;{};{}M", hit.hit_column, hit.row),
+        );
+        assert!(
+            matches!(actions.as_slice(), [Action::Abort]),
+            "click without queue returns Abort: {actions:?}"
+        );
+        assert_eq!(app.status.text, crate::app::copy::STOPPING);
+        assert!(app.status.turn_activity);
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        assert!(
+            view_bridge::last_stop_button_placement().is_some(),
+            "stopping keeps stop clickable"
+        );
+
+        app.queued.push(crate::app::state::QueuedMessage {
+            text: "next".to_owned(),
+            images: Vec::new(),
+        });
+        app.send_queued_after_abort = false;
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        let hit = view_bridge::last_stop_button_placement().unwrap();
+        let actions = handle_raw_chunk(
+            &mut app,
+            &format!("\x1b[<0;{};{}M", hit.hit_column, hit.row),
+        );
+        assert!(
+            matches!(actions.as_slice(), [Action::AbortAndSend]),
+            "click with queue sends immediately: {actions:?}"
+        );
+        assert!(app.send_queued_after_abort);
+        handle_raw_chunk(&mut app, "\x1b[<35;1;1M");
+        assert!(!app.stop_hovered);
+
+        let mut review = test_app();
+        review.has_input = true;
+        review.review_running = true;
+        review.review_started_at = Some(Instant::now());
+        review.status.set_turn(crate::app::copy::REVIEWING);
+        let _ = view_bridge::build_screen_frame(&mut review, 80, 24);
+        let hit = view_bridge::last_stop_button_placement().expect("review stop button");
+        let actions = handle_raw_chunk(
+            &mut review,
+            &format!("\x1b[<0;{};{}M", hit.hit_column, hit.row),
+        );
+        assert!(
+            matches!(actions.as_slice(), [Action::CancelReview]),
+            "review stop cancels review: {actions:?}"
+        );
+        assert_eq!(review.status.text, crate::app::copy::CANCELLING_REVIEW);
+        assert!(review.status.turn_activity);
+        let _ = view_bridge::build_screen_frame(&mut review, 80, 24);
+        assert!(
+            view_bridge::last_stop_button_placement().is_some(),
+            "cancelling review keeps stop clickable"
+        );
+    }
+
+    fn click_mouse(app: &mut App, row1: usize, col1: usize, count: u8) -> Vec<Action> {
+        let mut actions = Vec::new();
+        for _ in 0..count {
+            let _ = handle_raw_chunk(app, &format!("\x1b[<0;{col1};{row1}M"));
+            actions = handle_raw_chunk(app, &format!("\x1b[<0;{col1};{row1}m"));
+        }
+        actions
+    }
+
+    fn word_select_text_app() -> App {
+        let mut app = test_app();
+        app.has_input = true;
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: String::new(),
+            response: vec![crate::app::transcript::TranscriptLine::Plain(
+                "alpha beta gamma".to_owned(),
+            )],
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: crate::app::transcript::TurnOutcome::Done,
+        });
+        app
+    }
+
+    fn table_test_app() -> App {
+        let mut app = test_app();
+        app.has_input = true;
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: String::new(),
+            response: vec![crate::app::transcript::TranscriptLine::Markdown {
+                text: "| Name | Role |\n| --- | --- |\n| Alice | Eng |\n| Bob | Design |"
+                    .to_owned(),
+                streaming: false,
+            }],
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: crate::app::transcript::TurnOutcome::Done,
+        });
+        app
+    }
+
+    #[test]
+    fn double_click_selects_word_persistently_and_esc_clears_before_draft() {
+        reset_machine();
+        let mut app = word_select_text_app();
+
+        app.set_input("draft", 5);
+        app.running = true;
+        let (row1, col1) = find_plain_position(&mut app, "beta");
+        let actions = click_mouse(&mut app, row1, col1, 2);
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, Action::Abort | Action::OpenLink(_))),
+            "double click must not abort or open links: {actions:?}"
+        );
+        assert!(
+            app.selection.as_ref().is_some_and(|s| s.persistent),
+            "word selection must persist after release"
+        );
+        assert_eq!(app.pending_copy_text.as_deref(), Some("beta"));
+        assert_eq!(app.input.text, "draft");
+        assert_eq!(
+            app.banner.active_tip_kind(),
+            Some(crate::app::banner::TipKind::WordSelect),
+            "double-click selection shows the word-select tip"
+        );
+        let frame = view_bridge::build_screen_frame(&mut app, 80, 24);
+        assert!(
+            frame
+                .lines
+                .iter()
+                .any(|line| line.contains(crate::term::theme::SELECTION_BG)),
+            "persistent selection must stay highlighted"
+        );
+
+        app.pending_copy_text = None;
+        let actions = handle_raw_chunk(&mut app, "\x1b");
+        assert!(app.selection.is_none(), "Esc clears persistent selection");
+        assert_eq!(app.input.text, "draft", "Esc must not clear the draft");
+        assert!(app.running, "Esc must not abort the running turn");
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, Action::Abort | Action::AbortAndSend)),
+            "Esc clearing selection must not interrupt: {actions:?}"
+        );
+    }
+
+    #[test]
+    fn single_cell_word_highlight_persists() {
+        reset_machine();
+        let mut app = test_app();
+        app.has_input = true;
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: String::new(),
+            response: vec![crate::app::transcript::TranscriptLine::Plain(
+                "x y z".to_owned(),
+            )],
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: crate::app::transcript::TurnOutcome::Done,
+        });
+        let (row1, col1) = find_plain_position(&mut app, "x y");
+        click_mouse(&mut app, row1, col1, 2);
+        assert_eq!(app.pending_copy_text.as_deref(), Some("x"));
+        let selection = app.selection.as_ref().expect("single-cell selection");
+        assert!(selection.persistent);
+        assert_eq!(selection.anchor, selection.focus);
+        let frame = view_bridge::build_screen_frame(&mut app, 80, 24);
+        assert!(
+            frame
+                .lines
+                .iter()
+                .any(|line| line.contains(crate::term::theme::SELECTION_BG)),
+            "single-character word selection must render highlight"
+        );
+    }
+
+    #[test]
+    fn triple_click_selects_cell_and_border_whole_table() {
+        reset_machine();
+        let mut app = table_test_app();
+        let (row1, col1) = find_plain_position(&mut app, "Eng");
+        click_mouse(&mut app, row1, col1, 3);
+        assert_eq!(app.pending_copy_text.as_deref(), Some("Eng"));
+        assert!(app.selection.as_ref().is_some_and(|s| s.persistent));
+
+        app.pending_copy_text = None;
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        let (row1, col1) = find_plain_position(&mut app, "├");
+        click_mouse(&mut app, row1, col1, 3);
+        assert_eq!(
+            app.pending_copy_text.as_deref(),
+            Some("Name\tRole\nAlice\tEng\nBob\tDesign")
+        );
+    }
+
+    #[test]
+    fn double_click_suppresses_direct_link_open() {
+        reset_machine();
+        let mut app = link_test_app();
+        let (row1, col1) = find_plain_position(&mut app, "first");
+        let actions = click_mouse(&mut app, row1, col1, 1);
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenLink(_))),
+            "single click must not open links: {actions:?}"
+        );
+        assert!(app.selection.is_none());
+
+        app.last_click = None;
+        let actions = click_mouse(&mut app, row1, col1, 2);
+        assert!(
+            !actions
+                .iter()
+                .any(|action| matches!(action, Action::OpenLink(_))),
+            "double click must copy instead of opening: {actions:?}"
+        );
+        assert_eq!(app.pending_copy_text.as_deref(), Some("first"));
+        assert!(app.selection.as_ref().is_some_and(|s| s.persistent));
+    }
+
+    #[test]
+    fn double_click_does_not_fold_thinking() {
+        reset_machine();
+        let mut app = test_app();
+        app.has_input = true;
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: "ask".to_owned(),
+            response: vec![crate::app::transcript::TranscriptLine::Thinking(
+                crate::app::transcript::TranscriptThinking {
+                    header: "Thought".to_owned(),
+                    started_at: None,
+                    body: vec!["deep".to_owned()],
+                    partial: String::new(),
+                    running: false,
+                    expanded: false,
+                },
+            )],
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: crate::app::transcript::TurnOutcome::Done,
+        });
+        let (row1, col1) = find_plain_position(&mut app, "Thought");
+        click_mouse(&mut app, row1, col1, 2);
+        let crate::app::transcript::TranscriptLine::Thinking(thinking) = &app.turns[0].response[0]
+        else {
+            unreachable!()
+        };
+        assert!(
+            !thinking.expanded,
+            "double-click must select text instead of folding thinking"
+        );
+    }
+
+    #[test]
+    fn page_scroll_rows_match_grok_formula() {
+        assert_eq!(page_scroll_rows(20, 0), 18);
+        assert_eq!(page_scroll_rows(20, 5), 13);
+        assert_eq!(page_scroll_rows(3, 5), 1);
+    }
+
+    #[test]
+    fn page_keys_subtract_sticky_header_height() {
+        reset_machine();
+        let mut app = test_app();
+        app.has_input = true;
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: "pinned prompt".to_owned(),
+            response: (0..60)
+                .map(|i| crate::app::transcript::TranscriptLine::Plain(format!("row {i}")))
+                .collect(),
+            started_at: Instant::now(),
+            tokens_used: 0,
+            outcome: crate::app::transcript::TurnOutcome::Done,
+        });
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        let main_height = main_height_of(&app);
+        app.follow = false;
+        app.scroll_top = 8;
+        let _ = view_bridge::build_screen_frame(&mut app, 80, 24);
+        let sticky = view_bridge::sticky_header_rows_for_scroll(app.scroll_top);
+        assert!(
+            sticky > 0,
+            "prompt should be pinned after scrolling past it"
+        );
+        let step = page_scroll_rows(main_height, sticky);
+        assert!(step < main_height);
+
+        let before = app.scroll_top;
+        handle_raw_chunk(&mut app, "\x1b[6~");
+        assert_eq!(
+            app.scroll_top,
+            (before + step).min(app.transcript_max_scroll)
+        );
+        let after_down = app.scroll_top;
+        let sticky_down = view_bridge::sticky_header_rows_for_scroll(after_down);
+        let up_step = page_scroll_rows(main_height, sticky_down);
+        handle_raw_chunk(&mut app, "\x1b[5~");
+        assert_eq!(app.scroll_top, after_down.saturating_sub(up_step));
     }
 }

@@ -5,6 +5,7 @@ use serde_json::Value;
 use crate::kit::band::BandGeometry;
 use crate::kit::sweep::AnimationFrame;
 use crate::render::todo::{TranscriptTodo, TranscriptTodoItem, TranscriptTodoStatus};
+use crate::render::transcript::scroll::{compute_sticky_layout, scroll_state};
 use crate::render::transcript::selection::{
     SelectionPoint, SelectionRegion, highlight_selection, selection_point, selection_range,
     selection_spans, selection_text, strip_terminal_styles, visible_text_width,
@@ -402,6 +403,8 @@ fn oracle_transcript() {
     ));
     let mut strict_cases = 0usize;
     let mut layout_cases = 0usize;
+    let mut sticky_windows_skipped = 0usize;
+    let mut sticky_point_cases_skipped = 0usize;
 
     for (ci, case) in data.as_array().unwrap().iter().enumerate() {
         let terminal_width = case["terminalWidth"].as_u64().unwrap() as usize;
@@ -503,6 +506,13 @@ fn oracle_transcript() {
         for (wi, w) in case["windows"].as_array().unwrap().iter().enumerate() {
             let height = w["height"].as_u64().unwrap() as usize;
             let top = w["top"].as_u64().unwrap() as usize;
+            // 吸顶已改为 Grok Build 风格的整块高度吸顶 + 间隔行/顶出，不再与旧 TS 吸顶窗口逐字节一致；
+            // 无吸顶窗口继续严格差分，吸顶几何与渲染由 scroll/view 单测覆盖。
+            let (effective_top,) = scroll_state(&view, height, top);
+            if compute_sticky_layout(effective_top, height, &view.prompts).header_rows() > 0 {
+                sticky_windows_skipped += 1;
+                continue;
+            }
             let sel = parse_sel(&w["selection"]);
             let frame = AnimationFrame {
                 spinner: "⠹".to_string(),
@@ -555,7 +565,15 @@ fn oracle_transcript() {
             }
         }
 
+        let (point_top,) = scroll_state(&view, 14, 7);
+        let sticky_points = compute_sticky_layout(point_top, 14, &view.prompts).header_rows() > 0;
+        if sticky_points {
+            sticky_point_cases_skipped += 1;
+        }
         for p in case["points"].as_array().unwrap() {
+            if sticky_points {
+                continue;
+            }
             let row = p["row"].as_u64().unwrap() as usize;
             let col = p["col"].as_u64().unwrap() as usize;
             let got = selection_point(&view, 14, 7, row, col);
@@ -575,5 +593,9 @@ fn oracle_transcript() {
             strict_cases += 1
         }
     }
-    println!("transcript strict cases={strict_cases}, code-layout cases={layout_cases}");
+    println!(
+        "transcript strict cases={strict_cases}, code-layout cases={layout_cases}, \
+         sticky windows skipped={sticky_windows_skipped}, \
+         sticky point cases skipped={sticky_point_cases_skipped}"
+    );
 }

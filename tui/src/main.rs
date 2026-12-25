@@ -188,6 +188,14 @@ fn advance_animation_if_due(app: &mut App, last_spin: &mut Instant) -> bool {
 fn draw(terminal: &mut TuiTerminal, app: &mut App) -> io::Result<()> {
     advance_animation_if_due(app, &mut terminal.last_spin);
     let (cols, rows) = terminal.cols_rows();
+    app.banner.maybe_trigger_small_screen_tip(
+        rows,
+        app.trust.is_none()
+            && app.page.is_none()
+            && app.approval.is_none()
+            && app.question.is_none()
+            && app.menu.is_none(),
+    );
     let frame = crate::app::view_bridge::build_screen_frame(app, cols, rows);
     crate::term::screen::paint_to(&mut terminal.writer, &frame)?;
 
@@ -255,6 +263,7 @@ fn write_osc52(text: &str) -> bool {
         .is_ok()
 }
 
+#[cfg(not(windows))]
 fn run_clipboard_writer(program: &str, args: &[&str], text: &str) -> bool {
     use std::io::Write;
     let Ok(mut child) = hidden_command(program, args)
@@ -275,49 +284,33 @@ fn run_clipboard_writer(program: &str, args: &[&str], text: &str) -> bool {
 }
 
 /// 文本写入系统剪贴板；失败返回 false，由界面退回 OSC 52。
+#[cfg(windows)]
 fn write_system_clipboard(text: &str) -> bool {
-    #[cfg(windows)]
-    {
-        let script = "$ErrorActionPreference = 'Stop'; [Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())";
-        run_clipboard_writer(
-            "powershell.exe",
-            &["-NoProfile", "-NonInteractive", "-Command", script],
-            text,
-        )
-    }
-    #[cfg(not(windows))]
-    {
-        let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
-            &[("pbcopy", &[])]
-        } else {
-            &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])]
-        };
-        candidates
-            .iter()
-            .any(|(program, args)| run_clipboard_writer(program, args, text))
-    }
+    arboard::Clipboard::new()
+        .and_then(|mut clipboard| clipboard.set_text(text))
+        .is_ok()
 }
 
-/// 选区复制入口：立即显示 Copying…，后台写系统剪贴板，完成后通过事件通知主循环。
+#[cfg(not(windows))]
+fn write_system_clipboard(text: &str) -> bool {
+    let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
+        &[("pbcopy", &[])]
+    } else {
+        &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])]
+    };
+    candidates
+        .iter()
+        .any(|(program, args)| run_clipboard_writer(program, args, text))
+}
+
+/// 选区复制入口：与 Grok Build 一致，直接同步写入剪贴板并立即显示结果提示。
 fn begin_copy(app: &mut App, text: String) {
     if text.trim().is_empty() {
         return;
     }
-    app.copy_request_seq = app.copy_request_seq.wrapping_add(1);
-    let request_id = app.copy_request_seq;
-    app.active_copy_request = Some(request_id);
-    app.status.show_copy_notice(crate::app::copy::COPYING);
-    let Some(tx) = app.events_sender.clone() else {
-        return;
-    };
-    std::thread::spawn(move || {
-        let system_clipboard = write_system_clipboard(&text);
-        let _ = tx.send(crate::app::runtime::RuntimeEvent::CopyFinished {
-            request_id,
-            system_clipboard,
-            text,
-        });
-    });
+    let system_clipboard = write_system_clipboard(&text);
+    let osc52_written = !system_clipboard && write_osc52(&text);
+    crate::app::runtime::apply_copy_outcome(app, system_clipboard, osc52_written);
 }
 
 fn reset_conversation_attachments(app: &mut App) {
@@ -375,8 +368,7 @@ where
             result = &mut future => return Ok(result),
             _ = tokio::time::sleep(Duration::from_millis(33)) => {
                 drain_live_events(app, rx, skip_core_events);
-                app.status.expire_notice();
-                app.status.expire_copy_notice();
+                app.toast.expire();
                 if let Some(tick_actions) = crate::app::dispatch::tick(app) {
                     for action in tick_actions {
                         match handle_live_action(app, service, shared, session_id, cancel, aborted_flag, action, deferred).await {
@@ -425,7 +417,7 @@ where
                 }
                 draw(terminal, app).map_err(|error| error.to_string())?;
                 if cancel.is_cancelled() && !*aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) {
-                    app.status.set(crate::app::copy::STOPPING, None);
+                    app.status.set_turn(crate::app::copy::STOPPING);
                 }
             }
         }
@@ -467,8 +459,7 @@ async fn run_turn(
 ) -> Result<(Vec<Action>, bool), String> {
     app.running = true;
     app.paused = false;
-    app.status.clear_copy_notice();
-    app.status.set(crate::app::copy::WAITING_FOR_MODEL, None);
+    app.status.set_turn(crate::app::copy::WAITING_FOR_MODEL);
     app.start_turn_without_history(prompt.clone());
     app.tokens_used = 0;
     app.transcript_width = terminal.cols_rows().0;
@@ -597,8 +588,7 @@ async fn run_compact(
 ) -> Result<(Vec<Action>, bool), String> {
     app.running = true;
     app.paused = false;
-    app.status.clear_copy_notice();
-    app.status.set(crate::app::copy::WAITING_FOR_MODEL, None);
+    app.status.set_turn(crate::app::copy::WAITING_FOR_MODEL);
     app.start_turn_without_history("/compact".to_owned());
     app.tokens_used = 0;
     app.transcript_width = terminal.cols_rows().0;
@@ -669,7 +659,7 @@ async fn handle_live_action(
             resolve_approval(shared, ApprovalDecision::Deny);
             *aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) = true;
             cancel.cancel();
-            app.status.set(crate::app::copy::STOPPING, None);
+            app.status.set_turn(crate::app::copy::STOPPING);
             LiveFlow::Continue
         }
         Action::AbortAndSend => {
@@ -677,7 +667,7 @@ async fn handle_live_action(
             app.send_queued_after_abort = true;
             *aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) = true;
             cancel.cancel();
-            app.status.set(crate::app::copy::STOPPING, None);
+            app.status.set_turn(crate::app::copy::STOPPING);
             LiveFlow::Continue
         }
         Action::ResolveApproval(decision) => {
@@ -697,7 +687,13 @@ async fn handle_live_action(
             } else {
                 let _ = service.pause_session(session_id);
                 app.paused = true;
-                app.status.set("Paused", Some(StatusTone::Notice));
+                if app.running {
+                    app.status
+                        .set_turn_tone(crate::app::copy::PAUSED, Some(StatusTone::Notice));
+                } else {
+                    app.status
+                        .set(crate::app::copy::PAUSED, Some(StatusTone::Notice));
+                }
             }
             LiveFlow::Continue
         }
@@ -907,7 +903,7 @@ async fn refresh_models(service: &Service, app: &mut App, session: &Session) {
                 items,
             });
         }
-        Err(error) => app.status.notice(format!("Error: {error}")),
+        Err(error) => app.toast.error(format!("Error: {error}")),
     }
 }
 
@@ -1063,6 +1059,8 @@ Keys:
   y / a / n        Answer an approval: proceed once, always allow, or deny
   @ / $ / /        Complete files, skills, or commands
   Mouse wheel      Scroll the conversation
+  Double-click     Select a word or URL
+  Triple-click     Select a paragraph, table cell, or whole table on a border
 ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1255,7 +1253,7 @@ async fn read_clipboard_image() -> Result<Vec<u8>, String> {
 
 async fn attach_image(app: &mut App, service: &Service, source: &str, at: usize) {
     if app.image_loading {
-        app.status.notice(crate::app::copy::IMAGE_STILL_READING);
+        app.toast.notice(crate::app::copy::IMAGE_STILL_READING);
         return;
     }
     let is_url = crate::app::paste::is_image_url(source);
@@ -1300,11 +1298,11 @@ async fn attach_image(app: &mut App, service: &Service, source: &str, at: usize)
     match result {
         Ok(image) => {
             if let Err(error) = app.insert_image_marker_at(&name, image, at) {
-                app.status.warning(error);
+                app.toast.warning(error);
             }
         }
         Err(error) => app
-            .status
+            .toast
             .error(crate::app::copy::image_error(&error.to_string())),
     }
 }
@@ -1324,9 +1322,12 @@ fn insert_clipboard_text(app: &mut App, text: &str) -> Option<Action> {
 async fn attach_clipboard(app: &mut App, service: &Service) -> Option<Action> {
     let epoch = app.attachment_epoch;
     let at = app.input.cursor;
-    app.status.notice(crate::app::copy::READING_CLIPBOARD);
+    app.status.set(crate::app::copy::READING_CLIPBOARD, None);
     let text = read_clipboard_text().await.unwrap_or_default();
     if epoch != app.attachment_epoch {
+        if app.status.text == crate::app::copy::READING_CLIPBOARD {
+            app.status.clear();
+        }
         return None;
     }
     if crate::app::paste::is_image_url(&text) {
@@ -1337,7 +1338,10 @@ async fn attach_clipboard(app: &mut App, service: &Service) -> Option<Action> {
         return insert_clipboard_text(app, &text);
     }
     if app.image_loading {
-        app.status.notice(crate::app::copy::IMAGE_STILL_READING);
+        if app.status.text == crate::app::copy::READING_CLIPBOARD {
+            app.status.clear();
+        }
+        app.toast.notice(crate::app::copy::IMAGE_STILL_READING);
         return None;
     }
     app.image_loading = true;
@@ -1346,6 +1350,9 @@ async fn attach_clipboard(app: &mut App, service: &Service) -> Option<Action> {
     let bytes = read_clipboard_image().await;
     if epoch != app.attachment_epoch {
         app.image_loading = false;
+        if app.status.text == crate::app::copy::READING_CLIPBOARD_IMAGE {
+            app.status.clear();
+        }
         return None;
     }
     let result = match bytes {
@@ -1361,10 +1368,10 @@ async fn attach_clipboard(app: &mut App, service: &Service) -> Option<Action> {
     match result {
         Ok(image) => {
             if let Err(error) = app.insert_image_marker_at("clipboard.png", image, at) {
-                app.status.warning(error);
+                app.toast.warning(error);
             }
         }
-        Err(error) => app.status.error(crate::app::copy::image_error(&error)),
+        Err(error) => app.toast.error(crate::app::copy::image_error(&error)),
     }
     None
 }
@@ -1663,18 +1670,6 @@ async fn process_action(
     action: Action,
 ) -> Result<bool, String> {
     let mut resubscribe = false;
-    if matches!(
-        &action,
-        Action::PluginCommand { .. }
-            | Action::Export(_)
-            | Action::Review(_)
-            | Action::McpHealthCheck
-            | Action::McpReconnect(_)
-            | Action::UndoCheckpoint
-            | Action::Rollback
-    ) {
-        app.status.clear_copy_notice();
-    }
     match action {
         Action::None => {}
         Action::Quit => {}
@@ -1705,7 +1700,8 @@ async fn process_action(
                         });
                         turn.outcome = crate::app::transcript::TurnOutcome::Error;
                     }
-                    app.status.error(crate::app::copy::ERROR);
+                    app.status.clear();
+                    app.toast.error(crate::app::copy::ERROR);
                     crate::app::notify::notify(app, &crate::app::notify::command_failed(&name));
                 }
             }
@@ -1750,10 +1746,10 @@ async fn process_action(
                         model: model.clone(),
                     };
                     apply_model_choice(app, catalog.as_ref(), Some(&choice));
-                    app.status
+                    app.toast
                         .notice(crate::app::copy::model_switched(&app.model_label));
                     if let Err(error) = service.set_default_model(&provider, &model).await {
-                        app.status
+                        app.toast
                             .error(format!("Could not save the model default: {error}"));
                     }
                 }
@@ -1763,7 +1759,7 @@ async fn process_action(
                         format!("Error: model switch failed · {error}"),
                         crate::app::transcript::NoteKind::Error,
                     );
-                    app.status.notice("Error: model switch failed");
+                    app.toast.error("Error: model switch failed");
                 }
             }
         }
@@ -1794,12 +1790,12 @@ async fn process_action(
                                     model: model.clone(),
                                 };
                                 apply_model_choice(app, Some(&catalog), Some(&choice));
-                                app.status
+                                app.toast
                                     .notice(crate::app::copy::model_switched(&app.model_label));
                                 if let Err(error) =
                                     service.set_default_model(&provider, &model).await
                                 {
-                                    app.status.error(format!(
+                                    app.toast.error(format!(
                                         "Could not save the model default: {error}"
                                     ));
                                 }
@@ -1810,7 +1806,7 @@ async fn process_action(
                                     format!("Error: model switch failed · {error}"),
                                     crate::app::transcript::NoteKind::Error,
                                 );
-                                app.status.notice("Error: model switch failed");
+                                app.toast.error("Error: model switch failed");
                             }
                         }
                     } else {
@@ -1838,9 +1834,9 @@ async fn process_action(
             service.select_effort(session, effort);
             app.effort = level.clone();
             app.info.effort = level.clone();
-            app.status.notice(crate::app::copy::effort_set(&level));
+            app.toast.notice(crate::app::copy::effort_set(&level));
             if let Err(error) = service.set_default_effort(effort).await {
-                app.status.error(format!(
+                app.toast.error(format!(
                     "Could not save the reasoning effort default: {error}"
                 ));
             }
@@ -1854,9 +1850,9 @@ async fn process_action(
                 service.select_effort(session, effort);
                 app.effort = target.clone();
                 app.info.effort = target.clone();
-                app.status.notice(crate::app::copy::effort_set(&target));
+                app.toast.notice(crate::app::copy::effort_set(&target));
                 if let Err(error) = service.set_default_effort(effort).await {
-                    app.status.error(format!(
+                    app.toast.error(format!(
                         "Could not save the reasoning effort default: {error}"
                     ));
                 }
@@ -1870,8 +1866,6 @@ async fn process_action(
             service.set_session_approval(session, mode);
             app.approval_mode = mode;
             app.info.approval = Some(mode);
-            app.status
-                .notice(format!("Approval mode: {}", app.approval_badge()));
         }
         Action::Pause => {
             if app.paused {
@@ -1881,7 +1875,13 @@ async fn process_action(
             } else {
                 let _ = service.pause_session(&app.session_id);
                 app.paused = true;
-                app.status.set("Paused", Some(StatusTone::Notice));
+                if app.running {
+                    app.status
+                        .set_turn_tone(crate::app::copy::PAUSED, Some(StatusTone::Notice));
+                } else {
+                    app.status
+                        .set(crate::app::copy::PAUSED, Some(StatusTone::Notice));
+                }
             }
         }
         Action::Abort | Action::AbortAndSend => {
@@ -1900,22 +1900,22 @@ async fn process_action(
                     }
                 );
                 app.push_note(summary, crate::app::transcript::NoteKind::Info);
-                app.status.notice("Rolled back the previous step");
+                app.toast.notice("Rolled back the previous step");
             }
-            Err(error) => app.status.notice(format!("Error: {error}")),
+            Err(error) => app.toast.error(format!("Error: {error}")),
         },
         Action::Compact => {
             app.pending_compact = true;
         }
         Action::Review(args) => {
             if app.running {
-                app.status
-                    .notice(crate::app::copy::wait_for_turn("/review"));
+                app.toast.notice(crate::app::copy::wait_for_turn("/review"));
             } else if app.review_running {
-                app.status.notice(crate::app::copy::REVIEW_ALREADY_RUNNING);
+                app.toast.notice(crate::app::copy::REVIEW_ALREADY_RUNNING);
             } else {
                 app.review_running = true;
-                app.status.set(crate::app::copy::REVIEWING, None);
+                app.review_started_at = Some(std::time::Instant::now());
+                app.status.set_turn(crate::app::copy::REVIEWING);
                 let token = CancellationToken::new();
                 app.review_cancel = Some(token.clone());
                 let root = app.project_root.clone();
@@ -1958,7 +1958,7 @@ async fn process_action(
         Action::CancelReview => {
             if let Some(token) = app.review_cancel.take() {
                 token.cancel();
-                app.status.set(
+                app.status.set_turn_tone(
                     crate::app::copy::CANCELLING_REVIEW,
                     Some(StatusTone::Notice),
                 );
@@ -1978,17 +1978,15 @@ async fn process_action(
                     ),
                     crate::app::transcript::NoteKind::Info,
                 );
-                app.status.notice("Restored checkpoint");
+                app.toast.notice("Restored checkpoint");
             }
-            Err(error) => app.status.notice(format!("Error: {error}")),
+            Err(error) => app.toast.error(format!("Error: {error}")),
         },
         Action::Export(target) => {
             if app.running {
-                app.status
-                    .notice(crate::app::copy::wait_for_turn("/export"));
+                app.toast.notice(crate::app::copy::wait_for_turn("/export"));
             } else if app.review_running {
-                app.status
-                    .notice(crate::app::copy::review_blocks("/export"));
+                app.toast.notice(crate::app::copy::review_blocks("/export"));
             } else {
                 app.status.set("Exporting…", None);
                 let target = if target.is_empty() {
@@ -2011,7 +2009,7 @@ async fn process_action(
                             format!("Error: export failed · {error}"),
                             crate::app::transcript::NoteKind::Error,
                         );
-                        app.status.notice("Export failed");
+                        app.toast.error("Export failed");
                     }
                 }
             }
@@ -2019,7 +2017,7 @@ async fn process_action(
         Action::PlanCommand(task) => {
             let task = task.trim().to_owned();
             if app.running {
-                app.status.notice(crate::app::copy::wait_for_turn("/plan"));
+                app.toast.notice(crate::app::copy::wait_for_turn("/plan"));
             } else {
                 let enabled = !task.is_empty() || !app.plan_mode;
                 let switched = if app.plan_mode != enabled {
@@ -2030,7 +2028,7 @@ async fn process_action(
                             true
                         }
                         Err(error) => {
-                            app.status.error(crate::app::copy::failure(
+                            app.toast.error(crate::app::copy::failure(
                                 "plan mode switch",
                                 &error.to_string(),
                             ));
@@ -2053,20 +2051,20 @@ async fn process_action(
             let arg = arg.trim().to_owned();
             if arg.is_empty() {
                 match app.spec_active.as_ref() {
-                    Some(active) => app.status.notice(crate::app::copy::spec_in_progress(
+                    Some(active) => app.toast.notice(crate::app::copy::spec_in_progress(
                         &active.slug,
                         active.stage.slug(),
                     )),
-                    None => app.status.notice(crate::app::copy::SPEC_USAGE),
+                    None => app.toast.notice(crate::app::copy::SPEC_USAGE),
                 }
             } else if app.running {
-                app.status.notice(crate::app::copy::wait_for_turn("/spec"));
+                app.toast.notice(crate::app::copy::wait_for_turn("/spec"));
             } else if arg == "leave" || arg == "off" {
                 leave_spec_quietly(service, session, app);
             } else if let Some(rest) = arg.strip_prefix("resume") {
                 let slug = rest.trim();
                 if slug.is_empty() {
-                    app.status.notice(crate::app::copy::SPEC_USAGE);
+                    app.toast.notice(crate::app::copy::SPEC_USAGE);
                 } else {
                     match service.resume_spec(session, slug).await {
                         Ok(result) => {
@@ -2086,7 +2084,7 @@ async fn process_action(
                             app.pending_prompt = Some(result.prompt);
                         }
                         Err(error) => app
-                            .status
+                            .toast
                             .error(crate::app::copy::failure("spec", &error.to_string())),
                     }
                 }
@@ -2101,7 +2099,7 @@ async fn process_action(
                         app.pending_prompt = Some(arg);
                     }
                     Err(error) => app
-                        .status
+                        .toast
                         .error(crate::app::copy::failure("spec", &error.to_string())),
                 }
             }
@@ -2113,7 +2111,7 @@ async fn process_action(
                         app.plan_mode = enabled;
                         app.info.plan_mode = enabled;
                     }
-                    Err(error) => app.status.error(crate::app::copy::failure(
+                    Err(error) => app.toast.error(crate::app::copy::failure(
                         "plan mode switch",
                         &error.to_string(),
                     )),
@@ -2131,7 +2129,7 @@ async fn process_action(
                 app.queue_approval_prompt(result.prompt);
             }
             Err(error) => {
-                app.status.error(crate::app::copy::failure(
+                app.toast.error(crate::app::copy::failure(
                     "plan mode switch",
                     &error.to_string(),
                 ));
@@ -2146,7 +2144,7 @@ async fn process_action(
                         app.plan_mode = true;
                         app.info.plan_mode = true;
                     }
-                    Err(error) => app.status.error(crate::app::copy::failure(
+                    Err(error) => app.toast.error(crate::app::copy::failure(
                         "plan mode switch",
                         &error.to_string(),
                     )),
@@ -2168,7 +2166,7 @@ async fn process_action(
                 app.pending_prompt = Some(goal);
             }
             Err(error) => app
-                .status
+                .toast
                 .error(crate::app::copy::failure("spec", &error.to_string())),
         },
         Action::SpecResume(slug) => match service.resume_spec(session, &slug).await {
@@ -2187,7 +2185,7 @@ async fn process_action(
                 app.pending_prompt = Some(result.prompt);
             }
             Err(error) => app
-                .status
+                .toast
                 .error(crate::app::copy::failure("spec", &error.to_string())),
         },
         Action::SpecLeave => leave_spec_quietly(service, session, app),
@@ -2213,7 +2211,7 @@ async fn process_action(
                 app.queue_approval_prompt(prompt);
             }
             Err(error) => {
-                app.status.error(crate::app::copy::failure(
+                app.toast.error(crate::app::copy::failure(
                     "spec approval",
                     &error.to_string(),
                 ));
@@ -2238,7 +2236,7 @@ async fn process_action(
                         .is_none_or(|trust| trust.files.is_empty());
                     app.trust = None;
                     if files_empty {
-                        app.status
+                        app.toast
                             .warning("Workspace skills skipped · this workspace isn't trusted");
                     } else {
                         let _ = service.deny_workspace_trust(&app.project_root, None).await;
@@ -2257,7 +2255,7 @@ async fn process_action(
                         Ok(()) => {
                             app.trust = None;
                             refresh_skills_for_tui(service, app).await;
-                            app.status.notice(if remember {
+                            app.toast.notice(if remember {
                                 "Workspace trusted"
                             } else {
                                 "Workspace trusted for this session"
@@ -2265,7 +2263,7 @@ async fn process_action(
                         }
                         Err(error) => {
                             app.trust = None;
-                            app.status
+                            app.toast
                                 .error(format!("Could not record trust decision: {error}"));
                         }
                     }
@@ -2299,7 +2297,7 @@ async fn process_action(
                     (user, project)
                 }
                 Err(error) => {
-                    app.status.notice(format!("Error: {error}"));
+                    app.toast.error(format!("Error: {error}"));
                     (Vec::new(), Vec::new())
                 }
             };
@@ -2344,31 +2342,31 @@ async fn process_action(
         }
         Action::NewSession => {
             if app.review_running {
-                app.status
+                app.toast
                     .notice(crate::app::copy::review_blocks("/session new"));
                 return Ok(false);
             }
             if app.running {
-                app.status
+                app.toast
                     .notice(crate::app::copy::wait_for_turn("/session new"));
                 return Ok(false);
             }
             match create_and_switch_session(service, session, app).await {
                 Ok(()) => {
-                    app.status.notice(format!("New session {}", app.session_id));
+                    app.toast.notice(format!("New session {}", app.session_id));
                     resubscribe = true;
                 }
-                Err(error) => app.status.notice(format!("Error: {error}")),
+                Err(error) => app.toast.error(format!("Error: {error}")),
             }
         }
         Action::DeleteSession => {
             if app.review_running {
-                app.status
+                app.toast
                     .notice(crate::app::copy::review_blocks("/session delete"));
                 return Ok(false);
             }
             if app.running {
-                app.status
+                app.toast
                     .notice(crate::app::copy::wait_for_turn("/session delete"));
                 return Ok(false);
             }
@@ -2404,7 +2402,7 @@ async fn process_action(
                             if let Err(error) =
                                 service.acquire_session_lease(&new_session, false).await
                             {
-                                app.status.notice(format!("Error: {error}"));
+                                app.toast.error(format!("Error: {error}"));
                             } else {
                                 let new_id = new_session.meta().id.clone();
                                 if target_created {
@@ -2431,31 +2429,31 @@ async fn process_action(
                                 app.scroll_top = 0;
                                 app.follow = true;
                                 reset_conversation_attachments(app);
-                                app.status.notice(note);
+                                app.toast.notice(note);
                                 load_current_history(service, app, session).await;
                                 refresh_metrics(service, session, app).await;
                                 resubscribe = true;
                             }
                         }
-                        Err(error) => app.status.notice(format!("Error: {error}")),
+                        Err(error) => app.toast.error(format!("Error: {error}")),
                     }
                 }
-                Err(error) => app.status.notice(format!("Error: {error}")),
+                Err(error) => app.toast.error(format!("Error: {error}")),
             }
         }
         Action::SwitchSession(target) => {
             if app.review_running {
-                app.status
+                app.toast
                     .notice(crate::app::copy::review_blocks("/session"));
             } else if app.running {
-                app.status
+                app.toast
                     .notice(crate::app::copy::wait_for_turn("/session"));
             } else {
                 match service.open_session(&target).await {
                     Ok(new_session) => {
                         if let Err(error) = service.acquire_session_lease(&new_session, false).await
                         {
-                            app.status.notice(format!("Error: {error}"));
+                            app.toast.error(format!("Error: {error}"));
                         } else {
                             let old_id = app.session_id.clone();
                             service.release_session_lease(&old_id).await;
@@ -2500,10 +2498,10 @@ async fn process_action(
         }
         Action::ForkSession(source_id) => {
             if app.review_running {
-                app.status
+                app.toast
                     .notice(crate::app::copy::review_blocks("/session fork"));
             } else if app.running {
-                app.status
+                app.toast
                     .notice(crate::app::copy::wait_for_turn("/session fork"));
             } else {
                 match service.open_session(&source_id).await {
@@ -2573,6 +2571,10 @@ async fn process_action(
                 }
             }
         }
+        Action::OpenLink(target) => match crate::app::link::open_link(&target) {
+            Ok(()) => {}
+            Err(error) => app.toast.error(format!("Couldn't open link: {error}")),
+        },
         Action::OpenLatestPlan => {
             if let Some(plan) = app.latest_plan.clone() {
                 app.page = Some(PageState::Plan(PlanReview { plan }));
@@ -2891,7 +2893,7 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
             if drain_events(&mut app, &rx) {
                 dirty = true;
             }
-            if app.status.expire_notice() || app.status.expire_copy_notice() {
+            if app.toast.expire() {
                 dirty = true;
             }
             if let Some(tick_actions) = crate::app::dispatch::tick(&mut app) {
@@ -2951,9 +2953,8 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
             let needs_tick = app.review_running
                 || app.running
                 || app.mcp_startup.is_some()
-                || app.status.notice_until.is_some()
-                || app.status.copy_notice_until.is_some()
-                || app.active_copy_request.is_some()
+                || app.toast.has_transient()
+                || app.banner.has_active()
                 || app.exit_armed_until.is_some()
                 || app.delete_armed_until.is_some()
                 || app.input.esc_clear_armed
@@ -3154,9 +3155,16 @@ mod tests {
         apply_runtime_event(&mut app, RuntimeEvent::ReviewFailed("boom".to_owned()));
         assert!(!app.review_running);
         assert!(app.review_cancel.is_none());
-        assert_eq!(app.status.text, crate::app::copy::REVIEW_FAILED);
-        assert_eq!(app.status.tone, Some(StatusTone::Error));
-        assert!(app.status.notice_until.is_some());
+        assert!(app.status.text.is_empty());
+        assert_eq!(
+            app.toast.active_text(),
+            Some(crate::app::copy::REVIEW_FAILED)
+        );
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
+        );
+        assert!(app.toast.transient_until().is_some());
         let failed = app.turns.last().unwrap();
         assert_eq!(failed.prompt, "/review");
         assert_eq!(failed.outcome, TurnOutcome::Done);
@@ -3292,8 +3300,16 @@ mod tests {
             Some(crate::app::copy::MCP_RECONNECT_FAILED)
         );
         assert_eq!(*status_tone, Some(McpStatusTone::Error));
-        assert_eq!(app.status.text, crate::app::copy::MCP_RECONNECT_FAILED);
-        assert!(app.status.notice_until.is_some());
+        assert_eq!(app.status.text, "Other status");
+        assert_eq!(
+            app.toast.active_text(),
+            Some(crate::app::copy::MCP_RECONNECT_FAILED)
+        );
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
+        );
+        assert!(app.toast.transient_until().is_some());
         assert!(matches!(
             app.turns.last().unwrap().response.as_slice(),
             [TranscriptLine::Note { text, kind: NoteKind::Error }]
@@ -3365,7 +3381,16 @@ mod tests {
             Some(crate::app::copy::MCP_HEALTH_CHECK_FAILED)
         );
         assert_eq!(*status_tone, Some(McpStatusTone::Error));
-        assert_eq!(app.status.text, crate::app::copy::MCP_HEALTH_CHECK_FAILED);
+        assert!(app.status.text.is_empty());
+        assert_eq!(
+            app.toast.active_text(),
+            Some(crate::app::copy::MCP_HEALTH_CHECK_FAILED)
+        );
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
+        );
+        assert!(app.toast.transient_until().is_some());
         assert!(matches!(
             app.turns.last().unwrap().response.as_slice(),
             [TranscriptLine::Note { text, kind: NoteKind::Error }]
@@ -3427,9 +3452,10 @@ mod tests {
         ));
         assert!(app.menu.is_none());
         assert_eq!(
-            app.status.tone,
-            Some(crate::app::state::StatusTone::Warning)
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Warning)
         );
+        assert!(app.toast.has_transient());
 
         app.set_input("/he", usize::MAX);
         let _ = refresh_menu_after_input(&mut app);
@@ -3483,7 +3509,7 @@ mod tests {
     fn clipboard_text_paste_returns_secondary_menu_actions() {
         let mut app = test_app();
         app.input.record_history("older");
-        app.status.notice(crate::app::copy::READING_CLIPBOARD);
+        app.status.set(crate::app::copy::READING_CLIPBOARD, None);
         assert!(matches!(
             insert_clipboard_text(&mut app, "/model "),
             Some(Action::RefreshModels)
@@ -3495,7 +3521,7 @@ mod tests {
 
         for (text, check) in [("/effort ", "effort"), ("/session ", "session")] {
             app.set_input("", 0);
-            app.status.notice(crate::app::copy::READING_CLIPBOARD);
+            app.status.set(crate::app::copy::READING_CLIPBOARD, None);
             let action = insert_clipboard_text(&mut app, text);
             match check {
                 "effort" => assert!(matches!(action, Some(Action::OpenEffortMenu))),
@@ -3507,7 +3533,7 @@ mod tests {
         }
 
         app.set_input("", 0);
-        app.status.notice("Keep me");
+        app.status.set("Keep me", None);
         assert!(insert_clipboard_text(&mut app, "/help ").is_none());
         assert_eq!(app.input.text, "/help ");
         assert_eq!(app.status.text, "Keep me");
@@ -3588,7 +3614,7 @@ mod tests {
     }
 
     #[test]
-    fn tool_click_only_updates_viewer_target_from_header_hit() {
+    fn tool_header_click_does_not_select_viewer_target() {
         let mut app = test_app();
         app.turns.push(crate::app::transcript::TranscriptTurn {
             prompt: "hi".to_owned(),
@@ -3640,10 +3666,10 @@ mod tests {
             modifiers: crossterm::event::KeyModifiers::NONE,
         };
         let _ = handle_mouse(&mut app, click(header_row0 as u16));
-        assert_eq!(app.viewer_tool.as_deref(), Some("call-1"));
+        assert_eq!(app.viewer_tool.as_deref(), None);
         let bottom_row = (app.layout.borrow().height - 2) as u16;
         let _ = handle_mouse(&mut app, click(bottom_row));
-        assert_eq!(app.viewer_tool.as_deref(), Some("call-1"));
+        assert_eq!(app.viewer_tool.as_deref(), None);
     }
 
     async fn plugin_test_setup(
@@ -3754,8 +3780,13 @@ mod tests {
                 kind: NoteKind::Error
             }] if text == "Error: No file change event at seq 1"
         ));
-        assert_eq!(app.status.text, crate::app::copy::ERROR);
-        assert_eq!(app.status.tone, Some(StatusTone::Error));
+        assert!(app.status.text.is_empty());
+        assert_eq!(app.toast.active_text(), Some(crate::app::copy::ERROR));
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
+        );
+        assert!(app.toast.transient_until().is_some());
 
         service.release_session_lease(&app.session_id).await;
         service.dispose().await;
@@ -3827,7 +3858,12 @@ mod tests {
                 kind: NoteKind::Error
             }] if text == "Error: Wait for the current turn to finish"
         ));
-        assert_eq!(app.status.tone, Some(StatusTone::Error));
+        assert!(app.status.text.is_empty());
+        assert_eq!(app.toast.active_text(), Some(crate::app::copy::ERROR));
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
+        );
 
         service.release_session_lease(&app.session_id).await;
         service.dispose().await;
@@ -3963,30 +3999,446 @@ mod tests {
     }
 
     #[test]
-    fn osc52_sequence_encodes_text_and_begin_copy_tracks_latest_request() {
+    fn osc52_sequence_encodes_text_and_empty_copy_is_ignored() {
         assert_eq!(osc52_sequence("hi"), "\x1b]52;c;aGk=\x07");
         assert_eq!(osc52_sequence(""), "\x1b]52;c;\x07");
 
         let mut app = test_app();
         begin_copy(&mut app, "   ".to_owned());
-        assert!(app.status.copy_notice.is_none());
-        assert_eq!(app.copy_request_seq, 0);
+        assert!(app.toast.active().is_none());
+    }
 
-        begin_copy(&mut app, "first".to_owned());
-        assert_eq!(app.copy_request_seq, 1);
-        assert_eq!(app.active_copy_request, Some(1));
+    #[test]
+    fn toast_renders_bottom_right_without_touching_status_line() {
+        let mut app = test_app();
+        app.start_turn_without_history("hello".to_owned());
+        app.has_input = true;
+        app.status.set("Thinking…", None);
+        app.toast.copy_success(crate::app::copy::COPIED);
+
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        let main_height = app.layout.borrow().main_height;
+        let placement =
+            crate::app::view_bridge::last_toast_placement().expect("toast placement recorded");
         assert_eq!(
-            app.status.copy_notice.as_deref(),
-            Some(crate::app::copy::COPYING)
+            placement.row, main_height,
+            "toast sits on last transcript row"
+        );
+        assert_eq!(
+            placement.column,
+            80 - placement.width,
+            "toast keeps one column of right padding"
+        );
+        let cell = frame
+            .cells
+            .iter()
+            .find(|cell| cell.row == placement.row && cell.column == placement.column)
+            .expect("toast overlay cell exists");
+        assert_eq!(crate::term::text::strip_ansi(&cell.text), " Copied! ");
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(
+            plain.iter().any(|line| line.contains("Thinking…")),
+            "running status line stays visible: {plain:?}"
+        );
+        assert!(
+            plain.iter().all(|line| !line.contains("Copied!")),
+            "copy feedback must not occupy footer lines: {plain:?}"
+        );
+    }
+
+    #[test]
+    fn toast_truncates_long_text_with_ellipsis() {
+        let mut app = test_app();
+        app.has_input = true;
+        app.toast.notice("x".repeat(200));
+
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 30, 20);
+        let placement =
+            crate::app::view_bridge::last_toast_placement().expect("toast placement recorded");
+        assert!(placement.width <= 28, "keeps left/right padding");
+        let cell = frame
+            .cells
+            .iter()
+            .find(|cell| cell.row == placement.row && cell.column == placement.column)
+            .expect("toast overlay cell exists");
+        let text = crate::term::text::strip_ansi(&cell.text);
+        assert!(text.starts_with(' '), "leading padding: {text}");
+        assert!(text.ends_with('…'), "truncated tail: {text}");
+    }
+
+    #[test]
+    fn clicking_toast_does_not_start_transcript_selection() {
+        let mut app = test_app();
+        app.start_turn_without_history("hello".to_owned());
+        for i in 0..40 {
+            app.turns.last_mut().unwrap().response.push(
+                crate::app::transcript::TranscriptLine::Plain(format!(
+                    "underlying transcript line {i} that stays clickable outside toast"
+                )),
+            );
+        }
+        app.has_input = true;
+        app.toast.notice("Copied!");
+
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
+        app.follow = false;
+        app.scroll_top = app.transcript_max_scroll;
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
+        let placement =
+            crate::app::view_bridge::last_toast_placement().expect("toast placement recorded");
+        let row_line = crate::term::text::strip_ansi(&frame.lines[placement.row - 1]);
+        assert!(
+            row_line.contains("underlying transcript line"),
+            "toast row must overlay real transcript text: {row_line:?}"
         );
 
-        begin_copy(&mut app, "second".to_owned());
-        assert_eq!(app.copy_request_seq, 2);
-        assert_eq!(app.active_copy_request, Some(2));
-        assert_eq!(
-            app.status.copy_notice.as_deref(),
-            Some(crate::app::copy::COPYING)
+        let click = |column: u16| crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row: (placement.row - 1) as u16,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        };
+        let _ = handle_mouse(&mut app, click(0));
+        assert!(
+            app.selection.is_some(),
+            "same row outside toast must remain selectable"
         );
+        app.selection = None;
+        let _ = handle_mouse(&mut app, click((placement.column - 1) as u16));
+        assert!(
+            app.selection.is_none(),
+            "click inside toast must not select underlying transcript"
+        );
+    }
+
+    #[test]
+    fn sticky_toast_renders_and_yields_to_transient_toast() {
+        let mut app = test_app();
+        app.has_input = true;
+        app.toast.sticky("Reconnecting…");
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
+        crate::app::view_bridge::last_toast_placement().expect("sticky toast placement");
+        let cell_text = |frame: &crate::term::screen::ScreenFrame| {
+            let p = crate::app::view_bridge::last_toast_placement().expect("toast placement");
+            let cell = frame
+                .cells
+                .iter()
+                .find(|cell| cell.row == p.row && cell.column == p.column)
+                .expect("toast overlay cell exists");
+            crate::term::text::strip_ansi(&cell.text).to_owned()
+        };
+        assert_eq!(cell_text(&frame), " Reconnecting… ");
+
+        app.toast.success("Done");
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
+        assert_eq!(cell_text(&frame), " Done ");
+
+        app.toast.clear_transient();
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
+        assert_eq!(cell_text(&frame), " Reconnecting… ");
+    }
+
+    #[test]
+    fn banner_row_sits_directly_above_input_border_and_shifts_transcript() {
+        let mut app = test_app();
+        app.has_input = true;
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        let height_without = app.layout.borrow().main_height;
+
+        app.banner.show_mode_switch("AUTO");
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        assert_eq!(
+            app.layout.borrow().main_height + 1,
+            height_without,
+            "active banner consumes one footer row"
+        );
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        let idx = plain
+            .iter()
+            .position(|line| line.contains("Switched to mode: AUTO"))
+            .unwrap_or_else(|| panic!("mode banner line missing: {plain:?}"));
+        assert_eq!(idx + 1, plain.len() - 4, "banner directly above border");
+        assert!(
+            plain[idx + 1].trim().starts_with("────"),
+            "next line is input top border: {:?}",
+            plain[idx + 1]
+        );
+    }
+
+    #[test]
+    fn small_screen_tip_stays_ambient_while_typing() {
+        let mut app = test_app();
+        app.has_input = true;
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        let height_without = app.layout.borrow().main_height;
+
+        app.banner.maybe_trigger_small_screen_tip(24, true);
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        assert_eq!(app.layout.borrow().main_height + 1, height_without);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(
+            plain.iter().any(|line| line.contains("Tight on space?")),
+            "small-screen tip visible: {plain:?}"
+        );
+
+        app.set_input("typing", 6);
+        app.note_input_edited();
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(
+            plain.iter().any(|line| line.contains("Tight on space?")),
+            "ambient small-screen tip survives typing: {plain:?}"
+        );
+    }
+
+    #[test]
+    fn turn_status_row_hidden_idle_and_appears_when_running() {
+        let mut app = test_app();
+        app.has_input = true;
+        let idle_frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        let idle_height = app.layout.borrow().main_height;
+        let idle_plain: Vec<String> = idle_frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(!idle_plain.iter().any(|line| line.contains("[stop]")));
+        assert!(
+            crate::app::view_bridge::last_stop_button_placement().is_none(),
+            "idle has no stop button"
+        );
+
+        app.running = true;
+        app.status.set_turn(crate::app::copy::THINKING);
+        let running_frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        assert_eq!(
+            app.layout.borrow().main_height + 1,
+            idle_height,
+            "turn status row consumes one footer row while running"
+        );
+        let plain: Vec<String> = running_frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        let idx = plain
+            .iter()
+            .position(|line| line.contains("Thinking…") && line.contains("[stop]"))
+            .unwrap_or_else(|| panic!("turn status row missing: {plain:?}"));
+        assert!(
+            plain[idx - 1].trim().is_empty(),
+            "bottom status line stays blank when only turn activity exists: {:?}",
+            plain[idx - 1]
+        );
+        assert!(
+            plain[idx + 1].trim().starts_with("────"),
+            "turn row sits directly above input top border: {:?}",
+            plain[idx + 1]
+        );
+        let hit = crate::app::view_bridge::last_stop_button_placement().expect("stop hit");
+        assert_eq!(hit.row, idx + 1);
+        assert_eq!(hit.hit_column + hit.hit_width - 1, 80);
+
+        app.running = false;
+        let stopped_frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        assert_eq!(app.layout.borrow().main_height, idle_height);
+        assert!(
+            !stopped_frame
+                .lines
+                .iter()
+                .map(|line| crate::term::text::strip_ansi(line))
+                .any(|line| line.contains("[stop]")),
+            "turn row disappears after turn ends"
+        );
+    }
+
+    #[test]
+    fn turn_status_row_follows_queue_and_precedes_banner_with_queued_hint() {
+        let mut app = test_app();
+        app.has_input = true;
+        app.running = true;
+        app.status.set_turn(crate::app::copy::RUNNING_TOOL);
+        app.queued.push(crate::app::state::QueuedMessage {
+            text: "queued follow-up".to_owned(),
+            images: Vec::new(),
+        });
+        app.banner.show_mode_switch("AUTO");
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        let queue_idx = plain
+            .iter()
+            .position(|line| line.contains("queued follow-up"))
+            .expect("queue line");
+        let turn_idx = plain
+            .iter()
+            .position(|line| line.contains("Running tool…"))
+            .expect("turn row");
+        let banner_idx = plain
+            .iter()
+            .position(|line| line.contains("Switched to mode: AUTO"))
+            .expect("banner row");
+        assert!(queue_idx < turn_idx && turn_idx < banner_idx);
+        assert!(
+            plain[turn_idx].contains("1 queued, Enter to send now"),
+            "turn row shows queued count and hint: {:?}",
+            plain[turn_idx]
+        );
+        assert!(plain[turn_idx].ends_with("[stop]"));
+    }
+
+    #[test]
+    fn non_turn_notice_stays_in_bottom_status_line_without_spinner_or_timers() {
+        let mut app = test_app();
+        app.has_input = true;
+        app.running = true;
+        app.status.set(crate::app::copy::READING_CLIPBOARD, None);
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        let notice = plain
+            .iter()
+            .find(|line| line.contains("Reading clipboard…"))
+            .expect("clipboard notice");
+        assert!(
+            notice.trim_start().starts_with("· Reading clipboard…"),
+            "footer notice uses static dot symbol: {notice:?}"
+        );
+        assert!(!notice.contains("[stop]"));
+        assert!(!notice.contains("0.0s"));
+        assert!(!notice.contains("⇣"));
+        let turn = plain
+            .iter()
+            .find(|line| line.contains("Working…") && line.contains("[stop]"))
+            .unwrap_or_else(|| panic!("turn row fallback missing: {plain:?}"));
+        assert!(!turn.contains("Reading clipboard…"));
+    }
+
+    #[test]
+    fn review_turn_row_shows_and_menu_or_narrow_width_hides_it() {
+        let mut app = test_app();
+        app.has_input = true;
+        app.running = true;
+        app.status.set_turn(crate::app::copy::THINKING);
+        app.menu = Some(crate::app::menus::Menu::Model {
+            state: crate::app::menus::MenuListState {
+                selected: 0,
+                scroll: 0,
+                hover: None,
+                pressed: None,
+            },
+            items: Vec::new(),
+        });
+        assert!(!crate::app::view_bridge::turn_status_visible(&app, 80));
+        assert!(!crate::app::view_bridge::turn_status_visible(&app, 15));
+        app.menu = None;
+        assert!(crate::app::view_bridge::turn_status_visible(&app, 80));
+        assert!(!crate::app::view_bridge::turn_status_visible(&app, 15));
+
+        let mut review = test_app();
+        review.has_input = true;
+        review.review_running = true;
+        review.review_started_at = Some(std::time::Instant::now());
+        review.status.set_turn(crate::app::copy::REVIEWING);
+        let frame = crate::app::view_bridge::build_screen_frame(&mut review, 80, 24);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        assert!(
+            plain
+                .iter()
+                .any(|line| line.contains("Reviewing changes…") && line.ends_with("[stop]")),
+            "review uses turn row: {plain:?}"
+        );
+        assert!(crate::app::view_bridge::last_stop_button_placement().is_some());
+    }
+
+    #[test]
+    fn footer_info_line_shows_status_chips_and_link_hint_stays_in_status_line() {
+        use crate::app::state::{HighlightedLink, McpSummary, QueuedMessage};
+
+        let mut app = test_app();
+        app.has_input = true;
+        app.info.project = "Moros".to_owned();
+        app.info.branch = Some("main".to_owned());
+        app.model_label = "gpt-5".to_owned();
+        app.effort = "high".to_owned();
+        app.info.context_used = 12_000;
+        app.info.context_window = Some(128_000);
+        app.info.cache_hit_rate = 0.98;
+        app.review_running = true;
+        app.queued.push(QueuedMessage {
+            text: "follow-up".to_owned(),
+            images: Vec::new(),
+        });
+        app.mcp_summary = Some(McpSummary {
+            connected: 2,
+            total: 3,
+        });
+        app.highlighted_link = Some(HighlightedLink {
+            index: 0,
+            target: "https://example.com/docs".to_owned(),
+        });
+
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 120, 30);
+        let plain: Vec<String> = frame
+            .lines
+            .iter()
+            .map(|line| crate::term::text::strip_ansi(line))
+            .collect();
+        let status = plain
+            .iter()
+            .find(|line| line.contains("Alt+Enter open"))
+            .unwrap_or_else(|| panic!("link hint missing: {plain:?}"));
+        assert!(status.contains("Alt+Enter open · Esc"));
+        assert!(!status.contains("https://example.com/docs"));
+
+        let info = plain
+            .iter()
+            .find(|line| line.contains("📊 12K / 128K"))
+            .unwrap_or_else(|| panic!("info chips line missing: {plain:?}"));
+        for expected in [
+            "↗ https://example.com/docs",
+            "1 queued",
+            "◆ 1 task",
+            "MCP 2/3",
+            "📊 12K / 128K",
+            "ASK",
+        ] {
+            assert!(info.contains(expected), "missing {expected:?}: {info:?}");
+        }
+        let link = info.find("↗ https://example.com/docs").unwrap();
+        let queue = info.find("1 queued").unwrap();
+        let tasks = info.find("◆ 1 task").unwrap();
+        let mcp = info.find("MCP 2/3").unwrap();
+        let context = info.find("📊 12K / 128K").unwrap();
+        let badge = info.find("ASK").unwrap();
+        assert!(link < queue && queue < tasks && tasks < mcp && mcp < context && context < badge);
+        assert!(crate::term::text::display_width(info) <= 120);
     }
 
     #[test]
@@ -4288,7 +4740,11 @@ mod startup_catalog_tests {
         assert_eq!(app.skills[0].name, "existing");
         let warning = app.runtime_warnings.last().unwrap();
         assert!(warning.starts_with("Warning: Could not refresh skills: "));
-        assert_eq!(app.status.tone, Some(StatusTone::Warning));
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Warning)
+        );
+        assert!(app.toast.has_transient());
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
     }
@@ -4402,7 +4858,10 @@ mod startup_catalog_tests {
         assert!(service.open_session(&old_id).await.is_err());
         assert!(!app.created_session_ids.contains(&old_id));
         assert!(!app.created_session_ids.contains(&target_id));
-        assert_eq!(app.status.text, format!("Deleted session {old_id}"));
+        assert_eq!(
+            app.toast.active_text(),
+            Some(format!("Deleted session {old_id}").as_str())
+        );
         service.release_session_lease(&app.session_id).await;
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
@@ -4573,8 +5032,8 @@ mod startup_catalog_tests {
         assert_eq!(app.info.context_window, Some(32_000));
         assert!(app.model_accepts_images);
         assert_eq!(
-            app.status.text,
-            crate::app::copy::model_switched("local/beta")
+            app.toast.active_text(),
+            Some(crate::app::copy::model_switched("local/beta").as_str())
         );
         let summary = service
             .get_config_summary(Some(cwd.as_path()))
@@ -4595,7 +5054,10 @@ mod startup_catalog_tests {
         .unwrap();
         assert_eq!(app.effort, "low");
         assert_eq!(app.info.effort, "low");
-        assert_eq!(app.status.text, crate::app::copy::effort_set("low"));
+        assert_eq!(
+            app.toast.active_text(),
+            Some(crate::app::copy::effort_set("low").as_str())
+        );
         let summary = service
             .get_config_summary(Some(cwd.as_path()))
             .await
@@ -4844,7 +5306,7 @@ mod startup_catalog_tests {
         let (tx, _rx) = mpsc::channel();
         app.plan_mode = false;
         app.info.plan_mode = false;
-        app.status.notice("Plan ready · stale");
+        app.toast.notice("Plan ready · stale");
 
         let _ = process_action(
             &service,
@@ -4862,9 +5324,8 @@ mod startup_catalog_tests {
         assert_eq!(app.input.text, "Revise the plan: ");
         assert_eq!(app.input.cursor, "Revise the plan: ".chars().count());
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
-        app.status.notice("Plan ready · stale again");
+        app.toast.notice("Plan ready · stale again");
         app.set_input("keep my notes", 4);
         let _ = process_action(
             &service,
@@ -4882,7 +5343,6 @@ mod startup_catalog_tests {
         assert_eq!(app.input.text, "keep my notes");
         assert_eq!(app.input.cursor, 4);
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
@@ -4897,7 +5357,7 @@ mod startup_catalog_tests {
         let (tx, _rx) = mpsc::channel();
         app.plan_mode = false;
         app.info.plan_mode = false;
-        app.status.notice("Plan ready · stale");
+        app.toast.notice("Plan ready · stale");
 
         let _ = process_action(
             &service,
@@ -4914,18 +5374,14 @@ mod startup_catalog_tests {
         assert!(!app.info.plan_mode);
         assert_eq!(app.input.text, "");
         assert_eq!(app.input.cursor, 0);
-        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
-        assert!(
-            app.status
-                .text
-                .starts_with("Error: plan mode switch failed · ")
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
         );
-        assert!(
-            app.status
-                .text
-                .contains("Leave the spec before entering plan mode")
-        );
-        assert!(app.status.notice_until.is_some());
+        let text = app.toast.active_text().expect("plan switch error toast");
+        assert!(text.starts_with("Error: plan mode switch failed · "));
+        assert!(text.contains("Leave the spec before entering plan mode"));
+        assert!(app.toast.transient_until().is_some());
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
@@ -4937,7 +5393,7 @@ mod startup_catalog_tests {
         let (mut session, mut app) = new_app_for(&service, &cwd, &home).await;
         let shared = Arc::new(Shared::default());
         let (tx, _rx) = mpsc::channel();
-        app.status.notice("Spec document ready · stale");
+        app.toast.notice("Spec document ready · stale");
 
         let _ = process_action(
             &service,
@@ -4953,9 +5409,8 @@ mod startup_catalog_tests {
         assert_eq!(app.input.text, "Revise the spec: ");
         assert_eq!(app.input.cursor, "Revise the spec: ".chars().count());
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
-        app.status.notice("Spec document ready · stale again");
+        app.toast.notice("Spec document ready · stale again");
         app.set_input("keep spec notes", 5);
         let _ = process_action(
             &service,
@@ -4971,7 +5426,6 @@ mod startup_catalog_tests {
         assert_eq!(app.input.text, "keep spec notes");
         assert_eq!(app.input.cursor, 5);
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
@@ -4986,7 +5440,7 @@ mod startup_catalog_tests {
 
         app.plan_mode = false;
         app.info.plan_mode = false;
-        app.status.notice("Plan ready · stale");
+        app.toast.notice("Plan ready · stale");
         let _ = process_action(
             &service,
             &mut session,
@@ -5001,12 +5455,11 @@ mod startup_catalog_tests {
         assert!(!app.info.plan_mode);
         assert!(!service.is_session_plan(&session));
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
         service.set_session_plan(&session, true).unwrap();
         app.plan_mode = true;
         app.info.plan_mode = true;
-        app.status.notice("Plan ready · stale again");
+        app.toast.notice("Plan ready · stale again");
         let _ = process_action(
             &service,
             &mut session,
@@ -5021,7 +5474,6 @@ mod startup_catalog_tests {
         assert!(!app.info.plan_mode);
         assert!(!service.is_session_plan(&session));
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
@@ -5039,7 +5491,7 @@ mod startup_catalog_tests {
             stage: crate::app::transcript::SpecStage::Requirements,
         });
         app.info.spec = app.spec_active.clone();
-        app.status.notice("Spec document ready · stale");
+        app.toast.notice("Spec document ready · stale");
         let _ = process_action(
             &service,
             &mut session,
@@ -5054,9 +5506,8 @@ mod startup_catalog_tests {
         assert!(app.info.spec.is_none());
         assert!(service.get_active_spec(&session).is_none());
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
-        app.status.notice("Spec document ready · stale again");
+        app.toast.notice("Spec document ready · stale again");
         let _ = process_action(
             &service,
             &mut session,
@@ -5068,9 +5519,8 @@ mod startup_catalog_tests {
         .await
         .unwrap();
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
-        app.status.notice("Spec document ready · stale command");
+        app.toast.notice("Spec document ready · stale command");
         let _ = process_action(
             &service,
             &mut session,
@@ -5082,7 +5532,6 @@ mod startup_catalog_tests {
         .await
         .unwrap();
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
@@ -5127,7 +5576,7 @@ mod startup_catalog_tests {
         );
 
         app.pending_prompt = None;
-        app.status.notice("Plan ready · stale");
+        app.toast.notice("Plan ready · stale");
         let _ = process_action(
             &service,
             &mut session,
@@ -5143,7 +5592,6 @@ mod startup_catalog_tests {
         assert!(!service.is_session_plan(&session));
         assert!(app.pending_prompt.is_none());
         assert!(app.status.text.is_empty());
-        assert!(app.status.notice_until.is_none());
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
@@ -5159,7 +5607,7 @@ mod startup_catalog_tests {
         app.plan_mode = false;
         app.info.plan_mode = false;
         app.input.record_history("/plan fix tests");
-        app.status.notice("Old status");
+        app.toast.notice("Old status");
 
         let _ = process_action(
             &service,
@@ -5175,13 +5623,16 @@ mod startup_catalog_tests {
         assert!(!app.plan_mode);
         assert!(!app.info.plan_mode);
         assert!(app.pending_prompt.is_none());
-        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
         assert!(
-            app.status
-                .text
-                .starts_with("Error: plan mode switch failed · ")
+            app.toast
+                .active_text()
+                .is_some_and(|text| text.starts_with("Error: plan mode switch failed · "))
         );
-        assert!(app.status.notice_until.is_some());
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
+        );
+        assert!(app.toast.transient_until().is_some());
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
@@ -5204,9 +5655,16 @@ mod startup_catalog_tests {
         )
         .await
         .unwrap();
-        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
-        assert!(app.status.text.starts_with("Error: spec failed · "));
-        assert!(app.status.notice_until.is_some());
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
+        );
+        assert!(
+            app.toast
+                .active_text()
+                .is_some_and(|text| text.starts_with("Error: spec failed · "))
+        );
+        assert!(app.toast.transient_until().is_some());
         assert!(app.spec_active.is_none());
         assert!(app.pending_prompt.is_none());
 
@@ -5224,10 +5682,14 @@ mod startup_catalog_tests {
         )
         .await
         .unwrap();
-        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
-        assert!(app.status.text.starts_with("Error: spec failed · "));
-        assert!(app.status.text.contains("Exit plan mode"));
-        assert!(app.status.notice_until.is_some());
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
+        );
+        let text = app.toast.active_text().expect("spec error toast");
+        assert!(text.starts_with("Error: spec failed · "));
+        assert!(text.contains("Exit plan mode"));
+        assert!(app.toast.transient_until().is_some());
         assert!(app.spec_active.is_none());
         assert!(app.pending_prompt.is_none());
 
@@ -5242,13 +5704,16 @@ mod startup_catalog_tests {
         )
         .await
         .unwrap();
-        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
-        assert!(
-            app.status
-                .text
-                .starts_with("Error: spec approval failed · ")
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
         );
-        assert!(app.status.notice_until.is_some());
+        assert!(
+            app.toast
+                .active_text()
+                .is_some_and(|text| text.starts_with("Error: spec approval failed · "))
+        );
+        assert!(app.toast.transient_until().is_some());
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
@@ -5278,13 +5743,16 @@ mod startup_catalog_tests {
         assert!(app.plan_mode);
         assert!(app.info.plan_mode);
         assert!(app.pending_prompt.is_none());
-        assert_eq!(app.status.tone, Some(crate::app::state::StatusTone::Error));
-        assert!(
-            app.status
-                .text
-                .starts_with("Error: plan mode switch failed · ")
+        assert_eq!(
+            app.toast.active_tone(),
+            Some(crate::kit::toast::ToastTone::Error)
         );
-        assert!(app.status.notice_until.is_some());
+        assert!(
+            app.toast
+                .active_text()
+                .is_some_and(|text| text.starts_with("Error: plan mode switch failed · "))
+        );
+        assert!(app.toast.transient_until().is_some());
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));

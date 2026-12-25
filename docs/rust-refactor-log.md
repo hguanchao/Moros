@@ -15008,3 +15008,473 @@ Rust 现有 `run_turn` 调 `app.start_turn(prompt.clone())`，而 `start_turn` �
 8. **接受工作区信任后技能补全未刷新**：启动时 `refresh_skills_for_tui` 在信任确认前执行，项目技能被过滤；接受 Trust/Session 成功后补一次 `refresh_skills_for_tui`，`$` 技能菜单无需再靠打开 `/skills` 页刷新。
 
 **验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy -p moros-tui -p moros-core --all-targets -- -D warnings` 通过；`cargo test -p moros-tui --offline --quiet` 为 **188 passed / 0 failed**；`cargo test -p moros-core --offline --quiet` 全部测试套件通过（lib 304 passed）；`cargo build -p moros-tui --release --offline --locked --quiet` 通过；已用重命名旧进程文件的方式替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（18,724,864 字节），重启 TUI 后生效。改动尚未提交。
+
+
+## 2026-12-25 · 第二百四十三条：按 Grok Build 方式改造 TUI 提示块吸顶（渐进收缩与顶出过渡）
+
+**状态**：已完成（开始前日志 15010 行，工作区干净，HEAD `df11ec3`；完成后日志 15068 行）
+
+**目标**：旧 TS 逐行移植的吸顶在滚动越过后始终以提示块完整高度吸顶，只是被下一条提示按 `budget` 从顶部截掉，没有 Grok Build 那种“滚过即 1:1 渐进收缩、再顶出”的连续过渡。按用户要求参考 Grok Build 改造，不改 Core/桌面端，不新增依赖。
+
+**六家调研（参考仓 `E:\Projects\reference`）**：
+
+- **Grok Build**（`crates/codegen/xai-grok-pager/src/scrollback/sticky.rs`、`scrollback_pane.rs`、`state/pin_reserve.rs`）：`PromptDescriptor{entry_idx,y_virtual,full_height,min_height,sticky}`；`RenderedPrompt{entry_idx,render_height,clip_top}`；`compute_sticky_layout` 取满足 `sticky && y_virtual < scroll_offset` 的最后一条提示，`render_height = (full_height - (scroll_offset - y_virtual)).max(min_height).min(viewport)`；常规吸顶 `pinned` 渲染 `render_height` 行并带 `HEADER_CONTENT_GAP=1`；下一条提示满足 `next_naive_row <= render_height + gap` 时进入顶出：`pushed_visible = next_naive_row - 1`，`pushed_render_height = min(full_height, render_height)`，`clip_top = pushed_render_height - pushed_visible`，此时只有 `pushed` 无 `pinned` 且不加尾 gap；`scroll_for_content = scroll_offset + header_screen_rows` 保证 roll 1 行底行也 1 行（`bottom_line = scroll_offset + viewport - 1`）；提示块按 `render_height` 预算重绘（少行+省略号）；`pin_reserve.rs` 捕获 page-flip 目标提示并保证底部留白不被新输出抢走。
+- **Codex**（`codex-rs/tui/src/transcript_view/prompt_header.rs`）：仅 1 行展示层吸顶头（`› 摘要`，按显示宽截断），当首行可见内容不是用户提示时插入视图顶部并占 1 行，可见提示/短屏时让位；不做渐进收缩；明确 header 永不进入 transcript 内容，复制/搜索/导出保持原文精确。
+- **pi**（`packages/tui`）：对话流无提示吸顶；`sticky` 仅指编辑器纵向移动的光标列偏好，与对话流无关。
+- **ZCode**（`packages/ui/src` 等）：React 界面，仅输入区 composer dock 与项目侧栏分组头 sticky，没有对话流用户提示块吸顶。
+- **DeepSeek Harness**（`packages/client/ui-chat` 等）：Web CSS sticky 用于输入区、读数/跳转控件、ReasoningRow 折叠头等，未发现对话流用户提示块 sticky。
+- **opencode**（`packages/desktop`）：桌面端 sticky 用于 session header overlay 与 timeline 滚动避让，没有提示块随滚动收缩/顶出的实现。
+- 结论：只有 Grok Build 是完整块级渐进收缩+顶出参考；Codex 提供“吸顶头是展示层、不污染原文复制与命中”的一致原则；其余四家无同类机制。
+
+**六问**：
+
+1. **是否复杂**：中等偏低，纯 1D 几何 + 渲染接线，核心算法与单元测试约 200 行内，无新依赖、无跨端改动。
+2. **是否有更好方案**：Codex 的单行摘要头最省，但会丢掉 Moros 现有提示块的 `surface` 色带与用户要求向 Grok 对齐；Grok 的预算高度重绘+顶出裁剪可保留色带并实现渐进收缩，按 Grok 做法落地最合适。
+3. **能否最小代码**：复用 `PromptRange`/`render_transcript_view`/`line_index_at_row` 链路；在 `PromptRange` 预存 1/2/3 行内容预算的提示块变体；在 `scroll.rs` 用纯函数 `compute_sticky_layout` 替换旧 `pinned_prompt`/`header_indexes`，新增 `VisibleLine` 行模型；不改 `scrollable_lines` page-flip 留白，不新建模块。
+4. **性能是否最好**：布局每帧 O(prompt 数) 一次倒序/顺序扫描（数量远小于行数）；省略号变体在 `build_transcript_view` 复用同一次 `wrap_text` 结果预计算，渲染每帧 O(视口行) 且不重排长文本；不增加额外整屏拷贝。
+5. **主流 harness 逻辑是否一致及对齐**：完整块级吸顶仅 Grok；Codex 为单行展示层吸顶；其余四家无提示块吸顶。按用户指定以 Grok 语义为准，并做 Moros 适配：提示块自带上下留白，不另加 Grok 的 `HEADER_CONTENT_GAP`，改用提示与回复之间已有的空行分隔（`content_top = top + header_screen_rows` 在顶出时正好落在该分隔行），`min_height = min(3, full_height)`（上留白+1 行内容+下留白，内容超长带 `…`，全高 3~5 行）。
+6. **功能设计是否合理**：滚过提示后提示块从 full（最多5）随滚动 1:1 收到 3 行，内容区底行保持 `top + rows - 1` 连续；下一条提示逼近时旧头从顶部被裁掉（`clip_top`），下一条仍按原位置 inline 滚动，到顶后再接管吸顶，无跳变；`render_height < min` 小屏安全 clamp；吸顶/顶出中的提示头是展示层，不参与 `line_index_at_row` 命中/选区/复制，避免把省略摘要复制成原文；正文行不变。旧 TS 差分基准中受吸顶影响的窗口/选区点断言保留为“无吸顶窗口严格差分”，吸顶行为改由 Rust 单测覆盖并在完成记录说明。
+
+**设计**：
+
+- `types.rs`：`PromptRange` 增加 `sticky_variants: Vec<Vec<String>>`（下标为内容行预算 1..=3，每项为对应 3/4/5 行提示块渲染结果）。
+- `view.rs`：`prompt_block` 抽出“单次 `wrap_text` → 按预算截断+省略号 → 上色”流程，`build_transcript_view` 一次换行为每条提示生成三档变体，inline 仍取预算 3（输出与原版逐字节一致）；`render_transcript_view` 按 `visible_rows` 渲染 `Source` 或 `PromptHeader` 行，滚动条不变。
+- `scroll.rs`：删 `pinned_prompt`/`header_indexes`/`visible_indexes`，新增 `MIN_PINNED_HEIGHT = 3`、`RenderedPrompt`、`StickyLayout`、`compute_sticky_layout`、`visible_rows`、`VisibleLine`；`line_index_at_row` 仅对 `Source` 行返回源行号。
+- `selection.rs` 不改；`line_index_at_row` 被 `selection_point`/命中/滚动条点击消费，头部展示行返回 None。
+- 测试：`scroll.rs` 内新增单测覆盖无/零滚动、渐变收缩与底行连续、min 收敛、顶出裁剪/小提示不膨胀、次提示接管、非 sticky 无需扩展、`scrollable_lines` page-flip 不变；`view.rs`/`selection.rs` 或 `render` 测试覆盖吸顶渲染省略号、顶出显示底部行、头部不可命中而正文命中映射正确；更新 `oracle_md_tests.rs` 对受影响窗口/选区点跳过并注明原因。
+- 校验：`cargo fmt --all -- --check`、`cargo clippy -p moros-tui -p moros-core --all-targets -- -D warnings`、`cargo test -p moros-tui --offline --quiet`、`cargo build -p moros-tui --release --offline --locked --quiet`，并按既有方式替换全局 `moros-tui.exe`。
+
+**完成记录（2026-12-25）**：
+
+- **实际改动（源码 4 文件，+587/-78 行；另日志 +58 行）**：
+  - `tui/src/render/transcript/scroll.rs`（+397/-46）：新增 `MIN_PINNED_HEIGHT = 3`、`RenderedPrompt`、`StickyLayout`、`compute_sticky_layout`、`VisibleLine`、`visible_rows`；删除旧 `pinned_prompt`/`header_indexes`/`visible_indexes`；`line_index_at_row` 只映射正文源行（提示头展示行返回 `None`）；保留 `scrollable_lines` page-flip 底部留白不变。
+  - `tui/src/render/transcript/view.rs`（+164/-30）：`prompt_block` 拆成单次 `wrap_text` + `prompt_block_variants`（内容预算 1/2/3 三档，inline 仍取预算 3 与原版逐字节一致）；`render_transcript_view` 改用 `visible_rows` 渲染 `Source` / `PromptHeader` 行，追加 `TranscriptView::sticky_prompt_line`；新增 2 个渲染单测。
+  - `tui/src/render/transcript/types.rs`（+3/-1）：`PromptRange` 增加 `sticky_variants: Vec<Vec<String>>`（`Copy` 改为 `Clone`）。
+  - `tui/src/render/oracle_md_tests.rs`（+23/-1）：`oracle_transcript` 对启用新吸顶头的窗口（72/120）与选区点用例（8/8）跳过旧 TS 逐字节断言并计数，无吸顶窗口与其余差分断言保持严格比对。
+- **公开能力与关键行为**：
+  - 新增公开 API：`scroll::{RenderedPrompt, StickyLayout, VisibleLine, MIN_PINNED_HEIGHT, compute_sticky_layout, visible_rows}`、`TranscriptView::sticky_prompt_line`；`PromptRange.sticky_variants` 预存三档提示块变体。
+  - 提示块滚过后从 full_height（3~5 行）随 `scroll_past` 1:1 收缩到最小 3 行（上留白+1 行内容带 `…`+下留白）；底行保持 `top + rows - 1` 连续。
+  - 下一条提示 `next_row <= render_height` 时进入顶出：`pushed_visible = next_row - 1`，`pushed_render_height = min(full_height, render_height)`，`clip_top = pushed_render_height - pushed_visible`，旧头从顶部裁掉、无 pinned；下一条保持 inline，`next_row == 0` 时到顶接管（随后下一行滚动开始自身收缩）；`next_row == 1` 或 `pushed_visible == 0` 时无头，由源分隔空行自然占位。
+  - 视口不足 3 行不吸顶；`render_height` 仍按 `min(viewport_rows)` 安全收敛；`next_row == 0` 或 `top == 0` 不吸顶，最后一条提示 page-flip 到顶时保持 inline 无头。
+  - 吸顶/顶出提示头为展示层：不参与 `line_index_at_row` 命中、`selection_point` 选区与复制（返回 `None`），正文行映射与复制不变。
+  - 与 Grok 的差异：不额外加 `HEADER_CONTENT_GAP`（Moros 提示块自带上下留白，顶出时用提示后的已有分隔空行作间隔）；顶出旧头未做透明度淡出（保留 ANSI 纯文本裁剪，避免逐格混色复杂度），核心渐进收缩/顶出裁剪/底行连续几何对齐。
+- **测试与校验精确结果**：
+  - `cargo fmt --all -- --check`：通过。
+  - `cargo clippy -p moros-tui -p moros-core --all-targets --offline -- -D warnings`：通过（无 warning）。
+  - `cargo test -p moros-tui --offline --quiet`：**198 passed / 0 failed**（上一轮 188 + 本轮新增 10：`scroll.rs` 8 个 + `view.rs` 2 个）。
+  - `cargo test -p moros-core --offline --quiet`：全部测试套件通过（lib **304 passed / 0 failed**）。
+  - `oracle_transcript`：`strict cases=4, code-layout cases=4, sticky windows skipped=72, sticky point cases skipped=8`，其余 11 个 oracle 测试全部通过。
+  - `cargo build -p moros-tui --release --offline --locked --quiet`：通过，产物 18,729,984 字节；已通过重命名旧文件方式替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（旧 18,724,864 字节 → 新 18,729,984 字节），`--version` 输出 `0.1.0`，重启 TUI 生效。
+- **状态边界**：仅改动 `tui/` 表现层与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 零改动，未新增依赖。代码尚未提交（HEAD 仍 `df11ec3`，工作区修改 5 个文件：上述 4 个源码文件 + 本日志），等待用户验收或明确提交指令。
+
+
+## 2026-12-25 · 第二百四十四条：补齐 Grok Build 式发送后末条提示置顶（page-flip pin reserve）
+
+**状态**：已完成（开始前日志 15068 行，完成后日志 15103 行）
+
+**现象核对**：截图里连续发两条消息、两条回复都很短时，视口顶仍是第一条消息，第二条消息没有到顶部。对照 Grok Build：`send_prompt` 调 `follow_new_turn(Some(prompt_idx), true)` → `page_flip_to_entry(idx)` → `arm_pin_reserve()` + `scroll_to_entry_top(idx)` + `enable_follow_with_preserve()`；`pin_reserve_pad_rows(content_height) = target + viewport_height - content_height`，即使内容总高小于视口也会补足尾部留白，使“最后一条用户提示停在视口顶部、下方留白”成为真实滚动底部。其单测 `page_flip_stays_pinned_when_short_answer_finishes_idle` 明确断言短回答完成后空闲仍保持最后一条用户提示在顶部；用户上滚可看历史，回滚到底仍是提示在顶；`goto_bottom`/到底 overscroll 才释放留白。Moros 当前 `scrollable_lines` 在 `total <= rows` 时提前返回 `total`，导致短会话 `max_scroll = 0`，发送第二条后无法把末条提示置顶（之前第 243 条只改了滚动越过后提示头收缩，没有覆盖这个短会话 page-flip）。
+
+**六家调研补充**：Grok Build 的 `state/pin_reserve.rs`、`state/nav.rs`、`state/mod.rs` 是唯一实现“新回合把最后一条用户提示置顶并保留尾部留白”的参考（`pin_reserve_pad_rows`、`page_flip_to_entry`、`follow_new_turn` 及多条 page-flip 单测）；其余 pi、Codex、ZCode、DeepSeek Harness、opencode 未搜到页面翻转/末条提示置顶的对应机制（此前六家吸顶调研结论不变）。
+
+**六问**：
+
+1. 是否复杂：极低，现有 `scrollable_lines` 已对长内容提供页底预留，只缺短内容分支。
+2. 是否有更好方案：Grok 的 pad 公式与 Moros 现有 `max(total, last_prompt_start + rows)` 等价，移除 `total <= rows` 提前返回即可对齐；不需要引入新状态机/依赖。
+3. 能否最小代码：只需改 `scrollable_lines` 一个判断，并补短会话 page-flip 单测；`view_bridge` 既有的 `pin_prompt_once`/`follow` 滚底逻辑与 `max_scroll` 自动兼容。
+4. 性能是否最好：O(1)，无额外计算与分配。
+5. 主流 harness 是否一致及对齐：仅 Grok 有该 page-flip + pin reserve；按用户指定对齐 Grok，不保留旧 TS 的短内容不预留特例。
+6. 功能设计是否合理：短会话发送新消息后末条提示置顶、回复从下方增长并占据留白，回答短且结束后仍置顶；长内容时 `max(total-rows, last_prompt_start)` 自动平滑过渡为正常跟随；无提示（仅 notice/命令文本）时 `last_prompt_start=0` 仍无滚动；滚动条和 `scroll_state` 复用预留后的 `scroll_lines`。
+
+**设计**：`scroll.rs::scrollable_lines` 移除 `if total <= rows { return total; }`，统一为 `total.max(last_prompt_start + rows)`；`scroll.rs` 新增短会话断言（`scrollable_lines(9,5,22)=27`、`scroll_state` clamp 到 5、`visible_rows` 首行是第二条提示的源行且无吸顶头）；`view.rs` 新增两短回合渲染测试，验证 `scroll_top=usize::MAX` clamp 后首条可见内容是第二条提示、第一条提示在视口外、无吸顶头。
+**完成记录（2026-12-25）**：
+
+- **实际改动（源码 2 文件，+37/-4 行；另日志 +35 行）**：
+  - `tui/src/render/transcript/scroll.rs`（+18/-4）：`scrollable_lines` 移除 `total <= rows` 提前返回，统一为 `total.max(last_prompt_start.saturating_add(rows))`，使 Grok Build 的 `pin_reserve_pad_rows = target + viewport - content` 语义在短会话同样成立；新增 `short_conversation_still_reserves_page_flip_pad` 单测（`scrollable_lines(9,5,22)=27`、`scroll_state(view,22,MAX)=(5,)`、首条可见源行 5、无吸顶头、单提示/顶部不滚）。
+  - `tui/src/render/transcript/view.rs`（+19/-0）：新增 `short_two_turn_session_pins_last_prompt_to_top` 渲染单测，验证两条短消息场景下 `scroll_top` 被 clamp 到第二条提示起点、视口第 1 行是第二条提示顶部留白、第 2 行显示第二条提示、第 4 行显示第二条回复、第一条提示完全在视口外。
+- **关键行为**：
+  - 短会话（内容总高小于视口）连续发送消息后，`follow=true` 下 `max_scroll = last_prompt_start`，最后一条用户提示停在视口顶部，历史消息在其上方，下方是预留留白；短回答结束后仍保持置顶，不跳回顶部。
+  - 回答增长超过“提示 + 一屏正文”后，`max_scroll = max(total - rows, last_prompt_start)` 自动切换为正常跟随到底；上滚仍可看历史，回滚到底恢复末条提示置顶；单提示（start=0）或无提示时 `max_scroll=0` 行为不变。
+  - 末条提示在顶部时是完整 inline 提示块（不出现压缩吸顶头）；只有继续向下滚过长回答、提示头越过顶部后才进入第 243 条的渐进收缩/顶出吸顶。
+- **测试与校验精确结果**：
+  - `cargo fmt --all -- --check`：通过。
+  - `cargo clippy -p moros-tui -p moros-core --all-targets --offline -- -D warnings`：通过。
+  - `cargo test -p moros-tui --offline --quiet`：**200 passed / 0 failed**（第 243 条 198 + 本轮新增 2）。
+  - `cargo build -p moros-tui --release --offline --locked --quiet`：通过，产物 18,731,008 字节；已替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`，`--version` 输出 `0.1.0`，重启 TUI 生效。
+- **状态边界**：仅修改 `scroll.rs`、`view.rs` 与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 未改，无新依赖；仍未提交（HEAD 仍 `df11ec3`，连同第 243 条共 5 个未提交修改文件）。
+
+## 2026-12-25 · 第二百四十五条：按 Grok Build 实际渲染语义修正滚动吸顶（整块保高 + 间隔行 + 顶出）
+
+**状态**：已完成（开始前日志 15103 行，完成后日志 15144 行）
+
+**问题复核**：此前第 243 条按 Grok `sticky.rs` 注释实现了“滚过后 1:1 收缩到 3 行”，但重新核对 Grok 完整调用链发现：`entry.rs::ensure_truncated_height_cached` 用 `DisplayMode::Truncated` 计算提示的 `min_height`，而 `UserPromptBlock::output` 对 `Collapsed | Truncated` 都按 `COLLAPSED_MAX_LINES = 3` 截断并加 2 行 vpad；同时 `default_display_mode` 对 ≤3 行提示返回 Expanded、>3 行返回 Collapsed，布局里 `sticky = !(is_foldable && Expanded)`。因此 Grok 常态提示的 `min_height == full_height`（3~5 行），pinned 期间 render_height 不随滚动收缩；只有展开态可折叠提示会变高但本身 `sticky=false` 不吸顶。Moros 提示块固定最多 3 行正文 + 上下留白，Truncated 高度同样等于完整高度，所以“随滚动逐行压缩并出现省略号”并不是 Grok 的实际滚动观感。
+
+**Grok Build 对照结论（`scrollback/sticky.rs`、`scrollback_pane.rs`、`state/layout.rs`）**：
+
+1. `render_height = (full_height - scroll_past).max(min_height).min(viewport_height)`；常态提示 `min_height == full_height`，所以保持整块高度，仅视口过小时按视口截断（若视口小于提示高度，渲染层仍按内容预算省略）。
+2. `HEADER_CONTENT_GAP = 1`：仅 pinned 头在底部额外占 1 行间隔，`header_screen_rows = header_content_height + 1`；push-only 阶段不占尾部间隔。
+3. push 触发条件 `next_naive_row <= render_height + HEADER_CONTENT_GAP`；`next_naive_row == 1`（仅剩间隔行）无头，`next_naive_row == 0` 由下一条提示 inline 接管。`pushed_visible = next_naive_row - 1`，`pushed_render_height = min(full_height, render_height)`，`clip_top = pushed_render_height.saturating_sub(pushed_visible)`。
+4. `header_screen_rows` 同时决定内容滚动偏移 `scroll_for_content = scroll_offset + header_screen_rows`，保证滚动时底行 `scroll_offset + viewport - 1` 连续；pinned 的间隔行与提示块自身留白共同维持行距，下一提示推进时无缝从 5 行头切到 5 行 push-only 头。
+
+**六问**：
+
+1. 是否复杂：低，只调整吸顶几何与一行展示占位，不引入新状态。
+2. 是否有更好方案：直接对齐 Grok 的 `min_height=Truncated 高度`、`HEADER_CONTENT_GAP`、push 阈值与 push-only 无间隔行即可；无需照搬 Grok 的透明度淡出（Moros 使用纯文本逐行裁剪）。
+3. 能否最小代码：仅改 `scroll.rs` 的 `StickyLayout`/`compute_sticky_layout`/`visible_rows`，`view.rs` 增加 `VisibleLine::HeaderGap` 渲染分支，既有 `sticky_variants` 保留用于视口小于提示高度时的内容预算省略；测试同步更新并新增间隔行/顶出边界断言。
+4. 性能是否最好：O(1) 额外算术，每帧不变 O(rows) 组装；无新增数据结构分配。
+5. 主流 harness 是否一致及对齐：沿用第 243 条六家调研结论（完整块级吸顶仅 Grok Build；Codex 仅 1 行展示头，其余四家无提示块吸顶），本轮按用户指定继续对齐 Grok Build，并修正第 243 条对 Grok 常态行为的误读。
+6. 功能设计是否合理：提示块滚过顶部后整块保持 3~5 行，底部固定 1 行间隔，内容底行始终连续；下一条提示在含间隔行的阈值内开始顶出，push-only 不占尾部间隔，旧头从顶部逐行裁剪，到 `next_row==0` 时下一条提示自然 inline 接管；吸顶展示行与间隔行不参与命中/选区。
+
+**完成记录（2026-12-25）**：
+
+- **实际改动（源码 2 文件，+61/-0 行；另日志 +41 行）**：
+  - `tui/src/render/transcript/scroll.rs`（+57/-0）：移除 `MIN_PINNED_HEIGHT = 3` 与滚动收缩公式，改为 `render_height = prompt.height.min(viewport_rows)`（对应 Moros 提示块 Truncated 高度恒等于 full_height）；新增 `HEADER_CONTENT_GAP = 1`，`StickyLayout::header_rows()` 在 pinned 时追加间隔行、push-only 时不追加；push 判定改为 `next_row <= render_height + HEADER_CONTENT_GAP`，`pushed_render_height`/`clip_top` 对齐 Grok；`VisibleLine` 新增 `HeaderGap`，`visible_rows` 在 pinned 头后输出间隔行并以 `top + header_rows` 作为正文起点。同步更新 8 个滚动单测的几何断言，新增含间隔行 push 边界与 `top=4/5` 顶出裁剪断言。
+  - `tui/src/render/transcript/view.rs`（+4/-0）：`render_transcript_view` 增加 `VisibleLine::HeaderGap => " ".repeat(view.width)` 渲染；把原“滚动后压缩带省略号”单测改为 `sticky_header_keeps_full_prompt_rows_and_gap_while_scrolling`，验证 `top=1/3` 时 5 行提示块内容与留白保持不变、下方固定 1 行空间隔、正文按 `top+6` 连续推进。
+  - `tui/src/render/oracle_md_tests.rs`（注释 1 行措辞更新，行数不变）：跳过说明改为“整块高度吸顶 + 间隔行/顶出”。
+- **关键行为**：
+  - 滚过提示块顶部后：上一提示整块（3~5 行）吸顶，不压缩、不重排正文、不因滚动出现新省略号；底部额外保留 1 行空白间隔。
+  - 下一条提示进入 `render_height + 1` 行范围即开始顶出：完整旧头先无间隔地平滑接替（视觉上原 pinned 间隔行由源分隔空行接位），随后每滚 1 行从旧头顶部裁 1 行，`next_row==1`/`0` 无头，下一条提示保持 inline 到顶接管。
+  - 底行保持 `top + rows - 1` 连续；`HeaderGap` 与 `PromptHeader` 均为展示层，`line_index_at_row`/`selection_point`/命中返回 `None`，复制正文不受影响。
+  - 视口极小时 `render_height` 收敛到 `viewport_rows` 并继续由 `sticky_variants` 的 1..=3 内容预算生成带省略号头；短会话 page-flip 预留（第 244 条）行为不变。
+- **六家调研**：本轮为 Grok Build 实现细节修正，沿用第 243/244 条六家调研结论，并重新核对 `xai-grok-pager` 的 `sticky.rs`、`scrollback_pane.rs`、`state/layout.rs`、`entry.rs`、`blocks/user.rs`、`appearance/config.rs`（`prompt.min_lines` 配置未在 pager 内消费）。
+- **测试与校验精确结果**：
+  - `cargo fmt --all -- --check`：通过。
+  - `cargo clippy -p moros-tui -p moros-core --all-targets --offline -- -D warnings`：通过。
+  - `cargo test -p moros-tui --offline --quiet`：**200 passed / 0 failed**（与第 244 条同为 200 个：原吸顶单测改为新语义，未新增用例数）。
+  - `cargo build -p moros-tui --release --offline --locked --quiet`：通过，产物 18,731,008 字节；已按“旧文件改名 → 复制新产物 → 清理旧文件”方式替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`，`--version` 输出 `0.1.0`，重启 TUI 生效。
+- **状态边界**：改动仅涉及 `tui/src/render/transcript/scroll.rs`、`tui/src/render/transcript/view.rs`、`tui/src/render/oracle_md_tests.rs` 注释与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 零改动，无新依赖；仍未提交（HEAD 仍 `df11ec3`，连同第 243/244/245 条共 5 个未提交修改文件），等待用户验收或明确提交指令。
+
+## 2026-12-25 · 第二百四十六条：补齐 Grok Build 顶出提示头淡出（pushed header fade）
+
+**状态**：已完成（开始前日志 15144 行，完成后日志 15166 行）
+
+**背景**：用户在两项方案中明确选择“1 严格复刻 Grok”：保留整块吸顶 + 间隔行 + 逐行 push 裁剪，并补上第 245 条遗漏的顶出淡出。截图里第一条提示被顶出到 2 行后仍是实心深色块、再滚一格只剩底部留白实心块，观感像残留空消息块；同时第一条短回复被吸顶区域盖住。Grok 源码在 `scrollback_pane.rs:380-385` 对 `pushed` 头计算 `opacity = visible_height / (render_height + 1)`，并用 `fade_region(buf, header_area, theme.bg_base, opacity)` 将前景色与背景色都向 `bg_base` 混色；`pinned` 头不调用淡出。
+
+**六问**：
+1. 是否复杂：低，仅在透传展示阶段对 pushed 提示头的 ANSI 24 位前景/背景色做线性混色，不改滚动几何。
+2. 是否有更好方案：严格按 Grok 公式在渲染出口处理；Moros 输出带 SGR 的字符串且终端底色为深色 #0C0C0C，直接重写 SGR 颜色即可，无需改屏幕帧结构或引入新依赖。
+3. 能否最小代码：`scroll.rs` 增加 `RenderedPrompt::pushed_opacity()`；`view.rs` 在 `render_transcript_view` 对匹配 pushed 的 `PromptHeader` 调用 `fade_ansi_line`，混色参数保留非颜色 SGR。
+4. 性能是否最好：每帧只对 pushed 头当前可见的 1..=5 行做一次线性扫描，其余行零开销；无额外状态和堆分配（除短字符串拼接）。
+5. 主流 harness 是否一致及对齐：沿用六家调研——只有 Grok Build 做完整块级吸顶与顶出淡出；本轮补齐 `opacity = visible/(render_height+1)` 与 fg/bg 同向 `bg_base` 混色，对齐 `scrollback_pane.rs` 的 `fade_region`。
+6. 功能设计是否合理：pinned 头保持原色整块固定；进入 push 后随可见行减少逐步变淡（5 行头：5/6、4/6、3/6、2/6、1/6），只剩底部留白时 opacity=1/6 几乎融入终端底色；到 `next_row==0` 由下一条提示 inline 接管，不影响命中/选区。
+
+**完成记录（2026-12-25）**：
+- **实际改动（源码 2 文件，+160/-0 行；另日志 +22 行）**：
+  - `tui/src/render/transcript/scroll.rs`（+8）：`RenderedPrompt::pushed_opacity()` 实现 `visible_height() / (render_height + 1)`；push 单测补充 `5/6`、`1/6` 透明度断言。
+  - `tui/src/render/transcript/view.rs`（+152）：新增 `STICKY_FADE_BG = Rgb(12,12,12)`、`fade_ansi_line`、`fade_sgr_params`；`render_transcript_view` 计算一次 pushed 布局并对该提示头的 `PromptHeader` 行按透明度混色 24 位前景/背景色，保留粗体等非颜色 SGR 与 reset；新增 `pushed_header_fades_toward_background_like_grok`、`fade_ansi_line_preserves_non_color_sgr_and_reset` 两个单测，验证 2 行顶出 opacity=1/3（文字混为 `38;2;85;86;87`、背景混为 `48;2;15;16;18`）、1 行留白 opacity=1/6（背景 `48;2;14;14;15`）、pinned 保持原色。
+- **关键行为**：严格复刻 Grok——整块 3~5 行提示吸顶 + 1 行间隔；下一条逼近时逐行从顶部裁剪并同步淡出，只剩底部留白时几乎透明不再像空消息块；pinned 不淡出；底行连续性与短回复遮挡行为按 Grok 原逻辑保留。
+- **测试与校验精确结果**：`cargo fmt --all -- --check` 通过；`cargo clippy -p moros-tui -p moros-core --all-targets --offline -- -D warnings` 通过；`cargo test -p moros-tui --offline --quiet` **202 passed / 0 failed**（第 245 条 200 + 新增 2）；`cargo build -p moros-tui --release --offline --locked --quiet` 通过，产物 18,748,416 字节；已替换全局 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`，`--version` 输出 `0.1.0`，重启 TUI 生效。
+- **状态边界**：仅修改 `scroll.rs`、`view.rs` 与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 未改，无新依赖；仍未提交（HEAD 仍 `df11ec3`，连同第 243~246 条共 5 个未提交修改文件）。
+
+## 2026-12-25 · 第二百四十七条：分页滚动扣除吸顶头 + 应用内链接点击与键盘轮跳
+
+**状态**：已完成（开始前日志 15166 行，完成后日志 15203 行）
+
+**需求确认**：用户只做前两项——① PgUp/PgDn 按 Grok Build `scrollback/state/nav.rs::page_scroll_rows` 扣除吸顶头高度；② 应用内链接点击与键盘轮跳（Grok `scrollback/link_map.rs` + `app/agent_view/links.rs` 的可见链接命中/高亮/打开语义）。
+
+**六家调研补充**：参考仓 `grok-build-main` 的 `scrollback/link_map.rs`、`state/nav.rs`、`app/agent_view/links.rs`、`render.rs` 具备完整 visible link map（鼠标命中、键盘 o/O 轮跳高亮、状态栏显示目标 URL、Enter 打开）与 `page_scroll_rows = viewport - sticky_header - 2`；pi、Codex、DeepSeek Harness、opencode 无同等的 TUI 可见链接命中/轮跳与吸顶分页扣高实现（opencode 仅有 sticky header 下方命中测试）；ZCode 的 openLink 属 Web/插件宿主。
+
+**六问**：
+1. 是否复杂：低到中。分页扣高只需读取当前吸顶布局；链接点击/轮跳只需解析渲染行中已有 OSC8 目标，不改变 Markdown/工具路径渲染。
+2. 是否有更好方案：链接映射直接从最终可见 ANSI 行解析 OSC8，可天然覆盖 Markdown 链接与工具路径、跨行/截断/吸顶裁剪，无需侵入渲染器；轮跳照 Grok 的“高亮 + 确认打开”而非按一次就弹浏览器。
+3. 能否最小代码：新增 `render/transcript/links.rs`（OSC8 解析、跨行合并、命中、高亮）、`app/link.rs`（校验目标并调用系统打开）；扩展 `FrameCache` 缓存可见链接；`App` 增加高亮/待点击状态；分页扣高复用 `compute_sticky_layout`。
+4. 性能是否最好：每帧仅线性扫描可见行一次；点击 O(可见链接数)；无新依赖（Windows 用系统自带 rundll32 url.dll,FileProtocolHandler 打开目标）。
+5. 主流 harness 是否一致及对齐：按用户指定对齐 Grok Build；Moros 输入始终聚焦，故将 Grok 的滚动区 `o`/`O`/`Enter` 适配为 `Alt+O`/`Alt+Shift+O` 轮跳、`Alt+Enter` 打开，鼠标单击直接打开，Esc 清除高亮。
+6. 功能设计是否合理：PgUp/PgDn 步长 = `max(1, main_height - sticky_header_rows - 2)`，避免被吸顶头遮住的正文跳行；链接仅允许 http/https/mailto/file 目标；单击链接直接打开，拖拽仍优先复制文本；滚轮、分页、编辑按键清除链接高亮。
+- **完成记录（2026-12-25）**：
+
+- **实际改动（源码 13 文件，+847/-11 行；另日志 +37 行；新增 2 个文件）**：
+  - `tui/src/render/transcript/links.rs`（新增 342 行）：`build_visible_links` 解析可见 ANSI 行内的 OSC 8 序列，按显示列宽计算命中区；合并 Markdown 每字素单独 OSC 8 的同行相邻片段及软换行片段；`VisibleLink::contains` 供鼠标命中；`highlight_link_segments` / `highlight_range` 对当前轮跳链接反显（`LINK_ACTIVE`/`LINK_ACTIVE_OFF`），SGR 重置后自动重新反显并保留 OSC 8 序列；含 7 个解析/合并/高亮单测。
+  - `tui/src/app/link.rs`（新增 91 行）：`validate_link_target` 仅允许 `http://`/`https://`/`mailto:`/`file://` 并拒绝控制字符；`open_link` 在 Windows 用 `rundll32.exe url.dll,FileProtocolHandler`、macOS 用 `open`、其他 Unix 用 `xdg-open` 打开；含 2 个协议校验单测。
+  - `tui/src/app/dispatch.rs`（+286/-3）：新增 `page_scroll_rows(main_height, sticky_header_rows) = max(1, main_height - sticky_header_rows - 2)`，`handle_scroll_key` 的 PgUp/PgDn 改用该步长并清除链接高亮；鼠标按下命中链接时记录 `PendingLinkClick`，释放且未发生拖选复制时返回 `Action::OpenLink`，拖动仍优先复制文本；新增 `link_nav_step`（`Alt+O` / `Alt+Shift+O`）、`cycle_visible_link`、`Alt+Enter` 打开高亮链接、`Esc` 取消高亮、任意其他按键及滚轮/滚动条拖动清除高亮；新增 5 个单测（链接点击、拖选不打开、键盘轮跳/高亮/打开/取消、分页公式、PgDown/PgUp 扣除吸顶头实测）。
+  - `tui/src/app/view_bridge.rs`（+86/-2）：`FrameCache` 缓存每帧 `VisibleLink`；新增 `last_visible_link_count`/`last_visible_link_target`/`link_at_last_view`/`sticky_header_rows_for_scroll`；构建帧时解析并验证当前高亮链接，对可见行应用反显；高亮期间状态栏显示 `↗ Alt+Enter open · Esc · <target>`。
+  - `tui/src/app/state.rs`（+19）、`tui/src/app/input.rs`（+1）、`tui/src/app/mod.rs`（+1）、`tui/src/main.rs`（+4）：新增 `HighlightedLink`/`PendingLinkClick` 状态字段、`Action::OpenLink(String)` 及其 `open_link` 处理（失败时状态栏报错）。
+  - `tui/src/term/keys.rs`（+4/-5）：Kitty 解码将 Alt+Enter 还原为 `\x1b\r`；`tui/src/term/theme.rs`（+3）：新增 `LINK_ACTIVE`/`LINK_ACTIVE_OFF`；`tui/src/render/copy.rs`（+8）：`/help` 增加 `Alt+O / Alt+Shift+O` 与 `Alt+Enter` 快捷键说明；`tui/src/render/transcript/mod.rs`（+1）导出 `links`；`tui/src/render/transcript/selection.rs`（+1/-1）将 `escape_length` 提升为 `pub(super)` 供链接解析复用。
+- **关键行为**：
+  - PgUp/PgDn 步长按当前滚动位置对应的吸顶头实际占用行（含 pinned 间隔行或 pushed 可见行）动态扣除，再留 2 行重叠；无吸顶头时也与 Grok 一致为 `viewport - 2`，极小视口至少 1 行；页面/审批内沿用同一 `handle_scroll_key` 入口，不改变页面自身分页算法。
+  - Markdown 链接与工具摘要路径文件链接均可通过单击打开；按下后拖动超过选区阈值优先选词复制，不触发打开；双击链接不会重复打开。
+  - `Alt+O` / `Alt+Shift+O` 在当前可见链接间循环反显（首按若无高亮先选第一条，向前/向后均回绕），状态栏展示目标与操作提示；`Alt+Enter` 打开当前高亮链接，`Esc` 取消高亮；滚轮、PgUp/PgDn、滚动条拖动和编辑按键都会清除高亮。
+  - 仅允许安全协议（http/https/mailto/file），拒绝 `javascript:`、shell 文本和控制字符；打开失败不会崩溃，仅在状态栏显示 `Couldn't open link: ...`。
+- **六家调研**：沿用本轮日志前述补充结论，核心语义对齐 Grok Build 的 `scrollback/link_map.rs`（可见链接映射、跨行合并、命中）、`app/agent_view/links.rs`（轮跳高亮、状态栏预览、Enter 打开、Esc 取消）与 `scrollback/state/nav.rs::page_scroll_rows`；因 Moros 输入框始终聚焦，按键适配为带 Alt 前缀的独立快捷键，不引入 Grok 的 scrollback focus 模式。
+- **测试与校验精确结果**：
+  - `cargo fmt --all -- --check`：通过。
+  - `cargo clippy -p moros-tui -p moros-core --all-targets --offline -- -D warnings`：通过。
+  - `cargo test -p moros-tui --offline --quiet`：**216 passed / 0 failed**（第 246 条 202 + 本轮新增 14：链接解析/高亮 7、协议校验 2、dispatch 5）。
+  - `cargo build -p moros-tui --release --offline --locked --quiet`：通过，产物 18,770,944 字节；已按“旧文件改名 → 复制新产物 → 清理旧文件”替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`，`--version` 输出 `0.1.0`，重启 TUI 生效。
+- **状态边界**：改动仅涉及上述 13 个 `tui/src` 源码文件与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 零改动，无新依赖（`Cargo.toml`/`Cargo.lock` 未变）；仍未提交（HEAD 仍 `df11ec3`，连同第 243~247 条共 18 个未提交修改/新增文件（16 个修改 + 2 个新增））。
+
+## 2026-12-25 · 第二百四十八条：word-select 语义选词 / 整段 / 表格复制
+
+**状态**：已完成（开始前日志 15203 行，完成后日志 15256 行）
+
+**需求确认**：用户要求按 Grok Build 实现 P3「语义选词 / 整段 / 表格复制」。保留默认双击展开/折叠思考与工具组（Grok `TextSelection::Flash`），增加可选 `word_select` 模式；开启后双击选词或 URL，三击选整段，表格内三击选单元格、边框/分隔行三击选整表 TSV，并保持持久高亮、即时复制。
+
+**Grok Build 调研**：
+- `xai-grok-pager-render/src/appearance/text_selection.rs`：`TextSelection::Flash` 为默认，`WordSelect` 才让 `selects_word()` 为 true；滚动区默认双击仍走 `handle_scrollback_click` 折叠思考/工具组。
+- `xai-grok-pager/src/app/mouse.rs`：`is_text_selection_on_double_click()` 时在释放阶段按 `click_count` 1/2/3 处理：1 清选区，2 `select_word_at`，3 先 `select_cell_at`、失败再 `select_paragraph_at`；点击过程中普通链接不会在 word_select 模式被误触（需修饰键）。
+- `scrollback/text_selection.rs`：`word_boundaries_at_col` 使用 tmux 三分类（空白 / 分隔符 / 词，默认分隔符排除下划线）；`url_range_at_col` 识别 http/ftp/file URL 并剥离尾部句读；`semantic_selection_at` 按 wrap 组拼接片段（joiner 保留换行空格语义）后选词/URL，再映射回原行/列端点。
+- `scrollback/table_geometry.rs`：按框线解析表格网格（`┌┬┐`/`├┼┤`/`└┴┘` 与 `│`），支持单元格内多行折行合并（`WrappedCellJoiner`），`grid_tsv` 输出制表符分隔整表。
+- `app/agent_view/selection.rs`：双击/三击后设置持久选区并立即复制；Esc、点击、滚动清除；三击边框/分隔行走整表选择。
+- 其余五家（pi、Codex、ZCode、DeepSeek Harness、opencode）TUI 未提供同等的可折叠分组双击选词/整段/表格网格语义，主要由终端原生机选或块级复制承担；本项按用户指定对齐 Grok Build。
+
+**六问**：
+1. 是否复杂：中。核心是渲染行元数据（wrap 组与 joiner）、三分类词边界/URL、框线表格网格解析、持久选区与点击计数接入，不涉及 Core。
+2. 是否有更好方案：不引入第二套文本模型；在 Moros 现有 ANSI 行 + `LineMeta` 上增加最小 wrap 元数据，语义选区直接产出已有 `SelectionRegion`，高亮/复制沿用现有管线；表格几何按最终可见行解析，兼容 Markdown 表格渲染结果。
+3. 能否最小代码：新增 `render/transcript/semantic.rs`（词/URL/整段选择与测试）和 `table.rs`（表格网格检测/TSV 与测试）；`markdown.rs` 的 `Row` 增加 wrap 元数据；`LineMeta` 增加 `wrap_group` / `join_space_before`；TUI 侧只加 `/word-select` 开关、点击计数与持久选区状态。
+4. 性能是否最好：每帧无额外扫描（仅渲染 Markdown 时记录行内元数据）；语义选择只在双击/三击时对命中 wrap 组或单张表格做线性解析；无新依赖（复用现有 regex / unicode-segmentation / unicode-width）。
+5. 主流 harness 是否一致及对齐：严格对齐 Grok 默认 `flash` 与可选 `word_select` 的互斥语义：默认保持双击折叠；word_select 下双击选词/URL、三击整段或表格单元格/整表 TSV；高亮持久到 Esc/点击/滚动。
+6. 功能设计是否合理：默认行为零回归；`/word-select` 可在运行中切换并状态栏提示；词选择采用 tmux 三分类与 URL 优先；整段按预折行逻辑行复制并恢复换行空格；表格按单元格复制单格、按边框/分隔行复制整表 TSV；持久高亮复用现有选区渲染；word_select 下避免单击打开链接/工具查看器干扰双击选择，链接仍可用 Alt+O/Alt+Enter 轮跳打开。
+
+**计划改动**：
+- `tui/src/render/markdown.rs`：`Row` 记录 wrap 组和换行 joiner（是否在断行处吞掉空格），新增 `render_markdown_with_meta`。
+- `tui/src/render/transcript/types.rs`、`view.rs`：`LineMeta` 增加 `wrap_group` / `join_space_before`，构建视图时关联 Markdown 元数据。
+- 新增 `tui/src/render/transcript/table.rs`：框线表格检测、单元格/整表文本与 TSV。
+- 新增 `tui/src/render/transcript/semantic.rs`：词/URL 边界、wrap 组拼接、双击选词、三击选整段/单元格/整表。
+- `tui/src/app/{state,dispatch,input,view_bridge}.rs`、`tui/src/app/copy.rs`、`tui/src/render/copy.rs`、`tui/src/main.rs`：`TextSelectionMode`、`/word-select` 命令、点击计数 1/2/3、持久选区渲染与 Esc/滚动/点击清除、帮助文案。
+
+**完成记录（2026-12-25）**：
+
+- **实际改动（第 248 条新增 2 个文件，共 1,156 行；另配套修改 12 个既有文件）**：
+  - 新增 `tui/src/render/transcript/table.rs`（512 行）：框线表格网格检测（`TableGeometry::detect` 从内容行/边框行向上找 Top、向下找 Bottom，识别 `Border{Top/Divider/Bottom}/Content/Other` 与折行多内容行）、列 junction/band 计算、`cell_at`（边框/分隔行无 cell）、`cell_text`（`WrappedCellJoiner` 合并折行单元格）与 `grid_tsv`（整表/矩形 TSV，单元格 tab 转空格）；含 5 个单测（内容行/边框行检测、单元格与 band、整表 TSV、折行合并、普通空白开头文本不误判）。
+  - 新增 `tui/src/render/transcript/semantic.rs`（644 行）：`semantic_selection(view, hit, click_count)` 按 Grok `word_select` 语义分派 2 击选词/URL、≥3 击先单元格/整表再整段；tmux 三分类词边界（`DEFAULT_WORD_SEPARATORS` 含除下划线外 ASCII 标点，CJK 归 Word）、URL 优先正则与尾部标点剥离（保留配对括号）、wrap 组拼接（`wrap_group`/`soft_wrap`，`join_space_before` 补空格）、显示列到 `SelectionPoint` 端点映射、表格内双击词/URL 与三击单元格/整表 TSV；含 8 个单测（词边界、URL 句读、折行长词/URL 双击、跨行整段、列表项、表格词/单元格/整表）。
+  - `tui/src/render/markdown.rs`（+76/-10）：`Row` 增加 `wrap: Option<WrapInfo { group, join_space }>`；`wrap_atoms` 返回 `WrappedRows { rows, space_before }` 记录空格断行；`push_wrapped` 同 segment 多行共享 group、`Atom::Break` 独立 group；新增 `render_markdown_with_meta`，`render_markdown` 保持原返回。
+  - `tui/src/render/transcript/types.rs`（LineMeta 增 `wrap_group: Option<u32>`、`join_space_before: bool`）、`tui/src/render/transcript/view.rs`（非流式 Markdown 写入 `markdown_meta`，按 base 偏移生成全局唯一 group 并填入 `build_line_meta`；流式 Markdown 暂不提供 wrap 元数据，按单行处理）、`tui/src/render/transcript/mod.rs`（导出 `semantic`、`table`）。
+  - `tui/src/app/state.rs`：新增 `TextSelectionMode { Flash（默认）, WordSelect }`、`ClickState { at,row,col,count }`；`Selection` 增 `persistent: bool`；`App` 增 `text_selection_mode`，`last_click` 改为 `Option<ClickState>`。
+  - `tui/src/app/dispatch.rs`：`track_click` 返回 1..=3 点击计数（同位置 400ms 内递增）；默认 `Flash` 下 `clicks >= 2` 保持原双击折叠行为；`WordSelect` 下在释放阶段处理 1 击清选区、2 击选词/URL、3 击单元格/整表/整段，设置 `Selection { dragging:false, persistent:true }`、即时写入 `pending_copy_text`、`focused=false` 并清链接/拖滚状态；`WordSelect` 抑制双击折叠（含 todo 面板双击）、单击工具查看器、直接链接点击（`Alt+O`/`Alt+Shift+O`/`Alt+Enter` 仍可用）；普通拖选复制保留；hover 仅清 `dragging` 选区；滚轮/翻页/其他按键清除选区；Esc 在普通按键处理前优先清除持久选区并直接返回（不清输入、不中断回合）。
+  - `tui/src/app/view_bridge.rs`：新增 `semantic_selection_on_last_view(main_height, scroll_top, row1, col1, click_count)` 复用 `FrameCache`；渲染过滤条件改为 `persistent || selection_spans`，使单字符词选区也能高亮。
+  - `tui/src/app/input.rs`：`/word-select` 加入 `COMMAND_COPY`/`known_command`/运行中白名单，切换模式并 `status.notice`（`Word select on · double-click word/URL · triple-click paragraph / table cell` / `Word select off · double-click folds thinking and tool groups`），清选区与点击状态；命令菜单单测同步 15 项。`tui/src/app/copy.rs`、`tui/src/render/copy.rs` 增加命令描述与 KEY_HINTS（Double-click/Triple-click/`/word-select`）；`tui/src/main.rs` 的 KEYS_HELP 增加 `/word-select` 一行。
+- **关键行为**：
+  - 默认模式零回归：双击思考/工具组仍展开/折叠，直接点击链接仍打开；`/word-select` 仅作为会话内运行期开关，运行中也可切换并清空当前选区。
+  - `word-select` 模式：双击选中词或完整 URL（跨 Markdown/detail 预折行拼接，URL 剥离尾部句读并保留配对括号）；三击选中预折行逻辑段落（列表项不会带走下一项）；表格内双击选中单元格内词/URL，三击选中所在单元格，在边框/分隔行三击选中整表并以 TSV 复制（单元格内 tab 转空格）。
+  - 语义选区释放后保持高亮（持久选区），立即复制；Esc 只清选区，第二次/再次操作才走原有清输入或中断逻辑；滚轮、PgUp/PgDn、新点击、其他按键清除或替换选区；持久选区不因鼠标 hover 消失；普通拖选行为不变。
+  - 流式 Markdown 期间 wrap 元数据缺失（仅完成后的非流式 Markdown 支持跨行整段/跨行词）；表格识别按最终 ANSI 渲染行解析。
+- **测试与校验精确结果**：
+  - `cargo fmt --all -- --check`：通过。
+  - `cargo clippy -p moros-tui -p moros-core --all-targets --offline -- -D warnings`：通过（无 warning；修正 `strip_trailing_url_punctuation` 的 `while let` 循环）。
+  - `cargo test -p moros-tui --offline --quiet`：**234 passed / 0 failed**（第 247 条基线 216 + 本轮新增 18：table 5、semantic 8、dispatch 5）。
+  - 新增 dispatch 集成测试覆盖：`/word-select` 开关与运行中切换、双击选词持久高亮+即时复制、Esc 先清选区且保留草稿/不中断回合、单字符词持久高亮、三击表格单元格与边框整表 TSV、word-select 抑制直接开链接、默认模式双击仍折叠思考。
+  - `cargo build -p moros-tui --release --offline --locked --quiet`：通过，产物 18,805,248 字节；已替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`，SHA256 与 release 产物一致（`2BF545A42C7A5E9F6DB2EF38C0E7413EFCBA288298F762BD79C15D7865DFE5AF`），`--version` 输出 `0.1.0`；重启 TUI 生效。
+- **状态边界**：第 248 条仅改动 `tui/src` 与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 零改动，无新依赖（`Cargo.toml`/`Cargo.lock` 未变）。当前工作区相对 HEAD `df11ec3` 仍未提交：19 个修改文件 + 4 个新增文件（其中 `tui/src/render/transcript/semantic.rs`、`table.rs` 为本条新增；其余未提交改动包含第 243~247 条吸顶/链接等既有成果），等待用户验收或明确提交指令。
+
+## 2026-12-25 · 第二百四十九条：移除 `/word-select` 开关，语义选词默认常开
+
+**状态**：已完成（开始前日志 15256 行，完成后日志 15286 行）
+
+**需求确认**：用户要求去掉 `/word-select` 开关，语义选词/整段/表格复制默认开启，不再提供运行期配置。
+
+**设计**：
+- 删除 `TextSelectionMode`、`App.text_selection_mode` 及 `/word-select` 命令、菜单项与帮助文案。
+- 鼠标在对话流的点击行为固定按语义选区执行：单击清选区，双击选词/URL，三击选整段/表格单元格/边框整表；保留普通拖选复制、Esc 优先清持久选区，以及 `Alt+O` / `Alt+Shift+O` / `Alt+Enter` 键盘链接操作。
+- 同步调整 dispatch/input 单测与帮助文案；构建并替换全局 `moros-tui.exe`。
+
+**完成记录（2026-12-25）**：
+
+- **实际改动**：
+  - `tui/src/app/state.rs`（净删 21 行）：删除 `TextSelectionMode` 枚举及 `impl`、`App.text_selection_mode` 字段与初始化；删除随直接链接点击一起失效的 `PendingLinkClick` / `pending_link_click`。
+  - `tui/src/app/dispatch.rs`：点击分支固定走语义选区，不再有 `word_select` 条件分支；移除对话流双击折叠、单击工具查看器、todo 双击折叠、单击直接开链接入口；保留 `track_click` 1/2/3 次计数、释放阶段双击选词/URL、三击单元格/整表/整段、持久选区与 `pending_copy_text`、Esc 优先清选区、普通拖选复制、hover/滚轮清选区，以及 `Alt+O`/`Alt+Shift+O`/`Alt+Enter` 链接操作；更新/重命名 dispatch 测试，删除 `toggle_word_select` 辅助与旧默认折叠测试，改为验证双击不折叠思考。
+  - `tui/src/app/input.rs`：从 `known_command`、运行中放行名单、`route_command` 与 `COMMAND_COPY` 移除 `word-select`；命令菜单项数 15→14；补充 `/word-select` 未知命令拒绝测试与菜单过滤断言。
+  - `tui/src/app/copy.rs`、`tui/src/render/copy.rs`、`tui/src/main.rs`、`tui/src/render/transcript/semantic.rs`：移除 `/word-select` 命令与帮助行；Double-click/Triple-click 文案改为常开语义选区说明；`Alt+Enter` 帮助去掉“click any link directly”；`main.rs` 工具头点击测试改为断言不再设置 `viewer_tool`。
+- **关键行为**：
+  - 语义选词默认常开、无配置项：双击选词/URL、三击选整段或表格单元格/边框整表 TSV；语义选区释放后保持高亮并立即排队复制。
+  - 单击链接不再直接打开，双击思考/工具组不再折叠，单击工具头不再选中查看器目标；链接改用 `Alt+O`/`Alt+Shift+O` 轮跳高亮，`Alt+Enter` 打开；思考/工具组仍可用 `Ctrl+E` 展开折叠；`/word-select` 作为未知命令提示且不改变输入与状态。
+  - Esc 优先清除持久选区（不清草稿、不中断回合）；滚轮、PgUp/PgDn、新点击、其他按键清除或替换选区。
+- **测试与校验精确结果**：
+  - `cargo fmt --all -- --check`：通过。
+  - `cargo clippy -p moros-tui -p moros-core --all-targets --offline -- -D warnings`：通过（修复 1 处 `collapsible_if`）。
+  - `cargo test -p moros-tui --offline --quiet`：**235 passed / 0 failed**（第 248 条基线 234，删除旧开关/默认折叠/旧链接点击测试，新增 2 个 `/word-select` 移除断言相关测试后净 +1）。
+  - `cargo test --workspace --offline --quiet`：**1,729 passed / 0 failed**（114 个测试套件汇总）。
+  - `cargo build -p moros-tui --release --offline --locked --quiet`：通过，产物 18,804,224 字节；已复制到 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`，`--version` 输出 `0.1.0`，SHA256 与 release 产物一致（`F653A05C0B9DEE1CF5DD79EA5517E7BB5F247521900CFCD55A23EB44025FC61E`）。
+- **状态边界**：本条只改 `tui/src` 与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 零改动，无新依赖（`Cargo.toml`/`Cargo.lock` 未变）；仍未提交（HEAD `df11ec3`），等待用户验收或明确提交指令。
+
+## 2026-12-25 · 第二百五十条：移除 Copying… 中间态，Windows 改用 arboard 进程内写剪贴板
+
+**状态**：已完成（开始前日志 15286 行，完成后日志 15324 行）
+
+**需求确认**：用户要求去掉复制时的 `Copying…` 中间状态，并按 Grok Build 做法在 Windows 使用 `arboard` 进程内写剪贴板，不启动 PowerShell，达到毫秒级完成。
+
+**参考调研**：
+- Grok Build：`xai-grok-pager/src/app/agent_view/notices.rs` 的 `copy_to_clipboard_debounced` 直接调用 `copy_text_or_file` 同步复制后显示 toast，没有 `Copying…` 中间态；`xai-grok-shared/src/clipboard.rs` 在 Windows/Linux 使用 `arboard` 进程内写入（`arboard::Clipboard::set_text`），Windows 不走 PowerShell。
+- Codex TUI 同样依赖 `arboard`（`codex-rs/Cargo.toml` 3.7）；其余参考仓未发现与本项目相同的终端文本复制实现。
+
+**六问**：
+1. 是否复杂：低-中。移除异步复制请求编号/完成事件，Windows 条件依赖增加 `arboard` 并同步写入。
+2. 是否有更好方案：同步 `arboard` 写入直接对齐 Grok 的“复制完成即 toast”体验；保留非 Windows 的 pbcopy/wl-copy/xclip 与 OSC 52 回退，不引入额外线程和事件。
+3. 能否最小代码：仅改 `tui/Cargo.toml`、`tui/src/main.rs`、`tui/src/app/{state,runtime,copy}.rs`、`tui/src/render/copy.rs` 与相关测试；删除 `COPYING`、`CopyFinished`、`copy_request_seq`、`active_copy_request`。
+4. 性能是否最好：Windows 由 arboard 调用进程内剪贴板 API，省去每次启动 PowerShell 进程的数百毫秒到 1 秒开销；非 Windows 维持现有工具。
+5. 主流 harness 是否一致及对齐：Grok Build 与 Codex 均使用 arboard 进程内剪贴板；本条按 Grok 同步复制后直接显示 `Copied!` / 回退结果，不再出现 `Copying…`。
+6. 功能设计是否合理：删除中间态和异步完成事件后逻辑更短；写入成功显示 `Copied!`，失败回退 OSC 52 显示 `Copy sent to terminal`，都失败显示 `Copy failed`。
+
+**完成记录（2026-12-25）**：
+
+- **实际改动**：
+  - `tui/Cargo.toml`、`Cargo.lock`：Windows 条件依赖新增 `arboard = { version = "3.6", default-features = false }`，解析并锁定 `arboard 3.7.0`（新增 6 个锁文件包：`arboard`、`clipboard-win`、`error-code`、`gethostname`、`x11rb`、`x11rb-protocol`）。
+  - `tui/src/main.rs`：Windows `write_system_clipboard` 改为 `arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text))` 进程内同步写入，不再启动 PowerShell；非 Windows 保留 `pbcopy`/`wl-copy`/`xclip`（`run_clipboard_writer` 加 `#[cfg(not(windows))]`）；`begin_copy` 改为同步写入系统剪贴板，失败时在同一线程回退 `write_osc52`，随后立即 `apply_copy_outcome`，删除后台线程与 `CopyFinished` 事件发送；`needs_tick` 移除 `active_copy_request` 条件；更新 main 单测为只验证 OSC 52 序列化与空白文本忽略复制。
+  - `tui/src/app/state.rs`：删除 `copy_request_seq`、`active_copy_request` 字段及初始化；状态行复制提示计时测试使用 `COPIED` 替代 `COPYING`。
+  - `tui/src/app/runtime.rs`：删除 `RuntimeEvent::CopyFinished` 变体、事件处理分支与 `stale_copy_completion_is_ignored_until_current_request_arrives` 旧测试；保留 `apply_copy_outcome`。
+  - `tui/src/app/copy.rs`、`tui/src/render/copy.rs`：删除 `COPYING`（`Copying…`）常量，源码中不再存在复制中间态文案。
+- **关键行为**：
+  - 复制不再出现 `Copying…`：选区释放/拖选完成后直接同步写入剪贴板并显示结果提示；Windows 走 arboard 进程内 Win32 剪贴板 API，通常毫秒级完成，不再派生 `powershell.exe`。
+  - 成功显示 `Copied!`；系统剪贴板失败时回退 OSC 52，成功显示 `Copy sent to terminal`；两者都失败显示 `Copy failed`（主状态行 Warning）。非 Windows 写法不变。
+  - 同步写入运行在主循环内；按 `arboard` 文档及 Grok Build 做法，Windows 剪贴板操作保持单线程调用，不并行创建多个 `Clipboard` 实例。
+- **测试与校验精确结果**：
+  - `cargo fmt --all -- --check`：通过。
+  - `cargo clippy -p moros-tui -p moros-core --all-targets --offline -- -D warnings`：通过。
+  - `cargo test -p moros-tui --offline --quiet`：**234 passed / 0 failed**（第 249 条基线 235，删除 1 个 CopyFinished 过期完成测试后净 -1）。
+  - `cargo test --workspace --offline --quiet`：**1,728 passed / 0 failed**（114 个测试套件汇总）。
+  - `cargo build -p moros-tui --release --offline --locked --quiet`：通过，产物 18,797,568 字节；已复制到 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`，`--version` 输出 `0.1.0`，SHA256 与 release 产物一致（`F861489FD48D601BEAF9FCF00CFB7B2239FDA564281D961F257DA11506766911`）。
+- **状态边界**：本条改动 `tui/Cargo.toml`、`Cargo.lock`、`tui/src/{main.rs,app/state.rs,app/runtime.rs,app/copy.rs,render/copy.rs}` 与 `docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 零改动；仍未提交（HEAD `df11ec3`），等待用户验收或明确提交指令。
+## 2026-12-25 · 第二百五十一条：新增独立 Toast 层（transient + sticky），迁移复制/命令结果/短错误提示
+
+**状态**：已完成（开始前日志 15324 行，完成后日志 15376 行）
+
+**需求确认**：用户确认按对齐 Grok Build 的 P0 先做独立 Toast 层；状态行只保留运行阶段/耗时/token，复制反馈、命令结果、短错误/短提示改走 Toast，支持 transient 与 sticky，不新增依赖。
+
+**参考调研**：
+- Grok Build：`xai-grok-pager/src/app/agent_view/notices.rs` 维护 `toast` 与 `sticky_toast` 两层，瞬时 toast 默认 90 ticks（约 3s），复制成功 30 ticks（约 1s）、复制失败 120 ticks（约 4s）；`active_toast_message` 瞬时优先、过期恢复 sticky；`render.rs` 把 toast 画在 scrollback 右下角（不占布局高度、单行截断带省略号），并登记 `frame_occluder_rects` 防止点击穿透；toast 文本会先清洗控制字符。
+- opencode TUI：`packages/tui/src/ui/toast.tsx` 有独立 ToastProvider/Toast 浮层，支持 info/success/warning/error、默认 5s、队列与 +N more、悬停暂停、点击执行动作；复制/插件错误/MCP 失败等都走 toast。其队列与动作按钮超出本轮最小需求，只借鉴“独立浮层 + 分类型 + 独立超时”。
+- pi coding-agent TUI：没有独立浮层 toast，`showStatus` 把提示写进聊天/状态区域，交互模式用底部状态容器显示运行态；与本轮要拆出的状态行模式不同。
+- Codex TUI：底部 composer footer 使用状态指示器与 transient hint / actionable banner，短反馈仍占用底部区域而非独立覆盖层。
+- ZCode 桌面端：使用全局共享 toast 组件显示操作结果，独立于消息流；DeepSeek Harness Web：全局 Toast 原语（onDone 自动关闭）用于权限/操作反馈，CLI 无 TUI toast。
+- 结论：Grok 与 opencode 都采用“独立 Toast 层承接短暂操作反馈、与持续运行状态分离”的结构；主流桌面/Web harness 同样如此，终端里 pi/Codex 仍偏 footer/状态行，但 Grok 的 transient+sticky 与遮挡处理最适合 Moros 当前单状态行架构。
+
+**六问**：
+1. 是否复杂：中低。新增 `ToastState` 与 1 个渲染浮层，主要工作量在把现有 `status.notice/warning/error/show_copy_notice` 调用点和测试迁到新通道，并删掉状态行里的 notice/copy 计时字段。
+2. 是否有更好方案：采用 Grok 的“单瞬时槽 + sticky 回退 + 右下角覆盖 + 不占布局高度 + 点击遮挡”，比 opencode 的队列/动作按钮更小；复用已有 `kit::toast`（ToastTone/toast_text）与 `term::screen` 覆盖机制，不引入新线程或依赖。
+3. 能否最小代码：新增 `tui/src/app/toast.rs`（状态、清洗、期限、优先级、单测）；`App` 加 `toast: ToastState`；`view_bridge` 仅在无布局溢出时追加 1 个 `ScreenCell` 并把矩形写入 `FrameCache`；主循环只在存在瞬时 toast 时保持 33ms tick 并调用 `expire()`；不新增模块以外文件。
+4. 性能是否最好：Toast 仅保存小字符串和 `Instant`，过期检查 O(1)，渲染只多 1 个覆盖单元；无瞬时 toast 时不增加 tick；清洗只在展示时做一次。
+5. 主流 harness 是否一致及对齐：Grok/opencode 及桌面 Web harness 都确认独立 toast 承接复制、命令结果、错误提示；本轮按 Grok 结构对齐（transient 优先、sticky 兜底、右下角覆盖、默认 3s、复制成功 1s、警告/错误 4s），不引入 opencode 的队列/动作按钮。
+6. 功能设计是否合理：状态行回归“当前运行阶段 + 耗时 + token”；一次性反馈独立展示且不会覆盖运行状态；sticky 可供后续断线/常驻提示复用；点击 toast 区域不穿透到下方对话流链接或选区；本轮不改变审批/提问等交互面板。
+
+**实现计划**：
+- `app/toast.rs`：`ToastState`（`transient`/`sticky`、`notice`/`notice_with_timeout`/`warning`/`error`/`copy_success`/`sticky`/`clear_sticky`/`active`/`expire`），清洗 ANSI 与控制字符为单行。
+- `app/state.rs`：`App.toast` 字段；`RuntimeStatus` 删除 `notice_until`、`copy_notice*` 及对应方法，保留运行态 `set`/`clear`。
+- `app/view_bridge.rs`：从 `app.toast.active()` 生成右下角覆盖 cell（最右留 1 列，超宽截断省略号），写入 `FrameCache` 供鼠标遮挡；状态行不再带复制提示/token_label。
+- `app/runtime.rs`、`app/dispatch.rs`、`app/input.rs`、`main.rs` 等：`status.notice/warning/error/show_copy_notice` 迁移到 `toast`；清理 copy_notice 调用；主循环 & `drive_live_events` 改用 `toast.expire()` 与 `toast.has_transient()`。
+- 测试：Toast 优先级/超时/sticky 恢复/清洗/时长/复制 1s；渲染位置截断与鼠标点击不穿透；迁移更新既有断言。
+
+**完成记录（2026-12-25）**：
+
+- **实际改动**：
+  - `tui/src/app/toast.rs`（新增，295 行）：`ToastState` / `ToastMessage`，transient 与 sticky 双槽，瞬时优先、过期恢复 sticky；默认 3s、复制成功 1s、错误 4s；`sanitize_toast_text` 清理 ANSI/控制字符并折叠为单行；5 个单测。
+  - `tui/src/app/mod.rs`：导出 `toast` 模块。
+  - `tui/src/app/state.rs`：`App` 新增 `toast: ToastState`；`RuntimeStatus` 删除 `notice_until`/`copy_notice*` 与 `notice/warning/error/show_copy_notice`，只保留运行阶段文本/色调/耗时/token；图像读取、运行告警、清空确认等提示迁移到 toast。
+  - `tui/src/app/view_bridge.rs`：`FrameCache` 增加 `toast: Option<OverlayPlacement>` 与 `last_toast_placement()`；右下角按当前 `app.toast.active()` 覆盖渲染（最右留 1 列、超宽截断加 `…`，不占布局高度）；在 trust/approval/question/布局溢出时不绘制；链接命中、选区、语义选区、双击折叠命中与鼠标点击/拖拽均躲避 toast 矩形。
+  - `tui/src/render/footer.rs`：状态行删除 `token_label` 字段与 `token` 分支。
+  - `tui/src/app/runtime.rs`：复制结果、Review/MCP 失败、RunEnd、核心 `error` 事件等迁移为 toast；补齐 PluginCommand/ReviewFailed/McpHealthCheckDone/McpReconnectDone/RunEnd/剪贴板读取失败路径的状态清理。
+  - `tui/src/app/dispatch.rs`：`CLEAR_ARMED`/`CLEARED`、短提示、复制/导出提示迁到 toast；鼠标事件增加 `over_toast` 命中缓存，避免操作穿透。
+  - `tui/src/app/input.rs`、`tui/src/main.rs`：提示断言与事件循环迁移；主循环与 `drive_live_events` 调用 `toast.expire()`、`has_transient()` 控制 33ms tick 与重绘；新增 toast 渲染位置、截断、点击遮挡及 sticky 优先级测试。
+- **关键行为**：
+  - 底部状态行只承担运行阶段/耗时/token；复制成功（1s）、短命令结果、警告/错误（4s）走独立右下角 Toast，不挤占 footer 布局。
+  - 瞬时 Toast 覆盖 sticky Toast，瞬时过期或清除后自动恢复 sticky；当前生产代码尚未绑定 sticky 调用点（API 与单测已覆盖），留给后续断线/常驻提示。
+  - 点击或拖拽 Toast 区域不会触及下层对话流链接、选区或双击折叠；`Paused`、`CANCELLING_REVIEW` 等持久运行态仍留在状态行。
+- **测试与校验精确结果**：
+  - `cargo fmt --all -- --check`：通过。
+  - `cargo clippy --workspace --all-targets --offline -- -D warnings`：通过。
+  - `cargo test -p moros-tui --offline --quiet`：**242 passed / 0 failed**（较上一条 234 净增 8，含 Toast 单元测试、渲染/截断/遮挡/sticky 测试）。
+  - `cargo test --workspace --offline --quiet`：**1,736 passed / 0 failed**（114 个测试套件汇总）；首次运行出现已知 Windows `core/tests/llm_client.rs` 偶发 2 个 `WouldBlock` 失败，单独重跑 `cargo test -p moros-core --test llm_client --offline --quiet` 8 passed，再次全量通过。
+  - `pnpm check`：prettier/eslint/vitest（42 文件 416 tests）/vite build 全通过；`pnpm typecheck`：通过。
+  - `cargo build -p moros-tui --release --offline`：通过，产物 `D:\Environment\Rust\moros-target\release\moros-tui.exe` 为 18,800,640 字节，SHA256 `E1B33DA2645A631FB726A432F0D0B30DA9A5E88B13495F9550F5EA53649D4C49`，`--version` 输出 `0.1.0`。复制到 `D:\Environment\Rust\.cargo\bin\moros-tui.exe` 失败：当前用户有 `moros-tui.exe`（PID 9884）与 `moros.exe`（PID 21012）在运行占用文件；全局路径仍是旧版 18,797,568 字节 / SHA256 `F861489FD48D601BEAF9FCF00CFB7B2239FDA564281D961F257DA11506766911`，退出正在运行的 TUI 后需重新复制替换。
+- **状态边界**：本条新增 `tui/src/app/toast.rs`，修改 `tui/src/app/{mod,state,view_bridge,runtime,dispatch,input}.rs`、`tui/src/render/footer.rs`、`tui/src/main.rs`、`docs/rust-refactor-log.md`；`core/`、`cli/`、`desktop/` 零改动；本轮叠加在尚未提交的链接点击/语义选词等改动之上，仍未提交（HEAD `df11ec3`）；已完成 P0，P1（输入框上方 Banner 行、拆 Turn 状态行）与 P2（状态栏 chips）尚未开始。
+
+## 2026-12-25 · 第二百五十二条：新增输入框上方 Banner 行（模式切换 + 词选/撤销/发送队列/小屏 ephemeral tips）
+
+**状态**：已完成（开始前日志 15376 行，完成后日志 15413 行）
+
+**需求确认**：用户确认按 P1 对齐顺序继续，先做“输入框上方 Banner 行”：接入 mode switch banner 与高频 ephemeral tips（词选、撤销、发送队列、小屏提示）；公告/隐私/模型提示按需求决定，本轮不引入。
+
+**参考调研**：
+- Grok Build：`views/agent.rs` 在 prompt 上方保留可选 banner 行（仅在 mode banner / static tip / ephemeral tip 可渲染时占 1 行，另加 1 行间距；极短终端禁用）；`agent_view/notices.rs` 的 `mode_switch_banner` 在 Shift+Tab 切模式时显示 `Switched to mode: ...`，`MODE_BANNER_TOTAL_TICKS = 69`（约 2.3s）并在最后 `9` ticks 从 `text_secondary` 向背景色渐隐；优先级为 announcement/privacy > mode switch banner > static tip > ephemeral tip；`tips/ephemeral.rs` 为单槽 EphemeralTip，默认 `DEFAULT_TIP_TICKS = 90`（约 3s），按 key 去重刷新 TTL、按会话 seen count 封顶、ambient 标记决定提交是否清除以及被遮挡时是否暂停 TTL；`clear_detector.rs` 在用户清空 substantial draft（峰值 ≥20、残留 ≤5）时触发 `undo_tip`（cap 3）；`send_now.rs` 在队列可立即发送时提示 `Queued · Enter to send now`（cap 3），空 Enter 会 force-send 队首；`small_screen.rs` 在 21..=28 行且首次稳定绘制时提示 `/compact-mode`（每会话一次，ambient）；`word_select.rs` 是双击未启词选时的 600 ticks CTA（cap 3）；非 ambient tip 在 submit/prompt edit 时清除。
+- opencode TUI：`packages/tui/src/ui/dialog.tsx` 只有对话框 footer key hints，`toast.tsx` 承接短暂反馈；prompt 上方没有独立 ephemeral banner 行。
+- pi coding-agent TUI：启动 header 有静态 keybinding hints，队列跟随提示 `↳ ... to edit all queued messages` 内联在聊天/待发消息区域，没有独立瞬时 banner 行。
+- Codex TUI：底部 composer footer 有 hint/transient 状态行与 popup hint line，提示仍占用底部状态/弹出区域，而不是 prompt 上方独立 banner。
+- ZCode：桌面/Web 客户端使用全局 Toast，无终端 prompt-above Banner；DeepSeek Harness：桌面/Web 使用共享 Toast，CLI TUI 未发现独立 ephemeral banner 行。
+
+**六问**：
+1. 是否复杂：中低。新增一个 BannerState 状态模块 + footer 1 行动态高度 + 5 个触发点（模式切换、撤销、发送队列、词选、小屏），不改布局主体与 Core。
+2. 是否有更好方案：采用 Grok 的“单槽 ephemeral tip + mode banner 优先 + 动态 1 行”最小结构；不引入公告/隐私/模型 upsell、不引入 tip 点击动作，也不复制 Grok `/compact-mode` 文案（Moros 无该命令），小屏提示改为最大化/缩小字体，词选提示改为已默认启用后的操作提示。
+3. 能否最小代码：新增 `tui/src/app/banner.rs`（状态/TTL/seen cap/ambient/渲染）；`App` 增加 `banner` 字段；`FooterLayout` 增加可选 `banner` 行；`view_bridge` footer 高度仅在激活时 +1，无 banner 时布局与现有快照不变；不新增依赖。
+4. 性能是否最好：状态与渲染 O(1)；仅在 banner 激活时由现有 `dispatch::tick` 驱动 33ms 倒计时/渐隐，无 banner 不增加 tick；文本仅在绘制时截断/着色一次。
+5. 主流 harness 是否一致及对齐：Grok 有完整 ephemeral banner 体系；opencode 走 Toast、pi/Codex 走静态 header/footer/内联提示。Moros 已有独立 Toast 层承接复制/命令/错误，本条按 Grok 补齐“情境提示 Banner”层，职责划分与主流一致。
+6. 功能设计是否合理：模式切换反馈从右下角 Toast 移到输入框上方 Banner，避免和复制/命令反馈抢同一位置；撤销提示在清空草稿后出现、输入编辑即清除；发送队列提示必须配合“空 Enter 立即发送”实现，否则文案不真实，因此本条同时补齐空 Enter（running + 队列非空）→ `AbortAndSend`；词选/小屏提示按会话限次，避免打扰；模式切换渐隐保持 Grok 手感；页面/信任页/审批/提问/模态菜单不绘制 banner。
+
+**实现计划**：
+- `app/banner.rs`：`BannerState`（mode_switch banner 与 single-slot EphemeralTip、seen_counts、small_screen_evaluated），`TipKind`（WordSelect/Undo/SendNow/SmallScreen），`tick`/`render_line`/`clear_on_submit`/`clear_on_input_edit`/`clear_tip`。
+- `app/state.rs`：`App.banner` 字段初始化；`cycle_approval` 或 action 处理展示 `Switched to mode: ASK/AUTO/YOLO`。
+- `render/footer.rs` + `app/view_bridge.rs`：`FooterLayout.banner: Option<String>`，在输入框上边框前插入 1 行；`footer_height_formula` 在 banner 激活时 +1（full 与 compact 都支持，页面/信任/审批/提问不显示）。
+- `app/dispatch.rs`：Shift+Tab 模式切换写 banner 并移除原 `Approval mode: ...` toast；`clear_draft` 显示撤销 tip（seen cap 用尽时回退 `CLEARED` toast）；双击语义选词显示词选 tip；空 Enter 在 running + queued 返 `AbortAndSend`；队列变更清理 send-now tip；用户编辑/提交清理非 ambient tip。
+- `app/input.rs`：running 时提交进入队列后显示 send-now tip；空 Enter send-now；更新既有断言。
+- `main.rs`：`needs_tick` 纳入 `banner.has_active()`；`draw` 首次稳定绘制触发小屏 tip；两个 `Action::SetApproval` 分支移除旧 Toast；补 Banner/mode/queue/undo/word-select/small-screen 渲染测试。
+- `docs/rust-refactor-log.md`：本条完成后补完成记录与精确校验数字。
+**完成记录（2026-12-25）**：
+- 已实现输入框上方 Banner 行：新增 `tui/src/app/banner.rs`（482 行），`BannerState` 含 mode switch banner 与单槽 ephemeral tip（WordSelect/Undo/SendNow/SmallScreen），支持 TTL 刷新、seen cap、ambient、mode 优先、最后 9 ticks 渐隐与按宽度截断；`FooterLayout.banner: Option<String>` 插在 queue 行之后、输入框上边框之前，仅激活时 footer 高度 +1，full/compact 均支持，页面/信任页/审批/提问不绘制。
+- 接线与行为：`cycle_approval` 展示 `Switched to mode: ASK/AUTO/YOLO`，移除 `Action::SetApproval` 旧 `Approval mode: ...` Toast；`clear_draft` 展示 `Input cleared · Ctrl+Z to undo`（cap 3 用尽回退 CLEARED Toast），Ctrl+Z 恢复后清除；running 时排队展示 `Queued · Enter to send now`，此时输入框为空按 Enter 返回 `AbortAndSend` 立即发送队首，队列 Recall/Discard/开始下一轮清理提示；双击语义选词展示 `Word selected · triple-click selects a paragraph or table cell · Esc clears`，Esc/键编辑清理；首次稳定绘制在 21..=28 行展示小屏 ambient 提示（每会话一次），`needs_tick` 在 banner 激活时驱动 33ms tick；用户编辑/提交清除非 ambient tip。
+- 改动文件：`tui/src/app/banner.rs`（新建 482 行）、`tui/src/app/mod.rs`、`tui/src/app/state.rs`、`tui/src/app/view_bridge.rs`、`tui/src/render/footer.rs`、`tui/src/app/input.rs`、`tui/src/app/dispatch.rs`、`tui/src/main.rs`；补充/更新单测覆盖 mode 优先级与渐隐、TTL/cap、undo/编辑/提交/send-now/word-select/小屏 ambient、banner 与输入框边框位置及高度 +1；TUI 测试 242 → 250（+8）。
+- 校验：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅有 cargo 对 `moros-desktop` 增量目录的 GC warning，非代码告警）；`cargo test -p moros-tui --offline --quiet` 250 passed / 0 failed；`cargo test --workspace --offline --quiet` 1744 passed / 0 failed / 114 suites（基线 1736，+8）；`pnpm check` 通过（prettier、eslint、vitest 42 files / 416 tests、vite build）；`pnpm typecheck` 通过。
+- release：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,819,584 字节，SHA256 `9595DCD169B8861BC64E6C8F25E76E911DC8B4C9B436623F811D5F857C45D61F`。替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe` 时检测到运行中进程 `moros`（PID 21012）与 `moros-tui`（PID 9884）占用，未强杀，全局 exe 尚未替换；用户退出运行中的 TUI 后执行 `Copy-Item D:\Environment\Rust\moros-target\release\moros-tui.exe D:\Environment\Rust\.cargo\bin\moros-tui.exe -Force`。
+- 阶段边界：本条为 P1 对齐顺序第一项“输入框上方 Banner 行”完成；P1 下一项“拆出 Turn 状态行（spinner/活动/阶段耗时/token + 可点击 [stop] + N queued 提示）”尚未开始。工作区仍未提交（HEAD 仍为 `df11ec3`），`core/` 零改动。
+## 253. P1 对齐：拆出 Turn 状态行（进行中）
+
+**状态**：已完成（开始前日志 15413 行，完成后日志 15448 行）
+
+**调研**
+- Grok Build：`views/turn_status.rs` 有独立单行 Turn 状态行，空闲时高度为 0，位于对话流与 prompt 之间；格式 `⠧ Run command 0.2s ... 1m20s ⇣12k [stop]`；左侧 spinner + 活动标签 + 阶段耗时（宽度 <60 隐藏阶段计时）+ 队列提示 `· N queued, Enter to send now`，右侧回合耗时 + token + 右对齐可点击 `[stop]`；正在取消/Stopping 时仍保留 `[stop]` 可点击，悬停变红。
+- ZCode：`app-input-status.tsx` 在输入区上方有独立 `InputActiveStatus` 单行（spinner + 活动提示 + context badge），`app-queued-inputs.tsx` 是带数量标题和提交提示的队列面板。
+- Codex：`bottom_pane/footer.rs` 将 Working/spinner/elapsed/esc interrupt 与 token/context 状态放在底部状态行/活动指示器中，queued 预览与被动提示在 composer 区域。
+- pi：`interactive-mode.ts` 将 `Working... (esc to interrupt)` 放在编辑器内，队列提示以 `↳ ... to edit all queued messages` 形式贴在编辑器附近，无独立 Turn 状态行。
+- opencode：`plugins/prompt_footer.rs` 在 prompt footer 放 spinner + `N working` pill 与 usage 环；`routes/session/queued.rs` 提供队列 inbox dock。
+- DeepSeek Harness：Web/客户端以 QueueDock/inbox 停靠区承载队列与 steering，终端侧无独立 prompt 上方 Turn 状态行。
+
+**六问**
+1. 是否复杂：中等偏低。新增一个纯渲染器 `render/turn_status.rs`，`RuntimeStatus` 增加 `turn_activity` 区分 turn 状态与短 notice，footer 布局增加可选 `turn_status` 行，鼠标命中缓存新增 `stop_button`，不改 Core。
+2. 是否有更好方案：按 Grok 在 prompt 附近放独立 Turn 行，同时保留底部状态行给非 turn 的 notice/hover link/剪贴板/MCP 提示；不在底部状态行继续混 spinner/timers。不照抄 Grok 的 watcher/background tasks 专属按钮。
+3. 能否最小代码：单行纯渲染 + 一个 bool 分类 + 复用现有 FooterLayout 序列化兼容字段；idle/modal/compact 时 0 高度，oracle footer 不传字段时输出不变。
+4. 性能是否最好：O(1) 状态读取与单行格式化，仅活动回合 footer +1 行，不新增 tick 定时器（复用现有 33ms/动画 tick）。
+5. 主流 harness 逻辑是否一致及对齐：Grok 最完整；ZCode/Codex/opencode 都把活动指示放输入/底部固定行并提供队列提示，pi 放编辑器内；Moros 采用 Grok 独立 Turn 行 + 底部 notice 行分工，与主流一致。
+6. 功能设计是否合理：合理。Turn 行只在 `running || review_running` 且无页面/审批/提问/菜单时显示；spinner、活动标签、阶段耗时、回合耗时、token、`N queued, Enter to send now` 和 `[stop]` 集中一行；`[stop]` 点击行为与 Esc 保持一致（running 且有队列返回 AbortAndSend，无队列 Abort；review 返回 CancelReview），Stopping/Cancelling 仍可点；底部状态行只保留非 turn 短状态（无 spinner/timers/tokens）与链接提示。
+
+**设计落点**
+- `App` 新增 `stop_hovered: bool` 与 `review_started_at: Option<Instant>`；`RuntimeStatus` 新增 `turn_activity: bool`、`set_turn`、`set_turn_tone`，`set()` 保持非 turn。
+- `render/turn_status.rs`：纯渲染单行，`PHASE_TIMER_MIN_WIDTH=60`，输出 ANSI 行与 `[stop]` 相对列宽；窄宽截断标签、优先保留 `[stop]`、队列提示尽量保留。
+- `render/footer.rs`：`FooterLayout` 增 `#[serde(default)] turn_status: Option<String>`，在 queue 行后、banner 行前渲染；旧 oracle 无需改动。
+- `view_bridge.rs`：`turn_status_visible(app,width)`；`build_turn_status` 从 `app.running/review_running + status.turn_activity + turn/review 时间 + tokens + queued` 组装；footer 高度 full 分支加 `turn_h`；缓存 `stop_button` 并暴露 `last_stop_button_placement()`；`build_runtime_status` 跳过 `turn_activity`，footer 仅传静态 `·`/`!` notice（无 sweep/phase/elapsed/tokens）。
+- `dispatch.rs`/`main.rs`：running/review 的 turn 状态改为 `set_turn/set_turn_tone`；鼠标 hover/click 命中 `[stop]`；Esc/Ctrl+C/点击共用停止 helper；Paused 在 running 时归 Turn 行、idle 时留 footer notice；Action::CancelReview/Review 开始与进度归 Turn 行。
+- 测试：渲染器格式化/截断/队列提示/阶段计时阈值/停止按钮命中；布局在 running 时 +1 行、idle 0 行、位于 queue 与 banner 之间、输入框与 transcript 下移；footer 不重复活动；点击 stop 返回对应 Action；Stopping 仍可点；review 行显示与取消。
+**完成记录（2026-12-25）**：
+- 已拆出独立 Turn 状态行：新增 `tui/src/render/turn_status.rs`（367 行），纯渲染单行，包含 spinner、活动标签（sweep/警告/错误/notice 配色）、阶段耗时（宽度 ≥60 显示，`<60` 隐藏）、回合耗时、token（`⇣12K` 样式）、`· N queued, Enter to send now` 与右对齐 `[stop]`；窄宽截断标签并优先保留队列提示与 `[stop]`，`[stop]` 悬停变红，宽度 `<16` 隐藏整行。
+- 布局与状态拆分：`FooterLayout` 新增 `#[serde(default)] turn_status: Option<String>`，在 queue 行之后、banner 行之前渲染；`turn_status_visible` 仅在 `running || review_running` 且无菜单/页面/信任页/审批/提问且宽度足够时显示并占 1 行高度，空闲 0 高度；底部状态行仅保留非 Turn 短状态（静态 `·`/`!`，不再显示 spinner、阶段/回合耗时与 token）和链接提示；oracle footer 不传字段时输出不变。
+- 状态与交互接线：`RuntimeStatus` 新增 `turn_activity`、`set_turn`、`set_turn_tone`；runtime 全部回合活动、STOPPING、Reviewing/Cancelling review 与 running 时 Paused 归 Turn 行，idle Paused、读剪贴板/图片、MCP、导出等留底部状态行；`App` 新增 `stop_hovered` 与 `review_started_at`；`FrameCache` 缓存 `stop_button` 命中几何并提供 `last_stop_button_placement()`；鼠标 hover 更新悬停，左键点击 `[stop]` 与 Esc 共用停止 helper（running 有队列返回 AbortAndSend、无队列返回 Abort、Review 返回 CancelReview；Stopping/Cancelling review 仍保持可点击），Toast 覆盖优先于 `[stop]`。
+- 改动文件：`tui/src/render/turn_status.rs`（新建 367 行）、`tui/src/render/mod.rs`、`tui/src/render/footer.rs`、`tui/src/app/state.rs`、`tui/src/app/view_bridge.rs`、`tui/src/app/dispatch.rs`、`tui/src/app/runtime.rs`、`tui/src/app/copy.rs`、`tui/src/main.rs`。新增测试：渲染器 7 项（左右布局与命中、<60 隐藏阶段计时、长标签截断保留队列提示、窄宽保留 [stop]、无 stop/token/queue 省略、悬停配色与清洗、warning/notice 配色），布局与交互 5 项（空闲隐藏/运行 +1 行/底栏不重复活动、queue→turn→banner 顺序与队列提示、非 Turn notice 静态显示、Review 行与菜单/窄宽隐藏、点击 [stop] 的 Abort/AbortAndSend/CancelReview 与悬停/Stopping 保持可点）；TUI 测试 250 → 262（+12）。
+- 校验：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅有 cargo 对 `moros-desktop` 增量目录的 GC warning，非代码告警）；`cargo test -p moros-tui --offline --quiet` 262 passed / 0 failed；`cargo test --workspace --offline --quiet` 1756 passed / 0 failed / 114 suites（基线 1744，+12）；`pnpm check` 通过（prettier、eslint、vitest 42 files / 416 tests、vite build）；`pnpm typecheck` 通过。
+- release：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,844,160 字节，SHA256 `491C3AFD8F39DAA33D1BD5E50B4C836DC0465CD865BFA2E8D2B6B16FC327A275`，`--version` 输出 `0.1.0`。替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe` 时检测到运行中进程 `moros`（PID 13940）与 `moros-tui`（PID 22116）占用，未强杀，全局 exe 尚未替换；退出运行中的 TUI 后执行 `Copy-Item D:\Environment\Rust\moros-target\release\moros-tui.exe D:\Environment\Rust\.cargo\bin\moros-tui.exe -Force`。
+- 阶段边界：P1 两项（输入框上方 Banner 行、独立 Turn 状态行）均已完成；接下来可按既定顺序进入 P2“按需补状态栏 chips（MCP、context、queue、悬停链接、后台任务）”。工作区仍未提交（HEAD 仍为 `df11ec3`），`core/` 零改动。## 254. P2 对齐：按需补状态栏 chips（进行中）
+
+**状态**：已完成（开始前日志 15448 行，完成后日志 15480 行）
+
+**调研**
+- Grok Build：`views/agent_status.rs` 的 `AgentStatusBar` 按 push 顺序右对齐排列，项间用 faint ` │ `（3 列）分隔并返回各项命中矩形；实际项含 `bg_tasks`（`task_status_line`：运行任务 `◆ N`，无任务不显示）、`mcp`（仅启动握手期 `⠋ MCP (connected/total)`）、`context`（`context_bar::context_bar_line_for_session`：`used / total`，按 50/65/75/85/95 阈值混色到 warning/error）、`goal`/`workspace_mode`/`switcher`/`dashboard`；悬停链接通过 `push_front("link_url")` 插到最左，先按 `room_for_front` 扣掉现有 chips，再减 `LOCATION_FLOOR=24`，低于 `LINK_MIN=12` 则不显示，显示时按 `truncate_to_width` 截断 URL，颜色用 link 色。
+- Codex：`bottom_pane/footer.rs` 底部左侧放模式/快捷键/队列提示，右侧放 context 指示（`x% context left`，或 `context_window_line` 的用量/窗口）；布局先预算右侧 context 宽度再降级左侧提示，队列提示优先于 context；状态行可配置 model/branch/context，无 MCP/链接/后台任务 chips。
+- pi：`interactive-mode.ts` 的 `FooterComponent` 是两段式 footer：左侧路径/分支/session，右侧累计 token（↑/↓/R/W）、缓存命中率与 context 百分比（`>70%` warning、`>90%` error），宽度不足时先截断左侧统计；无独立功能 chips。
+- opencode：`plugins/prompt_footer.rs` 在 prompt footer 放一个“最紧要活动” pill（子代理 `⠋ N working`，否则 scripts/shells，点击打开会话弹窗），随后 goal 状态与 usage 指示（上下文环 + 百分比/token/cache/cost 按宽度逐级降级）；无 MCP/链接/队列 chips，队列另有 inbox dock。
+- ZCode：`app-mcp-status.ts` 每 5s 轮询 MCP 状态供侧栏展示，`app-sidebar.tsx` 在 sidebar 展示 context 用量/百分比、缓存、todos 与子代理；`app-queued-inputs.tsx` 是独立队列面板；没有底栏 chips。
+- DeepSeek Harness：Web/客户端 `ContextMeter.tsx` 在 composer 下方展示上下文占用环 + 百分比（点开看 system/tools/messages 构成），会话状态、队列、MCP 放在侧栏/面板中；无终端 TUI 状态栏 chips。
+
+**六问**
+1. 是否复杂：中等偏低，全部在 TUI 展示层：`render/footer.rs` 新增 chips 模型与信息行布局算法，`view_bridge.rs` 从现有 App 状态组装 chip 列表，`app/mcp.rs` 维护 MCP 连接汇总；不改 Core，不新增定时器或轮询。
+2. 是否有更好方案：不新增顶部状态栏行、不加高 footer，复用 Moros 已有底部 info 行（左边项目/模型/缓存，右边 chips + PLAN/SPEC/模式 badges），最接近 Grok 的“固定信息行 + 右对齐 chips”结构，也避免 P0/P1 已经压缩过的垂直空间再被占 1 行。context 从左侧组移到右侧 chip 并按 80%/95% 阈值告警；MCP 只在整个启动握手结束后常驻展示（握手期底部状态行已有 `Connecting to MCP servers (ready/total)…`，避免重复），且排除 disabled server；后台任务映射为运行中的子代理数 + running review。
+3. 能否最小代码：`FooterInfo` 新增可选 `chips: Option<Vec<FooterChip>>`，旧 oracle/fixture 不传时为 `None` 走原布局逻辑，输出零变化；生产路径始终 `Some(...)`，由渲染器统一生成 context chip 并按宽度预算筛选。MCP 汇总复用现有 `mcp_status()` 调用点（启动 begin/tick、`/mcps` open/refresh），无新 IO。悬停链接拆成两处：底部状态行只留 `Alt+Enter open · Esc`，链接目标进 info 行 chip，不重复 URL。
+4. 性能是否最好：每帧仅 O(chips + turns.last().response) 扫描最后回合的子代理状态，无额外分配大结构；chips 数量上限 5，宽度计算 O(1) 小常数；MCP 汇总仅在原有状态拉取时 O(servers) 更新。
+5. 主流 harness 逻辑是否一致及对齐：Grok 是唯一完整 chips 状态栏；Codex/opencode/pi 均按宽度预算先保核心（context/活动/队列）再降级次要信息；ZCode/DeepSeek 用侧栏/面板承载 MCP/context。Moros 对齐 Grok 的右对齐 ` │ ` 分隔、链接 `push_front` + `LOCATION_FLOOR=24` / `LINK_MIN=12` 截断预算与 context 告警色，同时按“只迁移已有功能”排除 goal/workflow/credit/announcement 等 Grok 专属项。
+6. 功能设计是否合理：合理。chips 仅在有意义时出现：后台任务仅在 running subagent/review > 0、queue 仅在 queued > 0、MCP 仅在非 disabled server 总数 > 0 且握手结束、悬停链接仅在 `highlighted_link` 存在；context 常驻但随宽度参与优先级（context > queue > tasks > MCP，链接按 Grok 规则用剩余预算前置），窄宽放不下时回退到左侧旧 context 组，保证既有可读性；badges（PLAN/SPEC/ASK/AUTO/YOLO）仍固定最右。
+
+**设计落点**
+- `app/state.rs`：新增 `McpSummary { connected, total }` 与 `App.mcp_summary: Option<McpSummary>`。
+- `app/mcp.rs`：`summarize_statuses`（忽略 Disabled，统计 connected/total）；`begin_mcp_startup`/`tick_mcp_startup`/`open_page`/`refresh_servers` 更新 `app.mcp_summary`。
+- `render/footer.rs`：新增 `FooterChipKind { Link, Queue, Tasks, Mcp }`、`ChipTone { Muted, Accent, Warning, Error, Link }`、`FooterChip { kind, text, tone }`，`FooterInfo.chips: Option<Vec<FooterChip>>`（serde default + skip none）；新路径 `info_line_with_chips` 生成 context chip（`📊 used / total`，>=80% warning、>=95% error），右对齐 ` │ ` 分隔，链接用 `LOCATION_FLOOR=24`/`LINK_MIN=12` 预算前置截断，其余 chips 按 context > queue > tasks > MCP 优先级装填，badges 仍最右；`chips: None` 保留旧 `info_line` 逻辑。
+- `app/view_bridge.rs`：`build_footer_info` 组装 `chips: Some([...])`（链接 `↗ target`、queue `N queued`、后台任务 `◆ N task(s)`、MCP `MCP connected/total`）；`build_runtime_status` 悬停链接文案去掉 URL，仅保留 `Alt+Enter open · Esc`。
+- 测试覆盖：chips 渲染与宽度预算/降级/截断、context 阈值颜色、旧路径兼容、MCP 汇总忽略 disabled 与启动/页面刷新更新、链接 chip 与底部提示分工、后台任务计数（子代理 + review）。**完成记录（2026-12-25）**：
+- 已实现 P2 状态栏 chips：复用页脚 info 行，右侧新增 ` │ ` 分隔的 chips（`FooterChipKind::{Link, Queue, Tasks, Mcp}`、`ChipTone::{Muted, Accent, Warning, Error, Link}`、`FooterChip { kind, text, tone }`）；生产路径始终传 `FooterInfo.chips: Some(...)`，旧 oracle/fixture 不传 `chips` 时为 `None` 继续走原 `legacy_info_line`，输出零变化。
+- 渲染规则：context 从左侧组迁移为常驻 chip（`📊 used / total`，使用率 >=80% WARNING、>=95% ERROR，其余 TEXT_SECONDARY）；base chips 按 context > queue > tasks > MCP 优先级在右侧预算内装填，显示顺序为 link、queue、tasks、MCP、context；悬停链接按 Grok `push_front("link_url")` 对齐，先扣已有 chips 与分隔符，再减 `INFO_LEFT_FLOOR=24`，低于 `LINK_MIN_WIDTH=12` 不显示，显示时按最大宽度截断以 `↗ ` 开头的目标串；左侧保留项目/模型/缓存三组降级，context chip 未装入时回退到旧左侧 context 组；PLAN/SPEC/ASK/AUTO/YOLO badges 仍固定最右。
+- 数据与接线：`app/state.rs` 新增 `McpSummary { connected, total }` 与 `App.mcp_summary`；`app/mcp.rs` 新增 `summarize_statuses`（忽略 Disabled），在 `begin_mcp_startup`/`tick_mcp_startup`/`open_page`/`refresh_servers` 更新汇总，启动握手期 chip 隐藏、结束后展示 `MCP connected/total`（全部连接 Accent，否则 Warning）；`app/view_bridge.rs` 的 `build_footer_chips` 组装悬停链接 `↗ target`、`N queued`、后台任务 `◆ N task(s)`（最后一个回合中 Running 子代理数 + `review_running`）与 MCP chip；`build_runtime_status` 的悬停链接底部提示改为 `Alt+Enter open · Esc`（URL 只在 info 行 chip，不重复），`build_footer_info` 始终写入 `chips: Some(...)`。
+- 改动文件：`tui/src/render/footer.rs`（812 行）、`tui/src/app/mcp.rs`（523 行）、`tui/src/app/state.rs`（1523 行）、`tui/src/app/view_bridge.rs`（1940 行）、`tui/src/main.rs`（5799 行）。新增测试 8 项：footer chips 排序与 badges（1）、context 80%/95% 配色阈值（1）、链接前置/截断/低于 LINK_MIN 丢弃（1）、窄宽优先级降级与 context 左侧回退（1）、chips None 旧布局兼容（1）、16..=140 全宽度不溢出（1）、MCP 汇总忽略 disabled 与启动/落定更新（1）、整屏 120 列 chips 顺序与底栏链接提示分工（1）；TUI 测试 262 → 270（+8）。
+- 校验：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 通过（仅 cargo 对 `moros-desktop` 增量目录的 GC warning，非代码告警）；`cargo test -p moros-tui --offline --quiet` 270 passed / 0 failed；`cargo test --workspace --offline --quiet` 1764 passed / 0 failed / 114 suites（基线 1756，+8）；`pnpm check` 通过（prettier、eslint、vitest 42 files / 416 tests、vite build）；`pnpm typecheck` 通过。
+- release：`D:\Environment\Rust\moros-target\release\moros-tui.exe` 构建成功，18,868,736 字节，SHA256 `9DC7BB774082FF04868F7B4915E2C2145C68979797150D645A2D6698FF160F9B`，`--version` 输出 `0.1.0`。替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe` 时检测到运行中进程 `moros`（PID 13940）与 `moros-tui`（PID 22116）占用，未强杀，全局 exe 尚未替换；退出运行中的 TUI 后执行 `Copy-Item D:\Environment\Rust\moros-target\release\moros-tui.exe D:\Environment\Rust\.cargo\bin\moros-tui.exe -Force`。
+- 阶段边界：P2“按需补状态栏 chips”已按既定顺序完成，P0 Toast、P1 Banner 行、P1 Turn 状态行、P2 状态栏 chips 全部落地；Grok 专属的 goal/workflow/credit/announcement 等未跟。工作区仍未提交（HEAD 仍为 `df11ec3`），`core/` 零改动。
