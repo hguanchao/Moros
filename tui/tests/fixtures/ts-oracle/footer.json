@@ -1,0 +1,7308 @@
+{
+  "render": [
+    {
+      "input": {
+        "width": 0,
+        "input": "",
+        "focused": false,
+        "layout": {
+          "cursor": 0,
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 0,
+        "input": "hello",
+        "focused": true,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ f\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ s\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ t\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 0,
+        "input": "/model gpt-5",
+        "focused": true,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "showStatus": false,
+          "commandLength": 6,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m\u001b[0m",
+        "\u001b[38;2;224;175;104m\u001b[0m\u001b[38;2;224;175;104m\u001b[0m",
+        "\u001b[38;2;224;175;104m\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 0,
+        "input": "你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "focused": false,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 0,
+        "input": "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;167;176;186m\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ f\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ s\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ t\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 0,
+        "input": "[Pasted #2: 12 lines] [image: shot.png] some text",
+        "focused": true,
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;107;117;128m ↳ m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 0,
+        "input": "👋🎉 emoji 混合 text with 🚀 rocket",
+        "focused": false,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 1,
+        "input": "",
+        "focused": true,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "showStatus": false,
+          "cursor": 0,
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;108;117m─\u001b[0m",
+        "\u001b[38;2;224;108;117m\u001b[0m",
+        "\u001b[38;2;224;108;117m─\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 1,
+        "input": "hello",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m\u001b[0m ",
+        "\u001b[38;2;107;117;128m ↳ m\u001b[0m",
+        "\u001b[38;2;78;201;176m─\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m─\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 1,
+        "input": "/model gpt-5",
+        "focused": false,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 6,
+          "queued": []
+        }
+      },
+      "expected": [
+        "\u001b[38;2;167;176;186m\u001b[0m ",
+        "\u001b[38;2;42;49;56m─\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m\u001b[38;2;42;49;56m\u001b[0m",
+        "\u001b[38;2;42;49;56m─\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 1,
+        "input": "你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "focused": true,
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;107;117;128m ↳ f\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ s\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ t\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;224;175;104m─\u001b[0m",
+        "\u001b[38;2;224;175;104m\u001b[0m",
+        "\u001b[38;2;224;175;104m─\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 1,
+        "input": "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8",
+        "focused": true,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[0m ",
+        "\u001b[38;2;107;117;128m ↳ m\u001b[0m",
+        "\u001b[38;2;224;108;117m─\u001b[0m",
+        "\u001b[38;2;224;108;117m\u001b[0m",
+        "\u001b[38;2;224;108;117m\u001b[0m",
+        "\u001b[38;2;224;108;117m\u001b[0m",
+        "\u001b[38;2;224;108;117m\u001b[0m",
+        "\u001b[38;2;224;108;117m\u001b[0m",
+        "\u001b[38;2;224;108;117m\u001b[0m",
+        "\u001b[38;2;224;108;117m─\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 1,
+        "input": "[Pasted #2: 12 lines] [image: shot.png] some text",
+        "focused": false,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "layout": {
+          "showStatus": false,
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;42;49;56m─\u001b[0m",
+        "\u001b[38;2;42;49;56m\u001b[0m",
+        "\u001b[38;2;42;49;56m─\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 1,
+        "input": "👋🎉 emoji 混合 text with 🚀 rocket",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "\u001b[38;2;224;175;104m\u001b[0m ",
+        "\u001b[38;2;107;117;128m ↳ f\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ s\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ t\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;78;201;176m─\u001b[0m",
+        "\u001b[38;2;78;201;176m\u001b[0m",
+        "\u001b[38;2;78;201;176m─\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 5,
+        "input": "",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "cursor": 0,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;167;176;186m · \u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ m\u001b[0m",
+        "\u001b[38;2;224;175;104m─────\u001b[0m",
+        "\u001b[38;2;224;175;104m › \u001b[0m",
+        "\u001b[38;2;224;175;104m─────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 5,
+        "input": "hello",
+        "focused": false,
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;42;49;56m─────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0mh",
+        "\u001b[38;2;42;49;56m   \u001b[0me",
+        "\u001b[38;2;42;49;56m   \u001b[0ml",
+        "\u001b[38;2;42;49;56m   \u001b[0ml",
+        "\u001b[38;2;42;49;56m   \u001b[0mo",
+        "\u001b[38;2;42;49;56m─────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 5,
+        "input": "/model gpt-5",
+        "focused": true,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "layout": {
+          "commandLength": 6,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;255;255;255m \u001b[38;2;220;233;231m⠋\u001b[38;2;186;212;206m \u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ f\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ s\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ t\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;78;201;176m─────\u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0m ",
+        "\u001b[38;2;78;201;176m   \u001b[0mg",
+        "\u001b[38;2;78;201;176m   \u001b[0mp",
+        "\u001b[38;2;78;201;176m   \u001b[0mt",
+        "\u001b[38;2;78;201;176m   \u001b[0m-",
+        "\u001b[38;2;78;201;176m   \u001b[0m5",
+        "\u001b[38;2;78;201;176m─────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 5,
+        "input": "你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "focused": true,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "showStatus": false,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "\u001b[38;2;78;201;176m─────\u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0m",
+        "\u001b[38;2;78;201;176m─────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 5,
+        "input": "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8",
+        "focused": false,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m · \u001b[0m  ",
+        "\u001b[38;2;42;49;56m─────\u001b[0m",
+        "\u001b[38;2;42;49;56m   \u001b[0m7",
+        "\u001b[38;2;42;49;56m   \u001b[0ml",
+        "\u001b[38;2;42;49;56m   \u001b[0mi",
+        "\u001b[38;2;42;49;56m   \u001b[0mn",
+        "\u001b[38;2;42;49;56m   \u001b[0me",
+        "\u001b[38;2;42;49;56m   \u001b[0m8",
+        "\u001b[38;2;42;49;56m─────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 5,
+        "input": "[Pasted #2: 12 lines] [image: shot.png] some text",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;167;176;186m · \u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ f\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ s\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ t\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;224;108;117m─────\u001b[0m",
+        "\u001b[38;2;224;108;117m   \u001b[0me",
+        "\u001b[38;2;224;108;117m   \u001b[0m ",
+        "\u001b[38;2;224;108;117m   \u001b[0mt",
+        "\u001b[38;2;224;108;117m   \u001b[0me",
+        "\u001b[38;2;224;108;117m   \u001b[0mx",
+        "\u001b[38;2;224;108;117m   \u001b[0mt",
+        "\u001b[38;2;224;108;117m─────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 5,
+        "input": "👋🎉 emoji 混合 text with 🚀 rocket",
+        "focused": true,
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;107;117;128m ↳ m\u001b[0m",
+        "\u001b[38;2;78;201;176m─────\u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0mr",
+        "\u001b[38;2;78;201;176m   \u001b[0mo",
+        "\u001b[38;2;78;201;176m   \u001b[0mc",
+        "\u001b[38;2;78;201;176m   \u001b[0mk",
+        "\u001b[38;2;78;201;176m   \u001b[0me",
+        "\u001b[38;2;78;201;176m   \u001b[0mt",
+        "\u001b[38;2;78;201;176m─────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 20,
+        "input": "",
+        "focused": false,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "cursor": 0,
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "\u001b[38;2;130;177;167m \u001b[38;2;165;199;192m⠋\u001b[38;2;200;220;216m \u001b[38;2;234;242;240mT\u001b[38;2;241;246;245mh\u001b[38;2;206;225;221mi\u001b[38;2;172;203;197mn\u001b[38;2;137;181;172mk\u001b[38;2;102;160;148mi\u001b[38;2;68;138;124mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109m…\u001b[0m\u001b[38;2;107;117;128m  1.2s\u001b[0m  ",
+        "\u001b[38;2;42;49;56m────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m",
+        "\u001b[38;2;42;49;56m────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 45.2K / 20\u001b[0m  \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 20,
+        "input": "hello",
+        "focused": true,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "showStatus": false,
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m────────────────────\u001b[0m",
+        "\u001b[38;2;224;175;104m › \u001b[0mhello",
+        "\u001b[38;2;224;175;104m────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 98K\u001b[0m  \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 20,
+        "input": "/model gpt-5",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 6,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m · Reconnecting…\u001b[0m\u001b[38;2;107;117;128m  \u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ multi line queue\u001b[0m",
+        "\u001b[38;2;224;108;117m────────────────────\u001b[0m",
+        "\u001b[38;2;224;108;117m › \u001b[0m\u001b[38;2;224;108;117m/model\u001b[0m gpt-5",
+        "\u001b[38;2;224;108;117m────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 1M\u001b[0m   \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 20,
+        "input": "你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "focused": false,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;167;176;186m · Configuration u\u001b[0m  ",
+        "\u001b[38;2;42;49;56m────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m你好世界这是一段",
+        "\u001b[38;2;42;49;56m   \u001b[0m很长的中文输入用",
+        "\u001b[38;2;42;49;56m   \u001b[0m来测试软换行与光",
+        "\u001b[38;2;42;49;56m   \u001b[0m标定位行为",
+        "\u001b[38;2;42;49;56m────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 20,
+        "input": "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8",
+        "focused": true,
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;107;117;128m ↳ first queued mes\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0mline3",
+        "\u001b[38;2;78;201;176m   \u001b[0mline4",
+        "\u001b[38;2;78;201;176m   \u001b[0mline5",
+        "\u001b[38;2;78;201;176m   \u001b[0mline6",
+        "\u001b[38;2;78;201;176m   \u001b[0mline7",
+        "\u001b[38;2;78;201;176m   \u001b[0mline8",
+        "\u001b[38;2;78;201;176m────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 45.2K / 20\u001b[0m  \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 20,
+        "input": "[Pasted #2: 12 lines] [image: shot.png] some text",
+        "focused": true,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;130;177;167m \u001b[38;2;165;199;192m⠋\u001b[38;2;200;220;216m \u001b[38;2;234;242;240mT\u001b[38;2;241;246;245mh\u001b[38;2;206;225;221mi\u001b[38;2;172;203;197mn\u001b[38;2;137;181;172mk\u001b[38;2;102;160;148mi\u001b[38;2;68;138;124mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109m…\u001b[0m\u001b[38;2;107;117;128m  1.2s\u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ multi line queue\u001b[0m",
+        "\u001b[38;2;224;175;104m────────────────────\u001b[0m",
+        "\u001b[38;2;224;175;104m › \u001b[0m[Pasted #2: 12 l",
+        "\u001b[38;2;224;175;104m   \u001b[0mines] [image: sh",
+        "\u001b[38;2;224;175;104m   \u001b[0mot.png] some tex",
+        "\u001b[38;2;224;175;104m   \u001b[0mt",
+        "\u001b[38;2;224;175;104m────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 98K\u001b[0m  \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 20,
+        "input": "👋🎉 emoji 混合 text with 🚀 rocket",
+        "focused": false,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "showStatus": false,
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;42;49;56m────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m👋🎉 emoji 混合 ",
+        "\u001b[38;2;42;49;56m   \u001b[0mtext with 🚀 roc",
+        "\u001b[38;2;42;49;56m   \u001b[0mket",
+        "\u001b[38;2;42;49;56m────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 1M\u001b[0m   \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 40,
+        "input": "",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "layout": {
+          "cursor": 0,
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m · Reconnecting…\u001b[0m\u001b[38;2;107;117;128m  0.5s\u001b[0m                  ",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be v\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 40,
+        "input": "hello",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "\u001b[38;2;167;176;186m · Configuration unavailable\u001b[0m            ",
+        "\u001b[38;2;107;117;128m ↳ multi line queued\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0mhello",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 45.2K / 200K | ⚡ 83%\u001b[0m           \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 40,
+        "input": "/model gpt-5",
+        "focused": false,
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 6,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m\u001b[38;2;42;49;56m/model\u001b[0m gpt-5",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 98K | ⚡ 42%\u001b[0m             \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 40,
+        "input": "你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "focused": true,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;130;177;167m \u001b[38;2;165;199;192m⠋\u001b[38;2;200;220;216m \u001b[38;2;234;242;240mT\u001b[38;2;241;246;245mh\u001b[38;2;206;225;221mi\u001b[38;2;172;203;197mn\u001b[38;2;137;181;172mk\u001b[38;2;102;160;148mi\u001b[38;2;68;138;124mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109m…\u001b[0m\u001b[38;2;107;117;128m  1.2s        5.7s  ⇣12.3K\u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be v\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;108;117m › \u001b[0m你好世界这是一段很长的中文输入用来测",
+        "\u001b[38;2;224;108;117m   \u001b[0m试软换行与光标定位行为",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 1M / 1M | ⚡ 100%\u001b[0m        \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 40,
+        "input": "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8",
+        "focused": true,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "layout": {
+          "showStatus": false,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0mline3",
+        "\u001b[38;2;78;201;176m   \u001b[0mline4",
+        "\u001b[38;2;78;201;176m   \u001b[0mline5",
+        "\u001b[38;2;78;201;176m   \u001b[0mline6",
+        "\u001b[38;2;78;201;176m   \u001b[0mline7",
+        "\u001b[38;2;78;201;176m   \u001b[0mline8",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 40,
+        "input": "[Pasted #2: 12 lines] [image: shot.png] some text",
+        "focused": false,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "\u001b[38;2;224;175;104m · Reconnecting…\u001b[0m\u001b[38;2;107;117;128m  0.5s\u001b[0m                  ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m\u001b[38;2;78;201;176m[Pasted #2: 12 lines]\u001b[0m [image: shot.p",
+        "\u001b[38;2;42;49;56m   \u001b[0mng] some text",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 45.2K / 200K | ⚡ 83%\u001b[0m           \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 40,
+        "input": "👋🎉 emoji 混合 text with 🚀 rocket",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;167;176;186m · Configuration unavailable\u001b[0m            ",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be v\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;175;104m › \u001b[0m👋🎉 emoji 混合 text with 🚀 rocket",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 98K | ⚡ 42%\u001b[0m             \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 60,
+        "input": "",
+        "focused": true,
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "cursor": 0,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;107;117;128m ↳ multi line queued\u001b[0m",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;108;117m › \u001b[0m",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 1M / 1M | ⚡ 100%\u001b[0m                            \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 60,
+        "input": "hello",
+        "focused": false,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;130;177;167m \u001b[38;2;165;199;192m⠋\u001b[38;2;200;220;216m \u001b[38;2;234;242;240mT\u001b[38;2;241;246;245mh\u001b[38;2;206;225;221mi\u001b[38;2;172;203;197mn\u001b[38;2;137;181;172mk\u001b[38;2;102;160;148mi\u001b[38;2;68;138;124mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109m…\u001b[0m\u001b[38;2;107;117;128m  1.2s                            5.7s  ⇣12.3K\u001b[0m  ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0mhello",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 60,
+        "input": "/model gpt-5",
+        "focused": true,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "showStatus": false,
+          "commandLength": 6,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0m\u001b[38;2;78;201;176m/model\u001b[0m gpt-5",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m🤖 claude-4 · 🧠 high | 📊 45.2K / 200K | ⚡ 83%\u001b[0m       \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 60,
+        "input": "你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m · Reconnecting…\u001b[0m\u001b[38;2;107;117;128m  0.5s\u001b[0m                                      ",
+        "\u001b[38;2;107;117;128m ↳ multi line queued\u001b[0m",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;175;104m › \u001b[0m你好世界这是一段很长的中文输入用来测试软换行与光标定位行",
+        "\u001b[38;2;224;175;104m   \u001b[0m为",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m🤖 gpt-5-codex · 🧠 xhigh | 📊 98K | ⚡ 42%\u001b[0m     \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 60,
+        "input": "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8",
+        "focused": false,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;167;176;186m · Configuration unavailable\u001b[0m                                ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m   \u001b[0mline3",
+        "\u001b[38;2;42;49;56m   \u001b[0mline4",
+        "\u001b[38;2;42;49;56m   \u001b[0mline5",
+        "\u001b[38;2;42;49;56m   \u001b[0mline6",
+        "\u001b[38;2;42;49;56m   \u001b[0mline7",
+        "\u001b[38;2;42;49;56m   \u001b[0mline8",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📊 1M / 1M | ⚡ 100%\u001b[0m                            \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 60,
+        "input": "[Pasted #2: 12 lines] [image: shot.png] some text",
+        "focused": true,
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be very long so it gets \u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0m\u001b[38;2;78;201;176m[Pasted #2: 12 lines]\u001b[0m \u001b[38;2;97;175;239m[image: shot.png]\u001b[0m some text",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 60,
+        "input": "👋🎉 emoji 混合 text with 🚀 rocket",
+        "focused": true,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "\u001b[38;2;130;177;167m \u001b[38;2;165;199;192m⠋\u001b[38;2;200;220;216m \u001b[38;2;234;242;240mT\u001b[38;2;241;246;245mh\u001b[38;2;206;225;221mi\u001b[38;2;172;203;197mn\u001b[38;2;137;181;172mk\u001b[38;2;102;160;148mi\u001b[38;2;68;138;124mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109m…\u001b[0m\u001b[38;2;107;117;128m  1.2s                            5.7s  ⇣12.3K\u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ multi line queued\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0m👋🎉 emoji 混合 text with 🚀 rocket",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m🤖 claude-4 · 🧠 high | 📊 45.2K / 200K | ⚡ 83%\u001b[0m       \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 80,
+        "input": "",
+        "focused": false,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "showStatus": false,
+          "cursor": 0,
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros | 🤖 gpt-5-codex · 🧠 xhigh | 📊 98K | ⚡ 42%\u001b[0m              \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 80,
+        "input": "hello",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m · Reconnecting…\u001b[0m\u001b[38;2;107;117;128m  0.5s\u001b[0m                                                          ",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be very long so it gets truncated in preview\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;108;117m › \u001b[0mhello",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m🤖 deepseek-v4-pro-long · 🧠 medium | 📊 1M / 1M | ⚡ 100%\u001b[0m          \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 80,
+        "input": "/model gpt-5",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "layout": {
+          "commandLength": 6,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;167;176;186m · Configuration unavailable\u001b[0m                                                    ",
+        "\u001b[38;2;107;117;128m ↳ multi line queued\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0m\u001b[38;2;78;201;176m/model\u001b[0m gpt-5",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 80,
+        "input": "你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "focused": false,
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros · 🌿 main | 🤖 claude-4 · 🧠 high | 📊 45.2K / 200K | ⚡ 83%\u001b[0m      \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 80,
+        "input": "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8",
+        "focused": true,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;130;177;167m \u001b[38;2;165;199;192m⠋\u001b[38;2;200;220;216m \u001b[38;2;234;242;240mT\u001b[38;2;241;246;245mh\u001b[38;2;206;225;221mi\u001b[38;2;172;203;197mn\u001b[38;2;137;181;172mk\u001b[38;2;102;160;148mi\u001b[38;2;68;138;124mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109m…\u001b[0m\u001b[38;2;107;117;128m  1.2s                                                5.7s  ⇣12.3K\u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be very long so it gets truncated in preview\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;175;104m   \u001b[0mline3",
+        "\u001b[38;2;224;175;104m   \u001b[0mline4",
+        "\u001b[38;2;224;175;104m   \u001b[0mline5",
+        "\u001b[38;2;224;175;104m   \u001b[0mline6",
+        "\u001b[38;2;224;175;104m   \u001b[0mline7",
+        "\u001b[38;2;224;175;104m   \u001b[0mline8",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros | 🤖 gpt-5-codex · 🧠 xhigh | 📊 98K | ⚡ 42%\u001b[0m              \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 80,
+        "input": "[Pasted #2: 12 lines] [image: shot.png] some text",
+        "focused": true,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "showStatus": false,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;108;117m › \u001b[0m\u001b[38;2;78;201;176m[Pasted #2: 12 lines]\u001b[0m \u001b[38;2;97;175;239m[image: shot.png]\u001b[0m some text",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m🤖 deepseek-v4-pro-long · 🧠 medium | 📊 1M / 1M | ⚡ 100%\u001b[0m          \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 80,
+        "input": "👋🎉 emoji 混合 text with 🚀 rocket",
+        "focused": false,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m · Reconnecting…\u001b[0m\u001b[38;2;107;117;128m  0.5s\u001b[0m                                                          ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m👋🎉 emoji 混合 text with 🚀 rocket",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 120,
+        "input": "",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "cursor": 0,
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "\u001b[38;2;167;176;186m · Configuration unavailable\u001b[0m                                                                                            ",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be very long so it gets truncated in preview\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros · 🌿 main | 🤖 claude-4 · 🧠 high | 📊 45.2K / 200K | ⚡ 83%\u001b[0m                                              \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 120,
+        "input": "hello",
+        "focused": true,
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;107;117;128m ↳ multi line queued\u001b[0m",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;175;104m › \u001b[0mhello",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros | 🤖 gpt-5-codex · 🧠 xhigh | 📊 98K | ⚡ 42%\u001b[0m                                                      \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 120,
+        "input": "/model gpt-5",
+        "focused": false,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 6,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;130;177;167m \u001b[38;2;165;199;192m⠋\u001b[38;2;200;220;216m \u001b[38;2;234;242;240mT\u001b[38;2;241;246;245mh\u001b[38;2;206;225;221mi\u001b[38;2;172;203;197mn\u001b[38;2;137;181;172mk\u001b[38;2;102;160;148mi\u001b[38;2;68;138;124mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109m…\u001b[0m\u001b[38;2;107;117;128m  1.2s                                                                                        5.7s  ⇣12.3K\u001b[0m  ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m\u001b[38;2;42;49;56m/model\u001b[0m gpt-5",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m🤖 deepseek-v4-pro-long · 🧠 medium | 📊 1M / 1M | ⚡ 100%\u001b[0m                                                  \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 120,
+        "input": "你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "focused": true,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "layout": {
+          "showStatus": false,
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0m你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 120,
+        "input": "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "\u001b[38;2;224;175;104m · Reconnecting…\u001b[0m\u001b[38;2;107;117;128m  0.5s\u001b[0m                                                                                                  ",
+        "\u001b[38;2;107;117;128m ↳ multi line queued\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m   \u001b[0mline3",
+        "\u001b[38;2;78;201;176m   \u001b[0mline4",
+        "\u001b[38;2;78;201;176m   \u001b[0mline5",
+        "\u001b[38;2;78;201;176m   \u001b[0mline6",
+        "\u001b[38;2;78;201;176m   \u001b[0mline7",
+        "\u001b[38;2;78;201;176m   \u001b[0mline8",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros · 🌿 main | 🤖 claude-4 · 🧠 high | 📊 45.2K / 200K | ⚡ 83%\u001b[0m                                              \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 120,
+        "input": "[Pasted #2: 12 lines] [image: shot.png] some text",
+        "focused": false,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;167;176;186m · Configuration unavailable\u001b[0m                                                                                            ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0m\u001b[38;2;78;201;176m[Pasted #2: 12 lines]\u001b[0m \u001b[38;2;97;175;239m[image: shot.png]\u001b[0m some text",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros | 🤖 gpt-5-codex · 🧠 xhigh | 📊 98K | ⚡ 42%\u001b[0m                                                      \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 120,
+        "input": "👋🎉 emoji 混合 text with 🚀 rocket",
+        "focused": true,
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be very long so it gets truncated in preview\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;108;117m › \u001b[0m👋🎉 emoji 混合 text with 🚀 rocket",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m🤖 deepseek-v4-pro-long · 🧠 medium | 📊 1M / 1M | ⚡ 100%\u001b[0m                                                  \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 200,
+        "input": "",
+        "focused": true,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "layout": {
+          "cursor": 0,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;130;177;167m \u001b[38;2;165;199;192m⠋\u001b[38;2;200;220;216m \u001b[38;2;234;242;240mT\u001b[38;2;241;246;245mh\u001b[38;2;206;225;221mi\u001b[38;2;172;203;197mn\u001b[38;2;137;181;172mk\u001b[38;2;102;160;148mi\u001b[38;2;68;138;124mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109m…\u001b[0m\u001b[38;2;107;117;128m  1.2s                                                                                                                                                                        5.7s  ⇣12.3K\u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ multi line queued\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 200,
+        "input": "hello",
+        "focused": false,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "showStatus": false,
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m › \u001b[0mhello",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros · 🌿 main | 🤖 claude-4 · 🧠 high | 📊 45.2K / 200K | ⚡ 83%\u001b[0m                                                                                                                              \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 200,
+        "input": "/model gpt-5",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Reconnecting…",
+          "tone": "warning",
+          "phaseMs": 500,
+          "sweep": 0.7
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "commandLength": 6,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m · Reconnecting…\u001b[0m\u001b[38;2;107;117;128m  0.5s\u001b[0m                                                                                                                                                                                  ",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be very long so it gets truncated in preview\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;175;104m › \u001b[0m\u001b[38;2;224;175;104m/model\u001b[0m gpt-5",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros | 🤖 gpt-5-codex · 🧠 xhigh | 📊 98K | ⚡ 42%\u001b[0m                                                                                                                                      \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 200,
+        "input": "你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "focused": true,
+        "status": {
+          "symbol": "·",
+          "text": "Configuration unavailable",
+          "tone": "notice"
+        },
+        "info": {
+          "project": "A very long project directory name",
+          "branch": "feature/some-very-long-branch-name",
+          "model": "deepseek-v4-pro-long",
+          "effort": "medium",
+          "contextUsed": 999999,
+          "contextWindow": 1000000,
+          "cacheHitRate": 0.999,
+          "approval": "yolo",
+          "spec": "requirements"
+        },
+        "layout": {
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;167;176;186m · Configuration unavailable\u001b[0m                                                                                                                                                                            ",
+        "\u001b[38;2;107;117;128m ↳ multi line queued\u001b[0m",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;108;117m › \u001b[0m你好世界这是一段很长的中文输入用来测试软换行与光标定位行为",
+        "\u001b[38;2;224;108;117m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 A very long project directory name · 🌿 feature/some-very-long-branch-name | 🤖 deepseek-v4-pro-long · 🧠 medium | 📊 1M / 1M | ⚡ 100%\u001b[0m                                                  \u001b[38;2;97;175;239mSPEC\u001b[0m  \u001b[38;2;224;108;117mYOLO\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 200,
+        "input": "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8",
+        "focused": false,
+        "layout": {
+          "commandLength": 0,
+          "queued": []
+        }
+      },
+      "expected": [
+        "",
+        "",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;42;49;56m   \u001b[0mline3",
+        "\u001b[38;2;42;49;56m   \u001b[0mline4",
+        "\u001b[38;2;42;49;56m   \u001b[0mline5",
+        "\u001b[38;2;42;49;56m   \u001b[0mline6",
+        "\u001b[38;2;42;49;56m   \u001b[0mline7",
+        "\u001b[38;2;42;49;56m   \u001b[0mline8",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        ""
+      ]
+    },
+    {
+      "input": {
+        "width": 200,
+        "input": "[Pasted #2: 12 lines] [image: shot.png] some text",
+        "focused": true,
+        "status": {
+          "symbol": "⠋",
+          "text": "Thinking…",
+          "phaseMs": 1234,
+          "elapsedMs": 5678,
+          "tokens": 12345,
+          "sweep": 0.4
+        },
+        "info": {
+          "project": "Moros",
+          "branch": "main",
+          "model": "claude-4",
+          "effort": "high",
+          "contextUsed": 45200,
+          "contextWindow": 200000,
+          "cacheHitRate": 0.83,
+          "approval": "ask"
+        },
+        "layout": {
+          "leadingGap": false,
+          "commandLength": 0,
+          "queued": [
+            "first queued message that might be very long so it gets truncated in preview",
+            "second",
+            "third",
+            "fourth queued message"
+          ]
+        }
+      },
+      "expected": [
+        "\u001b[38;2;130;177;167m \u001b[38;2;165;199;192m⠋\u001b[38;2;200;220;216m \u001b[38;2;234;242;240mT\u001b[38;2;241;246;245mh\u001b[38;2;206;225;221mi\u001b[38;2;172;203;197mn\u001b[38;2;137;181;172mk\u001b[38;2;102;160;148mi\u001b[38;2;68;138;124mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109m…\u001b[0m\u001b[38;2;107;117;128m  1.2s                                                                                                                                                                        5.7s  ⇣12.3K\u001b[0m  ",
+        "\u001b[38;2;107;117;128m ↳ first queued message that might be very long so it gets truncated in preview\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ second\u001b[0m",
+        "\u001b[38;2;107;117;128m ↳ third\u001b[0m",
+        "\u001b[38;2;107;117;128m   +1 more\u001b[0m",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;78;201;176m › \u001b[0m\u001b[38;2;78;201;176m[Pasted #2: 12 lines]\u001b[0m \u001b[38;2;97;175;239m[image: shot.png]\u001b[0m some text",
+        "\u001b[38;2;78;201;176m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros · 🌿 main | 🤖 claude-4 · 🧠 high | 📊 45.2K / 200K | ⚡ 83%\u001b[0m                                                                                                                              \u001b[38;2;78;201;176mASK\u001b[0m"
+      ]
+    },
+    {
+      "input": {
+        "width": 200,
+        "input": "👋🎉 emoji 混合 text with 🚀 rocket",
+        "focused": true,
+        "status": {
+          "symbol": "!",
+          "text": "Review failed",
+          "tone": "error",
+          "tokenLabel": "Copied!"
+        },
+        "info": {
+          "project": "Moros",
+          "model": "gpt-5-codex",
+          "effort": "xhigh",
+          "contextUsed": 98000,
+          "cacheHitRate": 0.42,
+          "approval": "auto",
+          "planMode": true
+        },
+        "layout": {
+          "showStatus": false,
+          "commandLength": 0,
+          "queued": [
+            "  multi\nline\tqueued  "
+          ]
+        }
+      },
+      "expected": [
+        "",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;224;175;104m › \u001b[0m👋🎉 emoji 混合 text with 🚀 rocket",
+        "\u001b[38;2;224;175;104m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;167;176;186m📁 Moros | 🤖 gpt-5-codex · 🧠 xhigh | 📊 98K | ⚡ 42%\u001b[0m                                                                                                                                      \u001b[38;2;97;175;239mPLAN\u001b[0m  \u001b[38;2;224;175;104mAUTO\u001b[0m"
+      ]
+    }
+  ],
+  "move": [
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 0,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 0,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 1,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 1,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 2,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 2,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 3,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 3,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 4,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 4,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 5,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 5,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 6,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 6,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 7,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 7,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 8,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 8,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 9,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 9,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 10,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 10,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 11,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 11,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 0,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 0,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 1,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 1,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 2,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 2,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 3,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 3,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 4,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 4,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 5,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 5,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 6,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 6,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 7,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 7,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 8,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 8,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 9,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 9,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 10,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 10,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 11,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 11,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 0,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 0,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 1,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 1,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 2,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 2,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 3,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 3,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 4,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 4,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 5,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 5,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 6,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 6,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 7,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 7,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 8,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 8,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 9,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 9,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 10,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 10,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 11,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 11,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 0,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 0,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 1,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 1,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 2,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 2,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 3,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 3,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 4,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 4,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 5,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 5,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 6,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 6,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 7,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 7,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 8,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 8,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 9,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 9,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 10,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 10,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 11,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "hello world",
+        "cursor": 11,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 0,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 0,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 1,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 1,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 2,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 2,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 3,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 3,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 4,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 4,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 5,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 5,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 6,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 6,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 7,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 7,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 8,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 8,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 9,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 9,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 10,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 10,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 11,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 11,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 12
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 12,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 12,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 13,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 12
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 13,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 14,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 14,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 15,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 15,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 16
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 16,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 16,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 17
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 17,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 16
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 17,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 18
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 18,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 17
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 18,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 19
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 19,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 18
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 19,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 20
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 20,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 19
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 20,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 21
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 21,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 20
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 21,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 22
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 22,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 21
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 22,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 23
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 23,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 22
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 23,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 24
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 24,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 23
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 24,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 25
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 25,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 24
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 25,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 26
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 26,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 25
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 26,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 27,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 25
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 27,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 0,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 0,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 1,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 1,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 2,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 2,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 3,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 3,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 4,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 4,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 5,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 5,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 6,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 6,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 7,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 7,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 8,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 8,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 12
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 9,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 9,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 10,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 10,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 11,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 11,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 12,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 12,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 16
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 13,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 13,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 17
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 14,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 14,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 18
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 15,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 15,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 19
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 16,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 12
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 16,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 20
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 17,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 17,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 21
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 18,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 18,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 22
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 19,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 19,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 23
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 20,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 16
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 20,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 24
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 21,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 17
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 21,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 25
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 22,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 18
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 22,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 26
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 23,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 19
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 23,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 24,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 20
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 24,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 25,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 21
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 25,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 26,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 22
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 26,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 27,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 23
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 27,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 0,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 0,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 1,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 1,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 2,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 2,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 3,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 3,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 16
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 4,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 4,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 17
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 5,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 5,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 18
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 6,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 6,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 19
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 7,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 7,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 20
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 8,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 8,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 21
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 9,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 9,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 22
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 10,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 10,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 23
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 11,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 11,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 24
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 12,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 12,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 25
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 13,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 13,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 26
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 14,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 14,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 15,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 15,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 16,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 16,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 17,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 17,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 18,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 18,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 19,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 19,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 20,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 20,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 21,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 21,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 22,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 22,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 23,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 23,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 24,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 24,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 25,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 12
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 25,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 27
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 26,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 26,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 27,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 27,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 0,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 0,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 1,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 1,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 2,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 2,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 3,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 3,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 4,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 4,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 5,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 5,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 6,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 6,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 7,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 7,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 8,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 8,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 9,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 9,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 10,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 10,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 11,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 11,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 12,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 12,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 13,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 13,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 14,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 14,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 15,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 15,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 16,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 16,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 17,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 17,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 18,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 18,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 19,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 19,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 20,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 20,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 21,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 21,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 22,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 22,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 23,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 23,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 24,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 24,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 25,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 25,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 26,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 26,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 27,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "你好世界啊这是一个很长的软换行测试用字符串用来跨越多行",
+        "cursor": 27,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 0,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 0,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 1,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 1,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 2,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 2,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 3,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 3,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 4,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 4,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 5,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 5,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 0,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 0,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 1,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 1,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 2,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 2,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 3,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 3,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 4,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 4,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 5,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 5,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 0,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 0,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 1,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 1,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 2,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 2,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 3,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 3,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 4,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 4,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 5,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 5,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 0,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 0,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 1,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 1,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 2,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 2,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 3,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 3,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 4,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 4,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 5,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "a\nb\nc",
+        "cursor": 5,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 0,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 0,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 1,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 1,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 2,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 2,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 3,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 3,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 4,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 4,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 5,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 5,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 6,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 6,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 7,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 7,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 8,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 8,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 9,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 9,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 10,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 10,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 11,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 11,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 12
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 12,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 12,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 13,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 12
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 13,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 14,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 14,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 15,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 15,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 16
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 16,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 16,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 18
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 18,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 16
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 18,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 20
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 20,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 18
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 20,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 21
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 21,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 20
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 21,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 22
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 22,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 21
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 22,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": 23
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 23,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 22
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 23,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 24,
+        "delta": -1,
+        "width": 5
+      },
+      "expected": 22
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 24,
+        "delta": 1,
+        "width": 5
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 0,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 0,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 1,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 1,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 9
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 2,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 2,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 3,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 3,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 11
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 4,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 4,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 12
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 5,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 5,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 6,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 6,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 7,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 7,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 8,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 0
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 8,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 16
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 9,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 1
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 9,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 16
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 10,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 2
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 10,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 18
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 11,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 3
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 11,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 18
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 12,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 4
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 12,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 20
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 13,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 13,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 21
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 14,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 6
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 14,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 22
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 15,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 7
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 15,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": 23
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 16,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 8
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 16,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 18,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 10
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 18,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 20,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 12
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 20,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 21,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 13
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 21,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 22,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 14
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 22,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 23,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 23,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 24,
+        "delta": -1,
+        "width": 12
+      },
+      "expected": 15
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 24,
+        "delta": 1,
+        "width": 12
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 0,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 0,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 1,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 1,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 2,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 2,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 3,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 3,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 4,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 4,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 5,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 5,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 6,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 6,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 7,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 7,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 8,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 8,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 9,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 9,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 10,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 10,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 11,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 11,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 12,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 12,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 13,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 13,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 14,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 14,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 15,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 15,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 16,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 16,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 18,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 18,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 20,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 20,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 21,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 21,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 22,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 22,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 23,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 23,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 24,
+        "delta": -1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 24,
+        "delta": 1,
+        "width": 30
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 0,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 0,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 1,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 1,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 2,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 2,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 3,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 3,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 4,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 4,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 5,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 5,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 6,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 6,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 7,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 7,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 8,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 8,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 9,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 9,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 10,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 10,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 11,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 11,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 12,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 12,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 13,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 13,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 14,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 14,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 15,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 15,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 16,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 16,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 18,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 18,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 20,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 20,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 21,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 21,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 22,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 22,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 23,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 23,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 24,
+        "delta": -1,
+        "width": 80
+      },
+      "expected": null
+    },
+    {
+      "input": {
+        "input": "line with emoji 🚀🎉 end",
+        "cursor": 24,
+        "delta": 1,
+        "width": 80
+      },
+      "expected": null
+    }
+  ],
+  "queueHeights": [
+    {
+      "input": 0,
+      "expected": 0
+    },
+    {
+      "input": 1,
+      "expected": 1
+    },
+    {
+      "input": 3,
+      "expected": 3
+    },
+    {
+      "input": 4,
+      "expected": 4
+    },
+    {
+      "input": 10,
+      "expected": 4
+    }
+  ]
+}

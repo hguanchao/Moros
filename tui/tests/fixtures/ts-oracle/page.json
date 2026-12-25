@@ -1,0 +1,980 @@
+[
+  {
+    "input": {
+      "width": 40,
+      "height": 24,
+      "props": {
+        "title": "Moros Harness · help",
+        "status": {
+          "text": "Ready",
+          "tone": "notice"
+        },
+        "sections": [
+          {
+            "title": "Commands",
+            "entries": [
+              {
+                "name": "/help",
+                "description": "Show help",
+                "selected": true
+              },
+              {
+                "name": "/model",
+                "description": "Choose model for this session with a fairly long description that needs wrapping",
+                "note": "unavailable"
+              }
+            ]
+          },
+          {
+            "title": "Skills",
+            "entries": [],
+            "empty": "No skills yet.",
+            "layout": "card"
+          },
+          {
+            "title": "Servers",
+            "entries": [
+              {
+                "name": "very-long-mcp-server-name-here",
+                "description": "connected · 12 tools",
+                "note": "ok"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Run moros --help outside the interface for command-line options."
+        ],
+        "actions": [
+          [
+            "Esc",
+            "close"
+          ],
+          [
+            "↑↓",
+            "scroll"
+          ]
+        ],
+        "scrollTop": 0
+      }
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m                    ",
+        "\u001b[38;2;167;176;186mReady\u001b[0m                                   ",
+        "                                        ",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m                                ",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m                     ",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session\u001b[0m ",
+        "          \u001b[38;2;167;176;186mwith a fairly long description\u001b[0m",
+        "          \u001b[38;2;167;176;186mthat needs wrapping\u001b[0m           ",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m                           ",
+        "                                        ",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m                                  ",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m                          ",
+        "                                        ",
+        "\u001b[38;2;107;117;128mServers\u001b[0m                                 ",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m      ",
+        "  \u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m                  ",
+        "  \u001b[38;2;107;117;128mok\u001b[0m                                    ",
+        "                                        ",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface\u001b[0m  ",
+        "\u001b[38;2;167;176;186mfor command-line options.\u001b[0m               ",
+        "                                        ",
+        "                                        ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;107;117;128mEsc\u001b[0m \u001b[38;2;167;176;186mclose\u001b[0m  \u001b[38;2;107;117;128m↑↓\u001b[0m \u001b[38;2;167;176;186mscroll\u001b[0m                    "
+      ],
+      "height": 22,
+      "content": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m",
+        "\u001b[38;2;167;176;186mReady\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session\u001b[0m",
+        "          \u001b[38;2;167;176;186mwith a fairly long description\u001b[0m",
+        "          \u001b[38;2;167;176;186mthat needs wrapping\u001b[0m",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mServers\u001b[0m",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m",
+        "  \u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m",
+        "  \u001b[38;2;107;117;128mok\u001b[0m",
+        "",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface\u001b[0m",
+        "\u001b[38;2;167;176;186mfor command-line options.\u001b[0m"
+      ]
+    }
+  },
+  {
+    "input": {
+      "width": 40,
+      "height": 24,
+      "props": {
+        "title": "Moros Harness · help",
+        "status": {
+          "text": "Ready",
+          "tone": "notice"
+        },
+        "sections": [
+          {
+            "title": "Commands",
+            "entries": [
+              {
+                "name": "/help",
+                "description": "Show help",
+                "selected": true
+              },
+              {
+                "name": "/model",
+                "description": "Choose model for this session with a fairly long description that needs wrapping",
+                "note": "unavailable"
+              }
+            ]
+          },
+          {
+            "title": "Skills",
+            "entries": [],
+            "empty": "No skills yet.",
+            "layout": "card"
+          },
+          {
+            "title": "Servers",
+            "entries": [
+              {
+                "name": "very-long-mcp-server-name-here",
+                "description": "connected · 12 tools",
+                "note": "ok"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Run moros --help outside the interface for command-line options."
+        ],
+        "actions": [
+          [
+            "Esc",
+            "close"
+          ],
+          [
+            "↑↓",
+            "scroll"
+          ]
+        ],
+        "scrollTop": 3
+      }
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m                    ",
+        "\u001b[38;2;167;176;186mReady\u001b[0m                                   ",
+        "                                        ",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m                                ",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m                     ",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session\u001b[0m ",
+        "          \u001b[38;2;167;176;186mwith a fairly long description\u001b[0m",
+        "          \u001b[38;2;167;176;186mthat needs wrapping\u001b[0m           ",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m                           ",
+        "                                        ",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m                                  ",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m                          ",
+        "                                        ",
+        "\u001b[38;2;107;117;128mServers\u001b[0m                                 ",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m      ",
+        "  \u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m                  ",
+        "  \u001b[38;2;107;117;128mok\u001b[0m                                    ",
+        "                                        ",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface\u001b[0m  ",
+        "\u001b[38;2;167;176;186mfor command-line options.\u001b[0m               ",
+        "                                        ",
+        "                                        ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;107;117;128mEsc\u001b[0m \u001b[38;2;167;176;186mclose\u001b[0m  \u001b[38;2;107;117;128m↑↓\u001b[0m \u001b[38;2;167;176;186mscroll\u001b[0m                    "
+      ],
+      "height": 22,
+      "content": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m",
+        "\u001b[38;2;167;176;186mReady\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session\u001b[0m",
+        "          \u001b[38;2;167;176;186mwith a fairly long description\u001b[0m",
+        "          \u001b[38;2;167;176;186mthat needs wrapping\u001b[0m",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mServers\u001b[0m",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m",
+        "  \u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m",
+        "  \u001b[38;2;107;117;128mok\u001b[0m",
+        "",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface\u001b[0m",
+        "\u001b[38;2;167;176;186mfor command-line options.\u001b[0m"
+      ]
+    }
+  },
+  {
+    "input": {
+      "width": 40,
+      "height": 24,
+      "props": {
+        "title": "Moros Harness · help",
+        "status": {
+          "text": "Ready",
+          "tone": "notice"
+        },
+        "sections": [
+          {
+            "title": "Commands",
+            "entries": [
+              {
+                "name": "/help",
+                "description": "Show help",
+                "selected": true
+              },
+              {
+                "name": "/model",
+                "description": "Choose model for this session with a fairly long description that needs wrapping",
+                "note": "unavailable"
+              }
+            ]
+          },
+          {
+            "title": "Skills",
+            "entries": [],
+            "empty": "No skills yet.",
+            "layout": "card"
+          },
+          {
+            "title": "Servers",
+            "entries": [
+              {
+                "name": "very-long-mcp-server-name-here",
+                "description": "connected · 12 tools",
+                "note": "ok"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Run moros --help outside the interface for command-line options."
+        ],
+        "actions": [
+          [
+            "Esc",
+            "close"
+          ],
+          [
+            "↑↓",
+            "scroll"
+          ]
+        ],
+        "scrollTop": 50
+      }
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m                    ",
+        "\u001b[38;2;167;176;186mReady\u001b[0m                                   ",
+        "                                        ",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m                                ",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m                     ",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session\u001b[0m ",
+        "          \u001b[38;2;167;176;186mwith a fairly long description\u001b[0m",
+        "          \u001b[38;2;167;176;186mthat needs wrapping\u001b[0m           ",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m                           ",
+        "                                        ",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m                                  ",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m                          ",
+        "                                        ",
+        "\u001b[38;2;107;117;128mServers\u001b[0m                                 ",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m      ",
+        "  \u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m                  ",
+        "  \u001b[38;2;107;117;128mok\u001b[0m                                    ",
+        "                                        ",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface\u001b[0m  ",
+        "\u001b[38;2;167;176;186mfor command-line options.\u001b[0m               ",
+        "                                        ",
+        "                                        ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;107;117;128mEsc\u001b[0m \u001b[38;2;167;176;186mclose\u001b[0m  \u001b[38;2;107;117;128m↑↓\u001b[0m \u001b[38;2;167;176;186mscroll\u001b[0m                    "
+      ],
+      "height": 22,
+      "content": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m",
+        "\u001b[38;2;167;176;186mReady\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session\u001b[0m",
+        "          \u001b[38;2;167;176;186mwith a fairly long description\u001b[0m",
+        "          \u001b[38;2;167;176;186mthat needs wrapping\u001b[0m",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mServers\u001b[0m",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m",
+        "  \u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m",
+        "  \u001b[38;2;107;117;128mok\u001b[0m",
+        "",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface\u001b[0m",
+        "\u001b[38;2;167;176;186mfor command-line options.\u001b[0m"
+      ]
+    }
+  },
+  {
+    "input": {
+      "width": 80,
+      "height": 24,
+      "props": {
+        "title": "Moros Harness · help",
+        "status": {
+          "text": "Ready",
+          "tone": "notice"
+        },
+        "sections": [
+          {
+            "title": "Commands",
+            "entries": [
+              {
+                "name": "/help",
+                "description": "Show help",
+                "selected": true
+              },
+              {
+                "name": "/model",
+                "description": "Choose model for this session with a fairly long description that needs wrapping",
+                "note": "unavailable"
+              }
+            ]
+          },
+          {
+            "title": "Skills",
+            "entries": [],
+            "empty": "No skills yet.",
+            "layout": "card"
+          },
+          {
+            "title": "Servers",
+            "entries": [
+              {
+                "name": "very-long-mcp-server-name-here",
+                "description": "connected · 12 tools",
+                "note": "ok"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Run moros --help outside the interface for command-line options."
+        ],
+        "actions": [
+          [
+            "Esc",
+            "close"
+          ],
+          [
+            "↑↓",
+            "scroll"
+          ]
+        ],
+        "scrollTop": 0
+      }
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m                                                            ",
+        "\u001b[38;2;167;176;186mReady\u001b[0m                                                                           ",
+        "                                                                                ",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m                                                                        ",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m                                                             ",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that\u001b[0m     ",
+        "          \u001b[38;2;167;176;186mneeds wrapping\u001b[0m                                                        ",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m                                                                   ",
+        "                                                                                ",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m                                                                          ",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m                                                                  ",
+        "                                                                                ",
+        "\u001b[38;2;107;117;128mServers\u001b[0m                                                                         ",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m                          ",
+        "  \u001b[38;2;107;117;128mok\u001b[0m                                                                            ",
+        "                                                                                ",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m                ",
+        "                                                                                ",
+        "                                                                                ",
+        "                                                                                ",
+        "                                                                                ",
+        "                                                                                ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;107;117;128mEsc\u001b[0m \u001b[38;2;167;176;186mclose\u001b[0m  \u001b[38;2;107;117;128m↑↓\u001b[0m \u001b[38;2;167;176;186mscroll\u001b[0m                                                            "
+      ],
+      "height": 19,
+      "content": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m",
+        "\u001b[38;2;167;176;186mReady\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that\u001b[0m",
+        "          \u001b[38;2;167;176;186mneeds wrapping\u001b[0m",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mServers\u001b[0m",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m",
+        "  \u001b[38;2;107;117;128mok\u001b[0m",
+        "",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m"
+      ]
+    }
+  },
+  {
+    "input": {
+      "width": 80,
+      "height": 24,
+      "props": {
+        "title": "Moros Harness · help",
+        "status": {
+          "text": "Ready",
+          "tone": "notice"
+        },
+        "sections": [
+          {
+            "title": "Commands",
+            "entries": [
+              {
+                "name": "/help",
+                "description": "Show help",
+                "selected": true
+              },
+              {
+                "name": "/model",
+                "description": "Choose model for this session with a fairly long description that needs wrapping",
+                "note": "unavailable"
+              }
+            ]
+          },
+          {
+            "title": "Skills",
+            "entries": [],
+            "empty": "No skills yet.",
+            "layout": "card"
+          },
+          {
+            "title": "Servers",
+            "entries": [
+              {
+                "name": "very-long-mcp-server-name-here",
+                "description": "connected · 12 tools",
+                "note": "ok"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Run moros --help outside the interface for command-line options."
+        ],
+        "actions": [
+          [
+            "Esc",
+            "close"
+          ],
+          [
+            "↑↓",
+            "scroll"
+          ]
+        ],
+        "scrollTop": 3
+      }
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m                                                            ",
+        "\u001b[38;2;167;176;186mReady\u001b[0m                                                                           ",
+        "                                                                                ",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m                                                                        ",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m                                                             ",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that\u001b[0m     ",
+        "          \u001b[38;2;167;176;186mneeds wrapping\u001b[0m                                                        ",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m                                                                   ",
+        "                                                                                ",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m                                                                          ",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m                                                                  ",
+        "                                                                                ",
+        "\u001b[38;2;107;117;128mServers\u001b[0m                                                                         ",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m                          ",
+        "  \u001b[38;2;107;117;128mok\u001b[0m                                                                            ",
+        "                                                                                ",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m                ",
+        "                                                                                ",
+        "                                                                                ",
+        "                                                                                ",
+        "                                                                                ",
+        "                                                                                ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;107;117;128mEsc\u001b[0m \u001b[38;2;167;176;186mclose\u001b[0m  \u001b[38;2;107;117;128m↑↓\u001b[0m \u001b[38;2;167;176;186mscroll\u001b[0m                                                            "
+      ],
+      "height": 19,
+      "content": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m",
+        "\u001b[38;2;167;176;186mReady\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that\u001b[0m",
+        "          \u001b[38;2;167;176;186mneeds wrapping\u001b[0m",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mServers\u001b[0m",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m",
+        "  \u001b[38;2;107;117;128mok\u001b[0m",
+        "",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m"
+      ]
+    }
+  },
+  {
+    "input": {
+      "width": 80,
+      "height": 24,
+      "props": {
+        "title": "Moros Harness · help",
+        "status": {
+          "text": "Ready",
+          "tone": "notice"
+        },
+        "sections": [
+          {
+            "title": "Commands",
+            "entries": [
+              {
+                "name": "/help",
+                "description": "Show help",
+                "selected": true
+              },
+              {
+                "name": "/model",
+                "description": "Choose model for this session with a fairly long description that needs wrapping",
+                "note": "unavailable"
+              }
+            ]
+          },
+          {
+            "title": "Skills",
+            "entries": [],
+            "empty": "No skills yet.",
+            "layout": "card"
+          },
+          {
+            "title": "Servers",
+            "entries": [
+              {
+                "name": "very-long-mcp-server-name-here",
+                "description": "connected · 12 tools",
+                "note": "ok"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Run moros --help outside the interface for command-line options."
+        ],
+        "actions": [
+          [
+            "Esc",
+            "close"
+          ],
+          [
+            "↑↓",
+            "scroll"
+          ]
+        ],
+        "scrollTop": 50
+      }
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m                                                            ",
+        "\u001b[38;2;167;176;186mReady\u001b[0m                                                                           ",
+        "                                                                                ",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m                                                                        ",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m                                                             ",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that\u001b[0m     ",
+        "          \u001b[38;2;167;176;186mneeds wrapping\u001b[0m                                                        ",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m                                                                   ",
+        "                                                                                ",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m                                                                          ",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m                                                                  ",
+        "                                                                                ",
+        "\u001b[38;2;107;117;128mServers\u001b[0m                                                                         ",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m                          ",
+        "  \u001b[38;2;107;117;128mok\u001b[0m                                                                            ",
+        "                                                                                ",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m                ",
+        "                                                                                ",
+        "                                                                                ",
+        "                                                                                ",
+        "                                                                                ",
+        "                                                                                ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;107;117;128mEsc\u001b[0m \u001b[38;2;167;176;186mclose\u001b[0m  \u001b[38;2;107;117;128m↑↓\u001b[0m \u001b[38;2;167;176;186mscroll\u001b[0m                                                            "
+      ],
+      "height": 19,
+      "content": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m",
+        "\u001b[38;2;167;176;186mReady\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that\u001b[0m",
+        "          \u001b[38;2;167;176;186mneeds wrapping\u001b[0m",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mServers\u001b[0m",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m",
+        "  \u001b[38;2;107;117;128mok\u001b[0m",
+        "",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m"
+      ]
+    }
+  },
+  {
+    "input": {
+      "width": 120,
+      "height": 24,
+      "props": {
+        "title": "Moros Harness · help",
+        "status": {
+          "text": "Ready",
+          "tone": "notice"
+        },
+        "sections": [
+          {
+            "title": "Commands",
+            "entries": [
+              {
+                "name": "/help",
+                "description": "Show help",
+                "selected": true
+              },
+              {
+                "name": "/model",
+                "description": "Choose model for this session with a fairly long description that needs wrapping",
+                "note": "unavailable"
+              }
+            ]
+          },
+          {
+            "title": "Skills",
+            "entries": [],
+            "empty": "No skills yet.",
+            "layout": "card"
+          },
+          {
+            "title": "Servers",
+            "entries": [
+              {
+                "name": "very-long-mcp-server-name-here",
+                "description": "connected · 12 tools",
+                "note": "ok"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Run moros --help outside the interface for command-line options."
+        ],
+        "actions": [
+          [
+            "Esc",
+            "close"
+          ],
+          [
+            "↑↓",
+            "scroll"
+          ]
+        ],
+        "scrollTop": 0
+      }
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m                                                                                                    ",
+        "\u001b[38;2;167;176;186mReady\u001b[0m                                                                                                                   ",
+        "                                                                                                                        ",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m                                                                                                                ",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m                                                                                                     ",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that needs wrapping\u001b[0m                              ",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m                                                                                                           ",
+        "                                                                                                                        ",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m                                                                                                                  ",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m                                                                                                          ",
+        "                                                                                                                        ",
+        "\u001b[38;2;107;117;128mServers\u001b[0m                                                                                                                 ",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m                                                                  ",
+        "  \u001b[38;2;107;117;128mok\u001b[0m                                                                                                                    ",
+        "                                                                                                                        ",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;107;117;128mEsc\u001b[0m \u001b[38;2;167;176;186mclose\u001b[0m  \u001b[38;2;107;117;128m↑↓\u001b[0m \u001b[38;2;167;176;186mscroll\u001b[0m                                                                                                    "
+      ],
+      "height": 18,
+      "content": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m",
+        "\u001b[38;2;167;176;186mReady\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that needs wrapping\u001b[0m",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mServers\u001b[0m",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m",
+        "  \u001b[38;2;107;117;128mok\u001b[0m",
+        "",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m"
+      ]
+    }
+  },
+  {
+    "input": {
+      "width": 120,
+      "height": 24,
+      "props": {
+        "title": "Moros Harness · help",
+        "status": {
+          "text": "Ready",
+          "tone": "notice"
+        },
+        "sections": [
+          {
+            "title": "Commands",
+            "entries": [
+              {
+                "name": "/help",
+                "description": "Show help",
+                "selected": true
+              },
+              {
+                "name": "/model",
+                "description": "Choose model for this session with a fairly long description that needs wrapping",
+                "note": "unavailable"
+              }
+            ]
+          },
+          {
+            "title": "Skills",
+            "entries": [],
+            "empty": "No skills yet.",
+            "layout": "card"
+          },
+          {
+            "title": "Servers",
+            "entries": [
+              {
+                "name": "very-long-mcp-server-name-here",
+                "description": "connected · 12 tools",
+                "note": "ok"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Run moros --help outside the interface for command-line options."
+        ],
+        "actions": [
+          [
+            "Esc",
+            "close"
+          ],
+          [
+            "↑↓",
+            "scroll"
+          ]
+        ],
+        "scrollTop": 3
+      }
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m                                                                                                    ",
+        "\u001b[38;2;167;176;186mReady\u001b[0m                                                                                                                   ",
+        "                                                                                                                        ",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m                                                                                                                ",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m                                                                                                     ",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that needs wrapping\u001b[0m                              ",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m                                                                                                           ",
+        "                                                                                                                        ",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m                                                                                                                  ",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m                                                                                                          ",
+        "                                                                                                                        ",
+        "\u001b[38;2;107;117;128mServers\u001b[0m                                                                                                                 ",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m                                                                  ",
+        "  \u001b[38;2;107;117;128mok\u001b[0m                                                                                                                    ",
+        "                                                                                                                        ",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;107;117;128mEsc\u001b[0m \u001b[38;2;167;176;186mclose\u001b[0m  \u001b[38;2;107;117;128m↑↓\u001b[0m \u001b[38;2;167;176;186mscroll\u001b[0m                                                                                                    "
+      ],
+      "height": 18,
+      "content": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m",
+        "\u001b[38;2;167;176;186mReady\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that needs wrapping\u001b[0m",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mServers\u001b[0m",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m",
+        "  \u001b[38;2;107;117;128mok\u001b[0m",
+        "",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m"
+      ]
+    }
+  },
+  {
+    "input": {
+      "width": 120,
+      "height": 24,
+      "props": {
+        "title": "Moros Harness · help",
+        "status": {
+          "text": "Ready",
+          "tone": "notice"
+        },
+        "sections": [
+          {
+            "title": "Commands",
+            "entries": [
+              {
+                "name": "/help",
+                "description": "Show help",
+                "selected": true
+              },
+              {
+                "name": "/model",
+                "description": "Choose model for this session with a fairly long description that needs wrapping",
+                "note": "unavailable"
+              }
+            ]
+          },
+          {
+            "title": "Skills",
+            "entries": [],
+            "empty": "No skills yet.",
+            "layout": "card"
+          },
+          {
+            "title": "Servers",
+            "entries": [
+              {
+                "name": "very-long-mcp-server-name-here",
+                "description": "connected · 12 tools",
+                "note": "ok"
+              }
+            ]
+          }
+        ],
+        "footnotes": [
+          "Run moros --help outside the interface for command-line options."
+        ],
+        "actions": [
+          [
+            "Esc",
+            "close"
+          ],
+          [
+            "↑↓",
+            "scroll"
+          ]
+        ],
+        "scrollTop": 50
+      }
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m                                                                                                    ",
+        "\u001b[38;2;167;176;186mReady\u001b[0m                                                                                                                   ",
+        "                                                                                                                        ",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m                                                                                                                ",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m                                                                                                     ",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that needs wrapping\u001b[0m                              ",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m                                                                                                           ",
+        "                                                                                                                        ",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m                                                                                                                  ",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m                                                                                                          ",
+        "                                                                                                                        ",
+        "\u001b[38;2;107;117;128mServers\u001b[0m                                                                                                                 ",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m                                                                  ",
+        "  \u001b[38;2;107;117;128mok\u001b[0m                                                                                                                    ",
+        "                                                                                                                        ",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "                                                                                                                        ",
+        "\u001b[38;2;42;49;56m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
+        "\u001b[38;2;107;117;128mEsc\u001b[0m \u001b[38;2;167;176;186mclose\u001b[0m  \u001b[38;2;107;117;128m↑↓\u001b[0m \u001b[38;2;167;176;186mscroll\u001b[0m                                                                                                    "
+      ],
+      "height": 18,
+      "content": [
+        "\u001b[38;2;78;201;176mMoros Harness · help\u001b[0m",
+        "\u001b[38;2;167;176;186mReady\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mCommands\u001b[0m",
+        "\u001b[38;2;78;201;176m› /help   \u001b[0m\u001b[38;2;167;176;186mShow help\u001b[0m",
+        "\u001b[38;2;230;233;237m  /model  \u001b[0m\u001b[38;2;167;176;186mChoose model for this session with a fairly long description that needs wrapping\u001b[0m",
+        "  \u001b[38;2;107;117;128munavailable\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mSkills\u001b[0m",
+        "\u001b[38;2;167;176;186mNo skills yet.\u001b[0m",
+        "",
+        "\u001b[38;2;107;117;128mServers\u001b[0m",
+        "\u001b[38;2;230;233;237m  very-long-mcp-server-name-here  \u001b[0m\u001b[38;2;167;176;186mconnected · 12 tools\u001b[0m",
+        "  \u001b[38;2;107;117;128mok\u001b[0m",
+        "",
+        "\u001b[38;2;167;176;186mRun moros --help outside the interface for command-line options.\u001b[0m"
+      ]
+    }
+  }
+]

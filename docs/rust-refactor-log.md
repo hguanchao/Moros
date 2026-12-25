@@ -14785,3 +14785,226 @@ Rust 现有 `run_turn` 调 `app.start_turn(prompt.clone())`，而 `start_turn` �
 - 已逐项核对旧 TS `runtime/commands.ts` 的 `executePlanCommand`、`executeSpecCommand`、`approvePlan`、`revisePlan`、`leavePlan`、`approveSpec`、`reviseSpec`、`leaveSpec` 与 Rust `tui/src/main.rs`、`tui/src/app/input.rs`、`tui/src/app/state.rs` 对应路径：229–235 补齐空闲离开/修改规格与计划、`/plan` 幂等切换与错误提示、`/spec` 启动恢复批准错误提示、计划批准错误提示、启动回合输入历史五项收尾差异。
 - 已确认输入清空（`route_command` 规范化 `/name ` 后 `/plan`、`/spec` 清空）、运行中非 turn-safe 命令拦截提示、规格离开幂等静默、批准成功清草稿保留撤销快照、失败 Error tone/8 秒与旧 `FAILURE_ACTIONS` 标签一致。
 - 剩余有意的结构性差异仅为 Rust 动作层/服务层差异（Core 始终注入无 `planUnavailable`/`specUnavailable` 分支；Core 合并批准落盘与模式退出；`leave_spec` 无抛出错误；批准失败保留草稿待重试），均已在对应条目说明，不影响用户可见行为；未发现其他未记录的旧 TS 交互差异。本轮 229–235 改动均未提交，等待用户明确提交指令。
+## 2026-12-24 · 第二百三十六条：TUI 真实终端缺陷修复——Windows 东亚区域歧义宽度字符导致整屏错位与滚动残字
+
+**目标**
+
+修复用户反馈的 TUI 实测 bug：真实 ConPTY 下打开 `/help` 等整屏页时标题被顶掉、底部动作条错位；全屏页滚动（如 `/help` 按 Down）后出现旧字与新字混合残字（`anothe  session in thie project` 等）。先自行排查、定位根因并修复，再通过真实 PTY 覆盖各页面与交互做回归。
+
+**根因定位**
+
+- 在 Windows ConPTY 中实际测量 `A·B` / `C→D` / `E↑↓F` 光标推进列数：`·`(U+00B7)、`→`、`↑`、`↓` 均被按 **2 列**绘制，`─│█` 仍按 1 列；而 Rust TUI 使用 `unicode_width::UnicodeWidthChar::width()` 默认窄模式把这些 East Asian Ambiguous 字符全部算成 1 列。每个歧义字符都会让实际终端列比 buffer 多 1 列，动作条因此越过右下角触发 ConPTY 整屏上滚/标题被顶掉；ratatui buffer diff 又按错误列跳过“相同”字符，终端实际列内容并非相同字符，于是滚动后出现新旧字符混合残字。
+- 最初增加过 `SafeBackend` 临时过滤右下角空白 cell 的 workaround，只能掩盖上滚；根因确认后已删除该临时层，恢复标准 `CrosstermBackend`，不留补丁。
+
+**六家调研**
+
+- codex `codex-rs/tui/src/width.rs`、`terminal_capabilities.rs`、`terminal_capabilities/ambiguous_width.rs`：显式区分 `AmbiguousWidth::Narrow/Wide`，Windows 上在不激活的控制台缓冲区写 `A·` 按光标前进列数探测；`widens()` 将 East Asian Ambiguous 字符算 2 列，但明确排除 Box Drawing / Block Elements `U+2500..=U+259F`（Windows Terminal 对盒线/块元素始终保持 1 列）。另对 TUI 全部 650 个非 ASCII 字符做真实 ConPTY 逐字光标推进审计，发现项目符号 `•`(U+2022) 实测仍为 1 列，一并按实测例外处理。
+- Grok Build `crates/codegen/xai-ratatui-inline/src/terminal.rs`、`xai-grok-pager-render/src/render/draw.rs`：自研 Terminal/draw 掌控 flush 与 diff，避开通用 ratatui backend 的边界行为；未发现专门处理 Windows Ambiguous 宽度的代码。
+- pi `packages/tui/src/utils.ts`：按 `get-east-asian-width` 逐字符计算宽度并走 ASCII 快速路径，思路与旧 TS Moros 相同，无 Windows 运行时宽歧义探测。
+- ZCode / deepseek harness：TUI 宽度计算依赖通用 JS 宽度库，未发现 Windows Ambiguous 宽度专项对齐逻辑。
+- opencode：`@opentui/core` / `string-width` 等通用宽度实现，同样没有 Windows 运行时宽歧义探测。
+- 结论：主流实现中只有 codex 明确处理了 Windows 东亚区域的歧义宽度与盒线例外；Moros 应对齐 codex 的行为语义（歧义字符在东亚 Windows 终端按 2 列，盒线/块元素例外），但 `tui` 的 `#![forbid(unsafe_code)]` 禁止直接调用 Win32 探测，因此用已有安全依赖 `sys-locale` 在 Windows 按系统区域（zh/ja/ko）启用宽歧义模式，其他平台保持窄模式。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。只在 `term/text.rs` 集中一个 `char_width`，其余模块全部改走它；没有自研终端、没有 backend 特判，删除了先前的 `SafeBackend` workaround。
+2. **是否有更好方案？** 更理想的方案是像 codex 一样用 Win32 探测实际控制台宽度策略；但项目 `#![forbid(unsafe_code)]` 明确禁止 unsafe，引入 FFI 会违背约束。安全方案下按 Windows 系统区域判断最简且覆盖当前中文 Windows ConPTY 实测环境。
+3. **能否用最小代码？** 可以。`char_width` 复用 `unicode_width::UnicodeWidthChar::width_cjk` 的结果判断 Ambiguous（默认 `width()==1` 且 `width_cjk()==Some(2)`），仅对 Windows 东亚区域生效并排除 `U+2500..=U+259F` 与实测窄字符 `U+2022`；`sys-locale` 已在 workspace 依赖中，无新增外部 crate。
+4. **性能是否最好？** 是。`OnceLock` 缓存探测结果，每个字符只做一次 `unicode_width` 查询加平台模式判断；屏幕渲染本来就是逐字符扫描，无额外分配。
+5. **主流 harness 是否一致/是否对齐？** 与 codex 的 `AmbiguousWidth::Wide` 行为及盒线例外对齐；其余几家用通用宽度库，未针对 Windows 东亚终端做适配，本次不照搬其遗漏。旧 TS Moros 的 `get-east-asian-width` 同样按非 CJK 规则算宽度，但旧渲染每帧整行重绘，不暴露 ratatui diff 混合残字；Rust 复刻遇到真实 ConPTY 后必须在宽度源头上修正。
+6. **功能设计是否合理？** 合理。宽度计算必须与终端真实列严格一致：现在折行、截断、光标、选中列、Canvas 写入和 ratatui diff 使用同一宽度；宽字符占用的尾随 cell 标记 `skip`，`fill` 重置 `skip`，滚动条覆盖时清理 `skip`，避免宽字符右半格残留或跳过真实内容。
+
+**实现范围**
+
+- `tui/src/term/text.rs`：新增公开 `char_width(ch)`、`char_width_with(ch, ambiguous_wide)` 与 `widens_ambiguous`；`grapheme_width` 改为复用 `char_width`；Windows 用 `sys-locale::get_locale()` 判断 `zh/ja/ko` 区域，`OnceLock` 缓存；新增单测 `ambiguous_width_promotes_non_box_symbols_only_in_wide_mode`，覆盖 `· → ↑ ↓ … ●` 宽模式 2 列/窄模式 1 列与 `─ │ █ • a 中` 不变。
+- `tui/src/ui.rs`：`push_wrapped_spans`、`Canvas::text`、`Canvas::styled`、`truncate_spans`、`wrap_by_width` 全部改用 `char_width`；`Canvas::fill` 改为 `cell.reset()` 清空 `skip`；新增 `Canvas::put_char` 在写入宽字符后把右侧占用的 cell 设为空格并 `set_skip(true)`；`scrollbar` 写 cell 时 `set_skip(false)`；新增回归测试 `help_page_keeps_title_on_first_row_and_action_bar_on_last_row`（100×28 验证 help 首行标题、次行 Commands、末行动作条）。
+- `tui/src/app/markdown.rs`：Markdown wrap 的 `char_width` 改调 `crate::term::text::char_width`。
+- `tui/src/main.rs`：选区 `slice_columns` 改用 `char_width`；移除 `TuiTerminal` 的 `SafeBackend` 包装，恢复 `Terminal<CrosstermBackend<io::Stdout>>`。
+- `tui/Cargo.toml` / `Cargo.lock`：为 `moros-tui` 增加 workspace 已有的 `sys-locale` 依赖；删除临时 `tui/src/term/backend.rs` 与 `term/mod.rs` 导出。
+- 真实 PTY 回归（`pywinpty + pyte`，隔离 `MOROS_HOME`）：验证 `/help` 初始布局与 Down/Up/PgUp/PgDn 反复滚动无混合残字、无标题被顶掉、底部动作条固定在末行；验证 80×24、60×20 窄屏 `/help`、`/mcps`；验证启动页 `/` 菜单、过滤、Tab 补全、`/session` 选择面板、Shift+Tab 审批循环、长中文输入折行与光标插入/退格、`·→↑↓●abc` 替换清除无残留。注：`pywinpty` 写单字节 `\x1b` 无法被 ConPTY 识别为独立 Esc 键事件，Esc 关闭页/菜单由现有单元测试覆盖，非 TUI 代码缺陷。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；全量 `cargo test --workspace --quiet` 为 **1670 passed / 0 failed / 114 test groups**，`moros-tui` 为 **176 passed / 0 failed**；真实 PTY 回归脚本均通过。当前改动尚未提交，等待用户验收；全局安装的 `moros-tui.exe` 需重新执行 `cargo install --path tui --locked --force` 更新。
+
+**差异说明**：①不在代码里硬编码替换 `·`/`→`/`↑↓` 等图标，而是保持旧 TS 全量文案并修正宽度计算；②`unicode_width::width_cjk` 会把 `─│█` 也判宽，已按 codex `widens()` 规则排除 `U+2500..=U+259F` 保持边框/进度条/滚动条一列；另经真实 ConPTY 全量字符审计确认 `•` U+2022 实测占一列，追加排除以匹配实际终端；③Windows 宽歧义检测为安全区域判断，未采用 codex 的 Win32 光标探测（受 `#![forbid(unsafe_code)]` 限制），若未来允许 unsafe 或终端提供宽度查询可替换为实际探测。
+## 2026-12-24 · 第二百三十七条：TUI 实测缺陷修复——输入光标行坐标、尾随空格与输入折行映射
+
+**目标**
+
+修复用户截图反馈的光标位置错误，并继续自查同类输入/光标问题：①空输入或普通输入时终端光标出现在输入框上方的对话区（不在 `❯` 输入行）；②`/` 命令 Tab 补全后光标跳到行首（如 `/plan ` 光标应位于末尾却回到前缀后）；③输入正文中的尾随空格/连续空格在界面上消失，导致光标列与真实文本不一致。
+
+**根因定位**
+
+1. 底部布局计算 `footer_cursor` 时，`input_rows_and_cursor` 返回的是相对输入行的 `(row, col)`；原代码只在 `menu_open` 时把前面状态行/边框偏移加到 `cursor.0`，普通输入态直接使用 `(0, col)`。`bottom_start + 0` 落在底部区域首行（空行/状态行/上边框之上），于是 `frame.set_cursor_position` 把光标放到输入框上方。同一错误也让 `layout.input_top` 偏上，影响输入框点击聚焦与粘贴标记双击定位。
+2. `input_rows_and_cursor` 对输入文本使用 prose 的 `wrap_words`：它按空格分词并重新拼接，会吞掉尾随空格、折叠连续空格；输入 `/plan ` 时可视行变成 `/plan`，而光标字符下标为 6 超过该行 end=5，不命中任何行，最终回退到默认的 `(0, prefix_width)`，光标回到行首。多空格输入同样会错位。
+3. 折行后按 `cursor_row * budget` 推算每行起始字符数，在中文宽字符/非固定宽度折行下不成立（宽字符行容纳字符数少于 budget）。
+
+**六家调研**
+
+- 旧 TS Moros `packages/terminal/src/tui/kit/input.ts`：`wrapLine` 按字素簇显示宽度硬折行并保留全部字符/空格；`inputMetrics` 按光标所在 segment 计算 `cursorPrefixWidth + displayWidth(segment 前缀)`，段边界归下一段行首；`PROMPT` 与续行缩进等宽对齐。
+- codex `codex-rs/tui/src/bottom_pane/chat_composer.rs`：composer 文本折行保持输入原文空白，光标由文本/可视行实时计算，不从固定字符网格推算。
+- pi / Grok Build / ZCode / deepseek harness / opencode：交互式输入编辑器均把输入按字符宽度折行并保留用户输入空格，光标位置与折行切片共享同一份 spans，不把 prose `wrapWords` 用于输入框。
+- 结论：TUI 输入框应采用与旧 TS `kit/input.ts` 一致的“按字素宽度硬折行 + 保留原始空白 + 基于实际行内字符偏移计算光标”的模型，而不是 prose 词折行。
+
+**六问判断**
+
+1. **是否做复杂了？** 没有。底部光标只需在构建 footer 时记录输入行真实起始下标 `input_top`，加相对 cursor row；输入折行复用已有 `wrap_text`（按字素宽度切分且保留全部字符），逐行累计字符 offset 即可。
+2. **是否有更好方案？** 有：统一由 footer 行数组生成 `cursor_final = (input_top + cursor.0, cursor.1)`，菜单/待办面板插入到前面时同步加高度；不再为 `menu_open` 写特判偏移，普通态与菜单态走同一公式。输入折行直接复用 `wrap_text`，避免维护两套空格规则。
+3. **能否用最小代码？** 可以。`ui.rs` 仅改 footer cursor 组装与 `input_rows_and_cursor` 的折行/映射，新增/调整约 20 行逻辑与 2 个单测。
+4. **性能是否最好？** 是。逐行一次扫描按字符累计，无额外字符串拆分/重组；`wrap_text` 已是既有的 O(n) 字素扫描，宽字符渲染路径一致。
+5. **主流 harness 是否一致/是否对齐？** 一致：输入编辑器保留用户空白、硬折行、光标基于实际可视切片；本次与旧 TS `kit/input.ts` 的 `segmentAt` 边界归下一行语义及主流 composer 的“光标与可视行共用折行结果”对齐。
+6. **功能设计是否合理？** 合理：`input_top` 同时是光标定位与鼠标/粘贴命中依据，必须来自同一份 footer 行布局；输入框不能用 prose 折行，否则用户输入的空格被视觉吞掉且光标错位。修复后普通态、状态提示行、菜单、待办面板、多行输入都以同一真实行位置计算光标。
+
+**实现范围**
+
+- `tui/src/ui.rs`
+  - 构建普通 footer 时在 `footer.extend(input_rows)` 后记录 `input_top = footer.len() - input_row_count`，令 `cursor_final = (input_top + cursor.0, cursor.1)`；菜单 `splice(0..0, menu_lines)` 后加 `menu_height`，待办面板 prepend 后加 `todo_height`；移除旧 `if menu_open` 特判偏移。
+  - `input_rows_and_cursor` 改用 `wrap_text(line, budget)` 保留尾随空格与连续空格；维护逻辑行起始字符 `consumed_chars` 与每行 `row_start_char`/`row_end_char`，按实际 `row.chars().count()` 映射光标（边界归下一行，宽字符/换行均正确）。
+  - 新增单测 `cursor_position_tracks_visible_input_row`（60×20 空输入光标 `(3,input_row)`；输入 `你好` 光标 x=7）；新增 `input_rows_preserve_spaces_and_track_cursor_across_wraps`（`/plan ` 尾随空格、`a  b` 双空格、`你好世界abc` 宽字符折行、`ab\ncd` 显式换行）。
+- 真实 ConPTY PTY 回归：启动光标 `(3,25)` 位于输入行；输入 `你好` 后 `(7,25)`；`/p` 菜单打开光标仍在输入行；Tab 补全 `/plan ` 后光标 `(9,25)` 位于文本末尾；尾随空格与连续空格保留且列正确（`hello ` x=9、`hello   x` x=12）；状态提示行出现时输入行下移但光标仍在输入行；40×20 窄屏长输入折行/左移光标坐标正确。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --quiet -- -D warnings` 通过；全量 `cargo test --workspace --quiet` 为 **1672 passed / 0 failed / 114 test groups**，`moros-tui` 为 **178 passed / 0 failed**；真实 PTY 回归通过。改动尚未提交，等待用户验收；全局 `moros-tui.exe` 需重新执行 `cargo install --path tui --locked --force` 更新。
+
+**差异说明**：①输入折行由 `wrap_words` 改为 `wrap_text`（与旧 TS 按字素宽度折行一致，保留用户输入空格）；②`layout.input_top` 与终端光标现在从同一 `cursor_final` 推导，修复光标行错误的同时修正输入框点击/粘贴标记命中的 y 坐标；③旧 TS 输入框提示符为 ` › `、最大可见 6 行，当前 Moros UI 既有阶段固定 ` ❯ ` 与 8 行，本次只修排版/光标映射，不改这些既定视觉参数。
+## 2026-12-24 · 第二百三十八条：TUI 对照重构前 TS 原版完善 UI、动效与操作（进行中）
+
+**状态**：已完成
+
+**目标与背景**
+
+用户验收反馈：当前 `tui`（Rust）与重构前 UI、动效和操作差距很大，要求参考之前 TS 实现把 TUI 完善。236/237 两轮只修了宽歧义字符与输入光标局部问题，并明确保留 ` ❯ ` 提示符与 8 行输入上限等自造参数；更早的 219–235 复刻也主要补了数据/状态与简化绘制，未对原版渲染管线做同状态逐行对照。
+
+**可执行基准与根因审计（非凭印象）**
+
+- 已从 Git `e356081^` 原样导出 `packages/terminal`（91 个 src TS + 5 个 tests）与 `packages/core/src` 到独立工作区（不改动仓库结构、不恢复 `packages/`），用 Node 22 `--import` 模块解析钩子直接运行原版 `kit`、面板、对话流、页面、`render` 与输入分发模块（含 `marked@18.1.1`、`lowlight@3.3.0`、`highlight.js@11.11.2`、`get-east-asian-width@1.7.0`）。原版纯函数可直接产出基准 ANSI 行 / `ScreenFrame`，用于与 Rust 做逐行/逐格差分。
+- 审计确认当前 Rust `ui.rs` 是自绘的另一套简化 UI，主要偏差：
+  1. **配色与主题层次**：原版 `THEME` 分 `textPrimary #e6e9ed / textSecondary #c2c8d0 / textSubtle #8b939e / textDisabled #6b737e / accent #9cc2d8 / surface #232a32 / detailBg #1b2027 / codeBg #171b21 / diffInsertBg / diffDeleteBg / border / path`；`kit/paint` 按文字段落逐段 `RESET + color` 上色，折叠器/菜单为纯文本行；Rust 用了自造 `BORDER` 灰阶与 `✓/✗/▸/▾/●` 图标、粗体彩色工具名。
+  2. **页脚几何与菜单位置**：原版 `mainLines` 之外，面板顺序固定为 `[todoPanelLines, menuLines, footerLines]`；有 `approval/question/openPage/trust` 或普通输入态切到 `compactFooter`（紧凑页脚无状态行、无前置空行，菜单紧贴输入框上边框）；审批/提问期间**不渲染页脚**，但对话流仍保留在上方（只有 `trust/openPage` 才把主区切走）。当前 Rust 把菜单 prepend 到 `status` 之前，菜单和输入框之间隔着状态行/队列行，提问面板把上方对话清空。
+  3. **输入框与页脚组件**：原版输入为 ` › ` 前缀（`MAX_VISIBLE_INPUT_LINES = 6`），`PROMPT = " › "`、`PROMPT_CONTINUATION = "   "`，未闭合括号提示、Tab 补全提示、图片标记着色、页脚 `statusBarLine` 含阶段计时 + `⇣` token + 通知色（`textSecondary`）+ 扫光。Rust 用 ` ❯ `、8 行、自造状态格式、缺扫光。
+  4. **状态与动效**：原版 spinner 为 10 帧 Braille `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`，计时器按 `100ms` 同时推进 `spinnerFrame` 与 `sweepPhase`；`sweep.ts` 在状态行、运行中 todo、运行中子代理行上按 `accentDim -> accent -> white` 做渐变扫光（带宽 10 列、周期随文本长度计算）；重绘用 `requestRender` 合并（`16ms` 合并窗口，`activeTurn || timer || toast || sweep` 保活）。Rust 用 `["◐","◓","◑","◒"]` 4 帧、无 `swept` 渐变、无合并绘制调度器，且 `needs_tick` 不含 `running`/状态扫光。
+  5. **对话流**：原版用户提示块为整行 `surface` 底色 3 行（首行 ` › ` 其余 `   `，超 3 行省略号，图片标记提亮），与回复间留默认背景空行；推理块 `✻ Think…` / `◈ Thought for Xs`（`surface` 色带尾 5 行，标题与首字对齐缩进 4 列）；工具行 `›` 弱色 + 工具名 + 参数 `textPrimary`（带 `file://` OSC 8 链接和实线下划线）、展开标 `◆`、失败标 `×`，工具组 `›/◈` + 数量标签、成员缩进 4 列；详情色带带行号（diff 加减底色）最多 60 行，代码围栏带语法高亮和 `codeBg` 色带；原版有选中背景、超宽换行元数据（复制剥行号、软换行拼接）、提示吸顶 `pinnedPrompt`（`lastPromptStart + rows` 留白保证能翻页到本条提问）与置底按钮 `↓ N`（阈值 `SCROLL_BUTTON_THRESHOLD = 5`、居中/固定列、悬停变色）。Rust 的 `ui.rs` 另造行格式、工具组箭头重复、置底阈值 8 且右对齐自造文案、滚动吸底而非提问吸顶。
+  6. **Markdown 与语法高亮**：原版用 `marked` GFM 词法（标题六级配色、列表悬挂缩进、`[x]` 任务项、`│ ` 引用竖线、`codeBg` 色带含上下空行与左右内边距、`┌─┬─┐` 表格边框与列宽压缩、链接下划线 + `(url)` 弱化、HTML 标签色、行内代码 `path` 粗体）与 `lowlight`（19 种语言，角色映射到 `syntaxKeyword/String/Number/Comment/Function/Type/Operator`）。Rust `app/markdown.rs` 为手写简化扫描，代码无语言级语法高亮。
+  7. **终端协议与屏幕绘制**：原版 `Screen` 进备用屏 `\x1b[?1049h`、闪烁竖线光标 `\x1b[5 q`、鼠标 `\x1b[?1002h\x1b[?1003h\x1b[?1006h`（1003 支持悬停）、焦点 `\x1b[?1004h`、括号粘贴 `\x1b[?2004h`、Kitty 键盘压栈 `\x1b[>1u`；每帧 `\x1b[?2026h` 内按行 `CUP + RESET + ERASE_LINE + 行内容` 全量写、覆盖层 cells（滚动条列、置底按钮、页面滚动条）用 `CUP` 单独定位写、必要时 `\x1b[J` 清底、最后定位光标或 `\x1b[?25l`，`\x1b[?2026l` 原子呈现；OSC 0 标题为运行 spinner 帧 + 会话标题，退出清标题并按逆序恢复全部模式。Rust 走 ratatui 默认 `CrosstermBackend` 差量绘制，`EnableMouseCapture` 不含 1003 悬停、无 Kitty 压栈与同步输出、无标题更新，且 ConPTY 宽歧义字符下差量 diff 容易出现跳列/残字。
+  8. **事件循环与运行期操作**：原版 `startTurn` 后台执行回合，主输入循环不阻塞，统一处理键鼠/流式事件/审批/提问，运行中可直接输入排队、Esc 中止并发送队首（`sendQueuedAfterAbort`）、Ctrl+C/Ctrl+D 双击退出确认、面板按键与鼠标命中与渲染共享 `mainAreaHeight/menuVisibleLimit/panelBreathingLines` 等同一几何来源。Rust `run_turn` 在回合内开 `drive_live_events` 子循环，仅处理 `handle_live_action` 白名单，其余动作塞进 `deferred` 等回合结束才执行，造成运行中大量操作无响应或延迟生效。
+
+**六家参考调研（2026-12-24，本地 `E:\Projects\reference` 实读源码）**
+
+- **Grok Build**（Rust，`crates/codegen/xai-grok-pager`）：crossterm 键盘增强压栈（游戏层额外加 `REPORT_EVENT_TYPES`）、自研 `EscapeWriter` 与 `ScreenMode` 状态追踪、退出/panic 路径统一写 `\x1b[?2026l\x1b[?25h` + 鼠标 `1000/1002/1003/1015/1006` 关闭 + Kitty pop + 离备用屏；`turn_status.rs` 状态行布局为 `spinner + 活动标签 + 阶段计时 + 右侧总时长/⇣tokens/[stop]`，`SPINNER_DIVISOR=4`（约 7.5fps），支持鼠标悬停高亮与点击取消。`xai-crash-handler/src/terminal.rs` 把 `?2026`、`?1003`、Kitty `\x1b[<u` 列为崩溃必须恢复的终端模式。
+- **pi**（TS，`packages/tui/src`）：自研 `ProcessTerminal`/`Terminal`（非 ratatui diff），Kitty 协商目标 flags=7、不支持时回退 `modifyOtherKeys`（`\x1b[>4;2m`），`tui-main-screen.ts` 用 `\x1b[?2026h ... \x1b[?2026l` 包裹整帧差量写入；`components/loader.ts` 默认 `["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"]`、`intervalMs=80`，变更后调 `ui.requestRender()` 由 TUI 合并调度；`stdin-buffer.ts` 处理分片到达的转义序列超时拼接。
+- **Codex**（Rust，`codex-rs/tui`）：ratatui + `FrameRequester`（单 mpsc 帧请求通道 + `FrameRateLimiter` `MIN_FRAME_INTERVAL = 8_333_334ns` 即 120fps 上限），`tui.rs` 开启 bracketed paste，键盘增强经 `StartupKeyboardEnhancementProbe` 探测后启用，鼠标捕获策略可运行时切换（`set_mouse_capture`）；特殊动效（如 `recap/player.rs`）显式使用 `\x1b[?2026h` 原子帧。核心思路是“模型状态与绘制解耦、帧请求合并、能力探测后再开模式”。
+- **ZCode**（TS，`apps/zcode-cli/packages/tui`）：基于 OpenTUI（`@mbears/opentui-react`）+ React 19，`useKeyboard` 处理全局键盘、`useRenderer().requestRender()` 合并重绘；`app-motion.tsx` spinner 同为 10 帧 Braille、`SPINNER_FRAME_INTERVAL_MS = 80`、shimmer 周期 `SHIMMER_SWEEP_PERIOD_MS = 1_800ms`，与 Moros 原版 Braille + 扫光设计高度一致。
+- **opencode**（TS，`packages/tui`）：基于 OpenTUI + Solid，`app.tsx` `useRenderer()` 统一 `requestRender`，鼠标默认开启（`config.mouse`）；`one-cell-spinner.tsx` 通过 `onAnimationTick` 共享动画时钟按 elapsed 计算帧与透明度等级，只在组件挂载且未暂停/未完成时订阅 tick 并在 cleanup 请求重绘；提供 `animations` 开关与鼠标开关配置。说明动画应挂在统一时钟上、按时间算相位，而非各组件自起独立计时器。
+- **DeepSeek Harness**：仓库内 `packages/terminal/terminal*` 是面向工具的 PTY/bash 会话与输出缓冲服务（非交互聊天 TUI），`apps/cli` 为 profile 启动与 ACP/headless 适配入口，交互式用户界面主要在 `apps/web`（浏览器）通过事件流渲染。因此它没有可照搬的原生 ANSI 聊天 TUI 屏幕协议实现；其可借鉴点是把 agent 流式事件与终端交互展示解耦（通过事件流驱动界面、工具输出先 sanitize 再进缓冲区，见 `terminal-bash/src/sanitize.ts`）。
+
+**六问判断**
+
+1. **是否复杂化**：不复杂，但属于把已被自造简化的渲染层真正对齐原版。不引入新 crate 依赖栈、不恢复 `packages/`、不引入 OpenTUI/React；复用现有 `App`/`TranscriptLine`/输入状态模型，只把纯渲染层换成原版 `kit`（强类型 `Node/Props` + `measure/layout/paint`）+ `term/screen`（单元格网格与覆盖层）+ 原版面板/页面/对话流纯函数移植。
+2. **是否有更好实现**：相比继续在 3,500 行自造 `ui.rs` 上打补丁，直接移植原版纯渲染函数并以“旧 TS 同状态实跑结果”做逐行/逐格差分更可靠、可验证；终端写入采用原版 `Screen.paint` 的全量逐行 + 覆盖层 CUP + DEC 2026 原子帧模型（与 pi 的 2026 帧思路一致，避开 ratatui 默认 diff 在 ConPTY 宽歧义下的残留问题）。Markdown/高亮优先对齐原版布局与配色；GFM 词法用 `unicode-segmentation` + 自写精简 `marked` 兼容子集词法（覆盖原版 `markdown.ts` 分支），语法高亮扩展当前按语言角色上色的实现并对照 `lowlight` 输出校验角色颜色。
+3. **能否最小代码实现**：可以控制边界。不移植 demo/performance/broker/effects/adapter；只移植实际被 `runTui` 使用的纯函数：`term/{ansi,color,text,screen}`、`kit` 核心原语/组件/布局/绘制、`markdown/{markdown,diff,syntax}`、`app/{panel,page,widget,transcript}` 的纯渲染部分与 `app/render/{status,sweep,theme}`、格式化与文案常量；输入和会话持久化继续用现有 Rust 模块，仅修正与原版不一致的交互规则。
+4. **性能是否最好**：原版本身含流式 Markdown 折行缓存、语法高亮 32 项 LRU 缓存、页眉行/索引缓存、`requestRender` 合并窗口（16ms）与空闲不空转（只在 `activeTurn/notice/copy/tick` 活动时起定时器）。Rust 对应保留：已完成回合视图缓存（按宽度与版本失效）、流式纯文本增量/全量轻量折行、语法高亮 `Mutex`/线程局部缓存、16ms 合并重绘 + 100ms 动画 tick 仅在活动态启用、后台回合用 tokio task 不阻塞主 `select!` 事件循环，主循环内无 sleep 忙等。
+5. **主流 agent harness 是否一致/是否对齐**：核心机制高度一致——Braille spinner（Grok/pi/ZCode 同源 10 帧）、80–100ms 动画间隔（pi/ZCode 80ms、Grok 约 133ms、Moros 原版 100ms）、DEC 2026 同步帧（pi/Codex 特帧/Grok 崩溃清理均支持或认知该模式）、Kitty 键盘协议或能力探测（pi flags=7+modifyOtherKeys 回退、Grok/Codex crossterm 探测/压栈）、帧请求合并调度（pi `requestRender`、Codex `FrameRequester`、opencode/ZCode `renderer.requestRender`）、运行期不阻塞输入循环（六家一致）。Moros 对齐自身旧 TS 的 100ms tick + 16ms 合并 + Braille + 扫光 + DEC 2026 + `>1u` 即完全符合主流且保持产品一致性；对 Windows 无 Kitty 终端用 crossterm 原生事件作回退（压栈 `\x1b[>1u` 不支持的终端会自动忽略，与 pi 忽略回退一致）。
+6. **功能设计是否合理**：合理。用户明确要求对齐重构前 TS 的 UI、动效和操作，原版设计（菜单紧贴紧凑输入框、审批/提问浮在保留对话流的底部且收起页脚、提问块翻页吸顶、详情色带双击展开/选区复制、运行期可输入排队与 Esc/Ctrl+C 中止、OSC 标题显示会话进度）本身自洽且与主流 harness 一致；当前 Rust 的“菜单远离输入框、提问清空对话、运行期动作 defer 到回合后、自造图标配色”才是偏离设计的退化，应纠正回原设计。保留 Codex 式宽歧义字符兼容在 `char_width` 层（与原版 `get-east-asian-width` 在非歧义字符一致），以真实 ConPTY 验证光标与画面无漂移。
+
+**实现设计（先记录后实现）**
+
+- **渲染基础设施**：新增/重写 `tui/src/term/`：`ansi.rs`（原版模式常量、`RESET`）、`color.rs`（`toRgb`/`mix`/`rgbFg`/`rgbBg` 及扫光用 RGB 混合）、`text.rs`（基于 `unicode-segmentation` 的 `graphemes`、`character_width`、`display_width`、`wrap_text`、`truncate_to_width`、`fit_to_width`、`colored_line`、`wrapped_lines`、`sanitize_for_display`，保留与 Windows ConPTY 兼容的宽歧义规则并在差分基准中按同规则对齐）、`screen.rs`（解析 ANSI/OSC8 到 `Cell` 网格、`ScreenFrame { lines, cells, cursor }`、整屏绘制与覆盖层定位、退出/进入序列）、`write.rs`（可注入 `Write` 输出流 + 记录帧的测试后端）。`term/text` 的 `display_width`/`wrap_text` 改为字素簇级，供原版 `kit` 使用；对 Windows 宽歧义按当前实测规则处理并用差分测试验证（差分基准在 Windows Node `get-east-asian-width` 默认 non-CJK 下 `·` 为 1，而 ConPTY 实为 2——移植层排版宽度统一按终端真实宽度，保证 ConPTY 不串行；差分测试以字符格宽计算对齐同一 `char_width` 规则，在报告中说明该项环境差异）。
+- **`kit` 移植**：强类型 `Node { kind, props, children }`、`Props` 覆盖原 `box/text/divider/raw/spacer/scroll/list/input/page/statusbar` 原语参数与 `band/card/button/sweep/toast/menu/menu-panel/page/table/markdown` 组件；`measure`/`layout`/`paint` 按原算法移植，产出与原版同规则的 ANSI 字符串行。
+- **面板/页面/页脚/对话流移植**：在 `tui/src/ui/`（或模块文件）实现原版 `footerLines`、`statusBarLine`、`todoPanelLines`、`commandMenuLines`、`modelMenuLines`、`effortMenuLines`、`sessionMenuLines`、`fileMenuLines`、`skillMenuLines`、`menuPanelLines`、`approvalPanelLines`、`questionLines`、`framedPageFor`、`trustPageLines`、`scrollButtonPlacement` 与 `buildTranscriptView`/`renderTranscriptView`/`measureTranscriptView`/`transcriptLineHit` 等纯函数，直接读取现有 `App` 状态生成 `ScreenFrame`，同步更新 `RenderLayout`（菜单可见行坐标、审批按钮坐标、输入首行坐标、滚动条/置底按钮矩形、命中目标区间）供鼠标命中使用，保证“画在哪就能点在哪”。
+- **Markdown 与高亮**：移植 `markdown.ts` 的 `Row/Span/Atom` 排版规则（indent=2、codeBg 色带、表格列宽算法、引用竖线、六级标题色、链接 OSC8 与 `(url)` 等）；GFM 词法实现与 `marked` 输出对齐的块级/行内解析；语法高亮按扩展名（原 19 种语言映射表）做角色级着色（关键字/字符串/数字/注释/函数/类型/属性/运算符，映射到同一 `syntaxColor` 调色板），并对照旧 TS `highlightCode` 抽样验证。
+- **终端层与事件循环**：`TerminalSession` 按原版 `Screen.enter/leave` 与 `lifecycle.ts` 写模式序列（含 `1002+1003+1006` 悬停鼠标、Kitty `>1u`/`<u`、`\x1b[5 q`、OSC 标题、DEC 2026 帧、退出恢复）；用 crossterm `event::poll/read` 读取键鼠/粘贴/resize/focus（并处理 release 忽略、Shift+Enter/Ctrl+J 换行、Alt+键与 CSI-u 兼容）。主循环改为单 `tokio::select!` 驱动：键鼠事件流（`spawn_blocking` 读取或独立线程转发 mpsc）、Core `RuntimeEvent` 通道、100ms 动画 tick（仅 `activeTurn/reviewRunning/notice` 等需要时启用）与 16ms 重绘 deadline 合并调度；运行中回合改为后台任务运行（不再在 `run_turn` 内阻塞消费 `deferred`），所有原 `process_action` 动作在回合进行中即时按原版规则响应（与原版 `dispatch.ts` 分支一致），删除“非白名单动作推迟到回合结束后”的旧模型。提交首条消息后滚动到 `lastPromptStart` 实现提问吸顶（仅当用户向上滚离开底部或新提交时切换 follow 语义与原版一致）。
+- **测试与验收**：建立 Node 基准导出器（工作区内）输出多场景原版 `lines`/`ScreenFrame` JSON；Rust 集成测试读取同场景输入（或内置等价场景）对比纯函数 ANSI 行与解析后单元格（fg/bg/修饰符/字符格），覆盖：初始空屏、输入中、状态行扫光、队列、命令/模型/推理强度/会话/文件/技能菜单（含过滤、多行描述、滚动窗口、分组头、快捷键脚注）、审批卡（含可选按钮/自定义输入/长描述）、提问卡（单选/多选/Other 编辑/多题进度）、工具/工具组/展开 diff/结果预览、推理折叠/展开/流式尾行、子代理组与失败展开、任务卡折叠/展开、计划/规格卡、警告/错误/普通说明、Markdown（标题/列表/引用/代码/表格/链接/任务项/HTML/行内样式）、各整屏页（help/skills/mcps/plan/spec/viewer）与信任页、宽屏/窄屏（120×36、100×28、80×24、60×20、40×18）与动效多相位帧。随后运行全量校验、真实 ConPTY PTY 交互回归、更新 `moros-tui.exe` 与 `moros.exe` 安装产物，再补完成记录。不自动 `git commit`。
+**完成记录（2026-12-25）**
+
+**1. 实际完成的对齐实现（对照 `packages/terminal` 原版）**
+
+- **终端基础设施 `tui/src/term/`**：重写 `text.rs` 为字素簇级排版（`unicode-segmentation`），新增 `ansi.rs`（原版全部终端模式序列常量）、`color.rs`（RGB 解析/混合/上色与扫光色阶）、`keys.rs`（原版 `menuKey`/`shiftTabKey`/`scrollKey` 与 Kitty CSI u `decode_kitty_keys` 解码）、`theme.rs`（原版 THEME 色板、10 帧 Braille `SPINNER_FRAMES`、`COPPER` 等常量）、`screen.rs`（`Cell` 网格与 ANSI/OSC 8 解析、`ScreenFrame`、覆盖层单独 `CUP` 绘制、`enter_sequence`/`leave_sequence` 与 `paint_sequence`：`?1049h`、`\x1b[5 q`、`1002+1003+1006` 悬停鼠标、`?1004h` 焦点、`?2004h` 粘贴、`\x1b[>1u`/`<u` Kitty 键盘、DEC `?2026h/l` 原子帧、OSC 0 运行 spinner 帧 + 会话标题与退出清标题、退出按逆序恢复全部模式并 `CLEAR_TERMINAL_TITLE`）。
+- **`kit/`（17 个模块，2,539 行）**：完整移植原版强类型 `Node/Props` 原语与组件树、`measure`/`layout`/`paint` 逐段上色、折行/命中几何、菜单面板、徽章、色带、卡片、按钮、表格、toast 等纯函数组件。
+- **`render/`（顶层 17 个文件 + `transcript/` 9 个文件，共 26 个模块）**：移植 `markdown`（GFM 块级/行内解析与原版六级标题/列表/任务项/引用竖线/行内代码/`codeBg` 色带/`┌─┬─┐` 表格压缩/链接 OSC 8 等排版）、`syntax`（syntect 角色级语法高亮 + 补充 `tui/assets/syntaxes/` 3 个 sublime-syntax，映射到原版语法色板并带 LRU 缓存）、`diff` 与详情色带（行号、diff 加减底色、超 60 行折叠与双击展开）；`footer`（`statusBarLine`、`compactFooter`、`MAX_VISIBLE_INPUT_LINES = 6`、` › ` 提示符、未闭合括号/补全提示、图片标记、审批模式徽章）、`todo` 任务面板与面板呼吸行、全套菜单（命令/模型/推理强度/会话/文件/技能，含过滤、多行描述、分组头、可见窗口滚动与快捷键脚注、行数计数）、`approval` 审批卡与 `question` 问卷卡（单选/多选/Other 自定义输入/进度/按钮与悬停态）、`page`/`framedPageFor`（help/skills/mcps/plan/spec/viewer 等整屏页）、`trustPageLines` 信任页、`sweep` 与 `status` 状态行；`render/transcript/` 实现原版用户提示块（`surface` 底色 3 行折叠 + 图片提亮）、推理块（`✻`/`◈` + `surface` 色带尾 5 行）、工具行/工具组/子代理组与展开详情、任务卡折叠、计划/规格卡、警告/错误/说明、`pinnedPrompt` 提问吸顶、`SCROLL_BUTTON_THRESHOLD = 5` 置底按钮与选区高亮/复制文本还原。
+- **`app/` 桥接与交互语义**：新增 `view_bridge.rs`（把现有 `App` 状态映射为原版视图模型并输出 `ScreenFrame` 与统一命中 `RenderLayout`，鼠标点击/滚轮/拖选/双击与渲染共享同一几何来源，`transcript_shown` 与原版 `render.ts` 逐字对齐——启动画面无横幅留空，输入或首轮对话开始后切对话流）、`bridge.rs`（`App` turns/工具/子代理到原版渲染模型转换）、`dispatch.rs`（复刻原版 `input/dispatch.ts` 字节块级状态机：原始 `\x1b[200~...\x1b[201~` 括号粘贴、跨块不完整转义序列暂存与超时冲刷、Kitty `decode_kitty_keys` 前置解码、多键块/粘贴内 `\x03` 不当快捷键、菜单/审批/问卷/信任/整屏页分支、600ms 撤销合并与 Ctrl+Z、Esc 关菜单与 600ms 双 Esc 清草稿、Ctrl+C 清草稿可撤销与二次 Ctrl+C 退出、粘贴折叠 `[Pasted #1: N lines]` 与双击展开、拖选复制与双击展开思考/工具组、历史上下翻阅）。重写 `main.rs` 事件循环（统一实时 `tick` + 帧绘制 + 后台 Core 事件接收，`drive_live_events` 期间输入即时按字节块语义处理），删除自造的 `ui.rs`（3,398 行）与 `app/markdown.rs`（596 行）。
+- **动效**：10 帧 Braille `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`，每 `100ms` 同时推进 `spinner_frame`（10 帧取模）与 `sweep_phase`（每步 `+0.08`，`1.0` 取模），在运行状态行、运行中 todo、运行中子代理行渲染 `accentDim -> accent -> white` 扫光；非活动空闲不空转动画帧。
+
+**2. 真机验收抓到并已修复的关键输入缺陷（本轮重要补充）**
+
+- **现象**：在真实 Windows Terminal（支持 Kitty 键盘协议）中按 Esc，菜单不关，输入框反而出现字面文本 `[27u`；Ctrl+C / Ctrl+Z / Shift+Tab 等同理有变成 `[99;5u` / `[122;5u` 的风险。
+- **根因**：原版 TS `screen.ts` 与我们的 `enter_sequence` 都会发送 Kitty disambiguate `\x1b[>1u`，WT 随即把 Esc 发成 `\x1b[27u` 等 CSI u 序列。原版 TS 的 Node/libuv 在 Windows 开启 `ENABLE_VIRTUAL_TERMINAL_INPUT`（`0x0200`）并用 `ReadFile` 读取原始 VT 字节流，所以 CSI u 原封不动到达 TS `decodeKittyKeys`；而 crossterm 0.28 的 `enable_raw_mode`（`NOT_RAW_MODE_MASK` 不含 `0x0200`）与 `event::read` 走 Win32 `ReadConsoleInputW` 读 `INPUT_RECORD`，导致 conhost 在中间把 CSI u 拆坏成普通字符键（丢弃 `\x1b`）。
+- **修复（与 Node/libuv 输入模型对齐）**：
+  - 新增 `tui/src/term/win_input.rs`：在 `enable_raw_mode` 后用 `GetConsoleMode`/`SetConsoleMode` 开启 `ENABLE_VIRTUAL_TERMINAL_INPUT`，`TerminalGuard` 退出时恢复进入前保存的原始控制台输入模式；由专用后台线程经安全 `std::io::stdin().lock().read()` 读取原始 VT 字节写入 channel，主循环与 `drive_live_events` 均改为 `poll_chunk`/`drain_nonblocking` 拉取原始字节串直接调 `dispatch::handle_raw_chunk`，彻底不再混用 crossterm `ReadConsoleInputW` 键鼠队列；窗口尺寸改为循环内轮询 `crossterm::terminal::size()`（≤`timeout` 即触发 `Resized` 重绘）。非 Windows 平台保留原 crossterm `event::poll/read` 分支。
+  - 新增 `tui/src/term/utf8_stream.rs`：跨读取块的多字节 UTF-8 尾部字节暂存拼接，避免汉字/emoji 跨块时出现 `U+FFFD` 替换符。
+  - `unsafe` 面控制：全 crate 从 `#![forbid(unsafe_code)]` 调整为标准 `#![deny(unsafe_code)]`，仅 `win_input.rs` 内 3 处整数模式位 FFI 函数（`GetConsoleMode`/`SetConsoleMode`/`GetStdHandle`）标注 `#![allow(unsafe_code)]`，无任何裸缓冲区指针操作；读输入与轮询全部为纯安全 `std`。`windows-sys`（`0.61.2`，仅 `cfg(windows)`，特性 `Win32_Foundation/Win32_Storage_FileSystem/Win32_System_Console/Win32_System_IO`）为本次修复新增的唯一 Windows 专属依赖，用于开启/恢复 `SetConsoleMode`（相对设计稿“零新依赖”的唯一一处必要例外，原因即上述 conhost CSI u 破坏）。
+
+**3. 测试与全量校验精确结果**
+
+- `cargo fmt --all -- --check`：exit 0。
+- `cargo clippy --workspace --all-targets --offline -- -D warnings`：exit 0（仅有 Cargo 自身清理 incremental 目录的 Windows `os error 145` 缓存警告，非代码 warning）。
+- `cargo test --workspace --offline`：**114 个测试套件，`test result: ok.` 全部通过，合计 `1674 passed / 0 failed`**（其中 `moros-tui` 单测 `180 passed / 0 failed`，`moros-core` lib 单测 `304`、`moros-desktop` lib `91`、`moros-cli` `4`，其余为各集成测试套件）。
+- 差分基准测试：`render/oracle_tests.rs`（8 个 `#[test]`）与 `render/oracle_md_tests.rs`（4 个 `#[test]`）共 12 个差分测试，读取 `tui/tests/fixtures/ts-oracle/` **16 份**原版 TS 经 Node 22 实跑导出的 JSON 基准文件（共 80,090 行 JSON），对 Rust 纯渲染 ANSI 行与单元格做逐字节/逐格比对（差分环境对齐 `ambiguous_wide = false` 规则）。
+- 前端校验（本轮未改动 `desktop/`、`core/`、`cli/` 源码，沿用本轮内已通过结果）：`pnpm typecheck` exit 0；`pnpm check`（`format:check && lint && test && build`）exit 0，其中 vitest **42 个测试文件、416 个测试全部通过**，vite build 成功。
+- 全局安装：已执行 `cargo install --path tui --offline --locked --force` 成功（release，2m25s），刷新 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（18,732,544 字节，`--version` 输出 `0.1.0`）；`moros.exe` 未改动，继续负责默认转发到 `moros-tui`。
+
+**4. 真实 Windows Terminal 端到端验收（真像素截图 + 硬件级键鼠注入，非 mock）**
+
+- 方法：`CreateProcessW(CREATE_NEW_CONSOLE, SW_SHOWNOACTIVATE)` 直接启动 `moros-tui.exe`（或全局 `moros.exe`），由系统默认 Windows Terminal 拉起的真实托管窗口承载其真实 ConPTY；通过 `AttachThreadInput + SetForegroundWindow` 聚焦后 `SendInput`（`KEYEVENTF_UNICODE` 与虚拟键）发送硬件级键鼠事件，完整走“WT → 真实 ConPTY → 程序 stdin 原始字节 → `handle_raw_chunk` → DEC 2026 绘制 → WT 渲染”链路；抓图用 `PrintWindow(hwnd, hdc, PW_RENDERFULLCONTENT)` 无遮挡核对像素。验收脚本与 PNG 全部在本机 `%TEMP%\moros-real-gui\`，不入仓库。
+- 实测逐项通过（均亲眼看像素确认，零乱码）：
+  1. Trust 信任页：青色 `Moros Harness · workspace trust` 标题、`AGENTS.md` 蓝字、`› [y] Trust this workspace ...` 行动栏；按 `y` 一次进入主界面。
+  2. 主界面与 OSC 0：窗口标题变为 `New session`（OSC 0 生效）；初始主区按原版留空（无自造横幅）；输入框上下青色横线 + ` › `；页脚 `Moros │ no model configured │ 0 │ 0%` 与右侧青色 `ASK` 徽章。
+  3. 命令菜单与 Esc：`/mc` 弹出单行菜单 `› /mcps   List MCP server connections and their tools`、右侧计数 `1`、深色高亮底；第一次 Esc 立即关菜单保留草稿，随后 600ms 内连续 2 次 Esc 清空草稿并显示 `· Input cleared · Ctrl+Z to undo`（完整复刻原版两段式 Esc 语义）。
+  4. 撤销与 Ctrl+C：Ctrl+Z 恢复刚清除的 `/mc` 草稿并提示 `· Input restored`；非空草稿按 Ctrl+C 清空草稿显示 `Input cleared`（无 `[99;5u`）；空草稿按 Ctrl+C 提示 `· Ctrl+C: press again to exit`（截图确认），窗口内第二次 Ctrl+C 退出，`GetExitCodeProcess` 实测 **exit code = 0**，无残留子进程/窗口。
+  5. Kitty 修饰键：`Shift+Enter`（`CSI 13;2u`）输入框正确插入第二行（`line1` / `line2`）且不提交；`Shift+Tab` 依次切换 `ASK`（青框）→ `AUTO`（琥珀框 + 页脚琥珀 `AUTO` + 提示 `Approval mode: AUTO`）→ `YOLO`（红框 + 页脚红 `YOLO`），边框色与徽章同步；Tab 对 `/mod` 补全并执行 `/model`，对话流正常渲染 ` › /model` 用户提示块与红色 `× Configuration unavailable · No provider configured · add one to ~/.moros/providers.json`。
+  6. 整屏页与鼠标：`/mcps` 回车打开整屏页（青色标题 `Moros Harness · MCP servers`、底部 `↑↓ select   r reconnect   h health check   Esc close` 行动栏），PageDown 正常，Esc 返回主界面；鼠标真实单击命令菜单项将 `/mc` 补全为 `/mcps` 草稿（与原版 `menus.ts` mouseup → `completeMenu → setInput` 完全一致）。
+  7. 括号粘贴折叠：真实 `Ctrl+V` 粘贴 30 行文本（WT 发送 `\x1b[200~...\x1b[201~`），输入框折叠显示青色标记 `[Pasted #1: 30 lines]`，可撤销。测试前后保存并恢复了用户剪贴板内容。
+  8. 窗口缩放：窗口实时缩到 `800×480`（格数 `83×21`）自动重排对话流与菜单、恢复 `1120×720` 正常；缩放过程中 WT 原生尺寸气泡（`83 × 21`、`119 × 34`）与画面干净叠合无残影。
+  9. 全局用户入口冒烟：直接以 `CreateProcessW` 启动全局 `D:\Environment\Rust\.cargo\bin\moros.exe`，成功转发到新安装的 release `moros-tui.exe`，OSC 标题、`/mc` 菜单、Esc、Ctrl+C 清草稿、二次 Ctrl+C 退出全部正常，`moros.exe` 进程本身退出码实测为 **0**。
+
+**5. 环境限制与边界说明**
+
+- 本机 OS Build `19045`（Windows 10 22H2）系统控制台组件处于异常状态：外部进程直接 `CreatePseudoConsole` 返回 `0x80070006`（`ERROR_INVALID_HANDLE`）、`AttachConsole` 对正常交互会话进程返回 `6`；PIP 虚拟桌面处于 `RequireReboot`（state=4），`omni_device_use`/`gcu` 在 PIP 及切换 main 桌面时超时不可用。本次**未重启电脑、未改任何系统配置**，改用上述“WT 托管真实 ConPTY”方案完成端到端真机验收。如需恢复 ConPTY 直建/PIP 工具链，需用户自行择期重启电脑。
+- 当前机器未配置模型 provider（页脚 `no model configured`），故未发起真实 LLM 请求；流式输出、思考块、工具组/diff、审批/问卷卡与多尺寸/多动效相位的正确性由 16 份 Node 原版 JSON 基准差分测试与 180 个 `moros-tui` 单测覆盖。审批模式仅作用于测试会话（`set_session_approval`），未改全局配置；测试产生的临时会话记录位于用户目录 `~/.moros`，不在仓库内。
+- 代码未提交：HEAD 仍为 `fa272f2`，未执行 `git commit`。`core/`、`cli/`、`desktop/` 源码零改动，Core 能力迁移进度与剩余方法数沿用上一轮基线不变（本轮纯 TUI 表现层/终端适配层完善）。后续若用户验收后下达「提交代码」，按 Conventional Commits 单次职责单一提交。
+## 2026-12-25 · 第二百三十九条：修复 TUI 输入为空时对话流隐藏
+
+**状态**：已完成
+
+**现象**：恢复会话历史或执行斜杠命令后，输入框为空时对话流（历史记录）主区域消失，重新输入任意字符才显示。
+
+**根因**：`view_bridge.rs` 按原版 `render.ts` 用 `has_input || !input.text.is_empty() || notice.is_some()` 决定是否显示对话流，但 Rust 侧对齐旧 TS 时漏了四处 `has_input` 维护：`load_history` 恢复历史后未按 `turns.len() > 0` 置位；`append_command_turn`（斜杠命令回复）未置位；`push_note`（`/undo` 等独立说明回合）未置位；`/new` 与切到新会话清空回合后未复位。旧 TS 对应位置分别是 `runtime/state.ts` 初始 `hasInput: history.length > 0`、`commands.ts` 切换会话 `hasInput = turns.length > 0`、`layout.ts appendCommandTurn` 与 `runtime/commands.ts` 建回合置 `hasInput = true`。
+
+**实现范围**：`tui/src/app/runtime.rs` `load_history` 末尾按恢复后的回合数设置 `has_input`；`tui/src/app/state.rs` `append_command_turn` 与 `push_note` 置 `has_input = true`；`tui/src/main.rs` 新建会话与切换目标新会话清空 `turns` 时置 `has_input = false`（随后 `load_history` 会按实际历史恢复）。新增单测：`state.rs::command_turns_and_notes_keep_transcript_visible_with_empty_input`、`runtime.rs::load_history_shows_transcript_with_empty_input`（同时验证空历史仍保留启动留空画面）。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy -p moros-tui --all-targets -- -D warnings` 通过；`cargo test -p moros-tui --quiet` 为 **182 passed / 0 failed**；已重新 `cargo install --path tui --locked --force` 更新 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`。改动尚未提交。
+## 2026-12-25 · 第二百四十条：修复 TUI 带底色行右端露出默认底色方格（宽歧义字符计宽错误）
+
+**现象**：`/` 命令菜单中 `/spec` 行右侧出现 2 列宽的黑色缺口（终端默认底色），位置正好对应描述里的两个间隔点 `·`。
+
+**根因**：236 轮曾按 Windows 东亚区域把 East Asian Ambiguous 字符统一按 2 列计宽，但实际 Windows Terminal 中 `·`、`↑↓` 等歧义字符均按 1 列绘制。`/spec` 描述含两个 `·`，宽度多算 2 列，`render_command_menu` 据此算出的尾部 padding 少 2 个字符，最后两列没有被写入菜单 `SURFACE` 底色，露出默认背景。实测截图 `↑↓` 动作条文本像素宽 49 列（49 字符）也印证歧义字符为窄宽。
+
+**实现范围**：`tui/src/term/text.rs` 移除按系统区域启用宽歧义的探测，默认恢复与旧 TS `get-east-asian-width` 一致的窄模式（差分测试 override 接口保留）；`tui/Cargo.toml` 移除仅用于该探测的 `sys-locale` 依赖；新增单测 `term::text::tests::ambiguous_symbols_use_narrow_width_by_default` 与 `render::panels::tests::command_menu_row_with_middle_dots_fills_full_width`，锁定菜单含 `·` 的行仍严格填满 120 列。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy -p moros-tui --all-targets -- -D warnings` 通过；`cargo test -p moros-tui --offline --quiet` 为 **184 passed / 0 failed**。新 release 产物已放到 `D:\\Environment\\Rust\\.cargo\\bin\\moros-tui.exe`（旧进程被占用时通过重命名旧文件完成替换，重启 TUI 生效）。改动尚未提交。
+## 2026-12-25 · 第二百四十一条：修复清空输入后命令菜单不收起；核查错误行右侧色块
+
+**现象一（错误行右侧小色块）**：截图中 `Configuration unavailable · ...` 行末尾、滚动条左侧多出一个 1 行高的灰色方块。核查该截图生成于 13:27，早于 240 条修复版二进制（13:35），仍属宽歧义字符计宽错误：该行含 `×` 与两个 `·`，旧逻辑多算 3 列导致行内拼接的滚动条列落在第 117 列，与第 120 列覆盖层滚动条分离。按当前窄宽规则复现同一帧（120×30、3 条配置错误命令回合）时，行内 gutter 与覆盖层均在 120 列重合，无多余色块，关闭菜单后滚动条也随主区增高消失。
+
+**现象二（清空输入框后菜单不收起）**：`refresh_inline_menu` 对非 `/` 开头输入只处理 File/Skill 的收起，漏了把仍在显示的 `Menu::Command` 置空，对应旧 TS `updateCommandMenu` 末尾的 `state.commandMenu = undefined`。黑退格删空、全选删除、Ctrl+C 清草稿都会触发该分支。
+
+**实现范围**：`tui/src/app/input.rs` 在斜杠补全分支后、文件/技能补全前补上 `if matches!(app.menu, Some(Menu::Command { .. })) { app.menu = None; }`；`tui/src/app/dispatch.rs` 新增 `clearing_command_input_closes_command_menu`，覆盖退格删空与 Ctrl+C 清空两条路径。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy -p moros-tui --all-targets -- -D warnings` 通过；`cargo test -p moros-tui --offline --quiet` 为 **185 passed / 0 failed**；已重建 release 并替换 `D:\\Environment\\Rust\\.cargo\\bin\\moros-tui.exe`。改动尚未提交。
+## 2026-12-25 · 第二百四十二条：修复配置不可用发送后输入框不清空，并完成 TUI 全面审查修复
+
+**状态**：已完成
+
+**现象**：真实 TUI 截图中提交普通消息（当前配置不可用）后，对话流新增 `Configuration unavailable` 错误回合，但底部输入框仍保留整段已发送文本。另按用户要求对 `tui/src` 全部模块做了一轮静态审查与旧 TS 对照。
+
+**修复项**：
+
+1. **配置不可用提交后不清空输入**：根因是 `submit_input` 的 `!app.config_ready` 分支沿用旧 TS “保留输入与图片标记”行为，直接 `report_config_unavailable` 返回。现改为 `let _ = app.input.take(); app.clear_attachments(); app.input.reset_undo(); app.menu = None; app.input.record_history(&expanded);` 后再报错，发送内容统一移入错误回合。旧单测 `config_unavailable_blocks_submit_preserves_draft_and_reports_reason` 改名更新为清空断言；`dispatch.rs` 新增 `unavailable_config_submit_clears_input_and_keeps_error_turn`。
+2. **运行中 Shift+Tab 切换审批档位不生效**：`handle_live_action` 的 `SetApproval` 只改了 `app.approval_mode`/`info.approval`，没有写入 Core；此时 `run_session` 正借用 `Session`，无法调用原 `set_session_approval(&Session)`。在 `core/src/services/session.rs` 拆出 `set_session_approval_by_id(session_id, session_mode, mode)`（原 `set_session_approval` 复用它保持 API 不变），TUI 运行中分支用 `session_id + app.meta.mode` 同步更新 Core overlay 与 `pipeline.set_policy`，修复“界面显示 AUTO/YOLO、实际仍按旧策略审批”。
+3. **会话切换/分叉/删除后滚动与模式状态残留**：
+   - `SwitchSession`/`ForkSession`/`DeleteSession` 补 `page_scroll = 0; scroll_top = 0; follow = true`，避免旧会话向上滚动后切到新会话停在非底部/错位。`DeleteSession` 目标为新会话时原先分支只 `refresh_session_selection`，现统一走 `load_current_history`，并补 `page_scroll/scroll_top/follow` 复位。
+   - `load_current_history` 先清空 `spec_active/info.spec`，并对无审批覆盖的新会话统一回退 `ApprovalMode::Ask` 且写回 Core，避免从 YOLO 会话切到默认会话后徽章与实际策略脱节；`create_and_switch_session` 同样把新会话审批复位为 Ask。
+4. **SessionStart/SessionEnd 被错误地按“每轮消息”触发**：`Action::Submit` 每发一条消息调用 `SessionStart`，`run_turn` 每结束一轮调用 `SessionEnd`，与 `docs/hooks.md`（这两个事件仅由 `moros exec` 触发，TUI/桌面/exec 的其余 5 个事件由 Core 统一触发）及旧 TS TUI 行为不符，会导致用户配置的 SessionStart/SessionEnd hook 每轮重复执行。删除这两处调用及仅用于它们的 `hook_input`/`HookEventName`/`HookTriggerInput` 引用。
+5. **`@` 文件补全清单过期**：Rust 只在启动、会话切走与完成一次文件补全时刷新 `workspace_files`，模型新建文件后重新输入 `@` 看不到新文件；旧 TS 每次进入新 `@` token 都重扫。把 `collect_workspace_files` 从 `main.rs` 移至 `app/menus.rs`，在 `refresh_inline_menu` 中按 `file_menu_scan_start != token.start` 触发重扫，并在无 token/斜杠命令/会话重置时清空扫描标记；新增 `new_at_token_rescans_workspace_files`。
+6. **ANSI 清洗会吞字/漏 OSC**：`app/transcript.rs::sanitize_line` 手写状态机对 CSI `~` 结尾序列会继续吞后续字母，对 OSC 序列提前结束导致链接参数泄漏。改为复用 `term::text::strip_ansi` 再统一处理换行/控制和空白；新增 `sanitize_line_strips_full_vt_sequences_without_eating_following_text` 覆盖 SGR、CSI `~`、OSC 8 与空白归一。
+7. **问卷最后一题提示与提交条件不一致**：提交允许“任意一题已答”，但最后题提示误用 `answered(current)`，前面题已答、当前题未选时仍显示 `Select an option first`。新增 `QuestionPromptState::any_answered` 供最后题提示使用并补断言。
+8. **接受工作区信任后技能补全未刷新**：启动时 `refresh_skills_for_tui` 在信任确认前执行，项目技能被过滤；接受 Trust/Session 成功后补一次 `refresh_skills_for_tui`，`$` 技能菜单无需再靠打开 `/skills` 页刷新。
+
+**验证结果**：`cargo fmt --all -- --check` 通过；`cargo clippy -p moros-tui -p moros-core --all-targets -- -D warnings` 通过；`cargo test -p moros-tui --offline --quiet` 为 **188 passed / 0 failed**；`cargo test -p moros-core --offline --quiet` 全部测试套件通过（lib 304 passed）；`cargo build -p moros-tui --release --offline --locked --quiet` 通过；已用重命名旧进程文件的方式替换 `D:\Environment\Rust\.cargo\bin\moros-tui.exe`（18,724,864 字节），重启 TUI 后生效。改动尚未提交。

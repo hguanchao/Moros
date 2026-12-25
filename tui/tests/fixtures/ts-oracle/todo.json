@@ -1,0 +1,2069 @@
+[
+  {
+    "input": {
+      "todos": [
+        {
+          "content": "Analyze",
+          "status": "completed"
+        },
+        {
+          "content": "Implement",
+          "status": "in_progress"
+        },
+        {
+          "content": "Verify",
+          "status": "pending"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "todo",
+      "items": [
+        {
+          "content": "Analyze",
+          "status": "completed"
+        },
+        {
+          "content": "Implement",
+          "status": "in_progress"
+        },
+        {
+          "content": "Verify",
+          "status": "pending"
+        }
+      ],
+      "collapsed": false
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": false
+      },
+      "width": 30,
+      "running": false,
+      "collapsed": false,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done \u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 2  Implement\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done \u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 2  Implement\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 30,
+      "running": true,
+      "collapsed": false,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done \u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 2  Implement\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done \u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m\u001b[38;2;61;159;139m⠋\u001b[38;2;66;172;150m \u001b[38;2;71;185;161mT\u001b[38;2;76;197;173ma\u001b[38;2;74;192;168ms\u001b[38;2;69;179;157mk\u001b[38;2;64;167;146m \u001b[38;2;59;154;135m2\u001b[38;2;54;141;124m \u001b[38;2;49;129;112m \u001b[38;2;47;125;109mI\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109mp\u001b[38;2;47;125;109ml\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mt\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": false
+      },
+      "width": 30,
+      "running": false,
+      "collapsed": true,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done \u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done \u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 30,
+      "running": true,
+      "collapsed": true,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done \u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done \u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": false
+      },
+      "width": 60,
+      "running": false,
+      "collapsed": false,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending\u001b[0m                   ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 2  Implement\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending\u001b[0m                   ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 2  Implement\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 60,
+      "running": true,
+      "collapsed": false,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending (5.0s)\u001b[0m            ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 2  Implement\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending (5.0s)\u001b[0m            ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m\u001b[38;2;61;159;139m⠋\u001b[38;2;66;172;150m \u001b[38;2;71;185;161mT\u001b[38;2;76;197;173ma\u001b[38;2;74;192;168ms\u001b[38;2;69;179;157mk\u001b[38;2;64;167;146m \u001b[38;2;59;154;135m2\u001b[38;2;54;141;124m \u001b[38;2;49;129;112m \u001b[38;2;47;125;109mI\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109mp\u001b[38;2;47;125;109ml\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mt\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": false
+      },
+      "width": 60,
+      "running": false,
+      "collapsed": true,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending\u001b[0m                   "
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending\u001b[0m                   "
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 60,
+      "running": true,
+      "collapsed": true,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending (5.0s)\u001b[0m            "
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending (5.0s)\u001b[0m  \u001b[38;2;78;201;176m\u001b[1m⠋ \u001b[38;2;78;201;176mI\u001b[38;2;73;188;165mm\u001b[38;2;68;176;154mp\u001b[38;2;63;163;143ml\u001b[38;2;57;150;131me\u001b[38;2;52;138;120mm\u001b[38;2;47;125;109me\u001b[38;2;47;125;109m…\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": false
+      },
+      "width": 100,
+      "running": false,
+      "collapsed": false,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending\u001b[0m                                                           ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 2  Implement\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending\u001b[0m                                                           ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 2  Implement\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 100,
+      "running": true,
+      "collapsed": false,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending (5.0s)\u001b[0m                                                    ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 2  Implement\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending (5.0s)\u001b[0m                                                    ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mAnalyze\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m\u001b[38;2;61;159;139m⠋\u001b[38;2;66;172;150m \u001b[38;2;71;185;161mT\u001b[38;2;76;197;173ma\u001b[38;2;74;192;168ms\u001b[38;2;69;179;157mk\u001b[38;2;64;167;146m \u001b[38;2;59;154;135m2\u001b[38;2;54;141;124m \u001b[38;2;49;129;112m \u001b[38;2;47;125;109mI\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109mp\u001b[38;2;47;125;109ml\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mt\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mVerify\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": false
+      },
+      "width": 100,
+      "running": false,
+      "collapsed": true,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending\u001b[0m                                                           "
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending\u001b[0m                                                           "
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "Analyze",
+            "status": "completed"
+          },
+          {
+            "content": "Implement",
+            "status": "in_progress"
+          },
+          {
+            "content": "Verify",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 100,
+      "running": true,
+      "collapsed": true,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending (5.0s)\u001b[0m                                                    "
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 1 done · 1 pending (5.0s)\u001b[0m  \u001b[38;2;78;201;176m\u001b[1m⠋ \u001b[38;2;76;197;173mI\u001b[38;2;74;192;168mm\u001b[38;2;69;179;157mp\u001b[38;2;64;167;146ml\u001b[38;2;59;154;135me\u001b[38;2;54;141;124mm\u001b[38;2;49;129;112me\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mt\u001b[0m                                       "
+      ]
+    }
+  },
+  {
+    "input": {
+      "todos": [
+        {
+          "content": "A",
+          "status": "completed"
+        },
+        {
+          "content": "B",
+          "status": "failed"
+        }
+      ]
+    },
+    "expected": {
+      "kind": "todo",
+      "items": [
+        {
+          "content": "A",
+          "status": "completed"
+        },
+        {
+          "content": "B",
+          "status": "failed"
+        }
+      ],
+      "collapsed": false
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": false,
+        "running": false
+      },
+      "width": 30,
+      "running": false,
+      "collapsed": false,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m  ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mA\u001b[0m",
+        "    \u001b[38;2;224;108;117m× Task 2  B\u001b[0m"
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": false,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 30,
+      "running": true,
+      "collapsed": false,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m  ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mA\u001b[0m",
+        "    \u001b[38;2;224;108;117m× Task 2  B\u001b[0m"
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": true,
+        "running": false
+      },
+      "width": 30,
+      "running": false,
+      "collapsed": true,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m  "
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": true,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 30,
+      "running": true,
+      "collapsed": true,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m  "
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": false,
+        "running": false
+      },
+      "width": 60,
+      "running": false,
+      "collapsed": false,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m                                ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mA\u001b[0m",
+        "    \u001b[38;2;224;108;117m× Task 2  B\u001b[0m"
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": false,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 60,
+      "running": true,
+      "collapsed": false,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m                                ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mA\u001b[0m",
+        "    \u001b[38;2;224;108;117m× Task 2  B\u001b[0m"
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": true,
+        "running": false
+      },
+      "width": 60,
+      "running": false,
+      "collapsed": true,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m                                "
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": true,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 60,
+      "running": true,
+      "collapsed": true,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m                                "
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": false,
+        "running": false
+      },
+      "width": 100,
+      "running": false,
+      "collapsed": false,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m                                                                        ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mA\u001b[0m",
+        "    \u001b[38;2;224;108;117m× Task 2  B\u001b[0m"
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": false,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 100,
+      "running": true,
+      "collapsed": false,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m                                                                        ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mA\u001b[0m",
+        "    \u001b[38;2;224;108;117m× Task 2  B\u001b[0m"
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": true,
+        "running": false
+      },
+      "width": 100,
+      "running": false,
+      "collapsed": true,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m                                                                        "
+      ],
+      "panel": []
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "items": [
+          {
+            "content": "A",
+            "status": "completed"
+          },
+          {
+            "content": "B",
+            "status": "failed"
+          }
+        ],
+        "collapsed": true,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 100,
+      "running": true,
+      "collapsed": true,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 done · 1 failed\u001b[0m                                                                        "
+      ],
+      "panel": []
+    }
+  },
+  {
+    "input": {
+      "todos": [
+        {
+          "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+          "status": "completed"
+        },
+        {
+          "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+          "status": "completed"
+        },
+        {
+          "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+          "status": "completed"
+        },
+        {
+          "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+          "status": "in_progress"
+        },
+        {
+          "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        }
+      ],
+      "explanation": "plan"
+    },
+    "expected": {
+      "kind": "todo",
+      "explanation": "plan",
+      "items": [
+        {
+          "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+          "status": "completed"
+        },
+        {
+          "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+          "status": "completed"
+        },
+        {
+          "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+          "status": "completed"
+        },
+        {
+          "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+          "status": "in_progress"
+        },
+        {
+          "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        },
+        {
+          "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+          "status": "pending"
+        }
+      ],
+      "collapsed": true
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": false
+      },
+      "width": 30,
+      "running": false,
+      "collapsed": false,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done \u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 4  Task content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 9\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 10\u001b[0m  \u001b[38;2;167;176;186mTask content nu\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 11\u001b[0m  \u001b[38;2;167;176;186mTask content nu\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 12\u001b[0m  \u001b[38;2;167;176;186mTask content nu\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done \u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 4  Task content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;107;117;128m… 4 more\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 30,
+      "running": true,
+      "collapsed": false,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done \u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 4  Task content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 9\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 10\u001b[0m  \u001b[38;2;167;176;186mTask content nu\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 11\u001b[0m  \u001b[38;2;167;176;186mTask content nu\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 12\u001b[0m  \u001b[38;2;167;176;186mTask content nu\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done \u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m\u001b[38;2;50;133;116m⠋\u001b[38;2;55;145;127m \u001b[38;2;60;158;138mT\u001b[38;2;66;171;149ma\u001b[38;2;71;183;160ms\u001b[38;2;76;196;172mk\u001b[38;2;75;193;169m \u001b[38;2;70;181;158m4\u001b[38;2;65;168;147m \u001b[38;2;59;155;136m \u001b[38;2;54;143;125mT\u001b[38;2;49;130;113ma\u001b[38;2;47;125;109ms\u001b[38;2;47;125;109mk\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mc\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mu\u001b[38;2;47;125;109mm\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content num\u001b[0m",
+        "    \u001b[38;2;107;117;128m… 4 more\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": false
+      },
+      "width": 30,
+      "running": false,
+      "collapsed": true,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done \u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done \u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 30,
+      "running": true,
+      "collapsed": true,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done \u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done \u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": false
+      },
+      "width": 60,
+      "running": false,
+      "collapsed": false,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending\u001b[0m                   ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content number 1 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content number 2 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content number 3 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 4  Task content number 4 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content number 5 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content number 6 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content number 7 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content number 8 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 9\u001b[0m  \u001b[38;2;167;176;186mTask content number 9 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 10\u001b[0m  \u001b[38;2;167;176;186mTask content number 10 with some longer descr\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 11\u001b[0m  \u001b[38;2;167;176;186mTask content number 11 with some longer descr\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 12\u001b[0m  \u001b[38;2;167;176;186mTask content number 12 with some longer descr\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending\u001b[0m                   ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content number 1 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content number 2 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content number 3 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 4  Task content number 4 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content number 5 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content number 6 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content number 7 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content number 8 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;107;117;128m… 4 more\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 60,
+      "running": true,
+      "collapsed": false,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending (5.0s)\u001b[0m            ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content number 1 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content number 2 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content number 3 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 4  Task content number 4 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content number 5 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content number 6 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content number 7 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content number 8 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 9\u001b[0m  \u001b[38;2;167;176;186mTask content number 9 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 10\u001b[0m  \u001b[38;2;167;176;186mTask content number 10 with some longer descr\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 11\u001b[0m  \u001b[38;2;167;176;186mTask content number 11 with some longer descr\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 12\u001b[0m  \u001b[38;2;167;176;186mTask content number 12 with some longer descr\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending (5.0s)\u001b[0m            ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content number 1 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content number 2 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content number 3 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m\u001b[38;2;47;125;109m⠋\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mT\u001b[38;2;47;125;109ma\u001b[38;2;47;125;109ms\u001b[38;2;47;125;109mk\u001b[38;2;47;125;109m \u001b[38;2;47;125;109m4\u001b[38;2;47;125;109m \u001b[38;2;50;133;116m \u001b[38;2;55;145;127mT\u001b[38;2;60;158;138ma\u001b[38;2;66;171;149ms\u001b[38;2;71;183;160mk\u001b[38;2;76;196;172m \u001b[38;2;75;193;169mc\u001b[38;2;70;181;158mo\u001b[38;2;65;168;147mn\u001b[38;2;59;155;136mt\u001b[38;2;54;143;125me\u001b[38;2;49;130;113mn\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mu\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109mb\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mr\u001b[38;2;47;125;109m \u001b[38;2;47;125;109m4\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mw\u001b[38;2;47;125;109mi\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109mh\u001b[38;2;47;125;109m \u001b[38;2;47;125;109ms\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109me\u001b[38;2;47;125;109m \u001b[38;2;47;125;109ml\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mr\u001b[38;2;47;125;109m \u001b[38;2;47;125;109md\u001b[38;2;47;125;109me\u001b[38;2;47;125;109ms\u001b[38;2;47;125;109mc\u001b[38;2;47;125;109mr\u001b[38;2;47;125;109mi\u001b[38;2;47;125;109mp\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content number 5 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content number 6 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content number 7 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content number 8 with some longer descrip\u001b[0m",
+        "    \u001b[38;2;107;117;128m… 4 more\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": false
+      },
+      "width": 60,
+      "running": false,
+      "collapsed": true,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending\u001b[0m                   "
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending\u001b[0m                   "
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 60,
+      "running": true,
+      "collapsed": true,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending (5.0s)\u001b[0m            "
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending (5.0s)\u001b[0m  \u001b[38;2;78;201;176m\u001b[1m⠋ \u001b[38;2;78;201;176mT\u001b[38;2;73;188;165ma\u001b[38;2;68;176;154ms\u001b[38;2;63;163;143mk\u001b[38;2;57;150;131m \u001b[38;2;52;138;120mc\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109m…\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": false
+      },
+      "width": 100,
+      "running": false,
+      "collapsed": false,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending\u001b[0m                                                           ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content number 1 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content number 2 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content number 3 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 4  Task content number 4 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content number 5 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content number 6 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content number 7 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content number 8 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 9\u001b[0m  \u001b[38;2;167;176;186mTask content number 9 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 10\u001b[0m  \u001b[38;2;167;176;186mTask content number 10 with some longer descriptive text to check truncation and layo\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 11\u001b[0m  \u001b[38;2;167;176;186mTask content number 11 with some longer descriptive text to check truncation and layo\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 12\u001b[0m  \u001b[38;2;167;176;186mTask content number 12 with some longer descriptive text to check truncation and layo\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending\u001b[0m                                                           ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content number 1 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content number 2 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content number 3 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 4  Task content number 4 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content number 5 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content number 6 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content number 7 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content number 8 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;107;117;128m… 4 more\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": false,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 100,
+      "running": true,
+      "collapsed": false,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending (5.0s)\u001b[0m                                                    ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content number 1 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content number 2 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content number 3 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m◐ Task 4  Task content number 4 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content number 5 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content number 6 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content number 7 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content number 8 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 9\u001b[0m  \u001b[38;2;167;176;186mTask content number 9 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 10\u001b[0m  \u001b[38;2;167;176;186mTask content number 10 with some longer descriptive text to check truncation and layo\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 11\u001b[0m  \u001b[38;2;167;176;186mTask content number 11 with some longer descriptive text to check truncation and layo\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 12\u001b[0m  \u001b[38;2;167;176;186mTask content number 12 with some longer descriptive text to check truncation and layo\u001b[0m"
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending (5.0s)\u001b[0m                                                    ",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 1\u001b[0m  \u001b[38;2;167;176;186mTask content number 1 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 2\u001b[0m  \u001b[38;2;167;176;186mTask content number 2 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m● \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 3\u001b[0m  \u001b[38;2;167;176;186mTask content number 3 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;78;201;176m\u001b[1m\u001b[38;2;47;125;109m⠋\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mT\u001b[38;2;47;125;109ma\u001b[38;2;47;125;109ms\u001b[38;2;47;125;109mk\u001b[38;2;47;125;109m \u001b[38;2;47;125;109m4\u001b[38;2;47;125;109m \u001b[38;2;47;125;109m \u001b[38;2;47;125;109mT\u001b[38;2;47;125;109ma\u001b[38;2;47;125;109ms\u001b[38;2;47;125;109mk\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mc\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mn\u001b[38;2;50;133;116mt\u001b[38;2;55;145;127m \u001b[38;2;60;158;138mn\u001b[38;2;66;171;149mu\u001b[38;2;71;183;160mm\u001b[38;2;76;196;172mb\u001b[38;2;75;193;169me\u001b[38;2;70;181;158mr\u001b[38;2;65;168;147m \u001b[38;2;59;155;136m4\u001b[38;2;54;143;125m \u001b[38;2;49;130;113mw\u001b[38;2;47;125;109mi\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109mh\u001b[38;2;47;125;109m \u001b[38;2;47;125;109ms\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109me\u001b[38;2;47;125;109m \u001b[38;2;47;125;109ml\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mg\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mr\u001b[38;2;47;125;109m \u001b[38;2;47;125;109md\u001b[38;2;47;125;109me\u001b[38;2;47;125;109ms\u001b[38;2;47;125;109mc\u001b[38;2;47;125;109mr\u001b[38;2;47;125;109mi\u001b[38;2;47;125;109mp\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109mi\u001b[38;2;47;125;109mv\u001b[38;2;47;125;109me\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mt\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mx\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mt\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mc\u001b[38;2;47;125;109mh\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mc\u001b[38;2;47;125;109mk\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mt\u001b[38;2;47;125;109mr\u001b[38;2;47;125;109mu\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mc\u001b[38;2;47;125;109ma\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109mi\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109m \u001b[38;2;47;125;109ma\u001b[38;2;47;125;109mn\u001b[38;2;47;125;109md\u001b[38;2;47;125;109m \u001b[38;2;47;125;109ml\u001b[38;2;47;125;109ma\u001b[38;2;47;125;109my\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109mu\u001b[38;2;47;125;109mt\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 5\u001b[0m  \u001b[38;2;167;176;186mTask content number 5 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 6\u001b[0m  \u001b[38;2;167;176;186mTask content number 6 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 7\u001b[0m  \u001b[38;2;167;176;186mTask content number 7 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;167;176;186m○ \u001b[0m\u001b[38;2;78;201;176m\u001b[1mTask 8\u001b[0m  \u001b[38;2;167;176;186mTask content number 8 with some longer descriptive text to check truncation and layout\u001b[0m",
+        "    \u001b[38;2;107;117;128m… 4 more\u001b[0m"
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": false
+      },
+      "width": 100,
+      "running": false,
+      "collapsed": true,
+      "startedAgoMs": null
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending\u001b[0m                                                           "
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending\u001b[0m                                                           "
+      ]
+    }
+  },
+  {
+    "kind": "render",
+    "input": {
+      "card": {
+        "kind": "todo",
+        "explanation": "plan",
+        "items": [
+          {
+            "content": "Task content number 1 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 2 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 3 with some longer descriptive text to check truncation and layout behavior",
+            "status": "completed"
+          },
+          {
+            "content": "Task content number 4 with some longer descriptive text to check truncation and layout behavior",
+            "status": "in_progress"
+          },
+          {
+            "content": "Task content number 5 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 6 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 7 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 8 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 9 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 10 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 11 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          },
+          {
+            "content": "Task content number 12 with some longer descriptive text to check truncation and layout behavior",
+            "status": "pending"
+          }
+        ],
+        "collapsed": true,
+        "running": true,
+        "taskStartedAt": 1699999995000
+      },
+      "width": 100,
+      "running": true,
+      "collapsed": true,
+      "startedAgoMs": 5000
+    },
+    "expected": {
+      "lines": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending (5.0s)\u001b[0m                                                    "
+      ],
+      "panel": [
+        "\u001b[38;2;78;201;176m  › Tasks\u001b[0m\u001b[38;2;167;176;186m  1 running · 3 done · 8 pending (5.0s)\u001b[0m  \u001b[38;2;78;201;176m\u001b[1m⠋ \u001b[38;2;47;125;109mT\u001b[38;2;49;130;113ma\u001b[38;2;54;143;125ms\u001b[38;2;59;155;136mk\u001b[38;2;65;168;147m \u001b[38;2;70;181;158mc\u001b[38;2;75;193;169mo\u001b[38;2;76;196;172mn\u001b[38;2;71;183;160mt\u001b[38;2;66;171;149me\u001b[38;2;60;158;138mn\u001b[38;2;55;145;127mt\u001b[38;2;50;133;116m \u001b[38;2;47;125;109mn\u001b[38;2;47;125;109mu\u001b[38;2;47;125;109mm\u001b[38;2;47;125;109mb\u001b[38;2;47;125;109me\u001b[38;2;47;125;109mr\u001b[38;2;47;125;109m \u001b[38;2;47;125;109m4\u001b[38;2;47;125;109m \u001b[38;2;47;125;109mw\u001b[38;2;47;125;109mi\u001b[38;2;47;125;109mt\u001b[38;2;47;125;109mh\u001b[38;2;47;125;109m \u001b[38;2;47;125;109ms\u001b[38;2;47;125;109mo\u001b[38;2;47;125;109m…\u001b[0m                  "
+      ]
+    }
+  },
+  {
+    "input": {
+      "items": [
+        {
+          "content": "wrong field",
+          "status": "pending"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "input": {
+      "todos": [
+        {
+          "content": "   ",
+          "status": "pending"
+        }
+      ]
+    },
+    "expected": null
+  },
+  {
+    "input": {
+      "todos": [
+        {
+          "content": "ok",
+          "status": "bogus"
+        }
+      ]
+    },
+    "expected": null
+  }
+]

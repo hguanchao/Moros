@@ -75,6 +75,10 @@ impl QuestionPromptState {
             .is_some_and(|draft| !draft.selected.is_empty() || !draft.custom.trim().is_empty())
     }
 
+    pub fn any_answered(&self) -> bool {
+        (0..self.request.questions.len()).any(|index| self.answered(index))
+    }
+
     pub fn set_custom(&mut self, value: String) {
         if let Some(draft) = self.draft_mut() {
             draft.custom = value;
@@ -162,7 +166,7 @@ pub fn render_question_lines(width: usize, state: &QuestionPromptState) -> Vec<S
     if state.editing {
         lines.push("Enter done · Esc cancel".to_owned());
     } else if state.index + 1 == total {
-        if state.answered(state.index) {
+        if state.any_answered() {
             lines.push("Tab submit · Enter done".to_owned());
         } else {
             lines.push("Select an option first".to_owned());
@@ -321,6 +325,14 @@ mod tests {
                 .join("\n")
                 .contains("Tab submit")
         );
+        let mut earlier = QuestionPromptState {
+            index: 1,
+            ..state()
+        };
+        earlier.drafts[0].selected.push("PostgreSQL".to_owned());
+        let text = render_question_lines(80, &earlier).join("\n");
+        assert!(text.contains("Tab submit"));
+        assert!(!text.contains("Select an option first"));
     }
 
     #[test]

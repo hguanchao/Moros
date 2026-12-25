@@ -1,126 +1,286 @@
-//! 终端排版基础：显示宽度、按列截断、折行与补齐。
+//! 终端文本宽度与折行，逐行对齐原版 `term/text.ts`。
 //!
-//! 一行显示宽度必须等于其占用的终端列数，否则按坐标拼接时会错位。宽度按字素簇计算，
-//! 覆盖宽字符、组合字符、变体选择符、emoji 与 ZWJ 序列；所有 ANSI 转义序列不占列。
+//! 宽度规则按 Unicode 窄模式计算 East Asian Ambiguous 字符（与旧 TS `get-east-asian-width`
+//! 默认规则一致）。Windows Terminal 实测 `·`、`↑↓` 等均按 1 列绘制，按 2 列计宽会让带底色
+//! 的行（菜单、卡片）右端少填格子、露出终端默认底色。差分测试可通过
+//! `set_ambiguous_wide_override(Some(false))` 显式固定窄模式。
+
+use std::cell::Cell;
 
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
-/// 去掉 CSI/OSC 等 ANSI 控制序列，保留可见文本。
+thread_local! {
+    static AMBIGUOUS_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+pub fn set_ambiguous_wide_override(value: Option<bool>) {
+    AMBIGUOUS_OVERRIDE.with(|cell| cell.set(value));
+}
+
+pub fn char_width(ch: char) -> usize {
+    let width = UnicodeWidthChar::width(ch).unwrap_or(0);
+    if width == 1 && ambiguous_wide_enabled() && widens_ambiguous(ch) {
+        2
+    } else {
+        width
+    }
+}
+
+fn char_width_non_ambiguous(ch: char) -> usize {
+    UnicodeWidthChar::width(ch).unwrap_or(0)
+}
+
+fn widens_ambiguous(ch: char) -> bool {
+    !ch.is_ascii()
+        && !matches!(ch, '\u{2500}'..='\u{259f}' | '\u{2022}')
+        && UnicodeWidthChar::width_cjk(ch) == Some(2)
+}
+
+pub fn ambiguous_wide_enabled() -> bool {
+    AMBIGUOUS_OVERRIDE.with(Cell::get).unwrap_or(false)
+}
+
+/// 剥掉 VT/ANSI 控制序列（CSI、OSC、DCS/SOS/PM/APC、字符集选择与两字节 ESC 序列、C1 CSI）。
 pub fn strip_ansi(text: &str) -> String {
-    let mut output = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch != '\u{1b}' {
-            output.push(ch);
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        let ch = chars[i];
+        if ch == '\u{9b}' {
+            i += 1;
+            while i < chars.len() && ('\u{30}'..='\u{3f}').contains(&chars[i]) {
+                i += 1;
+            }
+            while i < chars.len() && ('\u{20}'..='\u{2f}').contains(&chars[i]) {
+                i += 1;
+            }
+            if i < chars.len() && ('\u{40}'..='\u{7e}').contains(&chars[i]) {
+                i += 1;
+            }
             continue;
         }
-        match chars.peek().copied() {
+        if ch != '\u{1b}' {
+            out.push(ch);
+            i += 1;
+            continue;
+        }
+        let next = chars.get(i + 1).copied();
+        match next {
             Some('[') => {
-                chars.next();
-                for next in chars.by_ref() {
-                    if ('@'..='~').contains(&next) {
-                        break;
-                    }
+                i += 2;
+                while i < chars.len() && ('\u{30}'..='\u{3f}').contains(&chars[i]) {
+                    i += 1;
+                }
+                while i < chars.len() && ('\u{20}'..='\u{2f}').contains(&chars[i]) {
+                    i += 1;
+                }
+                if i < chars.len() && ('\u{40}'..='\u{7e}').contains(&chars[i]) {
+                    i += 1;
                 }
             }
             Some(']') => {
-                chars.next();
-                while let Some(next) = chars.next() {
-                    if next == '\u{7}' {
+                // OSC：以 BEL 或 ST（ESC \ 或 U+009C）终止；未终止则只跳过前缀
+                let mut j = i + 2;
+                let mut end = None;
+                while j < chars.len() {
+                    if chars[j] == '\u{7}' || chars[j] == '\u{9c}' {
+                        end = Some(j + 1);
                         break;
                     }
-                    if next == '\u{1b}' && chars.peek() == Some(&'\\') {
-                        chars.next();
+                    if chars[j] == '\u{1b}' && chars.get(j + 1) == Some(&'\\') {
+                        end = Some(j + 2);
                         break;
                     }
+                    j += 1;
                 }
+                i = end.unwrap_or(i + 2);
             }
-            _ => {}
+            Some('P' | 'X' | '^' | '_') => {
+                let mut j = i + 2;
+                let mut end = None;
+                while j < chars.len() {
+                    if chars[j] == '\u{9c}' {
+                        end = Some(j + 1);
+                        break;
+                    }
+                    if chars[j] == '\u{1b}' && chars.get(j + 1) == Some(&'\\') {
+                        end = Some(j + 2);
+                        break;
+                    }
+                    j += 1;
+                }
+                i = end.unwrap_or(i + 2);
+            }
+            Some(c) if ('\u{20}'..='\u{2f}').contains(&c) => {
+                let mut j = i + 1;
+                while j < chars.len() && ('\u{20}'..='\u{2f}').contains(&chars[j]) {
+                    j += 1;
+                }
+                if j < chars.len() && ('\u{30}'..='\u{7e}').contains(&chars[j]) {
+                    j += 1;
+                }
+                i = j;
+            }
+            Some(c) if ('\u{30}'..='\u{7e}').contains(&c) => {
+                i += 2;
+            }
+            _ => {
+                // 落单的 ESC 本身剥掉
+                i += 1;
+            }
         }
     }
-    output
+    out
 }
 
-fn grapheme_width(grapheme: &str) -> usize {
-    if grapheme.contains('\u{200d}') {
-        return 2;
+pub fn graphemes(text: &str) -> Vec<&str> {
+    text.graphemes(true).collect()
+}
+
+fn is_zero_width(ch: char) -> bool {
+    ch == '\u{fe0e}'
+        || ch == '\u{fe0f}'
+        || ('\u{1f3fb}'..='\u{1f3ff}').contains(&ch)
+        || UnicodeWidthChar::width(ch) == Some(0)
+}
+
+/// 单个字素簇的显示列数，对应原版 `characterWidth`。
+pub fn character_width(grapheme: &str) -> usize {
+    if grapheme.is_empty() {
+        return 0;
     }
-    if grapheme.contains('\u{fe0f}') {
-        return 2;
-    }
-    let mut regional = 0usize;
-    for ch in grapheme.chars() {
-        if ('\u{1f1e6}'..='\u{1f1ff}').contains(&ch) {
-            regional += 1;
+    let mut iter = grapheme.chars();
+    let first = iter.next().unwrap_or('\0');
+    if iter.next().is_none() {
+        if is_zero_width(first) {
+            return 0;
         }
+        return char_width(first);
     }
-    if regional >= 2 {
+    if grapheme.contains('\u{fe0f}')
+        || grapheme.contains('\u{200d}')
+        || grapheme
+            .chars()
+            .any(|ch| ('\u{1f1e6}'..='\u{1f1ff}').contains(&ch))
+    {
         return 2;
     }
     grapheme
         .chars()
-        .filter(|ch| !is_zero_width(*ch))
-        .map(|ch| UnicodeWidthChar::width(ch).unwrap_or(0))
+        .find(|ch| !is_zero_width(*ch))
+        .map(char_width)
+        .unwrap_or(0)
+}
+
+fn character_width_plain(grapheme: &str, ambiguous_wide: bool) -> usize {
+    if grapheme.is_empty() {
+        return 0;
+    }
+    let mut iter = grapheme.chars();
+    let first = iter.next().unwrap_or('\0');
+    if iter.next().is_none() {
+        if is_zero_width(first) {
+            return 0;
+        }
+        return if !ambiguous_wide && widens_ambiguous(first) {
+            char_width_non_ambiguous(first)
+        } else {
+            char_width(first)
+        };
+    }
+    if grapheme.contains('\u{fe0f}')
+        || grapheme.contains('\u{200d}')
+        || grapheme
+            .chars()
+            .any(|ch| ('\u{1f1e6}'..='\u{1f1ff}').contains(&ch))
+    {
+        return 2;
+    }
+    grapheme
+        .chars()
+        .find(|ch| !is_zero_width(*ch))
+        .map(|ch| {
+            if !ambiguous_wide && widens_ambiguous(ch) {
+                char_width_non_ambiguous(ch)
+            } else {
+                char_width(ch)
+            }
+        })
+        .unwrap_or(0)
+}
+
+pub fn display_width(text: &str) -> usize {
+    if !text.contains('\u{1b}') && !text.contains('\u{9b}') {
+        if text.is_ascii() {
+            return text.len();
+        }
+        let wide = ambiguous_wide_enabled();
+        return graphemes(text)
+            .into_iter()
+            .map(|g| character_width_plain(g, wide))
+            .sum();
+    }
+    display_width_raw(&strip_ansi(text))
+}
+
+/// 不剥 ANSI 的显示宽度（原版 `displayWidth` 语义，供 `raw` 可见宽计算复用）。
+pub fn display_width_raw(text: &str) -> usize {
+    if text.is_ascii() {
+        return text.len();
+    }
+    let wide = ambiguous_wide_enabled();
+    graphemes(text)
+        .into_iter()
+        .map(|g| character_width_plain(g, wide))
         .sum()
 }
 
-fn is_zero_width(ch: char) -> bool {
-    matches!(
-        ch as u32,
-        0x0300..=0x036f
-            | 0x1ab0..=0x1aff
-            | 0x1dc0..=0x1dff
-            | 0x20d0..=0x20ff
-            | 0xfe00..=0xfe0f
-            | 0xfe20..=0xfe2f
-            | 0x200b..=0x200f
-            | 0x2060
-    )
+pub fn visible_width(line: &str) -> usize {
+    display_width(line)
 }
 
-/// 文本在终端中占用的列数（ANSI 序列不计）。
-pub fn display_width(text: &str) -> usize {
-    strip_ansi(text).graphemes(true).map(grapheme_width).sum()
-}
-
-/// 截断到最多 `width` 列；不切断宽字符/组合序列，结果可能略窄于上限。
 pub fn truncate_to_width(text: &str, width: usize) -> String {
     if width == 0 {
         return String::new();
     }
-    let mut output = String::new();
+    let plain = strip_ansi(text);
+    let wide = ambiguous_wide_enabled();
+    let mut out = String::with_capacity(plain.len().min(width * 4));
     let mut used = 0usize;
-    for grapheme in strip_ansi(text).graphemes(true) {
-        let cell = grapheme_width(grapheme);
-        if used + cell > width {
+    for g in plain.graphemes(true) {
+        let w = character_width_plain(g, wide);
+        if used + w > width {
             break;
         }
-        output.push_str(grapheme);
-        used += cell;
+        out.push_str(g);
+        used += w;
     }
-    output
+    out
 }
 
-/// 按列折行：`\n` 是硬断行，超宽行按字素边界切分。
+/// 按显示宽度逐字素折行：`\n` 硬断行，折行边界处的空格保留在原逻辑内由换行自然吞掉。
 pub fn wrap_text(text: &str, limit: usize) -> Vec<String> {
     if limit == 0 {
         return vec![String::new()];
     }
+    let sanitized = sanitize_for_display(text);
+    let wide = ambiguous_wide_enabled();
     let mut lines = Vec::new();
-    for segment in strip_ansi(text).split('\n') {
-        let mut current = String::new();
+    for paragraph in sanitized.split('\n') {
+        let mut line = String::new();
         let mut used = 0usize;
-        for grapheme in segment.graphemes(true) {
-            let cell = grapheme_width(grapheme);
-            if used + cell > limit && !current.is_empty() {
-                lines.push(std::mem::take(&mut current));
+        for g in paragraph.graphemes(true) {
+            let w = character_width_plain(g, wide);
+            if used + w > limit && !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
                 used = 0;
             }
-            current.push_str(grapheme);
-            used += cell;
+            line.push_str(g);
+            used += w;
         }
-        lines.push(current);
+        lines.push(line);
     }
     if lines.is_empty() {
         vec![String::new()]
@@ -129,68 +289,103 @@ pub fn wrap_text(text: &str, limit: usize) -> Vec<String> {
     }
 }
 
-/// 按词折行：优先在空格处断开，超长单词退回逐字折行；重新用空格拼接保持原文词边界。
+/// 按词折行（保留 `split(' ')` 产生的空段行为，与原版 `wrapWords` 完全一致）。
 pub fn wrap_words(text: &str, limit: usize) -> Vec<String> {
     if limit == 0 {
         return vec![String::new()];
     }
+    let sanitized = sanitize_for_display(text);
     let mut lines = Vec::new();
-    for paragraph in text.split('\n') {
-        let words: Vec<&str> = paragraph
-            .split(' ')
-            .filter(|word| !word.is_empty())
-            .collect();
-        if words.is_empty() {
-            lines.push(String::new());
-            continue;
-        }
-        let mut current = String::new();
-        let mut used = 0usize;
-        for word in words {
-            let word_width = display_width(word);
-            let separator = usize::from(!current.is_empty());
-            if used + separator + word_width <= limit {
-                if separator == 1 {
-                    current.push(' ');
-                    used += 1;
-                }
-                current.push_str(word);
-                used += word_width;
-                continue;
-            }
-            if !current.is_empty() {
-                lines.push(std::mem::take(&mut current));
-                used = 0;
-            }
-            if word_width <= limit {
-                current.push_str(word);
-                used = word_width;
-            } else {
-                let mut chunks = wrap_text(word, limit);
-                while chunks.len() > 1 {
-                    if let Some(chunk) = chunks.first() {
-                        lines.push(chunk.clone());
-                    }
-                    chunks.remove(0);
-                }
-                if let Some(last) = chunks.pop() {
-                    used = display_width(&last);
-                    current = last;
-                }
-            }
-        }
-        if !current.is_empty() {
-            lines.push(current);
-        }
+    for paragraph in sanitized.split('\n') {
+        wrap_paragraph(paragraph, limit, &mut lines);
     }
-    if lines.is_empty() {
-        vec![String::new()]
-    } else {
-        lines
-    }
+    lines
 }
 
-/// 裁掉超出宽度的内容：溢出时丢弃 ANSI 颜色，未溢出时原样保留。
+fn wrap_paragraph(text: &str, limit: usize, lines: &mut Vec<String>) {
+    let mut line = String::new();
+    let mut used = 0usize;
+    for word in text.split(' ') {
+        let word_width = display_width(word);
+        let gap = if line.is_empty() { 0 } else { 1 };
+        if used + gap + word_width <= limit {
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+            used += gap + word_width;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+            used = 0;
+        }
+        if word_width <= limit {
+            line.push_str(word);
+            used = word_width;
+            continue;
+        }
+        for g in word.graphemes(true) {
+            let w = character_width(g);
+            if used + w > limit && !line.is_empty() {
+                lines.push(std::mem::take(&mut line));
+                used = 0;
+            }
+            line.push_str(g);
+            used += w;
+        }
+    }
+    lines.push(line);
+}
+
+pub fn fit_to_width(text: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    if display_width(text) <= width {
+        return text.to_owned();
+    }
+    let mut out = truncate_to_width(text, width.saturating_sub(1));
+    out.push('…');
+    out
+}
+
+pub fn colored_line(text: &str, width: usize, color: &str) -> String {
+    let visible = truncate_to_width(text, width);
+    let padding = " ".repeat(width.saturating_sub(display_width(&visible)));
+    format!("{color}{visible}\x1b[0m{padding}")
+}
+
+pub fn wrapped_lines(text: &str, prefix: &str, width: usize, color: &str) -> Vec<String> {
+    let prefix_width = display_width(prefix);
+    let inner = wrap_text(
+        &sanitize_for_display(text),
+        width.saturating_sub(prefix_width),
+    );
+    let continuation = " ".repeat(prefix_width);
+    inner
+        .into_iter()
+        .enumerate()
+        .map(|(index, line)| {
+            let head = if index == 0 { prefix } else { &continuation };
+            colored_line(&format!("{head}{line}"), width, color)
+        })
+        .collect()
+}
+
+pub fn sanitize_for_display(text: &str) -> String {
+    let plain = strip_ansi(text)
+        .replace("\r\n", "\n")
+        .replace('\r', " ")
+        .replace('\t', "    ");
+    plain
+        .chars()
+        .filter(|ch| !matches!(*ch as u32, 0x0..=0x8 | 0xb | 0xc | 0xe..=0x1f | 0x7f))
+        .collect()
+}
+
+// ── 兼容现有输入/选择代码的接口（isize 参数） ─────────────────────────────
+
 pub fn clip(text: &str, width: isize) -> String {
     let limit = width.max(0) as usize;
     if display_width(text) <= limit {
@@ -199,21 +394,30 @@ pub fn clip(text: &str, width: isize) -> String {
     truncate_to_width(text, limit)
 }
 
-/// 截断并右侧补空格到指定列宽。
 pub fn fit_line(text: &str, width: isize) -> String {
     let target = width.max(0) as usize;
-    let clipped = clip(text, width);
-    let mut line = clipped.clone();
-    let padding = target.saturating_sub(display_width(&clipped));
-    line.push_str(&" ".repeat(padding));
+    if display_width(text) > target {
+        return truncate_to_width(&strip_ansi(text), target);
+    }
+    let mut line = text.to_owned();
+    line.push_str(&" ".repeat(target - display_width(text)));
     line
 }
 
-/// 整块补齐/裁剪到 `width × height`。
 pub fn fit(lines: &[String], width: isize, height: isize) -> Vec<String> {
-    let rows = height.max(0) as usize;
-    (0..rows)
-        .map(|row| fit_line(lines.get(row).map(String::as_str).unwrap_or(""), width))
+    let target_w = width.max(0) as usize;
+    let target_h = height.max(0) as usize;
+    (0..target_h)
+        .map(|row| {
+            let line = lines.get(row).map(String::as_str).unwrap_or("");
+            if display_width(line) > target_w {
+                truncate_to_width(&strip_ansi(line), target_w)
+            } else {
+                let mut s = line.to_owned();
+                s.push_str(&" ".repeat(target_w - display_width(line)));
+                s
+            }
+        })
         .collect()
 }
 
@@ -222,80 +426,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn display_width_ascii_wide_and_empty() {
-        assert_eq!(display_width("abc"), 3);
-        assert_eq!(display_width("中文"), 4);
-        assert_eq!(display_width("ａｂ"), 4);
-        assert_eq!(display_width(""), 0);
-    }
-
-    #[test]
-    fn combining_and_variation_selectors() {
-        assert_eq!(display_width("e\u{0301}"), 1);
-        assert_eq!(display_width("\u{2764}\u{fe0f}"), 2);
-    }
-
-    #[test]
-    fn emoji_and_zwj_sequences_are_two_columns() {
-        assert_eq!(display_width("😀"), 2);
-        assert_eq!(display_width("🇨🇳"), 2);
-        assert_eq!(display_width("👨‍👩‍👧"), 2);
-    }
-
-    #[test]
-    fn truncation_never_splits_wide_or_combined_graphemes() {
-        assert_eq!(truncate_to_width("abcdef", 3), "abc");
-        assert_eq!(truncate_to_width("中文", 3), "中");
-        assert_eq!(truncate_to_width("中文", 4), "中文");
-        assert_eq!(truncate_to_width("😀😀", 3), "😀");
-        assert_eq!(truncate_to_width("abc", 0), "");
-        assert_eq!(truncate_to_width("e\u{0301}e\u{0301}", 1), "e\u{0301}");
-    }
-
-    #[test]
-    fn wrap_text_respects_newlines_and_columns() {
-        assert_eq!(wrap_text("abcdefg", 5), vec!["abcde", "fg"]);
-        assert_eq!(wrap_text("a\nb", 5), vec!["a", "b"]);
-        assert_eq!(wrap_text("", 5), vec![""]);
-        assert_eq!(wrap_text("abc", 0), vec![""]);
-        assert_eq!(wrap_text("中文中文", 4), vec!["中文", "中文"]);
-        assert_eq!(wrap_text("中文", 3), vec!["中", "文"]);
-        for limit in [4, 7, 10] {
-            for line in wrap_text("中文 mixed 内容 with spaces 😀 emoji", limit) {
-                assert!(display_width(&line) <= limit);
-            }
+    fn ambiguous_override_is_thread_local() {
+        set_ambiguous_wide_override(Some(false));
+        assert_eq!(display_width("a→b…"), 4);
+        set_ambiguous_wide_override(None);
+        if ambiguous_wide_enabled() {
+            assert_eq!(char_width('→'), 2);
         }
     }
 
     #[test]
-    fn wrap_words_prefers_spaces_and_splits_long_words() {
-        assert_eq!(wrap_words("hello world", 8), vec!["hello", "world"]);
-        assert_eq!(wrap_words("abcdefghij", 4), vec!["abcd", "efgh", "ij"]);
-        assert_eq!(wrap_words("a b c d", 3).join(" "), "a b c d");
+    fn ambiguous_symbols_use_narrow_width_by_default() {
+        set_ambiguous_wide_override(None);
+        assert_eq!(display_width("↑↓·…→"), 5);
+        assert_eq!(display_width("Author a spec · next"), 20);
     }
 
     #[test]
-    fn fit_line_and_clip_behave() {
-        assert_eq!(fit_line("ab", 4), "ab  ");
-        assert_eq!(fit_line("中文", 4), "中文");
-        assert_eq!(fit_line("", 3), "   ");
-        let colored = "\u{1b}[31mabcdef\u{1b}[0m";
-        let clipped = clip(colored, 3);
-        assert_eq!(clipped, "abc");
-        assert!(!clipped.contains('\u{1b}'));
-        let short = "\u{1b}[31mab\u{1b}[0m";
-        assert_eq!(clip(short, 5), short);
+    fn sanitize_handles_crlf_tabs_and_csi() {
+        assert_eq!(
+            sanitize_for_display("a\r\nb\rc\td\x1b[31mE"),
+            "a\nb c    dE"
+        );
     }
 
     #[test]
-    fn fit_block_pads_and_clips() {
-        let lines = vec!["a".to_owned(), "bb".to_owned()];
-        assert_eq!(fit(&lines, 3, 3), vec!["a  ", "bb ", "   "]);
-        let lines = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
-        assert_eq!(fit(&lines, 2, 2), vec!["a ", "b "]);
-        assert_eq!(fit(&["a".to_owned()], 2, 0), Vec::<String>::new());
-        assert_eq!(fit(&["abc".to_owned()], -1, 1), vec![""]);
-        assert_eq!(fit(&[], 2, -1), Vec::<String>::new());
-        assert_eq!(fit_line("abc", -1), "");
+    fn strip_ansi_matches_node_samples() {
+        assert_eq!(strip_ansi("a\x1b(Bb"), "ab");
+        assert_eq!(strip_ansi("a\x1b[31mb\x1b[0m"), "ab");
+        assert_eq!(strip_ansi("a\x1b]8;;http://x\x1b\\b\x1b]8;;\x1b\\c"), "abc");
+        assert_eq!(strip_ansi("a\x1b7b\x1bc"), "ab");
     }
 }

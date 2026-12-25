@@ -37,6 +37,8 @@ pub struct RuntimeStatus {
     pub phase_started: Option<Instant>,
     pub notice_until: Option<Instant>,
     pub clearing_status: bool,
+    pub status_tokens: u64,
+    pub elapsed_ms: Option<u64>,
     /// 状态行右侧的短复制提示；与主状态文本各自计时。
     pub copy_notice: Option<String>,
     pub copy_notice_until: Option<Instant>,
@@ -50,6 +52,8 @@ impl RuntimeStatus {
         self.phase_started = None;
         self.notice_until = None;
         self.clearing_status = false;
+        self.status_tokens = 0;
+        self.elapsed_ms = None;
         self.clear_copy_notice();
     }
 
@@ -89,13 +93,26 @@ impl RuntimeStatus {
     }
 
     pub fn set(&mut self, text: impl Into<String>, tone: Option<StatusTone>) {
-        let text = text.into();
-        if self.text != text {
-            self.phase_started = Some(Instant::now());
+        let raw = crate::term::text::strip_ansi(&text.into());
+        let mut cleaned = String::with_capacity(raw.len());
+        let mut in_ws = false;
+        for ch in raw.chars() {
+            if ch == '\r' || ch == '\n' || ch == '\t' {
+                if !in_ws {
+                    cleaned.push(' ');
+                    in_ws = true;
+                }
+            } else {
+                cleaned.push(ch);
+                in_ws = false;
+            }
         }
-        self.text = text;
+        self.phase_started = Some(Instant::now());
+        self.text = cleaned.trim().to_string();
         self.tone = tone;
         self.started = None;
+        self.status_tokens = 0;
+        self.elapsed_ms = None;
         self.notice_until = None;
         self.clearing_status = false;
     }
@@ -331,6 +348,7 @@ pub struct InputBuffer {
     pub history_draft: String,
     pub undo: Vec<UndoSnapshot>,
     pub esc_clear_armed: bool,
+    pub esc_clear_since: Option<Instant>,
 }
 
 impl InputBuffer {
@@ -358,6 +376,13 @@ impl InputBuffer {
         if self.undo.len() > MAX_UNDO_ENTRIES {
             self.undo.remove(0);
         }
+    }
+    pub fn set_text_with_undo(&mut self, text: &str, cursor: usize, images: &[PendingImage]) {
+        let before_text = self.text.clone();
+        let before_cursor = self.cursor;
+        self.text = text.to_owned();
+        self.cursor = cursor.min(text.chars().count());
+        self.record_edit(before_text, before_cursor, images, Instant::now());
     }
 
     pub fn insert(&mut self, text: &str, images: &[PendingImage]) {
@@ -481,7 +506,7 @@ impl InputBuffer {
     }
 
     pub fn clear(&mut self, images: &[PendingImage]) {
-        if self.text.is_empty() {
+        if self.text.is_empty() && images.is_empty() {
             return;
         }
         let before_text = self.text.clone();
@@ -490,6 +515,7 @@ impl InputBuffer {
         self.cursor = 0;
         self.history_index = None;
         self.esc_clear_armed = false;
+        self.esc_clear_since = None;
         self.record_edit(before_text, before_cursor, images, Instant::now());
     }
 
@@ -513,6 +539,7 @@ impl InputBuffer {
         *pending_images = restored;
         self.history_index = None;
         self.esc_clear_armed = false;
+        self.esc_clear_since = None;
         true
     }
 
@@ -672,6 +699,15 @@ pub struct RenderLayout {
     pub input_rows: Vec<String>,
 }
 
+/// 拖选贴边自动滚动状态（对应原版 `selection-scroll.ts` 的 dragScroll）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DragScrollState {
+    pub direction: isize,
+    pub speed: usize,
+    pub row: usize,
+    pub column: usize,
+}
+
 /// 启动期 MCP 握手的临时快照：固定分母与初始问题，记录上次轮询时间。
 #[derive(Debug, Clone)]
 pub struct McpStartup {
@@ -704,6 +740,8 @@ pub struct App {
     pub question: Option<QuestionPromptState>,
     pub menu: Option<Menu>,
     pub command_menu_dismissed: bool,
+    pub file_menu_dismissed: bool,
+    pub skill_menu_dismissed: bool,
     pub page: Option<PageState>,
     pub page_scroll: usize,
     pub trust: Option<TrustPrompt>,
@@ -719,6 +757,7 @@ pub struct App {
     pub page_height: usize,
     pub transcript_width: usize,
     pub workspace_files: Vec<String>,
+    pub file_menu_scan_start: Option<usize>,
     pub skills: Vec<crate::app::menus::SkillItem>,
     pub mcp_cursor: usize,
     pub exit_armed_until: Option<Instant>,
@@ -728,6 +767,17 @@ pub struct App {
     pub pending_question_resolution: Option<moros_core::events::QuestionOutcome>,
     pub pending_question: Option<QuestionPromptState>,
     pub streamed_text: bool,
+    pub active_text_index: Option<usize>,
+    pub active_thinking_index: Option<usize>,
+    pub button_hovered: bool,
+    pub pin_prompt_once: bool,
+    pub spinner_frame: usize,
+    pub sweep_phase: f64,
+    pub has_input: bool,
+    pub transcript_max_scroll: usize,
+    pub layout_overflow: bool,
+    pub drag_scroll: Option<DragScrollState>,
+    pub pending_copy_text: Option<String>,
     pub review_running: bool,
     pub review_cancel: Option<tokio_util::sync::CancellationToken>,
     pub config_home: PathBuf,
@@ -810,6 +860,8 @@ impl App {
             question: None,
             menu: None,
             command_menu_dismissed: false,
+            file_menu_dismissed: false,
+            skill_menu_dismissed: false,
             page: None,
             page_scroll: 0,
             trust: None,
@@ -825,6 +877,7 @@ impl App {
             page_height: 24,
             transcript_width: 80,
             workspace_files: Vec::new(),
+            file_menu_scan_start: None,
             skills: Vec::new(),
             mcp_cursor: 0,
             exit_armed_until: None,
@@ -834,6 +887,17 @@ impl App {
             pending_question_resolution: None,
             pending_question: None,
             streamed_text: false,
+            active_text_index: None,
+            active_thinking_index: None,
+            button_hovered: false,
+            pin_prompt_once: false,
+            spinner_frame: 0,
+            sweep_phase: 0.0,
+            has_input: false,
+            transcript_max_scroll: 0,
+            layout_overflow: false,
+            drag_scroll: None,
+            pending_copy_text: None,
             review_running: false,
             review_cancel: None,
             config_home,
@@ -904,15 +968,24 @@ impl App {
     pub fn set_input(&mut self, text: impl Into<String>, cursor: usize) {
         let text = text.into();
         if text != self.input.text {
-            self.snapshot_input();
+            let images = self.pending_images.clone();
+            self.input.set_text_with_undo(&text, cursor, &images);
+        } else {
+            self.input.cursor = cursor.min(self.input.char_count());
         }
-        self.input.text = text;
-        self.input.cursor = cursor.min(self.input.char_count());
     }
 
     /// 原版编辑正文变化后：清除命令菜单 dismiss 标记，并关闭被编辑打断的模态菜单。
     pub fn note_input_edited(&mut self) {
         self.command_menu_dismissed = false;
+        self.file_menu_dismissed = false;
+        self.skill_menu_dismissed = false;
+        self.input.history_index = None;
+        self.input.esc_clear_since = None;
+        self.input.esc_clear_armed = false;
+        if self.status.text == crate::app::copy::CLEARED {
+            self.status.clear();
+        }
         if matches!(
             self.menu,
             Some(Menu::Model { .. } | Menu::Effort { .. } | Menu::Session { .. })
@@ -1004,6 +1077,7 @@ impl App {
         self.input.cursor = start_char + insert.chars().count();
         self.input.history_index = None;
         self.input.esc_clear_armed = false;
+        self.input.esc_clear_since = None;
     }
 
     /// 把一张已读取的图片插成正文标记；超限时返回提示文案。
@@ -1080,6 +1154,13 @@ impl App {
         crate::app::paste::pending_images_in_prompt(text, &self.pending_images)
     }
 
+    /// 回合外收到迟到事件时的兜底：按原版 `activeTurn` 不存在时忽略文本之外的安全落点建临时回合。
+    pub fn push_turn_fallback(&mut self) {
+        if self.turns.is_empty() {
+            self.push_turn(String::new());
+        }
+    }
+
     pub fn active_turn_mut(&mut self) -> Option<&mut TranscriptTurn> {
         self.turns
             .last_mut()
@@ -1098,6 +1179,10 @@ impl App {
 
     fn push_turn(&mut self, prompt: String) -> &mut TranscriptTurn {
         self.streamed_text = false;
+        self.active_text_index = None;
+        self.active_thinking_index = None;
+        self.pin_prompt_once = true;
+        self.has_input = true;
         self.review_completed = false;
         self.turns.push(TranscriptTurn {
             prompt,
@@ -1125,6 +1210,7 @@ impl App {
             tokens_used: 0,
             outcome: crate::app::transcript::TurnOutcome::Done,
         });
+        self.has_input = true;
         self.follow = true;
     }
 
@@ -1198,6 +1284,7 @@ impl App {
 
     pub fn push_note(&mut self, text: impl Into<String>, kind: crate::app::transcript::NoteKind) {
         let text = text.into();
+        self.has_input = true;
         if let Some(turn) = self.turns.last_mut() {
             if turn.outcome != crate::app::transcript::TurnOutcome::Running {
                 turn.outcome = crate::app::transcript::TurnOutcome::Done;
@@ -1418,6 +1505,7 @@ mod tests {
         app.input.record_history("/plan fix tests");
         let before = app.input.history.clone();
         app.start_turn_without_history("fix tests".to_owned());
+        assert!(app.has_input);
         assert_eq!(app.input.history, before);
         assert_eq!(
             app.turns.last().map(|turn| turn.prompt.as_str()),
@@ -1433,6 +1521,27 @@ mod tests {
         assert_eq!(
             typed.input.history.last().map(String::as_str),
             Some("typed prompt")
+        );
+    }
+
+    #[test]
+    fn command_turns_and_notes_keep_transcript_visible_with_empty_input() {
+        let mut app = test_app();
+        app.append_command_turn("/model", vec![TranscriptLine::Plain("m".to_owned())]);
+        assert!(
+            app.has_input,
+            "command reply must not disappear with empty input"
+        );
+        assert!(app.input.text.is_empty());
+
+        let mut noted = test_app();
+        noted.push_note(
+            "Undid previous step",
+            crate::app::transcript::NoteKind::Info,
+        );
+        assert!(
+            noted.has_input,
+            "standalone note turn must keep transcript shown"
         );
     }
 }

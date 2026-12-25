@@ -1,0 +1,219 @@
+[
+  {
+    "kind": "bytes",
+    "input": 0,
+    "expected": "0 B"
+  },
+  {
+    "kind": "bytes",
+    "input": 1,
+    "expected": "1 B"
+  },
+  {
+    "kind": "bytes",
+    "input": 512,
+    "expected": "512 B"
+  },
+  {
+    "kind": "bytes",
+    "input": 1023,
+    "expected": "1023 B"
+  },
+  {
+    "kind": "bytes",
+    "input": 1024,
+    "expected": "1 KB"
+  },
+  {
+    "kind": "bytes",
+    "input": 1536,
+    "expected": "1.5 KB"
+  },
+  {
+    "kind": "bytes",
+    "input": 1048576,
+    "expected": "1 MB"
+  },
+  {
+    "kind": "bytes",
+    "input": 1572864,
+    "expected": "1.5 MB"
+  },
+  {
+    "kind": "bytes",
+    "input": 1073741824,
+    "expected": "1 GB"
+  },
+  {
+    "kind": "bytes",
+    "input": 5368709120,
+    "expected": "5 GB"
+  },
+  {
+    "kind": "duration",
+    "input": 0,
+    "expected": "0.0s"
+  },
+  {
+    "kind": "duration",
+    "input": -10,
+    "expected": "0.0s"
+  },
+  {
+    "kind": "duration",
+    "input": 0.4,
+    "expected": "0.0s"
+  },
+  {
+    "kind": "duration",
+    "input": 49,
+    "expected": "0.0s"
+  },
+  {
+    "kind": "duration",
+    "input": 50,
+    "expected": "0.1s"
+  },
+  {
+    "kind": "duration",
+    "input": 120,
+    "expected": "0.1s"
+  },
+  {
+    "kind": "duration",
+    "input": 1234,
+    "expected": "1.2s"
+  },
+  {
+    "kind": "duration",
+    "input": 59949,
+    "expected": "59.9s"
+  },
+  {
+    "kind": "duration",
+    "input": 60000,
+    "expected": "1m"
+  },
+  {
+    "kind": "duration",
+    "input": 65400,
+    "expected": "1m5s"
+  },
+  {
+    "kind": "duration",
+    "input": 3600000,
+    "expected": "1h"
+  },
+  {
+    "kind": "duration",
+    "input": 3660000,
+    "expected": "1h1m"
+  },
+  {
+    "kind": "duration",
+    "input": 97200000,
+    "expected": "1d3h"
+  },
+  {
+    "kind": "duration",
+    "input": 93600000,
+    "expected": "1d2h"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 0,
+    "expected": "0"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 42,
+    "expected": "42"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 99.6,
+    "expected": "100"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 100,
+    "expected": "0.1K"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 123,
+    "expected": "0.1K"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 999,
+    "expected": "0.9K"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 1000,
+    "expected": "1K"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 1200,
+    "expected": "1.2K"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 999949,
+    "expected": "999.9K"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 999999,
+    "expected": "1M"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 1000000,
+    "expected": "1M"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 1234567,
+    "expected": "1.2M"
+  },
+  {
+    "kind": "compactTokens",
+    "input": 999950000,
+    "expected": "1000M"
+  },
+  {
+    "kind": "firstLine",
+    "input": {
+      "text": "hello world\nsecond",
+      "limit": 5
+    },
+    "expected": "hello…"
+  },
+  {
+    "kind": "firstLine",
+    "input": {
+      "text": "  padded   text  here",
+      "limit": 10
+    },
+    "expected": "  padded  …"
+  },
+  {
+    "kind": "firstLine",
+    "input": {
+      "text": "中文测试换行\n第二行",
+      "limit": 4
+    },
+    "expected": "中文测试…"
+  },
+  {
+    "kind": "firstLine",
+    "input": {
+      "text": "",
+      "limit": 3
+    },
+    "expected": ""
+  }
+]

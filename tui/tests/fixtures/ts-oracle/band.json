@@ -1,0 +1,279 @@
+[
+  {
+    "input": {
+      "text": "",
+      "geometry": {
+        "width": 20,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m                  \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 20,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                  \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "hello world this is a long line with 中文 words and spaces to wrap around nicely",
+      "geometry": {
+        "width": 20,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m hello world thi  \u001b[0m",
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m s is a long lin  \u001b[0m",
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m e with 中文 wor  \u001b[0m",
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m ds and spaces t  \u001b[0m",
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m o wrap around n  \u001b[0m",
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m icely            \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 20,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                  \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "a\n\nb",
+      "geometry": {
+        "width": 20,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m a                \u001b[0m",
+      "  \u001b[48;2;22;25;29m                  \u001b[0m",
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m b                \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 20,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                  \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "  indented text  ",
+      "geometry": {
+        "width": 20,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m   indented text  \u001b[0m",
+      "  \u001b[48;2;22;25;29m                  \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 20,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                  \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "",
+      "geometry": {
+        "width": 60,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m                                                          \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 60,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                                                          \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "hello world this is a long line with 中文 words and spaces to wrap around nicely",
+      "geometry": {
+        "width": 60,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m hello world this is a long line with 中文 words and spa  \u001b[0m",
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m ces to wrap around nicely                                \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 60,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                                                          \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "a\n\nb",
+      "geometry": {
+        "width": 60,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m a                                                        \u001b[0m",
+      "  \u001b[48;2;22;25;29m                                                          \u001b[0m",
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m b                                                        \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 60,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                                                          \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "  indented text  ",
+      "geometry": {
+        "width": 60,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m   indented text                                          \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 60,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                                                          \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "",
+      "geometry": {
+        "width": 100,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m                                                                                                  \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 100,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                                                                                                  \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "hello world this is a long line with 中文 words and spaces to wrap around nicely",
+      "geometry": {
+        "width": 100,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m hello world this is a long line with 中文 words and spaces to wrap around nicely                 \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 100,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                                                                                                  \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "a\n\nb",
+      "geometry": {
+        "width": 100,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m a                                                                                                \u001b[0m",
+      "  \u001b[48;2;22;25;29m                                                                                                  \u001b[0m",
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m b                                                                                                \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 100,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                                                                                                  \u001b[0m"
+  },
+  {
+    "input": {
+      "text": "  indented text  ",
+      "geometry": {
+        "width": 100,
+        "start": 2,
+        "rightPadding": 2,
+        "minContent": 8
+      }
+    },
+    "expected": [
+      "  \u001b[48;2;22;25;29m\u001b[38;2;230;233;237m   indented text                                                                                  \u001b[0m"
+    ]
+  },
+  {
+    "input": {
+      "blank": true,
+      "width": 100,
+      "start": 2
+    },
+    "expected": "  \u001b[48;2;22;25;29m                                                                                                  \u001b[0m"
+  }
+]

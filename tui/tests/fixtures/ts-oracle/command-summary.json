@@ -1,0 +1,233 @@
+[
+  {
+    "input": {
+      "command": "cd E:/Projects/Moros && git status --short && cargo test",
+      "workspaceRoot": null
+    },
+    "expected": "cd E:/Projects/Moros && git status --short && cargo test"
+  },
+  {
+    "input": {
+      "command": "cd E:/Projects/Moros && git status --short && cargo test",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "git status --short"
+  },
+  {
+    "input": {
+      "command": "cd E:/Projects/Moros && git status --short && cargo test",
+      "workspaceRoot": "/other/dir"
+    },
+    "expected": "cd E:/Projects/Moros && git status --short && cargo test"
+  },
+  {
+    "input": {
+      "command": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 | Format-Table",
+      "workspaceRoot": null
+    },
+    "expected": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 |…"
+  },
+  {
+    "input": {
+      "command": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 | Format-Table",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "Get-ChildItem"
+  },
+  {
+    "input": {
+      "command": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 | Format-Table",
+      "workspaceRoot": "/other/dir"
+    },
+    "expected": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 |…"
+  },
+  {
+    "input": {
+      "command": "python -c \"import sys; print(1+2)\"",
+      "workspaceRoot": null
+    },
+    "expected": "python -c [inline script]"
+  },
+  {
+    "input": {
+      "command": "python -c \"import sys; print(1+2)\"",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "python -c [inline script]"
+  },
+  {
+    "input": {
+      "command": "python -c \"import sys; print(1+2)\"",
+      "workspaceRoot": "/other/dir"
+    },
+    "expected": "python -c [inline script]"
+  },
+  {
+    "input": {
+      "command": "for i in 1 2 3; do echo $i; done",
+      "workspaceRoot": null
+    },
+    "expected": "for i in 1 2 3; do echo $i; done"
+  },
+  {
+    "input": {
+      "command": "for i in 1 2 3; do echo $i; done",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "for i in 1 2 3; do echo $i; done"
+  },
+  {
+    "input": {
+      "command": "for i in 1 2 3; do echo $i; done",
+      "workspaceRoot": "/other/dir"
+    },
+    "expected": "for i in 1 2 3; do echo $i; done"
+  },
+  {
+    "input": {
+      "command": "echo ==== && cd src && ls -la | grep foo",
+      "workspaceRoot": null
+    },
+    "expected": "cd src"
+  },
+  {
+    "input": {
+      "command": "echo ==== && cd src && ls -la | grep foo",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "cd src"
+  },
+  {
+    "input": {
+      "command": "echo ==== && cd src && ls -la | grep foo",
+      "workspaceRoot": "/other/dir"
+    },
+    "expected": "cd src"
+  },
+  {
+    "input": {
+      "command": "cd /other/dir && ls",
+      "workspaceRoot": null
+    },
+    "expected": "cd /other/dir && ls"
+  },
+  {
+    "input": {
+      "command": "cd /other/dir && ls",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "cd /other/dir && ls"
+  },
+  {
+    "input": {
+      "command": "cd /other/dir && ls",
+      "workspaceRoot": "/other/dir"
+    },
+    "expected": "ls"
+  },
+  {
+    "input": {
+      "command": "python3 -c 'print(\"a | b\")' > out.txt 2>&1",
+      "workspaceRoot": null
+    },
+    "expected": "python3 -c [inline script]"
+  },
+  {
+    "input": {
+      "command": "python3 -c 'print(\"a | b\")' > out.txt 2>&1",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "python3 -c [inline script]"
+  },
+  {
+    "input": {
+      "command": "python3 -c 'print(\"a | b\")' > out.txt 2>&1",
+      "workspaceRoot": "/other/dir"
+    },
+    "expected": "python3 -c [inline script]"
+  },
+  {
+    "input": {
+      "command": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "workspaceRoot": null
+    },
+    "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+  },
+  {
+    "input": {
+      "command": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+  },
+  {
+    "input": {
+      "command": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "workspaceRoot": "/other/dir"
+    },
+    "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+  },
+  {
+    "input": {
+      "command": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+      "workspaceRoot": null
+    },
+    "expected": "word word word word word word word word word word word word word word…"
+  },
+  {
+    "input": {
+      "command": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "word word word word word word word word word word word word word word…"
+  },
+  {
+    "input": {
+      "command": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+      "workspaceRoot": "/other/dir"
+    },
+    "expected": "word word word word word word word word word word word word word word…"
+  },
+  {
+    "input": {
+      "command": "cd E:/Projects/Moros && cd E:/Projects/Moros && git log",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "git log"
+  },
+  {
+    "input": {
+      "command": "if [ -f a ]; then cat a; fi",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "if [ -f a ]; then cat a; fi"
+  },
+  {
+    "input": {
+      "command": "while true; do sleep 1; done",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "while true; do sleep 1; done"
+  },
+  {
+    "input": {
+      "command": "echo 'a && b' | grep 'a &&'",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "grep 'a &&'"
+  },
+  {
+    "input": {
+      "command": "cd ~/foo && npm test",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "[~/foo] npm test"
+  },
+  {
+    "input": {
+      "command": "   cd . ; ls -la",
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": "ls -la"
+  }
+]

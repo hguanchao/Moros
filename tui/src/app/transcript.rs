@@ -113,6 +113,8 @@ pub enum SubagentStatus {
 pub struct TranscriptSubagentGroup {
     pub members: Vec<SubagentRunView>,
     pub started_at: Instant,
+    /// 历史回放组置 `Some(0.0)`：原版 `startedAt: 0` 表示不显示组耗时。
+    pub started_at_epoch: Option<f64>,
     pub duration_ms: Option<u64>,
     pub total_tokens: Option<u64>,
     pub expanded: bool,
@@ -123,6 +125,7 @@ pub enum TodoStatus {
     Pending,
     InProgress,
     Completed,
+    Failed,
 }
 
 #[derive(Debug, Clone)]
@@ -134,6 +137,7 @@ pub struct TodoItem {
 #[derive(Debug, Clone)]
 pub struct TranscriptTodo {
     pub items: Vec<TodoItem>,
+    pub explanation: Option<String>,
     pub collapsed: bool,
     pub running: bool,
     pub task_started_at: Option<Instant>,
@@ -141,35 +145,18 @@ pub struct TranscriptTodo {
 
 impl TranscriptTodo {
     pub fn is_finished(&self) -> bool {
-        !self.items.is_empty()
-            && self
-                .items
-                .iter()
-                .all(|item| item.status == TodoStatus::Completed)
+        crate::render::todo::todo_card_finished(&crate::app::bridge::todo_to_render(
+            self,
+            &crate::app::bridge::Clock::now(),
+        ))
     }
 
     pub fn from_args(args: &Value) -> Option<Self> {
-        let items = args.get("items")?.as_array()?;
-        let mut parsed = Vec::new();
-        for item in items {
-            let content = item.get("content")?.as_str()?.to_owned();
-            let status = match item
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("pending")
-            {
-                "completed" => TodoStatus::Completed,
-                "in_progress" => TodoStatus::InProgress,
-                _ => TodoStatus::Pending,
-            };
-            parsed.push(TodoItem { content, status });
-        }
-        Some(Self {
-            items: parsed,
-            collapsed: false,
-            running: false,
-            task_started_at: None,
-        })
+        let card = crate::render::todo::todo_card_from_args(args)?;
+        Some(crate::app::bridge::todo_from_render(
+            &card,
+            &crate::app::bridge::Clock::now(),
+        ))
     }
 }
 
@@ -253,28 +240,14 @@ pub enum TurnOutcome {
 }
 
 pub fn sanitize_line(value: &str) -> String {
-    let mut output = String::new();
-    let mut escape = false;
-    for ch in value.chars() {
-        if escape {
-            if (ch.is_ascii_alphabetic() || ch == '[' || ch == ']')
-                && (ch.is_ascii_alphabetic() || ch == ']')
-            {
-                escape = false;
-            }
-            continue;
-        }
-        if ch == '\u{1b}' {
-            escape = true;
-            continue;
-        }
-        if ch == '\n' || ch == '\r' || ch == '\t' {
-            output.push(' ');
-        } else if !ch.is_control() {
-            output.push(ch);
-        }
-    }
-    output
+    crate::term::text::strip_ansi(value)
+        .chars()
+        .filter_map(|ch| match ch {
+            '\n' | '\r' | '\t' => Some(' '),
+            ch if !ch.is_control() => Some(ch),
+            _ => None,
+        })
+        .collect()
 }
 
 pub fn sanitize_detail(value: &str) -> String {
@@ -308,146 +281,20 @@ pub fn is_command_tool(tool: &str) -> bool {
     tool == "bash" || tool == "powershell"
 }
 
-fn tool_group(tool: &str) -> Option<ToolGroupKind> {
-    match tool {
-        "read" => Some(ToolGroupKind::Read),
-        "glob" => Some(ToolGroupKind::List),
-        "grep" => Some(ToolGroupKind::Search),
-        "bash" | "powershell" => Some(ToolGroupKind::Command),
-        _ => None,
-    }
-}
-
-fn text_arg<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
-    args.get(key)
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-}
-
-fn basename(path: &str) -> String {
-    let trimmed = path.trim_end_matches(['/', '\\']);
-    trimmed
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(path)
-        .to_owned()
-}
-
-fn shorten(value: &str, limit: usize) -> String {
-    if value.chars().count() <= limit {
-        return value.to_owned();
-    }
-    let head: String = value.chars().take(limit.saturating_sub(1)).collect();
-    format!("{head}…")
-}
-
-fn scope_modifiers(args: &Value) -> Vec<String> {
-    let mut modifiers = Vec::new();
-    if let Some(path) = text_arg(args, "path")
-        && path != "."
-    {
-        modifiers.push(format!("in {path}"));
-    }
-    if let Some(glob) = text_arg(args, "glob") {
-        modifiers.push(glob.to_owned());
-    }
-    modifiers
-}
-
-fn command_core(command: &str) -> String {
-    let mut head = command.split('|').next().unwrap_or(command).trim();
-    if let Some(rest) = head.strip_prefix("cd ")
-        && let Some(index) = rest.find("&&")
-    {
-        head = rest[index + 2..].trim();
-    }
-    shorten(head, 120)
-}
-
 pub fn describe_tool_call(tool: &str, args: &Value) -> TranscriptTool {
-    let name = display_tool_name(tool);
-    let mut detail = if is_command_tool(tool) {
-        command_core(&sanitize_line(
-            text_arg(args, "command").unwrap_or("(no command)"),
-        ))
-    } else {
-        match tool {
-            "read" | "write" | "edit" => {
-                basename(text_arg(args, "path").unwrap_or("(missing path)"))
-            }
-            "glob" => {
-                let pattern = shorten(text_arg(args, "pattern").unwrap_or("(no pattern)"), 48);
-                let modifiers = scope_modifiers(args);
-                if modifiers.is_empty() {
-                    pattern
-                } else {
-                    format!("{pattern} {}", modifiers.join(" · "))
-                }
-            }
-            "grep" => {
-                let pattern = shorten(text_arg(args, "pattern").unwrap_or("(no pattern)"), 48);
-                let modifiers = scope_modifiers(args);
-                if modifiers.is_empty() {
-                    pattern
-                } else {
-                    format!("{pattern} {}", modifiers.join(" · "))
-                }
-            }
-            _ => {
-                let json = serde_json::to_string(args).unwrap_or_else(|_| "{}".to_owned());
-                if json == "{}" {
-                    String::new()
-                } else {
-                    shorten(&sanitize_line(&json), 160)
-                }
-            }
-        }
-    };
-    detail = sanitize_line(&detail);
-    let full_detail = if is_command_tool(tool) {
-        let full = sanitize_line(text_arg(args, "command").unwrap_or("(no command)"));
-        (full != detail).then_some(full)
-    } else if matches!(tool, "read" | "write" | "edit") {
-        None
-    } else if args.as_object().is_some_and(|object| !object.is_empty()) {
-        serde_json::to_string_pretty(args)
-            .ok()
-            .map(|json| sanitize_detail(&json.chars().take(8 * 1024).collect::<String>()))
-    } else {
-        None
-    };
-    TranscriptTool {
-        name,
-        detail,
-        full_detail,
-        detail_kind: "text",
-        link_target: None,
-        detail_expanded: false,
-        metric: None,
-        is_error: false,
-        duration_ms: None,
-        started_at: None,
-        call_id: String::new(),
-        group: tool_group(tool),
-        result: None,
-        result_expanded: false,
-    }
+    describe_tool_line(tool, args, "", None)
 }
 
-fn is_eager_group(group: Option<ToolGroupKind>) -> bool {
-    matches!(
-        group,
-        Some(
-            ToolGroupKind::Read
-                | ToolGroupKind::List
-                | ToolGroupKind::Search
-                | ToolGroupKind::Command
-        )
-    )
-}
-
-fn same_family(left: Option<ToolGroupKind>, right: Option<ToolGroupKind>) -> bool {
-    left.map(ToolGroupKind::family) == right.map(ToolGroupKind::family)
+pub fn describe_tool_line(
+    tool: &str,
+    args: &Value,
+    call_id: &str,
+    workspace_root: Option<&str>,
+) -> TranscriptTool {
+    let clock = crate::app::bridge::Clock::now();
+    let rendered =
+        crate::render::transcript::model::describe_tool_line(tool, args, call_id, workspace_root);
+    crate::app::bridge::tool_from_render(&rendered, &clock)
 }
 
 pub fn append_tool_line(
@@ -455,64 +302,22 @@ pub fn append_tool_line(
     tool: TranscriptTool,
     expanded: bool,
 ) -> bool {
-    if !is_eager_group(tool.group) || tool.is_error {
-        lines.push(TranscriptLine::Tool(tool));
-        return false;
-    }
-    if let Some(TranscriptLine::ToolGroup { members, .. }) = lines.last_mut()
-        && members
-            .first()
-            .is_some_and(|first| same_family(first.group, tool.group))
-    {
-        members.push(tool);
-        return false;
-    }
-    if let Some(last) = lines.last()
-        && let TranscriptLine::Tool(previous) = last
-        && is_eager_group(previous.group)
-        && !previous.is_error
-        && same_family(previous.group, tool.group)
-    {
-        let previous = previous.clone();
-        let index = lines.len() - 1;
-        lines[index] = TranscriptLine::ToolGroup {
-            members: vec![previous, tool],
-            expanded,
-        };
-        return true;
-    }
-    lines.push(TranscriptLine::Tool(tool));
-    false
+    let clock = crate::app::bridge::Clock::now();
+    let mut rendered = crate::app::bridge::response_to_render(lines, &clock);
+    let merged = crate::render::transcript::model::append_tool_line(
+        &mut rendered,
+        crate::app::bridge::tool_to_render(&tool, &clock),
+        expanded,
+    );
+    *lines = crate::app::bridge::response_from_render(&rendered, &clock);
+    merged
 }
 
 pub fn collapse_tool_groups(lines: &mut [TranscriptLine]) {
-    for line in lines {
-        if let TranscriptLine::ToolGroup { members, expanded } = line {
-            *expanded = false;
-            for member in members {
-                member.detail_expanded = false;
-                member.result_expanded = false;
-            }
-        }
-    }
-}
-
-fn find_tool_mut<'a>(
-    lines: &'a mut [TranscriptLine],
-    call_id: &str,
-) -> Option<&'a mut TranscriptTool> {
-    for line in lines {
-        match line {
-            TranscriptLine::Tool(tool) if tool.call_id == call_id => return Some(tool),
-            TranscriptLine::ToolGroup { members, .. } => {
-                if let Some(tool) = members.iter_mut().find(|member| member.call_id == call_id) {
-                    return Some(tool);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    let clock = crate::app::bridge::Clock::now();
+    let mut rendered = crate::app::bridge::response_to_render(lines, &clock);
+    crate::render::transcript::model::collapse_tool_groups(&mut rendered);
+    lines.clone_from_slice(&crate::app::bridge::response_from_render(&rendered, &clock));
 }
 
 pub fn attach_tool_result(
@@ -523,150 +328,85 @@ pub fn attach_tool_result(
     duration_ms: Option<u64>,
     details: Option<&Value>,
 ) {
-    let detail_payload = content.to_owned();
-    let job_id = details
-        .and_then(|value| value.get("jobId"))
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty());
-    let metric = if let Some(job) = job_id {
-        Some(format!("background job {job}"))
-    } else if is_command_tool(name) {
-        duration_ms.map(format_duration)
-    } else if let Some(details) = details {
-        let read = details.get("read").and_then(Value::as_u64);
-        let added = details.get("linesAdded").and_then(Value::as_u64);
-        let removed = details.get("linesRemoved").and_then(Value::as_u64);
-        if let (Some(added), Some(removed)) = (added, removed) {
-            Some(format!("+{added} -{removed}"))
-        } else {
-            read.map(|count| format!("{count} lines"))
-        }
-    } else if !content.trim().is_empty() {
-        let count = content.lines().count();
-        if count > 1 {
-            Some(format!("{count} lines"))
-        } else {
-            None
-        }
-    } else {
-        None
-    };
-    if let Some(tool) = find_tool_mut(lines, call_id) {
-        tool.result = Some(content.to_owned());
-        if let Some(metric) = metric {
-            tool.metric = Some(metric);
-        }
-        if matches!(name, "read" | "write" | "edit" | "glob" | "grep") {
-            tool.full_detail = Some(sanitize_detail(&detail_payload));
-            tool.detail_kind = if matches!(name, "edit" | "write") {
-                "diff"
-            } else {
-                "text"
-            };
-        } else if tool.full_detail.is_none() && !content.trim().is_empty() {
-            tool.full_detail = Some(sanitize_detail(&detail_payload));
-        }
-        tool.duration_ms = duration_ms;
-        tool.started_at = None;
+    let clock = crate::app::bridge::Clock::now();
+    let mut rendered = crate::app::bridge::response_to_render(lines, &clock);
+    if let Some(handle) = crate::render::transcript::model::find_tool_by_call_id(&rendered, call_id)
+        && let Some(tool) = crate::render::transcript::model::tool_at_mut(&mut rendered, handle)
+    {
+        crate::render::transcript::model::attach_tool_result(
+            tool,
+            name,
+            content,
+            duration_ms.map(|d| d as f64),
+            details,
+        );
+        let updated = crate::app::bridge::response_from_render(&rendered, &clock);
+        lines.clone_from_slice(&updated);
     }
 }
 
 pub fn take_tool_for_failure(lines: &mut Vec<TranscriptLine>, call_id: &str) -> Option<usize> {
-    if let Some(index) = lines
-        .iter()
-        .position(|line| matches!(line, TranscriptLine::Tool(tool) if tool.call_id == call_id))
-    {
-        return Some(index);
-    }
-    for index in 0..lines.len() {
-        let (member_index, only_one) = match &lines[index] {
-            TranscriptLine::ToolGroup { members, .. } => (
-                members.iter().position(|m| m.call_id == call_id),
-                members.len() <= 2,
-            ),
-            _ => continue,
-        };
-        let Some(member_index) = member_index else {
-            continue;
-        };
-        let mut group = match std::mem::replace(
-            &mut lines[index],
-            TranscriptLine::Note {
-                text: String::new(),
-                kind: NoteKind::Info,
-            },
-        ) {
-            TranscriptLine::ToolGroup { members, .. } => members,
-            _ => unreachable!(),
-        };
-        let mut tool = group.remove(member_index);
-        lines.remove(index);
-        if group.len() == 1 {
-            let remaining = group.remove(0);
-            lines.insert(index, TranscriptLine::Tool(remaining));
-        } else if group.len() >= 2 {
-            lines.insert(
-                index,
-                TranscriptLine::ToolGroup {
-                    members: group,
-                    expanded: false,
-                },
-            );
-        }
-        let insert_at = if member_index == 0 || only_one {
-            index
-        } else {
-            (index + 1).min(lines.len())
-        };
-        tool.is_error = true;
-        lines.insert(insert_at, TranscriptLine::Tool(tool));
-        return Some(insert_at);
-    }
-    None
+    let clock = crate::app::bridge::Clock::now();
+    let mut rendered = crate::app::bridge::response_to_render(lines, &clock);
+    let index = crate::render::transcript::model::take_tool_for_failure(&mut rendered, call_id)?;
+    *lines = crate::app::bridge::response_from_render(&rendered, &clock);
+    Some(index)
 }
 
+/// 对齐原版 `turn.ts` 的 `tool_end` 失败分支：失败行从组里摘出并保留命令与耗时，找不到调用行时补一条错误工具行。
 pub fn attach_tool_failure(
     lines: &mut Vec<TranscriptLine>,
     call_id: &str,
     name: &str,
     error_text: &str,
     duration_ms: Option<u64>,
+    summary: &str,
 ) {
     if let Some(index) = take_tool_for_failure(lines, call_id) {
-        let Some(TranscriptLine::Tool(tool)) = lines.get_mut(index) else {
-            return;
-        };
-        tool.is_error = true;
-        tool.started_at = None;
-        tool.duration_ms = duration_ms;
-        tool.detail_kind = "text";
-        let command = tool
-            .full_detail
-            .clone()
-            .unwrap_or_else(|| tool.detail.clone());
-        tool.full_detail = Some(if error_text.is_empty() {
-            command
-        } else {
-            format!("{command}\n\n{error_text}")
-        });
+        let clock = crate::app::bridge::Clock::now();
+        let mut rendered = crate::app::bridge::response_to_render(lines, &clock);
+        if let Some(item) = rendered.get_mut(index) {
+            match item {
+                crate::render::transcript::types::TranscriptLine::Tool(tool) => {
+                    crate::render::transcript::model::attach_tool_failure(
+                        tool,
+                        error_text,
+                        duration_ms.map(|d| d as f64),
+                    );
+                }
+                other => {
+                    let mut t = crate::app::bridge::tool_to_render(
+                        &describe_tool_line(name, &Value::Null, call_id, None),
+                        &clock,
+                    );
+                    t.detail = summary.to_string();
+                    t.is_error = true;
+                    t.duration_ms = duration_ms.map(|d| d as f64);
+                    *other = crate::render::transcript::types::TranscriptLine::Tool(t);
+                }
+            }
+        }
+        *lines = crate::app::bridge::response_from_render(&rendered, &clock);
         return;
     }
-    if let Some(tool) = find_tool_mut(lines, call_id) {
-        tool.is_error = true;
-        tool.duration_ms = duration_ms;
-        tool.full_detail = Some(sanitize_detail(error_text));
-        return;
-    }
-    let mut tool = describe_tool_call(name, &Value::Null);
-    tool.call_id = call_id.to_owned();
-    tool.detail = sanitize_line(error_text);
-    tool.full_detail = Some(sanitize_detail(error_text));
-    tool.is_error = true;
-    tool.duration_ms = duration_ms;
-    tool.started_at = None;
-    lines.push(TranscriptLine::Tool(tool));
-}
 
+    lines.push(TranscriptLine::Tool(TranscriptTool {
+        name: crate::render::describe::display_tool_name(name),
+        detail: summary.to_string(),
+        full_detail: None,
+        detail_kind: "",
+        link_target: None,
+        detail_expanded: false,
+        metric: None,
+        is_error: true,
+        duration_ms,
+        started_at: None,
+        call_id: call_id.to_string(),
+        group: None,
+        result: None,
+        result_expanded: false,
+    }));
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranscriptHitTarget {
     Plan {
@@ -858,36 +598,17 @@ pub fn toggle_transcript_at(
 }
 
 pub fn toggle_last_expandable(turns: &mut [TranscriptTurn]) -> bool {
-    for turn in turns.iter_mut().rev() {
-        for line in turn.response.iter_mut().rev() {
-            match line {
-                TranscriptLine::Thinking(block) => {
-                    block.expanded = !block.expanded;
-                    return true;
-                }
-                TranscriptLine::Todo(todo) => {
-                    todo.collapsed = !todo.collapsed;
-                    return true;
-                }
-                TranscriptLine::SubagentGroup(group) => {
-                    group.expanded = !group.expanded;
-                    return true;
-                }
-                TranscriptLine::ToolGroup { members, expanded } if members.len() >= 2 => {
-                    *expanded = !*expanded;
-                    if !*expanded {
-                        for member in members {
-                            member.detail_expanded = false;
-                            member.result_expanded = false;
-                        }
-                    }
-                    return true;
-                }
-                _ => {}
-            }
-        }
+    toggle_last_expandable_in_turns(turns)
+}
+
+pub fn toggle_last_expandable_in_turns(turns: &mut [TranscriptTurn]) -> bool {
+    let clock = crate::app::bridge::Clock::now();
+    let mut rendered = crate::app::bridge::turns_to_render(turns, &clock);
+    let toggled = crate::render::transcript::model::toggle_last_expandable(&mut rendered);
+    for (app_turn, r_turn) in turns.iter_mut().zip(rendered.iter()) {
+        app_turn.response = crate::app::bridge::response_from_render(&r_turn.response, &clock);
     }
-    false
+    toggled
 }
 
 pub fn has_running_subagent(lines: &[TranscriptLine]) -> bool {
@@ -954,6 +675,28 @@ pub fn format_age(age: Duration) -> String {
         format!("{} hours ago", seconds / 3600)
     } else {
         format!("{} days ago", seconds / 86_400)
+    }
+}
+
+pub fn attach_tool_result_render(
+    lines: &mut [crate::render::transcript::types::TranscriptLine],
+    call_id: &str,
+    name: &str,
+    content: &str,
+    duration_ms: Option<f64>,
+    details: Option<&serde_json::Value>,
+) {
+    let handle = crate::render::transcript::model::find_tool_by_call_id(lines, call_id);
+    if let Some(handle) = handle
+        && let Some(tool) = crate::render::transcript::model::tool_at_mut(lines, handle)
+    {
+        crate::render::transcript::model::attach_tool_result(
+            tool,
+            name,
+            content,
+            duration_ms,
+            details,
+        );
     }
 }
 
@@ -1055,5 +798,15 @@ mod tests {
             TranscriptToggle::OpenPlan(plan) => assert_eq!(plan.text, "first plan"),
             _ => panic!("expected clicked plan"),
         }
+    }
+
+    #[test]
+    fn sanitize_line_strips_full_vt_sequences_without_eating_following_text() {
+        assert_eq!(sanitize_line("\x1b[31mred\x1b[0m \x1b[2~tail"), "red tail");
+        assert_eq!(
+            sanitize_line("\x1b]8;;https://example.com\x07label\x1b]8;;\x07"),
+            "label"
+        );
+        assert_eq!(sanitize_line("tab\there\nnext"), "tab here next");
     }
 }

@@ -9,6 +9,8 @@ use crate::app::copy::{
 pub struct MenuListState {
     pub selected: usize,
     pub scroll: usize,
+    pub hover: Option<usize>,
+    pub pressed: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -302,6 +304,43 @@ pub fn format_file_reference(path: &str) -> String {
     } else {
         format!("@{path}")
     }
+}
+
+pub fn collect_workspace_files(root: &std::path::Path) -> Vec<String> {
+    fn walk(
+        root: &std::path::Path,
+        current: &std::path::Path,
+        output: &mut Vec<String>,
+        depth: usize,
+    ) {
+        if depth > 8 || output.len() >= 4000 {
+            return;
+        }
+        let Ok(entries) = std::fs::read_dir(current) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if matches!(
+                name.as_str(),
+                ".git" | "node_modules" | "target" | "dist" | ".next"
+            ) || name.starts_with('.') && name != ".moros"
+            {
+                continue;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                walk(root, &path, output, depth + 1);
+            } else if let Ok(relative) = path.strip_prefix(root) {
+                output.push(relative.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(root, root, &mut files, 0);
+    files
 }
 
 pub fn is_image_path(path: &str) -> bool {

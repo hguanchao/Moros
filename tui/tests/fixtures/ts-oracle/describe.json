@@ -1,0 +1,904 @@
+[
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "cd E:/Projects/Moros && git status --short && cargo test"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "cd E:/Projects/Moros && git status --short && cargo test",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "cd E:/Projects/Moros && git status --short && cargo test"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "git status --short",
+      "fullDetail": "cd E:/Projects/Moros && git status --short && cargo test",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "cd E:/Projects/Moros && git status --short && cargo test"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "cd E:/Projects/Moros && git status --short && cargo test",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "powershell",
+      "args": {
+        "command": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 | Format-Table"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "PowerShell",
+      "detail": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 |…",
+      "fullDetail": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 | Format-Table",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "powershell",
+      "args": {
+        "command": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 | Format-Table"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "PowerShell",
+      "detail": "Get-ChildItem",
+      "fullDetail": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 | Format-Table",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "powershell",
+      "args": {
+        "command": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 | Format-Table"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "PowerShell",
+      "detail": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 |…",
+      "fullDetail": "cd \"E:\\Projects\\Moros\"; Get-ChildItem | Select-Object -First 5 | Format-Table",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "python -c \"import sys; print(1+2)\""
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "python -c [inline script]",
+      "fullDetail": "python -c \"import sys; print(1+2)\"",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "python -c \"import sys; print(1+2)\""
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "python -c [inline script]",
+      "fullDetail": "python -c \"import sys; print(1+2)\"",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "python -c \"import sys; print(1+2)\""
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "python -c [inline script]",
+      "fullDetail": "python -c \"import sys; print(1+2)\"",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "for i in 1 2 3; do echo $i; done"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "for i in 1 2 3; do echo $i; done",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "for i in 1 2 3; do echo $i; done"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "for i in 1 2 3; do echo $i; done",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "for i in 1 2 3; do echo $i; done"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "for i in 1 2 3; do echo $i; done",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "echo ==== && cd src && ls -la | grep foo"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "cd src",
+      "fullDetail": "echo ==== && cd src && ls -la | grep foo",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "echo ==== && cd src && ls -la | grep foo"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "cd src",
+      "fullDetail": "echo ==== && cd src && ls -la | grep foo",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "echo ==== && cd src && ls -la | grep foo"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "cd src",
+      "fullDetail": "echo ==== && cd src && ls -la | grep foo",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "cd /other/dir && ls"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "cd /other/dir && ls",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "cd /other/dir && ls"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "cd /other/dir && ls",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "cd /other/dir && ls"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "cd /other/dir && ls",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "python3 -c 'print(\"a | b\")' > out.txt 2>&1"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "python3 -c [inline script]",
+      "fullDetail": "python3 -c 'print(\"a | b\")' > out.txt 2>&1",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "python3 -c 'print(\"a | b\")' > out.txt 2>&1"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "python3 -c [inline script]",
+      "fullDetail": "python3 -c 'print(\"a | b\")' > out.txt 2>&1",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "python3 -c 'print(\"a | b\")' > out.txt 2>&1"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "python3 -c [inline script]",
+      "fullDetail": "python3 -c 'print(\"a | b\")' > out.txt 2>&1",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…",
+      "fullDetail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…",
+      "fullDetail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…",
+      "fullDetail": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "word word word word word word word word word word word word word word…",
+      "fullDetail": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "word word word word word word word word word word word word word word…",
+      "fullDetail": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "bash",
+      "args": {
+        "command": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Bash",
+      "detail": "word word word word word word word word word word word word word word…",
+      "fullDetail": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "command"
+    }
+  },
+  {
+    "input": {
+      "tool": "read",
+      "args": {
+        "path": "/Users/x/proj/src/main.rs"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Read",
+      "detail": "main.rs",
+      "linkTarget": "file:///E:/Users/x/proj/src/main.rs",
+      "group": "read"
+    }
+  },
+  {
+    "input": {
+      "tool": "read",
+      "args": {
+        "path": "/Users/x/proj/src/main.rs"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Read",
+      "detail": "main.rs",
+      "linkTarget": "file:///E:/Users/x/proj/src/main.rs",
+      "group": "read"
+    }
+  },
+  {
+    "input": {
+      "tool": "read",
+      "args": {
+        "path": "/Users/x/proj/src/main.rs"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Read",
+      "detail": "main.rs",
+      "linkTarget": "file:///E:/Users/x/proj/src/main.rs",
+      "group": "read"
+    }
+  },
+  {
+    "input": {
+      "tool": "read",
+      "args": {
+        "path": "E:\\Projects\\Moros\\tui\\src\\main.rs"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Read",
+      "detail": "main.rs",
+      "linkTarget": "file:///E:/Projects/Moros/tui/src/main.rs",
+      "group": "read"
+    }
+  },
+  {
+    "input": {
+      "tool": "read",
+      "args": {
+        "path": "E:\\Projects\\Moros\\tui\\src\\main.rs"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Read",
+      "detail": "main.rs",
+      "linkTarget": "file:///E:/Projects/Moros/tui/src/main.rs",
+      "group": "read"
+    }
+  },
+  {
+    "input": {
+      "tool": "read",
+      "args": {
+        "path": "E:\\Projects\\Moros\\tui\\src\\main.rs"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Read",
+      "detail": "main.rs",
+      "linkTarget": "file:///E:/Projects/Moros/tui/src/main.rs",
+      "group": "read"
+    }
+  },
+  {
+    "input": {
+      "tool": "write",
+      "args": {
+        "path": "a.txt",
+        "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Write",
+      "detail": "a.txt"
+    }
+  },
+  {
+    "input": {
+      "tool": "write",
+      "args": {
+        "path": "a.txt",
+        "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Write",
+      "detail": "a.txt",
+      "linkTarget": "file:///E:/Projects/Moros/a.txt"
+    }
+  },
+  {
+    "input": {
+      "tool": "write",
+      "args": {
+        "path": "a.txt",
+        "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Write",
+      "detail": "a.txt",
+      "linkTarget": "file:///E:/Projects/Moros/src/a.txt"
+    }
+  },
+  {
+    "input": {
+      "tool": "edit",
+      "args": {
+        "path": "foo/bar/baz.rs",
+        "old_string": "a",
+        "new_string": "b"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Edit",
+      "detail": "baz.rs"
+    }
+  },
+  {
+    "input": {
+      "tool": "edit",
+      "args": {
+        "path": "foo/bar/baz.rs",
+        "old_string": "a",
+        "new_string": "b"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Edit",
+      "detail": "baz.rs",
+      "linkTarget": "file:///E:/Projects/Moros/foo/bar/baz.rs"
+    }
+  },
+  {
+    "input": {
+      "tool": "edit",
+      "args": {
+        "path": "foo/bar/baz.rs",
+        "old_string": "a",
+        "new_string": "b"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Edit",
+      "detail": "baz.rs",
+      "linkTarget": "file:///E:/Projects/Moros/src/foo/bar/baz.rs"
+    }
+  },
+  {
+    "input": {
+      "tool": "glob",
+      "args": {
+        "pattern": "**/*.rs",
+        "path": "tui/src"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Glob",
+      "detail": "**/*.rs  [in tui/src]",
+      "fullDetail": "{\n  \"pattern\": \"**/*.rs\",\n  \"path\": \"tui/src\"\n}",
+      "group": "list"
+    }
+  },
+  {
+    "input": {
+      "tool": "glob",
+      "args": {
+        "pattern": "**/*.rs",
+        "path": "tui/src"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Glob",
+      "detail": "**/*.rs  [in tui/src]",
+      "fullDetail": "{\n  \"pattern\": \"**/*.rs\",\n  \"path\": \"tui/src\"\n}",
+      "linkTarget": "file:///E:/Projects/Moros/tui/src/",
+      "group": "list"
+    }
+  },
+  {
+    "input": {
+      "tool": "glob",
+      "args": {
+        "pattern": "**/*.rs",
+        "path": "tui/src"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Glob",
+      "detail": "**/*.rs  [in tui/src]",
+      "fullDetail": "{\n  \"pattern\": \"**/*.rs\",\n  \"path\": \"tui/src\"\n}",
+      "linkTarget": "file:///E:/Projects/Moros/src/tui/src/",
+      "group": "list"
+    }
+  },
+  {
+    "input": {
+      "tool": "grep",
+      "args": {
+        "pattern": "fn main",
+        "glob": "*.rs",
+        "path": "."
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Grep",
+      "detail": "fn main  [*.rs]",
+      "fullDetail": "{\n  \"pattern\": \"fn main\",\n  \"glob\": \"*.rs\",\n  \"path\": \".\"\n}",
+      "group": "search"
+    }
+  },
+  {
+    "input": {
+      "tool": "grep",
+      "args": {
+        "pattern": "fn main",
+        "glob": "*.rs",
+        "path": "."
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Grep",
+      "detail": "fn main  [*.rs]",
+      "fullDetail": "{\n  \"pattern\": \"fn main\",\n  \"glob\": \"*.rs\",\n  \"path\": \".\"\n}",
+      "linkTarget": "file:///E:/Projects/Moros/",
+      "group": "search"
+    }
+  },
+  {
+    "input": {
+      "tool": "grep",
+      "args": {
+        "pattern": "fn main",
+        "glob": "*.rs",
+        "path": "."
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Grep",
+      "detail": "fn main  [*.rs]",
+      "fullDetail": "{\n  \"pattern\": \"fn main\",\n  \"glob\": \"*.rs\",\n  \"path\": \".\"\n}",
+      "linkTarget": "file:///E:/Projects/Moros/src/",
+      "group": "search"
+    }
+  },
+  {
+    "input": {
+      "tool": "grep",
+      "args": {
+        "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "path": "src/deep/nested/directory/structure/for/testing"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Grep",
+      "detail": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…  [in …/directory/structure/for/testing]",
+      "fullDetail": "{\n  \"pattern\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\n  \"path\": \"src/deep/nested/directory/structure/for/testing\"\n}",
+      "group": "search"
+    }
+  },
+  {
+    "input": {
+      "tool": "grep",
+      "args": {
+        "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "path": "src/deep/nested/directory/structure/for/testing"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Grep",
+      "detail": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…  [in …/directory/structure/for/testing]",
+      "fullDetail": "{\n  \"pattern\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\n  \"path\": \"src/deep/nested/directory/structure/for/testing\"\n}",
+      "linkTarget": "file:///E:/Projects/Moros/src/deep/nested/directory/structure/for/testing/",
+      "group": "search"
+    }
+  },
+  {
+    "input": {
+      "tool": "grep",
+      "args": {
+        "pattern": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "path": "src/deep/nested/directory/structure/for/testing"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Grep",
+      "detail": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…  [in …/directory/structure/for/testing]",
+      "fullDetail": "{\n  \"pattern\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\n  \"path\": \"src/deep/nested/directory/structure/for/testing\"\n}",
+      "linkTarget": "file:///E:/Projects/Moros/src/src/deep/nested/directory/structure/for/testing/",
+      "group": "search"
+    }
+  },
+  {
+    "input": {
+      "tool": "mcp__github__create_issue",
+      "args": {
+        "title": "Bug\nreport\u001b[31m",
+        "body": "line1\nline2"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "mcp__github__create_issue",
+      "detail": "{\"title\":\"Bug\\nreport\\u001b[31m\",\"body\":\"line1\\nline2\"}",
+      "fullDetail": "{\n  \"title\": \"Bug\\nreport\\u001b[31m\",\n  \"body\": \"line1\\nline2\"\n}"
+    }
+  },
+  {
+    "input": {
+      "tool": "mcp__github__create_issue",
+      "args": {
+        "title": "Bug\nreport\u001b[31m",
+        "body": "line1\nline2"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "mcp__github__create_issue",
+      "detail": "{\"title\":\"Bug\\nreport\\u001b[31m\",\"body\":\"line1\\nline2\"}",
+      "fullDetail": "{\n  \"title\": \"Bug\\nreport\\u001b[31m\",\n  \"body\": \"line1\\nline2\"\n}"
+    }
+  },
+  {
+    "input": {
+      "tool": "mcp__github__create_issue",
+      "args": {
+        "title": "Bug\nreport\u001b[31m",
+        "body": "line1\nline2"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "mcp__github__create_issue",
+      "detail": "{\"title\":\"Bug\\nreport\\u001b[31m\",\"body\":\"line1\\nline2\"}",
+      "fullDetail": "{\n  \"title\": \"Bug\\nreport\\u001b[31m\",\n  \"body\": \"line1\\nline2\"\n}"
+    }
+  },
+  {
+    "input": {
+      "tool": "custom:tool__x",
+      "args": {},
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "custom:tool__x",
+      "detail": ""
+    }
+  },
+  {
+    "input": {
+      "tool": "custom:tool__x",
+      "args": {},
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "custom:tool__x",
+      "detail": ""
+    }
+  },
+  {
+    "input": {
+      "tool": "custom:tool__x",
+      "args": {},
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "custom:tool__x",
+      "detail": ""
+    }
+  },
+  {
+    "input": {
+      "tool": "empty",
+      "args": {},
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Empty",
+      "detail": ""
+    }
+  },
+  {
+    "input": {
+      "tool": "empty",
+      "args": {},
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Empty",
+      "detail": ""
+    }
+  },
+  {
+    "input": {
+      "tool": "empty",
+      "args": {},
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Empty",
+      "detail": ""
+    }
+  },
+  {
+    "input": {
+      "tool": "plan",
+      "args": {
+        "objective": "Do something"
+      },
+      "workspaceRoot": null
+    },
+    "expected": {
+      "name": "Plan",
+      "detail": "{\"objective\":\"Do something\"}",
+      "fullDetail": "{\n  \"objective\": \"Do something\"\n}"
+    }
+  },
+  {
+    "input": {
+      "tool": "plan",
+      "args": {
+        "objective": "Do something"
+      },
+      "workspaceRoot": "E:\\Projects\\Moros"
+    },
+    "expected": {
+      "name": "Plan",
+      "detail": "{\"objective\":\"Do something\"}",
+      "fullDetail": "{\n  \"objective\": \"Do something\"\n}"
+    }
+  },
+  {
+    "input": {
+      "tool": "plan",
+      "args": {
+        "objective": "Do something"
+      },
+      "workspaceRoot": "E:/Projects/Moros/src"
+    },
+    "expected": {
+      "name": "Plan",
+      "detail": "{\"objective\":\"Do something\"}",
+      "fullDetail": "{\n  \"objective\": \"Do something\"\n}"
+    }
+  }
+]

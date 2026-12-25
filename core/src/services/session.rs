@@ -5083,15 +5083,24 @@ impl SessionService {
 
     /// 覆盖会话后续工具调用使用的审批档位；仅内存生效，不写配置。
     pub fn set_session_approval(&self, session: &Session, mode: ApprovalMode) {
-        let session_id = session.meta().id.clone();
+        self.set_session_approval_by_id(&session.meta().id, session.meta().mode, mode);
+    }
+
+    /// 按会话 ID 覆盖审批档位；供运行中回合（此时会话对象被 `run_session` 借用）动态切换策略。
+    pub fn set_session_approval_by_id(
+        &self,
+        session_id: &str,
+        session_mode: Mode,
+        mode: ApprovalMode,
+    ) {
         lock_unpoisoned(&self.overlays)
             .approvals
-            .insert(session_id.clone(), mode);
+            .insert(session_id.to_owned(), mode);
         if let Some(pipeline) = lock_unpoisoned(&self.session_pipelines)
-            .get(&session_id)
+            .get(session_id)
             .cloned()
         {
-            pipeline.set_policy(session.meta().mode, mode);
+            pipeline.set_policy(session_mode, mode);
         }
     }
 

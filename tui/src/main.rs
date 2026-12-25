@@ -1,34 +1,27 @@
-//! Moros 终端界面：基于 `moros-core` + ratatui/crossterm。
-//!
-//! 按原 `packages/terminal` 的行为完整复刻：对话流、思考区块、工具分组、子代理、
-//! 任务面板、审批/提问面板、命令/模型/推理/会话/文件/技能菜单、整屏页、计划与规格
-//! 审批、会话切换、检查点回滚、上下文压缩、审查与导出。
+//! Moros 终端界面：基于 `moros-core` 与 `term`/`render` 自绘渲染协议（对齐原 `packages/terminal`）。
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 pub mod app;
+pub mod kit;
+pub mod render;
 pub mod term;
-pub mod ui;
 
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crossterm::event::{
-    self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
-    EnableFocusChange, EnableMouseCapture, Event, KeyEventKind, MouseButton, MouseEventKind,
-};
-use crossterm::execute;
-use crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
-};
+#[cfg(test)]
+use crate::app::state::Viewer;
+#[cfg(not(windows))]
+use crossterm::event;
+#[cfg(test)]
+use crossterm::event::{Event, MouseButton, MouseEventKind};
+use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use moros_core::config::{ModelInputType, ReasoningEffort};
 use moros_core::events::{Mode, QuestionOutcome};
-use moros_core::harness::{
-    ApprovalDecision, ApprovalMode, ApprovalRequest, HookEventName, HookTriggerInput,
-    RequestApproval,
-};
+use moros_core::harness::{ApprovalDecision, ApprovalMode, ApprovalRequest, RequestApproval};
 use moros_core::services::session::{
     ApproveSpecStageResult, ModelCatalog, ModelCatalogModel, ReviewSessionOptions,
     ReviewStopReason, RunSessionOptions, SelectedModel, SessionService, SessionServiceOptions,
@@ -37,26 +30,22 @@ use moros_core::session::{
     CreateSessionOptions, Session, SessionImageInput, SessionManager, SessionMeta,
 };
 use moros_core::tools::{RequestUserInput, ToolError};
-use ratatui::Terminal;
-use ratatui::backend::CrosstermBackend;
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::input::{
-    Action, complete_command_menu, expand_paste_at_click, focus_from_input_click, handle_key,
-    refresh_menu_after_input,
-};
+use crate::app::input::Action;
+
+#[cfg(test)]
+use crate::app::input::refresh_menu_after_input;
 use crate::app::menus::{ModelItem, SessionItem, SkillItem};
 use crate::app::runtime::{
     RuntimeEvent, apply_runtime_event, is_core_runtime_event, load_history,
     question_state_from_request,
 };
 use crate::app::state::{
-    App, PageKind, PageState, PlanReview, SpecActive, SpecReview, StatusTone, TrustPrompt, Viewer,
+    App, PageKind, PageState, PlanReview, SpecActive, SpecReview, StatusTone, TrustPrompt,
 };
-use crate::app::transcript::{
-    SpecStage, TranscriptHit, TranscriptLine, TranscriptToggle, toggle_transcript_at,
-};
+use crate::app::transcript::{SpecStage, TranscriptLine};
 
 struct PendingApproval {
     responder: oneshot::Sender<ApprovalDecision>,
@@ -116,292 +105,138 @@ fn resolve_home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn hook_input(session_id: &str, project_root: &Path, prompt: Option<String>) -> HookTriggerInput {
-    HookTriggerInput {
-        session_id: session_id.to_owned(),
-        project_root: project_root.to_path_buf(),
-        cwd: None,
-        timestamp: None,
-        prompt,
-        tool: None,
-        tool_input: None,
-        tool_result: None,
-        is_error: None,
-        reason: None,
-        final_text: None,
-    }
+struct TerminalGuard {
+    inner: crate::term::screen::TerminalGuard,
+    #[cfg(windows)]
+    saved_mode: Option<u32>,
 }
-
-struct TerminalGuard;
 
 impl TerminalGuard {
     fn enter() -> io::Result<Self> {
+        #[cfg(windows)]
+        let saved_mode = crate::term::win_input::save_stdin_mode();
         enable_raw_mode()?;
+        #[cfg(windows)]
+        let _ = crate::term::win_input::enable_vt_input();
         let mut stdout = io::stdout();
-        execute!(
-            stdout,
-            EnterAlternateScreen,
-            EnableMouseCapture,
-            EnableBracketedPaste,
-            EnableFocusChange
-        )?;
-        Ok(Self)
+        match crate::term::screen::TerminalGuard::enter(&mut stdout) {
+            Ok(inner) => Ok(Self {
+                inner,
+                #[cfg(windows)]
+                saved_mode,
+            }),
+            Err(error) => {
+                let _ = disable_raw_mode();
+                Err(error)
+            }
+        }
     }
 }
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        let _ = disable_raw_mode();
         let mut stdout = io::stdout();
-        let _ = execute!(
-            stdout,
-            LeaveAlternateScreen,
-            DisableMouseCapture,
-            DisableBracketedPaste,
-            DisableFocusChange
-        );
+        let _ = self.inner.leave(&mut stdout);
+        #[cfg(windows)]
+        if let Some(mode) = self.saved_mode {
+            crate::term::win_input::restore_stdin_mode(mode);
+        }
+        let _ = disable_raw_mode();
         let _ = stdout.flush();
     }
 }
 
-type TuiTerminal = Terminal<CrosstermBackend<io::Stdout>>;
+struct TuiTerminal {
+    writer: io::BufWriter<io::Stdout>,
+    title: String,
+    last_spin: Instant,
+}
+
+impl TuiTerminal {
+    fn new() -> Self {
+        Self {
+            writer: io::BufWriter::new(io::stdout()),
+            title: String::new(),
+            last_spin: Instant::now(),
+        }
+    }
+
+    fn cols_rows(&self) -> (usize, usize) {
+        let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
+        (cols as usize, rows as usize)
+    }
+}
 type Service = Arc<SessionService>;
 
-fn draw(terminal: &mut TuiTerminal, app: &App) -> io::Result<()> {
-    terminal.draw(|frame| ui::render(frame, app))?;
-    Ok(())
-}
-
-fn terminal_action(app: &mut App, event: Event) -> Action {
-    match event {
-        Event::Key(key) if key.kind == KeyEventKind::Press => {
-            let is_enter = key.code == crossterm::event::KeyCode::Enter;
-            let action = handle_key(app, key);
-            if matches!(action, Action::None) && !is_enter {
-                let menu_action = refresh_menu_after_input(app);
-                if !matches!(menu_action, Action::None) {
-                    return menu_action;
-                }
-            }
-            action
-        }
-        Event::Paste(text) => {
-            if app.approval.is_none()
-                && app.question.is_none()
-                && app.page.is_none()
-                && app.trust.is_none()
-            {
-                app.focused = true;
-                if let Some((_, value)) =
-                    crate::app::paste::pasted_image(&text, app.project_root.as_path())
-                {
-                    return Action::AttachImage {
-                        source: value,
-                        at: app.input.cursor,
-                    };
-                }
-                app.insert_paste_text(&text);
-                app.note_input_edited();
-                return refresh_menu_after_input(app);
-            }
-            Action::None
-        }
-        Event::FocusLost => {
-            app.window_focused = false;
-            app.focused = false;
-            app.dragging_scrollbar = false;
-            Action::None
-        }
-        Event::FocusGained => {
-            app.window_focused = true;
-            app.focused = true;
-            Action::None
-        }
-        Event::Mouse(mouse) => handle_mouse(app, mouse),
-        _ => Action::None,
-    }
-}
-
-fn scroll_transcript_by(app: &mut App, delta: isize) {
-    let layout = app.layout.borrow().clone();
-    let main_height = layout.main_height.max(1);
-    let total = layout
-        .transcript_total
-        .max(app.transcript_visible_text(app.transcript_width).len());
-    let max_scroll = total.saturating_sub(main_height);
-    let current = if app.follow {
-        max_scroll
-    } else {
-        app.scroll_top.min(max_scroll)
-    } as isize;
-    let next = (current + delta).clamp(0, max_scroll as isize) as usize;
-    app.scroll_top = next;
-    app.follow = next >= max_scroll;
-}
-
-fn selection_point(
-    layout: &crate::app::state::RenderLayout,
-    row: usize,
-    col: usize,
-) -> crate::app::state::TextPoint {
-    let row = row.min(layout.main_height.saturating_sub(1));
-    let total = layout.transcript_total.max(1);
-    let line = (layout.scroll + row).min(total.saturating_sub(1));
-    crate::app::state::TextPoint {
-        line,
-        col: col.min(layout.main_width.saturating_sub(1)),
-    }
-}
-
-fn update_selection_focus(app: &mut App, row: usize, col: usize) {
-    let layout = app.layout.borrow().clone();
-    let row = row.min(app.layout.borrow().height.saturating_sub(1));
-    if let Some(selection) = app.selection.as_mut()
-        && selection.dragging
-    {
-        selection.focus = selection_point(&layout, row, col);
-    }
-}
-
-fn scrollbar_scroll_to(app: &mut App, row: usize) {
-    let layout = app.layout.borrow().clone();
-    let Some((_, thumb_top, thumb_len)) = layout.scrollbar else {
-        return;
-    };
-    let height = layout.main_height;
-    let max_scroll = layout.transcript_total.saturating_sub(height);
-    let track = height.saturating_sub(thumb_len as usize);
-    if track == 0 || max_scroll == 0 {
-        return;
-    }
-    let position = (row as isize - (thumb_len as isize / 2) - thumb_top as isize)
-        .clamp(0, track as isize) as usize;
-    let scroll = position * max_scroll / track;
-    app.scroll_top = scroll;
-    app.follow = scroll >= max_scroll;
-}
-
-fn update_drag_scroll(app: &mut App) -> bool {
-    if !app
-        .selection
-        .as_ref()
-        .is_some_and(|selection| selection.dragging)
-    {
+fn advance_animation_if_due(app: &mut App, last_spin: &mut Instant) -> bool {
+    let active = app.running || app.review_running || app.mcp_startup.is_some();
+    if !active {
+        *last_spin = Instant::now();
         return false;
     }
-    let Some(row) = app.drag_mouse_row else {
-        return false;
-    };
-    let layout = app.layout.borrow().clone();
-    let main_height = layout.main_height;
-    if main_height == 0 {
+    let elapsed = last_spin.elapsed();
+    if elapsed < Duration::from_millis(100) {
         return false;
     }
-    let row = row as usize;
-    let edge_rows = 2usize;
-    let direction_speed = if row < edge_rows {
-        let distance = edge_rows - row;
-        Some((
-            -1isize,
-            match distance {
-                1 => 1,
-                _ => 2,
-            },
-        ))
-    } else if row + edge_rows >= main_height {
-        let distance = row + edge_rows - main_height + 1;
-        Some((
-            1isize,
-            match distance {
-                1 => 1,
-                2..=3 => 2,
-                4..=6 => 3,
-                _ => 5,
-            },
-        ))
-    } else {
-        None
-    };
-    let Some((direction, speed)) = direction_speed else {
-        return false;
-    };
-    let total = layout.transcript_total;
-    let max_scroll = total.saturating_sub(main_height);
-    let current = if app.follow {
-        max_scroll
-    } else {
-        app.scroll_top.min(max_scroll)
-    };
-    let next = (current as isize + direction * speed).clamp(0, max_scroll as isize) as usize;
-    if next == current {
-        return false;
-    }
-    app.scroll_top = next;
-    app.follow = next >= max_scroll;
-    let new_layout = crate::app::state::RenderLayout {
-        scroll: next,
-        ..layout.clone()
-    };
-    let col = app.drag_mouse_col.unwrap_or(0) as usize;
-    if let Some(selection) = app.selection.as_mut() {
-        selection.focus = selection_point(&new_layout, row, col);
-    }
+    let steps = (elapsed.as_millis() / 100).max(1) as usize;
+    *last_spin = Instant::now();
+    app.spinner_frame = (app.spinner_frame + steps) % crate::term::theme::SPINNER_FRAMES.len();
+    app.sweep_phase = (app.sweep_phase + 0.08 * steps as f64) % 1.0;
     true
 }
 
-fn slice_columns(line: &str, start: usize, end: usize) -> String {
-    let mut output = String::new();
-    let mut col = 0usize;
-    for ch in line.chars() {
-        let width = unicode_width::UnicodeWidthChar::width(ch)
-            .unwrap_or(0)
-            .max(1);
-        if col >= end {
-            break;
-        }
-        if col >= start && col + width <= end {
-            output.push(ch);
-        }
-        col += width;
-    }
-    output
-}
+fn draw(terminal: &mut TuiTerminal, app: &mut App) -> io::Result<()> {
+    advance_animation_if_due(app, &mut terminal.last_spin);
+    let (cols, rows) = terminal.cols_rows();
+    let frame = crate::app::view_bridge::build_screen_frame(app, cols, rows);
+    crate::term::screen::paint_to(&mut terminal.writer, &frame)?;
 
-fn selected_text(app: &App) -> Option<String> {
-    let selection = app.selection.as_ref()?;
-    let layout = app.layout.borrow().clone();
-    let (start, end) = if (selection.anchor.line, selection.anchor.col)
-        <= (selection.focus.line, selection.focus.col)
-    {
-        (selection.anchor, selection.focus)
+    // 与原版 syncTerminalTitle 一致：会话标题（空闲）或 spinner 前缀 + 会话标题（运行中）。
+    let clean: String = app
+        .meta
+        .title
+        .chars()
+        .map(|ch| {
+            if ch <= '\u{1f}' || ch == '\u{7f}' {
+                ' '
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let trimmed = clean.trim();
+    let title_text = if trimmed.is_empty() {
+        "Untitled session"
     } else {
-        (selection.focus, selection.anchor)
+        trimmed
     };
-    let lines = crate::ui::transcript_plain_lines(app, layout.main_width.max(1));
-    if lines.is_empty() {
-        return None;
-    }
-    let start_line = start.line.min(lines.len() - 1);
-    let end_line = end.line.min(lines.len() - 1);
-    let mut output = Vec::new();
-    for (offset, line) in lines[start_line..=end_line].iter().enumerate() {
-        let index = start_line + offset;
-        let from = if index == start_line { start.col } else { 0 };
-        let to = if index == end_line {
-            end.col
-        } else {
-            usize::MAX
-        };
-        output.push(slice_columns(line, from, to));
-    }
-    let text = output.join("\n");
-    if text.trim().is_empty() {
-        None
+    let next_title = if app.running {
+        let sp = crate::term::theme::SPINNER_FRAMES
+            [app.spinner_frame % crate::term::theme::SPINNER_FRAMES.len()];
+        format!("{sp} {title_text}")
     } else {
-        Some(text)
+        title_text.to_owned()
+    };
+    if next_title != terminal.title {
+        terminal.title = next_title.clone();
+        write!(terminal.writer, "\x1b]0;{next_title}\x07")?;
+        terminal.writer.flush()?;
     }
+    Ok(())
 }
 
+#[cfg(test)]
+fn terminal_action(app: &mut App, event: Event) -> Action {
+    crate::app::dispatch::handle_crossterm_event(app, event)
+        .into_iter()
+        .find(|a| !matches!(a, Action::None))
+        .unwrap_or(Action::None)
+}
+
+#[cfg(test)]
+fn handle_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> Action {
+    terminal_action(app, Event::Mouse(mouse))
+}
 fn osc52_sequence(text: &str) -> String {
     use base64::Engine;
     format!(
@@ -485,309 +320,13 @@ fn begin_copy(app: &mut App, text: String) {
     });
 }
 
-fn handle_menu_mouse_release(
-    app: &mut App,
-    layout: &crate::app::state::RenderLayout,
-    row: u16,
-) -> Action {
-    let Some((_, item)) = layout
-        .menu_rows
-        .iter()
-        .find(|(menu_row, _)| *menu_row == row)
-    else {
-        return Action::None;
-    };
-    if let Some(menu) = app.menu.as_mut() {
-        let state = menu.state_mut();
-        state.selected = *item;
-    }
-    if matches!(app.menu, Some(crate::app::menus::Menu::Command { .. })) {
-        return complete_command_menu(app, false);
-    }
-    let fake = crossterm::event::KeyEvent::new(
-        crossterm::event::KeyCode::Enter,
-        crossterm::event::KeyModifiers::NONE,
-    );
-    let action = handle_key(app, fake);
-    if matches!(action, Action::None) {
-        return refresh_menu_after_input(app);
-    }
-    action
-}
-
-fn apply_transcript_double_click(app: &mut App, hit: TranscriptHit) -> bool {
-    match toggle_transcript_at(&mut app.turns, hit.target) {
-        TranscriptToggle::Ignored => false,
-        TranscriptToggle::Handled => {
-            app.follow = false;
-            app.last_click = None;
-            true
-        }
-        TranscriptToggle::OpenPlan(plan) => {
-            if app.approval.is_none() {
-                app.latest_plan = Some(plan.clone());
-                app.menu = None;
-                app.page = Some(PageState::Plan(PlanReview { plan }));
-                app.page_scroll = 0;
-                app.last_click = None;
-            }
-            true
-        }
-        TranscriptToggle::OpenSpec(spec) => {
-            if app.approval.is_none() {
-                app.menu = None;
-                let current = app
-                    .spec_active
-                    .as_ref()
-                    .is_some_and(|active| active.stage == spec.stage);
-                if current {
-                    app.page = Some(PageState::Spec(SpecReview { spec }));
-                    app.page_scroll = 0;
-                } else {
-                    app.page = Some(PageState::Viewer(Viewer {
-                        title: format!("Spec · {}", spec.stage.title()),
-                        text: spec.text,
-                    }));
-                    app.page_scroll = 0;
-                }
-                app.last_click = None;
-            }
-            true
-        }
-    }
-}
-fn handle_mouse(app: &mut App, mouse: crossterm::event::MouseEvent) -> Action {
-    let layout = app.layout.borrow().clone();
-    let col = mouse.column as usize;
-    let row = mouse.row as usize;
-    match mouse.kind {
-        MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
-            let delta = if mouse.kind == MouseEventKind::ScrollUp {
-                -1isize
-            } else {
-                1
-            };
-            if let Some(trust) = app.trust.as_mut() {
-                trust.scroll = (trust.scroll as isize + delta).max(0) as usize;
-                return Action::None;
-            }
-            if app.page.is_some() {
-                crate::app::input::scroll_page_by(app, delta);
-                return Action::None;
-            }
-            if let Some(menu) = app.menu.as_mut() {
-                menu.move_selection(delta);
-                return Action::None;
-            }
-            let preview_scrolls = app.approval.as_ref().is_some_and(|prompt| {
-                prompt.expanded
-                    && row > layout.main_height
-                    && crate::ui::approval_detail_capacity(
-                        prompt,
-                        layout.width,
-                        layout.height,
-                        true,
-                    ) > 0
-            });
-            if preview_scrolls {
-                crate::app::input::scroll_approval_preview(app, delta * 3);
-                return Action::None;
-            }
-            if app.question.is_some() {
-                return Action::None;
-            }
-            scroll_transcript_by(app, delta * 3);
-            Action::None
-        }
-        MouseEventKind::Moved => {
-            if let Some(menu) = app.menu.as_mut()
-                && let Some((_, item)) = layout
-                    .menu_rows
-                    .iter()
-                    .find(|(menu_row, _)| *menu_row as usize == row)
-            {
-                menu.state_mut().selected = *item;
-            }
-            if let Some(prompt) = app.approval.as_mut()
-                && layout.approval_action_row == Some(row as u16)
-                && let Some((_, _, action)) = layout
-                    .approval_actions
-                    .iter()
-                    .find(|(start, end, _)| col >= *start && col < *end)
-            {
-                prompt.selection = *action;
-            }
-            if app
-                .selection
-                .as_ref()
-                .is_some_and(|selection| selection.dragging)
-            {
-                app.drag_mouse_row = Some(row as u16);
-                app.drag_mouse_col = Some(col as u16);
-                update_selection_focus(app, row, col);
-            }
-            Action::None
-        }
-        MouseEventKind::Down(MouseButton::Left) => {
-            let action_click = app.approval.as_ref().and_then(|prompt| {
-                (layout.approval_action_row == Some(row as u16))
-                    .then(|| {
-                        layout
-                            .approval_actions
-                            .iter()
-                            .find(|(start, end, _)| col >= *start && col < *end)
-                    })
-                    .flatten()
-                    .map(|(_, _, action)| prompt.decision_for_selection(*action))
-            });
-            if let Some(decision) = action_click {
-                app.approval = None;
-                return Action::ResolveApproval(decision);
-            }
-            if app.menu.is_some()
-                && let Some((_, item)) = layout
-                    .menu_rows
-                    .iter()
-                    .find(|(menu_row, _)| *menu_row as usize == row)
-            {
-                if let Some(menu) = app.menu.as_mut() {
-                    menu.state_mut().selected = *item;
-                }
-                app.last_click = Some((std::time::Instant::now(), mouse.row, mouse.column));
-                return Action::None;
-            }
-            if app.approval.is_none()
-                && let Some((bx, by, bw)) = layout.scroll_button
-                && mouse.row == by
-                && mouse.column >= bx
-                && (mouse.column as usize) < bx as usize + bw as usize
-            {
-                app.follow = true;
-                app.scroll_top = layout.transcript_total.saturating_sub(layout.main_height);
-                return Action::None;
-            }
-            let track_click = app.page.is_none() && app.question.is_none() && app.trust.is_none();
-            let is_double = if track_click {
-                let now = std::time::Instant::now();
-                let is_double = app.last_click.is_some_and(|(at, last_row, last_col)| {
-                    last_row == mouse.row
-                        && usize::from(last_col).abs_diff(col) <= 1
-                        && now.duration_since(at) <= Duration::from_millis(400)
-                });
-                app.last_click = Some((now, mouse.row, mouse.column));
-                is_double
-            } else {
-                false
-            };
-            if let Some((x, _, _)) = layout.scrollbar
-                && mouse.column == x
-                && row < layout.main_height
-            {
-                focus_from_input_click(app, row);
-                app.dragging_scrollbar = true;
-                scrollbar_scroll_to(app, row);
-                return Action::None;
-            }
-            if is_double && app.approval.is_none() && expand_paste_at_click(app, row, col) {
-                app.last_click = None;
-                return Action::None;
-            }
-            if row < layout.main_height && app.question.is_none() && col < layout.main_width {
-                let hit = layout
-                    .transcript_hits
-                    .get(layout.scroll + row)
-                    .cloned()
-                    .flatten();
-                if is_double {
-                    if let Some(hit) = hit
-                        && apply_transcript_double_click(app, hit)
-                    {
-                        app.selection = None;
-                        return Action::None;
-                    }
-                    if app.approval.is_some() {
-                        return Action::None;
-                    }
-                } else if app.approval.is_none()
-                    && let Some(hit) = hit
-                    && let Some(call_id) = hit.tool_header
-                {
-                    app.viewer_tool = Some(call_id);
-                }
-                if app.approval.is_some() {
-                    return Action::None;
-                }
-                let point = selection_point(&layout, row, col);
-                app.selection = Some(crate::app::state::Selection {
-                    anchor: point,
-                    focus: point,
-                    dragging: true,
-                });
-                app.dragging_scrollbar = false;
-                app.drag_mouse_row = Some(mouse.row);
-                app.drag_mouse_col = Some(mouse.column);
-            }
-            focus_from_input_click(app, row);
-            Action::None
-        }
-        MouseEventKind::Drag(MouseButton::Left) => {
-            if app.dragging_scrollbar {
-                scrollbar_scroll_to(app, row);
-                return Action::None;
-            }
-            if app
-                .selection
-                .as_ref()
-                .is_some_and(|selection| selection.dragging)
-            {
-                app.drag_mouse_row = Some(mouse.row);
-                app.drag_mouse_col = Some(mouse.column);
-                update_selection_focus(app, row, col);
-            }
-            Action::None
-        }
-        MouseEventKind::Up(MouseButton::Left) => {
-            if app.dragging_scrollbar {
-                app.dragging_scrollbar = false;
-                return Action::None;
-            }
-            if app.menu.is_some() && app.last_click.is_some() {
-                // 单击菜单项后松开：选中并触发与 Enter 一致完成动作。
-                if layout
-                    .menu_rows
-                    .iter()
-                    .any(|(menu_row, _)| *menu_row as usize == row)
-                {
-                    app.last_click = None;
-                    return handle_menu_mouse_release(app, &layout, mouse.row);
-                }
-            }
-            if app
-                .selection
-                .as_ref()
-                .is_some_and(|selection| selection.dragging)
-            {
-                update_selection_focus(app, row.min(layout.main_height.saturating_sub(1)), col);
-                if let Some(selection) = app.selection.as_mut() {
-                    selection.dragging = false;
-                }
-                app.drag_mouse_row = None;
-                app.drag_mouse_col = None;
-                if let Some(text) = selected_text(app) {
-                    begin_copy(app, text);
-                }
-            }
-            Action::None
-        }
-        _ => Action::None,
-    }
-}
 fn reset_conversation_attachments(app: &mut App) {
     app.clear_attachments();
     app.paste_store = Default::default();
     app.pending_turn_images.clear();
     app.selection = None;
     app.viewer_tool = None;
+    app.file_menu_scan_start = None;
     let text = std::mem::take(&mut app.input.text);
     app.input.text = crate::app::paste::strip_image_markers(&text);
     app.input.cursor = app.input.cursor.min(app.input.text.chars().count());
@@ -836,18 +375,55 @@ where
             result = &mut future => return Ok(result),
             _ = tokio::time::sleep(Duration::from_millis(33)) => {
                 drain_live_events(app, rx, skip_core_events);
-                let _ = update_drag_scroll(app);
                 app.status.expire_notice();
                 app.status.expire_copy_notice();
-                draw(terminal, app).map_err(|error| error.to_string())?;
-                while event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
-                    let event = event::read().map_err(|error| error.to_string())?;
-                    let action = terminal_action(app, event);
-                    match handle_live_action(app, service, shared, session_id, cancel, aborted_flag, action, deferred).await {
-                        LiveFlow::Continue => {}
-                        LiveFlow::Quit => cancel.cancel(),
+                if let Some(tick_actions) = crate::app::dispatch::tick(app) {
+                    for action in tick_actions {
+                        match handle_live_action(app, service, shared, session_id, cancel, aborted_flag, action, deferred).await {
+                            LiveFlow::Continue => {}
+                            LiveFlow::Quit => {
+                                app.exit_requested = true;
+                                cancel.cancel();
+                            }
+                        }
                     }
                 }
+                let live_actions = {
+                    #[cfg(windows)]
+                    {
+                        let chunk = crate::term::win_input::drain_nonblocking();
+                        if chunk.is_empty() {
+                            Vec::new()
+                        } else {
+                            crate::app::dispatch::handle_raw_chunk(app, &chunk)
+                        }
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        let mut batch = Vec::new();
+                        while event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
+                            batch.push(event::read().map_err(|error| error.to_string())?);
+                        }
+                        if batch.is_empty() {
+                            Vec::new()
+                        } else {
+                            crate::app::dispatch::handle_crossterm_events(app, &batch)
+                        }
+                    }
+                };
+                for action in live_actions {
+                    match handle_live_action(app, service, shared, session_id, cancel, aborted_flag, action, deferred).await {
+                        LiveFlow::Continue => {}
+                        LiveFlow::Quit => {
+                            app.exit_requested = true;
+                            cancel.cancel();
+                        }
+                    }
+                }
+                if let Some(copy_text) = app.pending_copy_text.take() {
+                    begin_copy(app, copy_text);
+                }
+                draw(terminal, app).map_err(|error| error.to_string())?;
                 if cancel.is_cancelled() && !*aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) {
                     app.status.set(crate::app::copy::STOPPING, None);
                 }
@@ -895,16 +471,9 @@ async fn run_turn(
     app.status.set(crate::app::copy::WAITING_FOR_MODEL, None);
     app.start_turn_without_history(prompt.clone());
     app.tokens_used = 0;
-    app.transcript_width = terminal
-        .size()
-        .map(|size| size.width as usize)
-        .unwrap_or(80);
-    app.page_height = terminal
-        .size()
-        .map(|size| size.height as usize)
-        .unwrap_or(24);
+    app.transcript_width = terminal.cols_rows().0;
+    app.page_height = terminal.cols_rows().1;
     let session_id = session.meta().id.clone();
-    let project_root = PathBuf::from(&session.meta().project_root);
 
     let sender = app
         .events_sender
@@ -964,13 +533,6 @@ async fn run_turn(
     if let Some(loop_result) = loop_result {
         let _ = loop_result;
     }
-    let _ = service
-        .run_hooks(
-            HookEventName::SessionEnd,
-            hook_input(&session_id, &project_root, None),
-            None,
-        )
-        .await;
     Ok((deferred, aborted))
 }
 
@@ -1039,14 +601,8 @@ async fn run_compact(
     app.status.set(crate::app::copy::WAITING_FOR_MODEL, None);
     app.start_turn_without_history("/compact".to_owned());
     app.tokens_used = 0;
-    app.transcript_width = terminal
-        .size()
-        .map(|size| size.width as usize)
-        .unwrap_or(80);
-    app.page_height = terminal
-        .size()
-        .map(|size| size.height as usize)
-        .unwrap_or(24);
+    app.transcript_width = terminal.cols_rows().0;
+    app.page_height = terminal.cols_rows().1;
     let session_id = session.meta().id.clone();
     let sender = app
         .events_sender
@@ -1105,14 +661,19 @@ async fn handle_live_action(
 ) -> LiveFlow {
     match action {
         Action::None => LiveFlow::Continue,
-        Action::Quit => LiveFlow::Quit,
+        Action::Quit => {
+            app.exit_requested = true;
+            LiveFlow::Quit
+        }
         Action::Abort => {
+            resolve_approval(shared, ApprovalDecision::Deny);
             *aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) = true;
             cancel.cancel();
             app.status.set(crate::app::copy::STOPPING, None);
             LiveFlow::Continue
         }
         Action::AbortAndSend => {
+            resolve_approval(shared, ApprovalDecision::Deny);
             app.send_queued_after_abort = true;
             *aborted_flag.lock().unwrap_or_else(|e| e.into_inner()) = true;
             cancel.cancel();
@@ -1141,6 +702,7 @@ async fn handle_live_action(
             LiveFlow::Continue
         }
         Action::SetApproval(mode) => {
+            service.set_session_approval_by_id(session_id, app.meta.mode, mode);
             app.approval_mode = mode;
             app.info.approval = Some(mode);
             LiveFlow::Continue
@@ -1189,38 +751,6 @@ fn make_event_listener(
     move |record| {
         let _ = tx.send(RuntimeEvent::Core(record.clone()));
     }
-}
-
-fn collect_workspace_files(root: &Path) -> Vec<String> {
-    fn walk(root: &Path, current: &Path, output: &mut Vec<String>, depth: usize) {
-        if depth > 8 || output.len() >= 4000 {
-            return;
-        }
-        let Ok(entries) = std::fs::read_dir(current) else {
-            return;
-        };
-        let mut entries: Vec<_> = entries.flatten().collect();
-        entries.sort_by_key(|entry| entry.file_name());
-        for entry in entries {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if matches!(
-                name.as_str(),
-                ".git" | "node_modules" | "target" | "dist" | ".next"
-            ) || name.starts_with('.') && name != ".moros"
-            {
-                continue;
-            }
-            let path = entry.path();
-            if path.is_dir() {
-                walk(root, &path, output, depth + 1);
-            } else if let Ok(relative) = path.strip_prefix(root) {
-                output.push(relative.to_string_lossy().replace('\\', "/"));
-            }
-        }
-    }
-    let mut files = Vec::new();
-    walk(root, root, &mut files, 0);
-    files
 }
 
 fn find_catalog_model<'a>(
@@ -1371,6 +901,8 @@ async fn refresh_models(service: &Service, app: &mut App, session: &Session) {
                 state: crate::app::menus::MenuListState {
                     selected: selected_index,
                     scroll: 0,
+                    hover: None,
+                    pressed: None,
                 },
                 items,
             });
@@ -1428,6 +960,8 @@ async fn open_effort_menu(app: &mut App) {
         state: crate::app::menus::MenuListState {
             selected,
             scroll: 0,
+            hover: None,
+            pressed: None,
         },
         items: levels,
         current,
@@ -1443,6 +977,8 @@ async fn load_current_history(service: &Service, app: &mut App, session: &Sessio
     refresh_session_selection(service, app, session).await;
     app.plan_mode = service.is_session_plan(session);
     app.info.plan_mode = app.plan_mode;
+    app.spec_active = None;
+    app.info.spec = None;
     if let Some(spec) = service.get_active_spec(session) {
         app.spec_active = Some(SpecActive {
             slug: spec.slug.clone(),
@@ -1450,10 +986,13 @@ async fn load_current_history(service: &Service, app: &mut App, session: &Sessio
         });
         app.info.spec = app.spec_active.clone();
     }
-    if let Some(mode) = service.get_selected_approval(session) {
-        app.approval_mode = mode;
-        app.info.approval = Some(mode);
+    let selected_approval = service.get_selected_approval(session);
+    let approval = selected_approval.unwrap_or(ApprovalMode::Ask);
+    if selected_approval.is_none() {
+        service.set_session_approval(session, ApprovalMode::Ask);
     }
+    app.approval_mode = approval;
+    app.info.approval = Some(approval);
 }
 
 fn map_spec_stage(stage: moros_core::specs::SpecStage) -> SpecStage {
@@ -1776,7 +1315,7 @@ fn insert_clipboard_text(app: &mut App, text: &str) -> Option<Action> {
     if app.status.text == crate::app::copy::READING_CLIPBOARD {
         app.status.clear();
     }
-    match refresh_menu_after_input(app) {
+    match crate::app::input::refresh_menu_after_input(app) {
         Action::None => None,
         action => Some(action),
     }
@@ -2053,6 +1592,7 @@ async fn create_and_switch_session(
     app.meta = session.meta().clone();
     app.project_root = PathBuf::from(&session.meta().project_root);
     app.turns.clear();
+    app.has_input = false;
     app.current_todo = None;
     app.latest_plan = None;
     app.latest_spec = None;
@@ -2063,6 +1603,9 @@ async fn create_and_switch_session(
     app.plan_mode = false;
     app.info.plan_mode = false;
     app.info.spec = None;
+    app.approval_mode = ApprovalMode::Ask;
+    app.info.approval = Some(ApprovalMode::Ask);
+    service.set_session_approval(session, ApprovalMode::Ask);
     app.queued.clear();
     app.send_queued_after_abort = false;
     app.page = None;
@@ -2169,13 +1712,6 @@ async fn process_action(
         }
         Action::Submit { prompt, images, .. } => {
             app.input.record_history(&prompt);
-            let _ = service
-                .run_hooks(
-                    HookEventName::SessionStart,
-                    hook_input(&app.session_id, &app.project_root, Some(prompt.clone())),
-                    None,
-                )
-                .await;
             app.pending_prompt = Some(prompt);
             app.pending_turn_images = images
                 .into_iter()
@@ -2200,7 +1736,7 @@ async fn process_action(
         Action::OpenEffortMenu => open_effort_menu(app).await,
         Action::RefreshSessions => refresh_sessions(service, app).await,
         Action::RefreshFiles => {
-            app.workspace_files = collect_workspace_files(&app.project_root);
+            app.workspace_files = crate::app::menus::collect_workspace_files(&app.project_root);
         }
         Action::SelectModel { provider, model } => {
             match service.select_model(session, &provider, &model).await {
@@ -2349,6 +1885,7 @@ async fn process_action(
             }
         }
         Action::Abort | Action::AbortAndSend => {
+            resolve_approval(shared, ApprovalDecision::Deny);
             let _ = service.abort_session(&app.session_id, None);
         }
         Action::Rollback => match service.rollback_step(session, false).await {
@@ -2719,6 +2256,7 @@ async fn process_action(
                     {
                         Ok(()) => {
                             app.trust = None;
+                            refresh_skills_for_tui(service, app).await;
                             app.status.notice(if remember {
                                 "Workspace trusted"
                             } else {
@@ -2877,6 +2415,7 @@ async fn process_action(
                                 app.meta = session.meta().clone();
                                 app.project_root = PathBuf::from(&session.meta().project_root);
                                 app.turns.clear();
+                                app.has_input = false;
                                 app.current_todo = None;
                                 app.latest_plan = None;
                                 app.latest_spec = None;
@@ -2888,13 +2427,12 @@ async fn process_action(
                                 app.queued.clear();
                                 app.send_queued_after_abort = false;
                                 app.page = None;
+                                app.page_scroll = 0;
+                                app.scroll_top = 0;
+                                app.follow = true;
                                 reset_conversation_attachments(app);
                                 app.status.notice(note);
-                                if !target_created {
-                                    load_current_history(service, app, session).await;
-                                } else {
-                                    refresh_session_selection(service, app, session).await;
-                                }
+                                load_current_history(service, app, session).await;
                                 refresh_metrics(service, session, app).await;
                                 resubscribe = true;
                             }
@@ -2927,6 +2465,9 @@ async fn process_action(
                             app.meta = session.meta().clone();
                             app.project_root = PathBuf::from(&session.meta().project_root);
                             app.page = None;
+                            app.page_scroll = 0;
+                            app.scroll_top = 0;
+                            app.follow = true;
                             app.current_todo = None;
                             app.latest_plan = None;
                             app.latest_spec = None;
@@ -2986,6 +2527,9 @@ async fn process_action(
                                 app.project_root = PathBuf::from(&forked.meta().project_root);
                                 *session = forked;
                                 app.page = None;
+                                app.page_scroll = 0;
+                                app.scroll_top = 0;
+                                app.follow = true;
                                 app.current_todo = None;
                                 app.latest_plan = None;
                                 app.latest_spec = None;
@@ -3234,7 +2778,7 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
     app.info.approval = Some(initial_approval);
     app.events_sender = Some(tx.clone());
     load_current_history(&service, &mut app, &session).await;
-    app.workspace_files = collect_workspace_files(&app.project_root);
+    app.workspace_files = crate::app::menus::collect_workspace_files(&app.project_root);
 
     // 工作区信任判断会读全局配置；失败不停机，先记下原因交给配置状态统一处理。
     let mut startup_error: Option<String> = None;
@@ -3273,14 +2817,8 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
             return Err(error.to_string());
         }
     };
-    let mut terminal = match Terminal::new(CrosstermBackend::new(io::stdout())) {
-        Ok(terminal) => terminal,
-        Err(error) => {
-            drop(_guard);
-            dispose_tui_session(&service, &mut app).await;
-            return Err(error.to_string());
-        }
-    };
+    let mut terminal = TuiTerminal::new();
+
     let mut event_subscription =
         service.subscribe_events(&session, make_event_listener(tx.clone()));
     let mcp_statuses = service.mcp_status(&app.project_root, None);
@@ -3288,9 +2826,10 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
 
     let loop_result: Result<(), String> = async {
         let mut dirty = true;
+        #[cfg(windows)]
+        let mut last_size = terminal.cols_rows();
         loop {
             if let Some(action) = app.pending_prompt.take() {
-                // 由提交流程触发的一轮运行。
                 let cancel = CancellationToken::new();
                 app.cancel = Some(cancel.clone());
                 let turn_images = std::mem::take(&mut app.pending_turn_images);
@@ -3315,7 +2854,6 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
                             service.subscribe_events(&session, make_event_listener(tx.clone()));
                     }
                 }
-                // 队列续发：中止默认不自动发送，审批页暂停；Esc 带队列或正常收尾才发送。
                 drain_queue_after_turn(&mut app, aborted);
                 dirty = true;
                 continue;
@@ -3349,15 +2887,36 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
             if app.exit_requested {
                 break;
             }
-            if app.status.expire_notice() {
+
+            if drain_events(&mut app, &rx) {
                 dirty = true;
             }
-            if app.status.expire_copy_notice() {
+            if app.status.expire_notice() || app.status.expire_copy_notice() {
                 dirty = true;
             }
-            if update_drag_scroll(&mut app) {
+            if let Some(tick_actions) = crate::app::dispatch::tick(&mut app) {
+                dirty = true;
+                for action in tick_actions {
+                    if matches!(action, Action::Quit) {
+                        app.exit_requested = true;
+                        break;
+                    }
+                    let resubscribe =
+                        process_action(&service, &mut session, &mut app, &shared, &tx, action)
+                            .await?;
+                    if resubscribe {
+                        event_subscription =
+                            service.subscribe_events(&session, make_event_listener(tx.clone()));
+                    }
+                }
+            }
+            if app.pending_copy_text.is_some()
+                && let Some(copy_text) = app.pending_copy_text.take()
+            {
+                begin_copy(&mut app, copy_text);
                 dirty = true;
             }
+
             if matches!(
                 app.page.as_ref().map(PageState::kind),
                 Some(crate::app::state::PageKind::Mcps)
@@ -3377,51 +2936,63 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
                     dirty = true;
                 }
             }
-            if dirty {
-                draw(&mut terminal, &app).map_err(|error| error.to_string())?;
-                dirty = false;
-            }
-            let needs_tick = app.review_running
-                || app.status.notice_until.is_some()
-                || app.active_copy_request.is_some()
-                || app
-                    .selection
-                    .as_ref()
-                    .is_some_and(|selection| selection.dragging)
-                || app.dragging_scrollbar;
-            let timeout = if needs_tick {
-                33
-            } else {
-                let mut wait = 250u64;
-                if let Some(until) = app.status.copy_notice_until {
-                    let remaining =
-                        until.saturating_duration_since(Instant::now()).as_millis() as u64;
-                    wait = wait.min(remaining.max(1));
-                }
-                if let Some(startup) = app.mcp_startup.as_ref() {
-                    let elapsed = startup.last_poll.elapsed().as_millis() as u64;
-                    wait = wait.min(100u64.saturating_sub(elapsed).max(1));
-                }
-                wait
-            };
-            if !event::poll(Duration::from_millis(timeout)).map_err(|error| error.to_string())? {
-                if drain_events(&mut app, &rx) {
-                    dirty = true;
-                }
-                if update_drag_scroll(&mut app) {
-                    dirty = true;
-                }
-                continue;
-            }
-            let event = event::read().map_err(|error| error.to_string())?;
-            let mut actions = vec![terminal_action(&mut app, event)];
-            while event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
-                let event = event::read().map_err(|error| error.to_string())?;
-                actions.push(terminal_action(&mut app, event));
-            }
-            if drain_events(&mut app, &rx) {
+            if advance_animation_if_due(&mut app, &mut terminal.last_spin) {
                 dirty = true;
             }
+            if app.exit_requested {
+                break;
+            }
+
+            if dirty {
+                draw(&mut terminal, &mut app).map_err(|error| error.to_string())?;
+                dirty = false;
+            }
+
+            let needs_tick = app.review_running
+                || app.running
+                || app.mcp_startup.is_some()
+                || app.status.notice_until.is_some()
+                || app.status.copy_notice_until.is_some()
+                || app.active_copy_request.is_some()
+                || app.exit_armed_until.is_some()
+                || app.delete_armed_until.is_some()
+                || app.input.esc_clear_armed
+                || app.drag_scroll.is_some()
+                || app.dragging_scrollbar;
+            let timeout = if needs_tick { 33 } else { 200 };
+            let actions = {
+                #[cfg(windows)]
+                {
+                    match crate::term::win_input::poll_chunk(
+                        Duration::from_millis(timeout),
+                        &mut last_size,
+                    ) {
+                        crate::term::win_input::VtPoll::Bytes(text) => {
+                            crate::app::dispatch::handle_raw_chunk(&mut app, &text)
+                        }
+                        crate::term::win_input::VtPoll::Resized => {
+                            dirty = true;
+                            continue;
+                        }
+                        crate::term::win_input::VtPoll::TimedOut => continue,
+                    }
+                }
+                #[cfg(not(windows))]
+                {
+                    if !event::poll(Duration::from_millis(timeout))
+                        .map_err(|error| error.to_string())?
+                    {
+                        continue;
+                    }
+                    let mut batch = Vec::new();
+                    batch.push(event::read().map_err(|error| error.to_string())?);
+                    while event::poll(Duration::ZERO).map_err(|error| error.to_string())? {
+                        batch.push(event::read().map_err(|error| error.to_string())?);
+                    }
+                    crate::app::dispatch::handle_crossterm_events(&mut app, &batch)
+                }
+            };
+            dirty = true;
             for action in actions {
                 if matches!(action, Action::Quit) {
                     app.exit_requested = true;
@@ -3435,11 +3006,14 @@ async fn run(selection: TuiSessionSelection) -> Result<Option<String>, String> {
                 }
                 dirty = true;
             }
+            if let Some(copy_text) = app.pending_copy_text.take() {
+                begin_copy(&mut app, copy_text);
+                dirty = true;
+            }
         }
         Ok(())
     }
     .await;
-
     drop(event_subscription);
     drop(_guard);
     let current_discarded = dispose_tui_session(&service, &mut app).await;
@@ -3494,22 +3068,7 @@ mod tests {
         assert_eq!(app.status.text, crate::app::copy::COMPACTING);
         assert!(matches!(
             app.turns.last().unwrap().response.last(),
-            Some(TranscriptLine::Markdown { text, streaming: false })
-                if text == "Compacting context · 4 messages · ~0 tokens"
-        ));
-
-        apply_runtime_event(
-            &mut app,
-            RuntimeEvent::CompactionEnd {
-                tokens_before: 1200,
-                tokens_after: 300,
-                degraded: false,
-            },
-        );
-        assert!(matches!(
-            app.turns.last().unwrap().response.last(),
-            Some(TranscriptLine::Markdown { text, streaming: false })
-                if text == "Context compacted · ~1200 → ~300 tokens"
+            Some(TranscriptLine::Plain(text)) if text == "Compacting context · 4 messages · ~0 tokens"
         ));
 
         apply_runtime_event(
@@ -3533,7 +3092,7 @@ mod tests {
         );
         assert!(matches!(
             app.turns.last().unwrap().response.last(),
-            Some(TranscriptLine::Markdown { text, streaming: false })
+            Some(TranscriptLine::Plain(text))
                 if text == "  Nothing to compact yet."
         ));
 
@@ -3819,14 +3378,32 @@ mod tests {
         let mut app = test_app();
         app.set_input("/mo", usize::MAX);
         let _ = refresh_menu_after_input(&mut app);
-        let layout = crate::app::state::RenderLayout {
-            menu_rows: vec![(0, 0)],
-            ..Default::default()
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 80, 24);
+        let geom = crate::app::view_bridge::last_menu_geom().expect("inline command menu geom");
+        let mut target_row1 = None;
+        for r in geom.panel_top1..geom.panel_top1 + geom.height {
+            if geom.hit_item(r) == Some(0) {
+                target_row1 = Some(r);
+                break;
+            }
+        }
+        let row1 = target_row1.expect("item 0 visible row");
+        let down = crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 4,
+            row: (row1 - 1) as u16,
+            modifiers: crossterm::event::KeyModifiers::NONE,
         };
-        assert!(matches!(
-            handle_menu_mouse_release(&mut app, &layout, 0),
-            Action::None
-        ));
+        let up = crossterm::event::MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            ..down
+        };
+        let a1 = handle_mouse(&mut app, down);
+        assert!(matches!(a1, Action::None));
+        assert_eq!(app.input.text, "/mo");
+        assert!(app.menu.is_some());
+        let a2 = handle_mouse(&mut app, up);
+        assert!(matches!(a2, Action::None));
         assert_eq!(app.input.text, "/model ");
         assert!(app.menu.is_none());
     }
@@ -4013,33 +3590,59 @@ mod tests {
     #[test]
     fn tool_click_only_updates_viewer_target_from_header_hit() {
         let mut app = test_app();
-        {
-            let mut layout = app.layout.borrow_mut();
-            layout.width = 80;
-            layout.height = 20;
-            layout.main_height = 10;
-            layout.main_width = 79;
-            layout.transcript_hits = vec![
-                None,
-                Some(crate::app::transcript::TranscriptHit {
-                    target: crate::app::transcript::TranscriptHitTarget::Tool { turn: 0, line: 0 },
-                    tool_header: Some("call-1".to_owned()),
-                }),
-                Some(crate::app::transcript::TranscriptHit {
-                    target: crate::app::transcript::TranscriptHitTarget::Tool { turn: 0, line: 0 },
-                    tool_header: None,
-                }),
-            ];
+        app.turns.push(crate::app::transcript::TranscriptTurn {
+            prompt: "hi".to_owned(),
+            response: vec![TranscriptLine::Tool(
+                crate::app::transcript::TranscriptTool {
+                    name: "bash".to_owned(),
+                    detail: "git status".to_owned(),
+                    full_detail: None,
+                    detail_kind: "command",
+                    link_target: None,
+                    detail_expanded: false,
+                    metric: None,
+                    is_error: false,
+                    duration_ms: Some(12),
+                    started_at: None,
+                    call_id: "call-1".to_owned(),
+                    group: None,
+                    result: Some("on branch main".to_owned()),
+                    result_expanded: false,
+                },
+            )],
+            started_at: std::time::Instant::now(),
+            tokens_used: 0,
+            outcome: crate::app::transcript::TurnOutcome::Done,
+        });
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
+        let main_height = app.layout.borrow().main_height;
+        let mut header_row0 = None;
+        for r1 in 1..=main_height {
+            if crate::app::view_bridge::tool_call_id_at_tool_header(
+                &app.turns,
+                main_height,
+                app.scroll_top,
+                r1,
+            )
+            .as_deref()
+                == Some("call-1")
+            {
+                header_row0 = Some(r1 - 1);
+                break;
+            }
         }
+        let _ = frame;
+        let header_row0 = header_row0.expect("tool header visible on screen");
         let click = |row: u16| crossterm::event::MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: 5,
             row,
             modifiers: crossterm::event::KeyModifiers::NONE,
         };
-        let _ = handle_mouse(&mut app, click(1));
+        let _ = handle_mouse(&mut app, click(header_row0 as u16));
         assert_eq!(app.viewer_tool.as_deref(), Some("call-1"));
-        let _ = handle_mouse(&mut app, click(2));
+        let bottom_row = (app.layout.borrow().height - 2) as u16;
+        let _ = handle_mouse(&mut app, click(bottom_row));
         assert_eq!(app.viewer_tool.as_deref(), Some("call-1"));
     }
 
@@ -4246,25 +3849,27 @@ mod tests {
         let mut app = test_app();
         let mut prompt = approval_prompt("bash", serde_json::json!({"command": "git status"}));
         prompt.save_short = None;
-        let actions = crate::ui::approval_action_ranges(100, &prompt);
-        assert_eq!(actions.len(), 2);
-        {
-            let mut layout = app.layout.borrow_mut();
-            layout.width = 100;
-            layout.height = 20;
-            layout.main_height = 12;
-            layout.approval_action_row = Some(7);
-            layout.approval_actions = actions.clone();
+        let mut deny_col0 = None;
+        for col in 0..100 {
+            if let Some(answer) =
+                crate::app::view_bridge::approval_action_at_column(100, &prompt, col)
+                && crate::app::view_bridge::answer_to_decision(answer)
+                    == moros_core::harness::ApprovalDecision::Deny
+            {
+                deny_col0 = Some(col);
+                break;
+            }
         }
+        let deny_col0 = deny_col0.expect("deny action column exists");
         app.approval = Some(prompt);
-        let (start, _, action_index) = actions[1];
-        assert_eq!(action_index, 1);
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 100, 20);
+        let geom = crate::app::view_bridge::last_approval_geom().expect("approval geom");
         let action = handle_mouse(
             &mut app,
             crossterm::event::MouseEvent {
                 kind: MouseEventKind::Down(MouseButton::Left),
-                column: start as u16,
-                row: 7,
+                column: deny_col0 as u16,
+                row: (geom.action_row1 - 1) as u16,
                 modifiers: crossterm::event::KeyModifiers::NONE,
             },
         );
@@ -4278,16 +3883,15 @@ mod tests {
     #[test]
     fn approval_mouse_wheel_scrolls_preview_only_inside_expanded_detail_and_clamps() {
         let mut app = test_app();
-        let mut prompt = approval_prompt("bash", serde_json::Value::String("line\n".repeat(30)));
+        let mut prompt = approval_prompt("bash", serde_json::Value::String("line\n".repeat(60)));
         prompt.expanded = true;
-        {
-            let mut layout = app.layout.borrow_mut();
-            layout.width = 80;
-            layout.height = 20;
-            layout.main_height = 3;
-            // 当前布局下展开高度 17（6 + 11），可滚动上限 31 - 11 = 20。
-        }
         app.approval = Some(prompt);
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
+        let geom = crate::app::view_bridge::last_approval_geom().expect("approval geom");
+        let limit = crate::app::view_bridge::approval_scroll_limit(&app, 80, 20);
+        assert!(limit > 3);
+        let detail_row0 = (geom.panel_top + 1) as u16; // 1 基 row1 = panel_top + 2 > panel_top
+        let border_row0 = geom.panel_top.saturating_sub(1) as u16; // 1 基 row1 = panel_top（上边框）
         let wheel = |row: u16, down: bool| crossterm::event::MouseEvent {
             kind: if down {
                 MouseEventKind::ScrollDown
@@ -4298,17 +3902,16 @@ mod tests {
             row,
             modifiers: crossterm::event::KeyModifiers::NONE,
         };
-        let _ = handle_mouse(&mut app, wheel(5, true));
+        let _ = handle_mouse(&mut app, wheel(detail_row0, true));
         assert_eq!(app.approval.as_ref().unwrap().scroll, 3);
-        for _ in 0..10 {
-            let _ = handle_mouse(&mut app, wheel(5, true));
+        for _ in 0..40 {
+            let _ = handle_mouse(&mut app, wheel(detail_row0, true));
         }
-        assert_eq!(app.approval.as_ref().unwrap().scroll, 20);
-        // 面板顶边框行（== main_height）不属于详情，滚轮不应改预览位置。
-        let _ = handle_mouse(&mut app, wheel(3, false));
-        assert_eq!(app.approval.as_ref().unwrap().scroll, 20);
-        let _ = handle_mouse(&mut app, wheel(5, false));
-        assert_eq!(app.approval.as_ref().unwrap().scroll, 17);
+        assert_eq!(app.approval.as_ref().unwrap().scroll, limit);
+        let _ = handle_mouse(&mut app, wheel(border_row0, false));
+        assert_eq!(app.approval.as_ref().unwrap().scroll, limit);
+        let _ = handle_mouse(&mut app, wheel(detail_row0, false));
+        assert_eq!(app.approval.as_ref().unwrap().scroll, limit - 3);
     }
 
     #[test]
@@ -4334,24 +3937,22 @@ mod tests {
             tokens_used: 0,
             outcome: crate::app::transcript::TurnOutcome::Done,
         });
-        {
-            let mut layout = app.layout.borrow_mut();
-            layout.width = 80;
-            layout.height = 20;
-            layout.main_height = 10;
-            layout.main_width = 79;
-            layout.transcript_hits = vec![Some(crate::app::transcript::TranscriptHit {
-                tool_header: None,
-                target: crate::app::transcript::TranscriptHitTarget::Thinking { turn: 0, line: 0 },
-            })];
-        }
+        app.has_input = true;
+        let frame = crate::app::view_bridge::build_screen_frame(&mut app, 80, 20);
+        let thinking_row0 = frame
+            .lines
+            .iter()
+            .take(app.layout.borrow().main_height)
+            .position(|l| l.contains("Thought"))
+            .expect("thinking header visible") as u16;
         let click = crossterm::event::MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
-            column: 0,
-            row: 0,
+            column: 2,
+            row: thinking_row0,
             modifiers: crossterm::event::KeyModifiers::NONE,
         };
         let _ = handle_mouse(&mut app, click);
+        std::thread::sleep(std::time::Duration::from_millis(10));
         let _ = handle_mouse(&mut app, click);
         let crate::app::transcript::TranscriptLine::Thinking(thinking) = &app.turns[0].response[0]
         else {
@@ -5687,5 +5288,44 @@ mod startup_catalog_tests {
 
         service.dispose().await;
         let _ = std::fs::remove_dir_all(home.join(".."));
+    }
+
+    #[test]
+    fn animation_tick_advances_spinner_and_sweep() {
+        assert_eq!(
+            crate::term::theme::SPINNER_FRAMES,
+            ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+        );
+        let mut app = App::new(
+            "s".to_owned(),
+            PathBuf::from("."),
+            moros_core::session::SessionMeta {
+                id: "s".to_owned(),
+                title: String::new(),
+                project_root: ".".to_owned(),
+                workspace_root: None,
+                roots: None,
+                created_at: "2026-01-01T00:00:00Z".to_owned(),
+                updated_at: "2026-01-01T00:00:00Z".to_owned(),
+                mode: moros_core::events::Mode::Creator,
+                archived: false,
+                forked_from: None,
+            },
+            PathBuf::from("."),
+        );
+        let mut last = Instant::now() - Duration::from_millis(150);
+        // 空闲时不推进
+        assert!(!advance_animation_if_due(&mut app, &mut last));
+        assert_eq!(app.spinner_frame, 0);
+        assert_eq!(app.sweep_phase, 0.0);
+
+        app.running = true;
+        for expected in 1..=12 {
+            last = Instant::now() - Duration::from_millis(120);
+            assert!(advance_animation_if_due(&mut app, &mut last));
+            assert_eq!(app.spinner_frame, expected % 10);
+            let expected_sweep = (expected as f64 * 0.08) % 1.0;
+            assert!((app.sweep_phase - expected_sweep).abs() < 1e-9);
+        }
     }
 }

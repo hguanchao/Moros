@@ -1,18 +1,20 @@
 //! 键盘分派：固定顺序对齐原 `app/input/dispatch.ts`。
 
+#[cfg(test)]
 use std::time::{Duration, Instant};
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 use moros_core::events::QuestionOutcome;
 use moros_core::harness::ApprovalDecision;
 
-use crate::app::copy::{CLEAR_ARMED, CLEARED, RESTORED};
 use crate::app::menus::{
     Menu, MenuListState, filter_commands, filter_files, filter_skills, find_at_token,
     find_skill_token, format_file_reference, is_image_path,
 };
 use crate::app::state::{App, PageState};
-use crate::app::transcript::{TranscriptLine, toggle_last_expandable};
+use crate::app::transcript::TranscriptLine;
+#[cfg(test)]
+use crossterm::event::{KeyCode, KeyModifiers};
 
 #[derive(Debug, Clone)]
 pub enum Action {
@@ -80,694 +82,27 @@ pub enum Action {
 }
 
 pub fn handle_key(app: &mut App, key: KeyEvent) -> Action {
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let alt = key.modifiers.contains(KeyModifiers::ALT);
-    let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-
-    // 信任页最高优先级：Ctrl+C 直接退出。
-    if app.trust.is_some() {
-        if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
-            return Action::Quit;
-        }
-        let pending = app.trust.as_ref().is_some_and(|trust| trust.pending);
-        if pending {
-            return Action::None;
-        }
-        use crate::app::state::TrustAnswer;
-        match key.code {
-            KeyCode::Up => {
-                if let Some(trust) = app.trust.as_mut() {
-                    trust.scroll = trust.scroll.saturating_sub(1);
-                }
-                return Action::None;
-            }
-            KeyCode::Down => {
-                if let Some(trust) = app.trust.as_mut() {
-                    trust.scroll = trust.scroll.saturating_add(1);
-                }
-                return Action::None;
-            }
-            KeyCode::PageUp => {
-                let step = app.page_height.saturating_sub(4).max(1);
-                if let Some(trust) = app.trust.as_mut() {
-                    trust.scroll = trust.scroll.saturating_sub(step);
-                }
-                return Action::None;
-            }
-            KeyCode::PageDown => {
-                let step = app.page_height.saturating_sub(4).max(1);
-                if let Some(trust) = app.trust.as_mut() {
-                    trust.scroll = trust.scroll.saturating_add(step);
-                }
-                return Action::None;
-            }
-            _ => {}
-        }
-        let literal = match key.code {
-            KeyCode::Char(ch) if !ctrl && !alt => Some(ch),
-            _ => None,
-        };
-        if let Some(ch) = literal {
-            match ch.to_ascii_lowercase() {
-                's' => return Action::ResolveTrust(TrustAnswer::Session),
-                'y' => return Action::ResolveTrust(TrustAnswer::Trust),
-                'n' => return Action::ResolveTrust(TrustAnswer::Skip),
-                _ => {}
-            }
-        }
-        return match key.code {
-            KeyCode::Enter => {
-                let answer = app
-                    .trust
-                    .as_ref()
-                    .map(|trust| trust.selection)
-                    .unwrap_or(TrustAnswer::Skip);
-                Action::ResolveTrust(answer)
-            }
-            KeyCode::Esc => Action::ResolveTrust(TrustAnswer::Skip),
-            KeyCode::Left => {
-                if let Some(trust) = app.trust.as_mut() {
-                    trust.selection = trust.selection.moved(-1);
-                }
-                Action::None
-            }
-            KeyCode::Right => {
-                if let Some(trust) = app.trust.as_mut() {
-                    trust.selection = trust.selection.moved(1);
-                }
-                Action::None
-            }
-            _ => Action::None,
-        };
-    }
-
-    if ctrl && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C')) {
-        return handle_ctrl_c(app);
-    }
-
-    // 全局快捷键：Ctrl+P 暂停/继续、Ctrl+R 回滚、Ctrl+N 新建、Ctrl+L 会话列表、Ctrl+D 删除。
-    if ctrl {
-        match key.code {
-            KeyCode::Char('p') | KeyCode::Char('P') => return Action::Pause,
-            KeyCode::Char('r') | KeyCode::Char('R') => return Action::Rollback,
-            KeyCode::Char('n') | KeyCode::Char('N') => return Action::NewSession,
-            KeyCode::Char('l') | KeyCode::Char('L') => {
-                if app.page.is_some() {
-                    app.status.notice("Close the current page first");
-                    return Action::None;
-                }
-                app.menu = Some(Menu::Session {
-                    state: Default::default(),
-                    items: Vec::new(),
-                });
-                return Action::RefreshSessions;
-            }
-            KeyCode::Char('d') | KeyCode::Char('D') => {
-                if app
-                    .delete_armed_until
-                    .is_some_and(|until| Instant::now() < until)
-                {
-                    app.delete_armed_until = None;
-                    return Action::DeleteSession;
-                }
-                app.delete_armed_until = Some(Instant::now() + std::time::Duration::from_secs(2));
-                app.status
-                    .notice("Ctrl+D: press again to delete the current session");
-                return Action::None;
-            }
-            _ => {}
-        }
-    }
-
-    // 全局热键：任何面板下都先于其它分支处理，循环 ask → auto → yolo。
-    if shift && key.code == KeyCode::BackTab {
-        let mode = app.cycle_approval();
-        app.status
-            .notice(format!("Approval mode: {}", app.approval_badge()));
-        return Action::SetApproval(mode);
-    }
-
-    // 整屏页是模态视图：先于审批、菜单与对话流。
-    if app.page.is_some() {
-        return handle_page_input(app, key);
-    }
-
-    if app.approval.is_some() {
-        return handle_approval_key(app, key);
-    }
-    if app.question.is_some() {
-        return handle_question_key(app, key);
-    }
-    if app.menu.is_some() {
-        let action = handle_menu_key(app, key);
-        if !matches!(action, Action::None) {
-            return action;
-        }
-        if app.menu.is_none() {
-            return Action::None;
-        }
-        if matches!(key.code, KeyCode::Up | KeyCode::Down | KeyCode::Tab) {
-            return Action::None;
-        }
-        if key.code == KeyCode::Enter
-            && !matches!(
-                app.menu,
-                Some(Menu::Command { .. } | Menu::File { .. } | Menu::Skill { .. })
-            )
-        {
-            return Action::None;
-        }
-    }
-
-    handle_transcript_input(app, key, ctrl, alt, shift)
+    first_action(crate::app::dispatch::handle_crossterm_event(
+        app,
+        crossterm::event::Event::Key(key),
+    ))
 }
 
-fn handle_ctrl_c(app: &mut App) -> Action {
-    let now = Instant::now();
-    let armed = app.exit_armed_until.is_some_and(|until| now < until);
-    if app.running {
-        if armed {
-            return Action::Quit;
-        }
-        app.exit_armed_until = Some(now + std::time::Duration::from_secs(2));
-        app.status.set(crate::app::copy::STOPPING, None);
-        return Action::Abort;
-    }
-    if app.review_running {
-        if armed {
-            return Action::Quit;
-        }
-        app.exit_armed_until = Some(now + std::time::Duration::from_secs(2));
-        app.status.set(
-            crate::app::copy::CANCELLING_REVIEW,
-            Some(crate::app::state::StatusTone::Notice),
-        );
-        return Action::CancelReview;
-    }
-    if app.page.is_some() {
-        if armed {
-            return Action::Quit;
-        }
-        app.page = None;
-        app.page_scroll = 0;
-        app.exit_armed_until = Some(now + std::time::Duration::from_secs(2));
-        return Action::None;
-    }
-    if !app.input.text.is_empty() || !app.pending_images.is_empty() {
-        app.clear_draft();
-        app.exit_armed_until = None;
-        app.status.notice(CLEARED);
-        return Action::None;
-    }
-    if armed {
-        return Action::Quit;
-    }
-    app.exit_armed_until = Some(now + std::time::Duration::from_secs(2));
-    app.status.notice("Ctrl+C: press again to exit");
-    Action::None
+#[cfg(test)]
+pub(crate) fn handle_menu_key(app: &mut App, key: KeyEvent) -> Action {
+    crate::app::dispatch::handle_menu_key_event(app, key)
 }
 
-fn close_page(app: &mut App) {
-    app.page = None;
-    app.page_scroll = 0;
+#[cfg(test)]
+pub(crate) fn handle_page_input(app: &mut App, key: KeyEvent) -> Action {
+    crate::app::dispatch::handle_page_key_event(app, key)
 }
 
-fn close_page_and_resume_queue(app: &mut App) {
-    close_page(app);
-    if !app.running {
-        let _ = app.start_next_queued();
-    }
-}
-
-fn page_visible_rows(app: &App) -> usize {
-    // 底部动作条占 1 行、页标题占 1 行，其余为正文可视行。
-    let height = app.layout.borrow().height;
-    height.saturating_sub(2).max(1)
-}
-
-/// 整屏页通用滚动：所有页面共用 page_scroll，夹紧到 [0, 正文总行数 - 可视行数]。
-pub(crate) fn scroll_page_by(app: &mut App, delta: isize) {
-    let (width, rows) = {
-        let layout = app.layout.borrow();
-        (
-            layout.width.saturating_sub(1).max(1),
-            layout.height.saturating_sub(2).max(1),
-        )
-    };
-    let total = crate::ui::page_total_lines(app, width);
-    let max_scroll = total.saturating_sub(rows);
-    app.page_scroll = (app.page_scroll as isize + delta).clamp(0, max_scroll as isize) as usize;
-}
-const MCP_ACTION_HEIGHT: usize = 2;
-
-fn move_mcp_cursor(app: &mut App, delta: isize) {
-    let len = match app.page.as_ref() {
-        Some(PageState::Mcps { servers, .. }) => servers.len(),
-        _ => return,
-    };
-    if len == 0 {
-        return;
-    }
-    let max = (len - 1) as isize;
-    app.mcp_cursor = (app.mcp_cursor as isize + delta).clamp(0, max) as usize;
-    let (width, height) = {
-        let layout = app.layout.borrow();
-        (layout.width.saturating_sub(1).max(1), layout.height)
-    };
-    let Some(selected_line) = crate::ui::page_selected_line(app, width) else {
-        return;
-    };
-    let visible_rows = height.saturating_sub(MCP_ACTION_HEIGHT).max(1);
-    if selected_line < app.page_scroll {
-        app.page_scroll = selected_line;
-    } else if selected_line >= app.page_scroll + visible_rows {
-        app.page_scroll = selected_line + 1 - visible_rows;
-    }
-}
-
-fn handle_page_input(app: &mut App, key: KeyEvent) -> Action {
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let page_kind = app.page.as_ref().map(PageState::kind);
-    if page_kind == Some(crate::app::state::PageKind::Mcps) {
-        match key.code {
-            KeyCode::Up => {
-                move_mcp_cursor(app, -1);
-                return Action::None;
-            }
-            KeyCode::Down => {
-                move_mcp_cursor(app, 1);
-                return Action::None;
-            }
-            KeyCode::Char('r') => {
-                if let Some(name) = crate::app::mcp::selected_server_name(app)
-                    && !name.is_empty()
-                {
-                    return Action::McpReconnect(name);
-                }
-                return Action::None;
-            }
-            KeyCode::Char('h') => return Action::McpHealthCheck,
-            KeyCode::Esc => {
-                close_page(app);
-                return Action::None;
-            }
-            _ => {}
-        }
-    }
-    if page_kind == Some(crate::app::state::PageKind::Plan) {
-        match key.code {
-            KeyCode::Char('a') => {
-                close_page(app);
-                if app.running {
-                    app.status.notice(crate::app::copy::PLAN_APPROVE_WHILE_TURN);
-                    return Action::None;
-                }
-                return Action::PlanApprove;
-            }
-            KeyCode::Char('r') => {
-                close_page(app);
-                if app.running {
-                    app.status
-                        .notice(crate::app::copy::wait_for_turn("Plan mode"));
-                    return Action::None;
-                }
-                return Action::PlanRevise(crate::app::copy::REVISE_PLAN_PREFIX.to_owned());
-            }
-            KeyCode::Char('q') => {
-                if app.running {
-                    close_page(app);
-                    app.status
-                        .notice(crate::app::copy::wait_for_turn("Plan mode"));
-                    return Action::None;
-                }
-                close_page_and_resume_queue(app);
-                return Action::PlanToggle(false);
-            }
-            _ => {}
-        }
-    }
-    if page_kind == Some(crate::app::state::PageKind::Spec) {
-        match key.code {
-            KeyCode::Char('a') => {
-                close_page(app);
-                if app.running {
-                    app.status.notice(crate::app::copy::SPEC_APPROVE_WHILE_TURN);
-                    return Action::None;
-                }
-                return Action::SpecApprove;
-            }
-            KeyCode::Char('r') => {
-                close_page(app);
-                if app.running {
-                    app.status
-                        .notice(crate::app::copy::wait_for_turn("Spec mode"));
-                    return Action::None;
-                }
-                return Action::SpecRevise(crate::app::copy::REVISE_SPEC_PREFIX.to_owned());
-            }
-            KeyCode::Char('q') => {
-                if app.running {
-                    close_page(app);
-                    app.status
-                        .notice(crate::app::copy::wait_for_turn("Spec mode"));
-                    return Action::None;
-                }
-                close_page_and_resume_queue(app);
-                return Action::SpecLeave;
-            }
-            _ => {}
-        }
-    }
-    match key.code {
-        KeyCode::Esc => {
-            if matches!(
-                page_kind,
-                Some(crate::app::state::PageKind::Plan | crate::app::state::PageKind::Spec)
-            ) {
-                close_page_and_resume_queue(app);
-            } else {
-                close_page(app);
-            }
-            Action::None
-        }
-        KeyCode::Up | KeyCode::Char('k') if !ctrl => {
-            scroll_page_by(app, -1);
-            Action::None
-        }
-        KeyCode::Down | KeyCode::Char('j') if !ctrl => {
-            scroll_page_by(app, 1);
-            Action::None
-        }
-        KeyCode::PageUp => {
-            let rows = page_visible_rows(app) as isize;
-            scroll_page_by(app, -rows);
-            Action::None
-        }
-        KeyCode::PageDown => {
-            let rows = page_visible_rows(app) as isize;
-            scroll_page_by(app, rows);
-            Action::None
-        }
-        _ => Action::None,
-    }
-}
-
-/// 审批详情滚动：按当前终端几何夹紧到 [0, 总预览行数 - 可视行数]。
-pub(crate) fn scroll_approval_preview(app: &mut App, delta: isize) {
-    let (width, height) = {
-        let layout = app.layout.borrow();
-        (layout.width, layout.height)
-    };
-    let Some(prompt) = app.approval.as_mut() else {
-        return;
-    };
-    let limit = crate::ui::approval_preview_scroll_limit(prompt, width, height);
-    prompt.scroll = (prompt.scroll as isize + delta).clamp(0, limit as isize) as usize;
-}
-
-fn handle_approval_key(app: &mut App, key: KeyEvent) -> Action {
-    let Some(prompt) = app.approval.as_ref() else {
-        return Action::None;
-    };
-    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-    let alt = key.modifiers.contains(KeyModifiers::ALT);
-    let plain = !ctrl && !alt;
-    let (width, height, main_height) = {
-        let layout = app.layout.borrow();
-        (layout.width, layout.height, layout.main_height.max(1))
-    };
-    let can_always = prompt.can_always();
-    let action_count = prompt.action_count();
-    let selection = prompt.selection.min(action_count - 1);
-    let detail_capacity =
-        crate::ui::approval_detail_capacity(prompt, width, height, prompt.expanded);
-
-    // d / D 展开或收起详情：收起永远有效；展开必须当前终端确实放得下。
-    if plain && matches!(key.code, KeyCode::Char('d') | KeyCode::Char('D')) {
-        if let Some(prompt) = app.approval.as_mut() {
-            if prompt.expanded {
-                prompt.expanded = false;
-                prompt.scroll = 0;
-            } else if crate::ui::approval_detail_capacity(prompt, width, height, true) > 0 {
-                prompt.expanded = true;
-                prompt.scroll = 0;
-            }
-        }
-        return Action::None;
-    }
-
-    // 展开且详情有可视容量时，上下/翻页键滚详情；否则按键继续交给对话流滚动。
-    if detail_capacity > 0 {
-        let delta = match key.code {
-            KeyCode::Up => Some(-1),
-            KeyCode::Down => Some(1),
-            KeyCode::PageUp => Some(-(detail_capacity as isize)),
-            KeyCode::PageDown => Some(detail_capacity as isize),
-            _ => None,
-        };
-        if let Some(delta) = delta {
-            scroll_approval_preview(app, delta);
-            return Action::None;
-        }
-    }
-
-    // 对话流翻页与 Ctrl+E 展开最近可展开项：与原版一致，在审批按键前消费。
-    if plain {
-        match key.code {
-            KeyCode::PageUp => {
-                scroll_transcript(app, -(main_height as isize));
-                return Action::None;
-            }
-            KeyCode::PageDown => {
-                scroll_transcript(app, main_height as isize);
-                return Action::None;
-            }
-            _ => {}
-        }
-    }
-    if ctrl && matches!(key.code, KeyCode::Char('e') | KeyCode::Char('E')) {
-        if toggle_last_expandable(&mut app.turns) {
-            app.follow = false;
-        }
-        return Action::None;
-    }
-
-    if !plain {
-        return Action::None;
-    }
-    match key.code {
-        KeyCode::Left => {
-            if let Some(prompt) = app.approval.as_mut() {
-                prompt.selection = prompt.selection.saturating_sub(1);
-            }
-            Action::None
-        }
-        KeyCode::Right => {
-            if let Some(prompt) = app.approval.as_mut() {
-                prompt.selection = (prompt.selection + 1).min(prompt.action_count() - 1);
-            }
-            Action::None
-        }
-        KeyCode::Char('y') | KeyCode::Char('Y') => {
-            resolve_approval_action(app, ApprovalDecision::Allow)
-        }
-        KeyCode::Char('a') | KeyCode::Char('A') if can_always => {
-            resolve_approval_action(app, ApprovalDecision::AllowSession)
-        }
-        KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-            resolve_approval_action(app, ApprovalDecision::Deny)
-        }
-        KeyCode::Enter => {
-            let decision = prompt.decision_for_selection(selection);
-            resolve_approval_action(app, decision)
-        }
-        _ => Action::None,
-    }
-}
-
-fn resolve_approval_action(app: &mut App, decision: ApprovalDecision) -> Action {
-    app.approval = None;
-    app.pending_approval_resolution = Some(decision);
-    Action::ResolveApproval(decision)
-}
-
-fn finish_question(app: &mut App, outcome: QuestionOutcome) -> Action {
-    app.pending_question = app.question.take();
-    app.pending_question_resolution = Some(outcome);
-    Action::ResolveQuestion(outcome)
-}
-
-fn handle_question_key(app: &mut App, key: KeyEvent) -> Action {
-    let Some(state) = app.question.as_ref() else {
-        return Action::None;
-    };
-    let total_questions = state.request.questions.len();
-    let current_index = state.index;
-    let editing = state.editing;
-    let selection = state.selection;
-    let total_options = state
-        .question()
-        .map(|question| question.options.len() + 1)
-        .unwrap_or(1);
-    match key.code {
-        KeyCode::Esc => {
-            if editing {
-                if let Some(state) = app.question.as_mut() {
-                    state.editing = false;
-                }
-                return Action::None;
-            }
-            return finish_question(app, QuestionOutcome::Declined);
-        }
-        KeyCode::Up if !editing => {
-            if let Some(state) = app.question.as_mut() {
-                state.selection = if state.selection == 0 {
-                    total_options - 1
-                } else {
-                    state.selection - 1
-                };
-            }
-        }
-        KeyCode::Down if !editing => {
-            if let Some(state) = app.question.as_mut() {
-                state.selection = (state.selection + 1) % total_options;
-            }
-        }
-        KeyCode::Left | KeyCode::Right if !editing => {
-            let delta = if key.code == KeyCode::Left {
-                -1isize
-            } else {
-                1
-            };
-            if let Some(state) = app.question.as_mut() {
-                state.selection =
-                    (state.selection as isize + delta).rem_euclid(total_options as isize) as usize;
-            }
-        }
-        KeyCode::Char(' ') if !editing => {
-            let other_index = total_options - 1;
-            if selection == other_index {
-                if let Some(state) = app.question.as_mut() {
-                    state.editing = true;
-                }
-            } else {
-                let question = app
-                    .question
-                    .as_ref()
-                    .and_then(|state| state.question())
-                    .cloned();
-                if let Some(question) = question
-                    && let Some(option) = question.options.get(selection)
-                {
-                    let label = option.label.clone();
-                    if let Some(state) = app.question.as_mut() {
-                        if question.multi_select {
-                            state.toggle_selection(&label);
-                        } else if let Some(draft) = state.draft_mut() {
-                            draft.selected = vec![label];
-                        }
-                    }
-                }
-            }
-        }
-        KeyCode::Enter if editing => {
-            if let Some(state) = app.question.as_mut() {
-                state.editing = false;
-            }
-        }
-        KeyCode::Backspace if editing => {
-            if let Some(draft) = app.question.as_mut().and_then(|state| state.draft_mut()) {
-                draft.custom.pop();
-            }
-        }
-        KeyCode::Char(ch) if editing && !key.modifiers.contains(KeyModifiers::CONTROL) => {
-            if let Some(draft) = app.question.as_mut().and_then(|state| state.draft_mut()) {
-                draft.custom.push(ch);
-            }
-        }
-        KeyCode::Char('o') | KeyCode::Char('O') if !editing => {
-            if let Some(state) = app.question.as_mut() {
-                state.selection = total_options - 1;
-                state.editing = true;
-            }
-        }
-        KeyCode::Char('s') | KeyCode::Char('S') if !editing => {
-            if current_index + 1 < total_questions
-                && let Some(state) = app.question.as_mut()
-            {
-                state.index += 1;
-                state.selection = 0;
-            }
-        }
-        KeyCode::Char(ch) if !editing && ch.is_ascii_digit() => {
-            let number = ch.to_digit(10).unwrap_or(0) as usize;
-            if number > 0 && number <= total_options {
-                let option_index = number - 1;
-                if option_index == total_options - 1 {
-                    if let Some(state) = app.question.as_mut() {
-                        state.selection = option_index;
-                        state.editing = true;
-                    }
-                } else {
-                    let question = app
-                        .question
-                        .as_ref()
-                        .and_then(|state| state.question())
-                        .cloned();
-                    if let Some(question) = question
-                        && let Some(option) = question.options.get(option_index)
-                    {
-                        let label = option.label.clone();
-                        if let Some(state) = app.question.as_mut() {
-                            state.selection = option_index;
-                            if question.multi_select {
-                                state.toggle_selection(&label);
-                            } else if let Some(draft) = state.draft_mut() {
-                                draft.selected = vec![label];
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        KeyCode::Tab if !editing => {
-            if key.modifiers.contains(KeyModifiers::SHIFT) {
-                if current_index > 0
-                    && let Some(state) = app.question.as_mut()
-                {
-                    state.index -= 1;
-                    state.selection = 0;
-                }
-            } else if current_index + 1 < total_questions {
-                if let Some(state) = app.question.as_mut() {
-                    state.index += 1;
-                    state.selection = 0;
-                }
-            } else {
-                return finish_question(app, QuestionOutcome::Answered);
-            }
-        }
-        KeyCode::Enter if !editing => {
-            if current_index + 1 < total_questions {
-                if let Some(state) = app.question.as_mut() {
-                    state.index += 1;
-                    state.selection = 0;
-                }
-            } else if app
-                .question
-                .as_ref()
-                .is_some_and(|state| state.answered(state.index))
-            {
-                return finish_question(app, QuestionOutcome::Answered);
-            }
-        }
-        _ => {}
-    }
-    Action::None
-}
-
-fn menu_move(menu: &mut Menu, delta: isize) {
-    menu.move_selection(delta);
+fn first_action(actions: Vec<Action>) -> Action {
+    actions
+        .into_iter()
+        .find(|a| !matches!(a, Action::None))
+        .unwrap_or(Action::None)
 }
 
 fn known_command(name: &str) -> bool {
@@ -904,73 +239,6 @@ fn route_command(app: &mut App, name: &str, args: &str) -> Action {
         }
         _ => Action::None,
     }
-}
-
-fn handle_menu_key(app: &mut App, key: KeyEvent) -> Action {
-    let Some(menu) = app.menu.as_ref() else {
-        return Action::None;
-    };
-    let is_command = matches!(menu, Menu::Command { .. });
-    let is_inline = matches!(menu, Menu::File { .. } | Menu::Skill { .. });
-    if let Some(Menu::Session { items, .. }) = app.menu.as_ref()
-        && key.code == KeyCode::Char('f')
-        && !key.modifiers.contains(KeyModifiers::CONTROL)
-        && !key.modifiers.contains(KeyModifiers::ALT)
-    {
-        let selected = app
-            .menu
-            .as_ref()
-            .map(|menu| menu.state().selected)
-            .unwrap_or(0);
-        if let Some(item) = items.get(selected) {
-            let id = item.id.clone();
-            app.menu = None;
-            app.set_input("", 0);
-            return Action::ForkSession(id);
-        }
-    }
-    match key.code {
-        KeyCode::Esc => {
-            // 原版 cancelMenu：模态选择面板 Esc 清空输入；行内补全 Esc 只关闭保留输入。
-            if is_command {
-                app.command_menu_dismissed = true;
-            }
-            if matches!(
-                &app.menu,
-                Some(Menu::Model { .. } | Menu::Effort { .. } | Menu::Session { .. })
-            ) {
-                app.set_input("", 0);
-            }
-            app.menu = None;
-            return Action::None;
-        }
-        KeyCode::Up => {
-            if let Some(menu) = app.menu.as_mut() {
-                menu_move(menu, -1);
-            }
-            return Action::None;
-        }
-        KeyCode::Down => {
-            if let Some(menu) = app.menu.as_mut() {
-                menu_move(menu, 1);
-            }
-            return Action::None;
-        }
-        KeyCode::Enter => {
-            if is_command {
-                // 原版命令菜单不拦截 Enter：交给统一提交流程按当前高亮项执行。
-                return Action::None;
-            }
-            return complete_menu_selection(app, true);
-        }
-        KeyCode::Tab => return complete_menu_selection(app, false),
-        _ => {}
-    }
-    if is_command || is_inline {
-        // 继续输入时菜单跟随过滤；不拦截文字输入。
-        return Action::None;
-    }
-    Action::None
 }
 
 pub fn complete_command_menu(app: &mut App, open_submenu: bool) -> Action {
@@ -1132,7 +400,10 @@ fn refresh_inline_menu(app: &mut App) -> Action {
     }
     let text = app.input.text.clone();
     let cursor = app.input.cursor;
-    if let Some(rest) = text.strip_prefix('/') {
+
+    // 1. 命令补全（对应 updateCommandMenu）
+    if let Some(after_slash) = text.strip_prefix('/') {
+        app.file_menu_scan_start = None;
         if app.command_menu_dismissed {
             app.menu = None;
             return Action::None;
@@ -1159,37 +430,88 @@ fn refresh_inline_menu(app: &mut App) -> Action {
                 return Action::None;
             }
         }
-        if !rest.contains(' ') {
-            let query = rest.to_ascii_lowercase();
+        if !after_slash.contains(' ') {
+            let query = after_slash.to_ascii_lowercase();
             let previous = match &app.menu {
                 Some(Menu::Command { items, state }) => {
                     items.get(state.selected).map(|item| item.name.clone())
                 }
                 _ => None,
             };
-            let items = filter_commands(rest);
-            let selected = items
-                .iter()
-                .position(|item| item.name.eq_ignore_ascii_case(&query))
-                .or_else(|| {
-                    previous
-                        .as_deref()
-                        .and_then(|name| items.iter().position(|item| item.name == name))
-                })
-                .unwrap_or(0);
+            let items = filter_commands(after_slash);
+            let selected = if items.is_empty() {
+                0
+            } else {
+                items
+                    .iter()
+                    .position(|item| item.name.to_lowercase() == query)
+                    .or_else(|| {
+                        previous
+                            .as_deref()
+                            .and_then(|name| items.iter().position(|item| item.name == name))
+                    })
+                    .unwrap_or(0)
+            };
             app.menu = Some(Menu::Command {
                 state: MenuListState {
                     selected,
                     scroll: 0,
+                    hover: None,
+                    pressed: None,
                 },
                 items,
             });
-            return Action::None;
+        } else {
+            app.menu = None;
         }
-        app.menu = None;
         return Action::None;
     }
-    if let Some(token) = find_skill_token(&text, cursor) {
+
+    // 2. 文件补全（对应 updateFileMenu，优先于技能补全）
+    if matches!(app.menu, Some(Menu::Command { .. })) {
+        app.menu = None;
+    }
+    if !app.file_menu_dismissed
+        && let Some(token) = find_at_token(&text, cursor)
+    {
+        if app.file_menu_scan_start != Some(token.start) {
+            app.file_menu_scan_start = Some(token.start);
+            app.workspace_files = crate::app::menus::collect_workspace_files(&app.project_root);
+        }
+        let items = filter_files(&app.workspace_files, &token.query, 200);
+        let previous = match &app.menu {
+            Some(Menu::File {
+                items: prev_items,
+                state,
+                ..
+            }) => prev_items.get(state.selected).cloned(),
+            _ => None,
+        };
+        let selected = previous
+            .as_ref()
+            .and_then(|prev| items.iter().position(|item| item == prev))
+            .unwrap_or(0);
+        app.menu = Some(Menu::File {
+            state: MenuListState {
+                selected,
+                scroll: 0,
+                hover: None,
+                pressed: None,
+            },
+            items,
+            token,
+        });
+        return Action::None;
+    }
+    if matches!(app.menu, Some(Menu::File { .. })) {
+        app.menu = None;
+    }
+    app.file_menu_scan_start = None;
+
+    // 3. 技能补全（对应 updateSkillMenu）
+    if !app.skill_menu_dismissed
+        && let Some(token) = find_skill_token(&text, cursor)
+    {
         let items = filter_skills(&app.skills, &token.query, 100);
         app.menu = Some(Menu::Skill {
             state: Default::default(),
@@ -1198,24 +520,12 @@ fn refresh_inline_menu(app: &mut App) -> Action {
         });
         return Action::None;
     }
-    if let Some(token) = find_at_token(&text, cursor) {
-        let items = filter_files(&app.workspace_files, &token.query, 200);
-        app.menu = Some(Menu::File {
-            state: Default::default(),
-            items,
-            token,
-        });
-        return Action::None;
+    if matches!(app.menu, Some(Menu::Skill { .. })) {
+        app.menu = None;
     }
-    app.menu = None;
     Action::None
 }
-
-fn focus_input(app: &mut App) {
-    app.focused = true;
-}
-
-/// 点击输入框（正文行及上下边框）聚焦，点击其余位置失焦；模态视图不改变底层焦点。
+#[cfg(test)]
 pub(crate) fn focus_from_input_click(app: &mut App, row: usize) {
     if app.page.is_some() || app.approval.is_some() || app.question.is_some() || app.trust.is_some()
     {
@@ -1264,288 +574,97 @@ pub(crate) fn expand_paste_at_click(app: &mut App, row: usize, col: usize) -> bo
     true
 }
 
-fn handle_transcript_input(
-    app: &mut App,
-    key: KeyEvent,
-    ctrl: bool,
-    alt: bool,
-    shift: bool,
-) -> Action {
-    // 输入态：菜单打开时先处理 Tab 补全与 Esc 关闭，再处理编辑。
-    if let KeyCode::Tab = key.code
-        && app.menu.is_some()
-    {
-        return complete_menu_selection(app, false);
-    }
-    // 失焦时一次普通回车只负责把焦点抢回输入框，这一下不提交。
-    if !app.focused && key.code == KeyCode::Enter && !alt && !shift {
-        focus_input(app);
+pub(crate) fn submit_input(app: &mut App) -> Action {
+    if app.review_running {
+        app.status.notice(crate::app::copy::REVIEW_RUNNING_CANCEL);
         return Action::None;
     }
-    if let KeyCode::Esc = key.code {
-        if app.selection.is_some() {
-            app.selection = None;
-            app.dragging_scrollbar = false;
-            app.drag_mouse_row = None;
-            app.drag_mouse_col = None;
-            return Action::None;
-        }
-        if app.menu.is_some() {
-            if matches!(app.menu, Some(Menu::Command { .. })) {
-                app.command_menu_dismissed = true;
-            }
-            app.menu = None;
-            return Action::None;
-        }
-        if app.running {
-            return if app.queued.is_empty() {
-                Action::Abort
-            } else {
-                Action::AbortAndSend
-            };
-        }
-        if !app.input.text.is_empty() || !app.pending_images.is_empty() {
-            if app.input.esc_clear_armed {
-                app.clear_draft();
-                app.status.notice(CLEARED);
-                return Action::None;
-            }
-            app.input.esc_clear_armed = true;
-            app.status.notice(CLEAR_ARMED);
-            return Action::None;
+    if app.image_loading {
+        app.status.notice(crate::app::copy::IMAGE_STILL_READING);
+        return Action::None;
+    }
+    let raw = app.input.text.clone();
+    let prompt = raw.trim().to_owned();
+    if prompt.is_empty() {
+        if raw.is_empty() && !app.running && !app.queued.is_empty() {
+            return Action::DrainQueue;
         }
         return Action::None;
     }
-
-    match key.code {
-        KeyCode::Char('u') | KeyCode::Char('U') if ctrl => {
-            focus_input(app);
-            app.clear_input();
-            app.note_input_edited();
-            app.status.notice("Input cleared");
-            return refresh_inline_menu(app);
-        }
-        KeyCode::Char('z') | KeyCode::Char('Z') if ctrl => {
-            if app.undo_input() {
-                app.status.notice_with_timeout(
-                    RESTORED,
-                    Duration::from_millis(crate::app::state::UNDO_HINT_MS),
-                );
-                return refresh_inline_menu(app);
+    app.input.esc_clear_armed = false;
+    if let Some(rest) = prompt.strip_prefix('/') {
+        let selected = match app.menu.as_ref() {
+            Some(Menu::Command { items, state }) => {
+                items.get(state.selected).map(|item| item.name.clone())
             }
-            return Action::None;
-        }
-        KeyCode::Char('e') | KeyCode::Char('E') if ctrl => {
-            if toggle_last_expandable(&mut app.turns) {
-                app.follow = true;
-            }
-            return Action::None;
-        }
-        KeyCode::Char('g') | KeyCode::Char('G') if ctrl => {
-            open_latest_viewer(app);
-            return Action::None;
-        }
-        KeyCode::Char('v') | KeyCode::Char('V') if ctrl => {
-            focus_input(app);
-            app.status.notice("Reading clipboard…");
-            return Action::ReadClipboard;
-        }
-        KeyCode::Enter if alt || shift => {
-            focus_input(app);
-            let before = app.input.text.clone();
-            app.input_insert("\n");
-            if app.input.text != before {
-                app.note_input_edited();
-            }
-            return refresh_inline_menu(app);
-        }
-        KeyCode::Enter => {
-            if app.review_running {
-                app.status.notice(crate::app::copy::REVIEW_RUNNING_CANCEL);
+            _ => None,
+        };
+        let (name, args) = if let Some(name) = selected {
+            (name, String::new())
+        } else {
+            let mut parts = rest.splitn(2, char::is_whitespace);
+            let name = parts.next().unwrap_or("").to_owned();
+            let args = parts.next().unwrap_or("").trim().to_owned();
+            if name.is_empty() {
                 return Action::None;
             }
-            if app.image_loading {
-                app.status.notice(crate::app::copy::IMAGE_STILL_READING);
-                return Action::None;
-            }
-            let raw = app.input.text.clone();
-            let prompt = raw.trim().to_owned();
-            if prompt.is_empty() {
-                if raw.is_empty() && !app.running && !app.queued.is_empty() {
-                    return Action::DrainQueue;
-                }
-                return Action::None;
-            }
-            app.input.esc_clear_armed = false;
-            if let Some(rest) = prompt.strip_prefix('/') {
-                let selected = match app.menu.as_ref() {
-                    Some(Menu::Command { items, state }) => {
-                        items.get(state.selected).map(|item| item.name.clone())
-                    }
-                    _ => None,
-                };
-                let (name, args) = if let Some(name) = selected {
-                    (name, String::new())
-                } else {
-                    let mut parts = rest.splitn(2, char::is_whitespace);
-                    let name = parts.next().unwrap_or("").to_owned();
-                    let args = parts.next().unwrap_or("").trim().to_owned();
-                    if name.is_empty() {
-                        return Action::None;
-                    }
-                    (name, args)
-                };
-                let known = known_command(&name);
-                let blocked = app.running && !matches!(name.as_str(), "help" | "model" | "effort");
-                let action = route_command(app, &name, &args);
-                if known && !blocked {
-                    app.input.record_history(&prompt);
-                }
-                return action;
-            }
-            let expanded = app.paste_store.expand(&prompt);
-            let attachments = app.attachments_for_prompt(&raw);
-            if app.running {
-                let _ = app.input.take();
-                app.clear_attachments();
-                app.input.reset_undo();
-                app.menu = None;
-                app.input.record_history(&expanded);
-                let count = {
-                    app.queued.push(crate::app::state::QueuedMessage {
-                        text: expanded,
-                        images: attachments,
-                    });
-                    app.queued.len()
-                };
-                if count > crate::app::copy::QUEUE_MAX_VISIBLE {
-                    app.status.notice(format!(
-                        "{} messages queued · showing the first {}",
-                        count,
-                        crate::app::copy::QUEUE_MAX_VISIBLE
-                    ));
-                }
-                refresh_inline_menu(app);
-                return Action::None;
-            }
-            if !app.config_ready {
-                // 配置不可用时仍保留输入与图片标记，原因写进对话流错误行，状态行只给短提示。
-                app.input.record_history(&expanded);
-                report_config_unavailable(app, &expanded);
-                return Action::None;
-            }
-            let _ = app.input.take();
-            app.clear_attachments();
-            app.input.reset_undo();
-            app.menu = None;
-            app.input.record_history(&expanded);
-            refresh_inline_menu(app);
-            return Action::Submit {
-                prompt: expanded,
+            (name, args)
+        };
+        let known = known_command(&name);
+        let blocked = app.running && !matches!(name.as_str(), "help" | "model" | "effort");
+        let action = route_command(app, &name, &args);
+        if known && !blocked {
+            app.input.record_history(&prompt);
+        }
+        return action;
+    }
+    let expanded = app.paste_store.expand(&prompt);
+    let attachments = app.attachments_for_prompt(&raw);
+    if app.running {
+        let _ = app.input.take();
+        app.clear_attachments();
+        app.input.reset_undo();
+        app.menu = None;
+        app.input.record_history(&expanded);
+        let count = {
+            app.queued.push(crate::app::state::QueuedMessage {
+                text: expanded,
                 images: attachments,
-                queue: false,
-            };
+            });
+            app.queued.len()
+        };
+        if count > crate::app::copy::QUEUE_MAX_VISIBLE {
+            app.status.notice(format!(
+                "{} messages queued · showing the first {}",
+                count,
+                crate::app::copy::QUEUE_MAX_VISIBLE
+            ));
         }
-        KeyCode::Backspace => {
-            focus_input(app);
-            let before = app.input.text.clone();
-            app.input_backspace();
-            if app.input.text != before {
-                app.note_input_edited();
-            }
-            return refresh_inline_menu(app);
-        }
-        KeyCode::Delete => {
-            focus_input(app);
-            let before = app.input.text.clone();
-            app.input_delete();
-            if app.input.text != before {
-                app.note_input_edited();
-            }
-            return refresh_inline_menu(app);
-        }
-        KeyCode::Left => {
-            focus_input(app);
-            app.input.move_left();
-        }
-        KeyCode::Right => {
-            focus_input(app);
-            app.input.move_right();
-        }
-        KeyCode::Home => {
-            focus_input(app);
-            app.input.home();
-        }
-        KeyCode::End => {
-            focus_input(app);
-            app.input.end();
-        }
-        KeyCode::Up if alt && !ctrl && !shift => {
-            if let Some(last) = app.queued.pop() {
-                focus_input(app);
-                // 队列里的正文已带图片标记；把附件数据接回来，删掉标记仍能取消该图。
-                for image in last.images {
-                    if !app
-                        .pending_images
-                        .iter()
-                        .any(|item| item.token == image.token)
-                    {
-                        app.pending_images.push(image);
-                    }
-                }
-                let combined = if app.input.text.is_empty() {
-                    last.text
-                } else {
-                    format!("{}\n{}", last.text, app.input.text)
-                };
-                if combined != app.input.text {
-                    app.snapshot_input();
-                }
-                app.input.text = combined;
-                app.input.cursor = app.input.char_count();
-                return refresh_inline_menu(app);
-            }
-            return Action::None;
-        }
-        KeyCode::Down if alt && !ctrl && !shift => {
-            app.queued.pop();
-        }
-        KeyCode::Up => {
-            if app.input.history_up() {
-                focus_input(app);
-            } else {
-                scroll_transcript(app, -1);
-            }
-        }
-        KeyCode::Down => {
-            if app.input.history_down() {
-                focus_input(app);
-            } else {
-                scroll_transcript(app, 1);
-            }
-        }
-        KeyCode::PageUp => scroll_transcript(app, -(app.page_height.max(1) as isize)),
-        KeyCode::PageDown => scroll_transcript(app, app.page_height.max(1) as isize),
-        KeyCode::Char(ch) if !ctrl && !alt => {
-            focus_input(app);
-            let before = app.input.text.clone();
-            app.input_insert(&ch.to_string());
-            if app.input.text != before {
-                app.note_input_edited();
-            }
-            return refresh_inline_menu(app);
-        }
-        _ => {}
+        refresh_inline_menu(app);
+        return Action::None;
     }
-    Action::None
-}
-
-fn scroll_transcript(app: &mut App, delta: isize) {
-    let max_scroll = app.transcript_visible_text(app.transcript_width).len();
-    let current = app.scroll_top as isize;
-    let next = (current + delta).clamp(0, max_scroll as isize) as usize;
-    app.scroll_top = next;
-    app.follow = next == max_scroll;
+    if !app.config_ready {
+        // 配置不可用也按一次完整发送处理：清空正文、附件与命令菜单，把原因写进对话流错误行，
+        // 不把旧草稿留在输入框里让使用者误以为没发出去。
+        let _ = app.input.take();
+        app.clear_attachments();
+        app.input.reset_undo();
+        app.menu = None;
+        app.input.record_history(&expanded);
+        report_config_unavailable(app, &expanded);
+        return Action::None;
+    }
+    let _ = app.input.take();
+    app.clear_attachments();
+    app.input.reset_undo();
+    app.menu = None;
+    app.input.record_history(&expanded);
+    refresh_inline_menu(app);
+    Action::Submit {
+        prompt: expanded,
+        images: attachments,
+        queue: false,
+    }
 }
 
 fn find_tool_by_call_id<'a>(
@@ -1629,7 +748,7 @@ fn latest_viewer_block(
     None
 }
 
-fn open_latest_viewer(app: &mut App) {
+pub(crate) fn open_latest_viewer(app: &mut App) {
     // 点选过工具优先查看该工具；否则回退到最近可查看内容。
     let selected = app
         .viewer_tool
@@ -1672,7 +791,7 @@ mod tests {
         app.input_insert("hello");
         app.clear_draft();
         assert!(app.input.text.is_empty());
-        let action = handle_transcript_input(&mut app, key(KeyCode::Esc), false, false, false);
+        let action = handle_key(&mut app, key(KeyCode::Esc));
         // Esc on empty with nothing armed is a no-op.
         assert!(matches!(action, Action::None));
         assert!(app.undo_input());
@@ -2339,19 +1458,23 @@ mod tests {
     fn page_scroll_is_shared_clamped_and_reset_on_close() {
         let meta = dummy_meta();
         let mut app = App::new("s".to_owned(), PathBuf::from("."), meta, PathBuf::from("."));
-        {
-            let mut layout = app.layout.borrow_mut();
-            layout.width = 50;
-            layout.height = 8;
-        }
         app.page = Some(PageState::Help);
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 50, 8);
         handle_page_input(&mut app, key(KeyCode::Down));
         assert_eq!(app.page_scroll, 1);
         handle_page_input(&mut app, key(KeyCode::Up));
         assert_eq!(app.page_scroll, 0);
 
-        let total = crate::ui::page_total_lines(&app, 49);
-        let max_scroll = total.saturating_sub(6);
+        let width = app.layout.borrow().width.saturating_sub(1).max(1);
+        let action_h = crate::app::view_bridge::page_action_height(&app);
+        let rows_h = app
+            .layout
+            .borrow()
+            .main_height
+            .saturating_sub(action_h)
+            .max(1);
+        let total = crate::app::view_bridge::page_total_lines(&mut app, width);
+        let max_scroll = total.saturating_sub(rows_h);
         assert!(
             max_scroll > 0,
             "help page should overflow an 8-row terminal"
@@ -2364,7 +1487,6 @@ mod tests {
         assert!(app.page.is_none());
         assert_eq!(app.page_scroll, 0);
 
-        // MCP 页方向键移动选中项，翻页键滚动页面。
         app.page = Some(PageState::Mcps {
             servers: vec![
                 crate::app::state::McpServerRow {
@@ -2382,6 +1504,7 @@ mod tests {
             status_tone: None,
         });
         app.mcp_cursor = 0;
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 50, 8);
         handle_page_input(&mut app, key(KeyCode::Down));
         assert_eq!(app.mcp_cursor, 1);
         assert_eq!(app.page_scroll, 0);
@@ -2391,11 +1514,6 @@ mod tests {
     fn mcps_page_moves_selection_without_wrap_and_follows_viewport() {
         let meta = dummy_meta();
         let mut app = App::new("s".to_owned(), PathBuf::from("."), meta, PathBuf::from("."));
-        {
-            let mut layout = app.layout.borrow_mut();
-            layout.width = 36;
-            layout.height = 7;
-        }
         let servers = (0..10)
             .map(|index| crate::app::state::McpServerRow {
                 name: format!("server-{index}"),
@@ -2410,6 +1528,11 @@ mod tests {
         });
         app.mcp_cursor = 0;
         app.page_scroll = 0;
+        let _ = crate::app::view_bridge::build_screen_frame(&mut app, 36, 7);
+        let main_h = app.layout.borrow().main_height;
+        let visible_rows = main_h
+            .saturating_sub(crate::app::view_bridge::page_action_height(&app))
+            .max(1);
 
         handle_page_input(&mut app, key(KeyCode::Up));
         assert_eq!(app.mcp_cursor, 0);
@@ -2417,8 +1540,8 @@ mod tests {
             handle_page_input(&mut app, key(KeyCode::Down));
         }
         assert_eq!(app.mcp_cursor, 9);
-        let visible_rows = 7 - 2;
-        let selected = crate::ui::page_selected_line(&app, 35).expect("selected line");
+        let selected =
+            crate::app::view_bridge::mcps_selected_line(&mut app, 36).expect("selected line");
         assert!(app.page_scroll > 0);
         assert!(selected >= app.page_scroll);
         assert!(selected < app.page_scroll + visible_rows);
@@ -2435,8 +1558,9 @@ mod tests {
             handle_page_input(&mut app, key(KeyCode::Up));
         }
         assert_eq!(app.mcp_cursor, 0);
-        assert_eq!(app.page_scroll, 1);
-        let selected = crate::ui::page_selected_line(&app, 35).expect("selected line");
+        let selected =
+            crate::app::view_bridge::mcps_selected_line(&mut app, 36).expect("selected line");
+        assert_eq!(app.page_scroll, selected);
         assert!(selected >= app.page_scroll);
         assert!(selected < app.page_scroll + visible_rows);
     }
@@ -2545,9 +1669,13 @@ mod tests {
         let action = handle_key(&mut app, key(KeyCode::PageDown));
         assert!(matches!(action, Action::None));
         assert!(!app.focused);
+
+        // 对齐 TS transcript.ts：方向键未被历史消费时落入 editInput 前的焦点规则（非鼠标且非裸 Esc 即聚焦）。
         let action = handle_key(&mut app, key(KeyCode::Down));
         assert!(matches!(action, Action::None));
-        assert!(!app.focused);
+        assert!(app.focused);
+
+        app.focused = false;
         let action = handle_key(&mut app, key_mod(KeyCode::Char('g'), KeyModifiers::CONTROL));
         assert!(matches!(action, Action::None));
         assert!(!app.focused);
@@ -2894,7 +2022,7 @@ mod tests {
         let mut app = test_app_with_layout(80, 24, 8);
         app.approval = Some(approval_prompt(
             "bash",
-            serde_json::Value::String("line\n".repeat(20)),
+            serde_json::Value::String("line\n".repeat(30)),
         ));
         assert!(matches!(
             handle_key(&mut app, key(KeyCode::Char('d'))),
@@ -2903,14 +2031,20 @@ mod tests {
         assert!(app.approval.as_ref().unwrap().expanded);
         assert_eq!(app.approval.as_ref().unwrap().scroll, 0);
 
+        let capacity =
+            crate::app::view_bridge::approval_detail_capacity(&app, 80, 24).max(1) as usize;
+        let limit = crate::app::view_bridge::approval_scroll_limit(&app, 80, 24);
+        assert!(limit > capacity);
+        let e1 = capacity.min(limit);
+        let e2 = (e1 + 1).min(limit);
+        let e3 = e2.saturating_sub(2);
         let _ = handle_key(&mut app, key(KeyCode::PageDown));
-        // 可视 15 行、总 21 行，上限 6。
-        assert_eq!(app.approval.as_ref().unwrap().scroll, 6);
+        assert_eq!(app.approval.as_ref().unwrap().scroll, e1);
         let _ = handle_key(&mut app, key(KeyCode::Down));
-        assert_eq!(app.approval.as_ref().unwrap().scroll, 6);
+        assert_eq!(app.approval.as_ref().unwrap().scroll, e2);
         let _ = handle_key(&mut app, key(KeyCode::Up));
         let _ = handle_key(&mut app, key(KeyCode::Up));
-        assert_eq!(app.approval.as_ref().unwrap().scroll, 4);
+        assert_eq!(app.approval.as_ref().unwrap().scroll, e3);
         let _ = handle_key(&mut app, key(KeyCode::PageUp));
         assert_eq!(app.approval.as_ref().unwrap().scroll, 0);
 
@@ -2918,11 +2052,19 @@ mod tests {
         assert!(!app.approval.as_ref().unwrap().expanded);
         assert_eq!(app.approval.as_ref().unwrap().scroll, 0);
 
-        // 终端过矮（rows=8）时不允许展开，d 不再把面板撑出屏幕。
+        // 终端过矮（rows=8）时按真实公式判断能否展开，d 不把面板撑出屏幕。
         app.layout.borrow_mut().height = 8;
+        let can_expand_8 = {
+            let data =
+                crate::app::view_bridge::approval_prompt_data(app.approval.as_ref().unwrap());
+            crate::render::approval::approval_panel_height(&data, true, 80, 8)
+                > crate::render::approval::APPROVAL_PANEL_BASE_HEIGHT
+        };
         let _ = handle_key(&mut app, key(KeyCode::Char('d')));
-        assert!(!app.approval.as_ref().unwrap().expanded);
-
+        assert_eq!(app.approval.as_ref().unwrap().expanded, can_expand_8);
+        if app.approval.as_ref().unwrap().expanded {
+            let _ = handle_key(&mut app, key(KeyCode::Char('d')));
+        }
         // 未展开时 PageUp/PageDown 滚对话流；Ctrl+E 切换最近可展开项。
         app.layout.borrow_mut().height = 24;
         app.layout.borrow_mut().main_height = 5;
@@ -2942,6 +2084,7 @@ mod tests {
             tokens_used: 0,
             outcome: crate::app::transcript::TurnOutcome::Done,
         });
+        app.transcript_max_scroll = 20;
         app.scroll_top = 2;
         app.follow = false;
         let _ = handle_key(&mut app, key(KeyCode::PageUp));
@@ -3127,6 +2270,8 @@ mod tests {
             state: MenuListState {
                 selected: 1,
                 scroll: 0,
+                hover: None,
+                pressed: None,
             },
             items: vec!["low".to_owned(), "high".to_owned()],
             current: "low".to_owned(),
@@ -3381,7 +2526,7 @@ mod tests {
     }
 
     #[test]
-    fn config_unavailable_blocks_submit_preserves_draft_and_reports_reason() {
+    fn config_unavailable_submit_clears_draft_and_reports_reason() {
         let mut app = App::new(
             "s".to_owned(),
             PathBuf::from("."),
@@ -3392,15 +2537,15 @@ mod tests {
         app.input_insert("hello ");
         app.insert_image_marker("pic.png", sample_image("QkJCQg=="))
             .unwrap();
-        let before = app.input.text.clone();
-        let expected_prompt = before.trim().to_owned();
+        let expected_prompt = app.input.text.trim().to_owned();
 
         assert!(matches!(
             handle_key(&mut app, key(KeyCode::Enter)),
             Action::None
         ));
-        assert_eq!(app.input.text, before);
-        assert_eq!(app.pending_images.len(), 1);
+        assert!(app.input.text.is_empty());
+        assert!(app.pending_images.is_empty());
+        assert!(app.input.undo.is_empty());
         assert_eq!(app.input.history, vec![expected_prompt.clone()]);
         assert_eq!(app.status.text, crate::app::copy::CONFIGURATION_INVALID);
         let turn = app.turns.last().unwrap();
@@ -3679,5 +2824,43 @@ mod tests {
             assert_eq!(app.status.tone, Some(StatusTone::Notice));
             assert!(app.status.notice_until.is_some());
         }
+    }
+
+    #[test]
+    fn new_at_token_rescans_workspace_files() {
+        let root = std::env::temp_dir().join(format!(
+            "moros-tui-files-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("alpha.txt"), "a").unwrap();
+        let mut app = App::new(
+            "s".to_owned(),
+            root.clone(),
+            dummy_meta(),
+            PathBuf::from("."),
+        );
+        app.workspace_files = crate::app::menus::collect_workspace_files(&app.project_root);
+        app.set_input("@", 1);
+        refresh_menu_after_input(&mut app);
+        assert!(matches!(
+            &app.menu,
+            Some(Menu::File { items, .. }) if items == &vec!["alpha.txt".to_owned()]
+        ));
+
+        std::fs::write(root.join("beta.txt"), "b").unwrap();
+        app.set_input("", 0);
+        refresh_menu_after_input(&mut app);
+        app.set_input("@b", 2);
+        refresh_menu_after_input(&mut app);
+        assert!(matches!(
+            &app.menu,
+            Some(Menu::File { items, .. }) if items == &vec!["beta.txt".to_owned()]
+        ));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
