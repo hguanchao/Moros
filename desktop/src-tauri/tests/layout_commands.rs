@@ -115,12 +115,12 @@ fn panel_set_width_command_clamps_and_persists_through_ipc() {
     let response = invoke_command(
         &webview,
         "panel_set_width",
-        serde_json::json!({ "width": 420 }),
+        serde_json::json!({ "width": 440 }),
     );
-    assert_eq!(response, serde_json::json!(420));
+    assert_eq!(response, serde_json::json!(440));
     let stored: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
-    assert_eq!(stored["panelWidth"], 420);
+    assert_eq!(stored["panelWidth"], 440);
     assert_eq!(stored["sidebarWidth"], 300);
 
     let response = invoke_command(
@@ -128,15 +128,15 @@ fn panel_set_width_command_clamps_and_persists_through_ipc() {
         "panel_set_width",
         serde_json::json!({ "width": 9999 }),
     );
-    assert_eq!(response, serde_json::json!(560));
+    assert_eq!(response, serde_json::json!(720));
     let response = invoke_command(
         &webview,
         "panel_set_width",
         serde_json::json!({ "width": -5 }),
     );
-    assert_eq!(response, serde_json::json!(260));
+    assert_eq!(response, serde_json::json!(320));
     let stored: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
-    assert_eq!(stored["panelWidth"], 260);
+    assert_eq!(stored["panelWidth"], 320);
     assert_eq!(stored["sidebarWidth"], 300);
 }

@@ -11,6 +11,7 @@ import { ConfirmProvider } from "../src/components/ConfirmDialog.tsx";
 import { Dropdown } from "../src/components/Dropdown.tsx";
 import { Sidebar } from "../src/components/Sidebar.tsx";
 import { ConversationPanel, type ConversationPanelHandle } from "../src/components/ConversationPanel.tsx";
+import { INITIAL_WORKBENCH_STATE, type WorkbenchState } from "../src/utils/workbench.ts";
 import { Composer } from "../src/components/Composer.tsx";
 import { ChangesPage } from "../src/views/ChangesPage.tsx";
 import { FilesPage } from "../src/views/FilesPage.tsx";
@@ -122,30 +123,38 @@ const panelEvents = [
 ] as unknown as readonly EventRecord[];
 
 describe("代码工作视图", () => {
-	it("工作台不再展示假的标签与浏览器入口", () => {
+	it("工作台无概览/新建标签页/浏览器假入口，空标签展示 2×2 启动器", () => {
 		render(
 			<Providers>
 				<ConversationPanel
 					current={panelCurrent}
 					events={[]}
-					open
-					todo={undefined}
-					subagent={undefined}
-					runError={undefined}
+					workbench={{ open: true, tabs: [], active: undefined }}
+					onWorkbenchChange={() => undefined}
+					isFullscreen={false}
+					onToggleFullscreen={() => undefined}
 					onClose={() => undefined}
 				/>
 			</Providers>,
 		);
 		expect(screen.queryByText("打开浏览器")).toBeNull();
-		expect(screen.queryByText("查看文件")).toBeNull();
 		expect(screen.queryByText("查看文件夹")).toBeNull();
-		expect(screen.queryByText("查看变更")).toBeNull();
 		expect(screen.queryByText("打开终端")).toBeNull();
-		expect(screen.queryByRole("button", { name: "关闭面板" })).toBeNull();
-		expect(screen.getByRole("tab", { name: /新标签页/ })).toBeTruthy();
+		expect(screen.queryByRole("tab")).toBeNull();
+		expect(screen.queryByRole("button", { name: "打开概览" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "新建标签页" })).toBeNull();
+
+		// 启动器只有 4 张卡（变更/文件/产物/轨迹），计划只走 + 菜单或 openPlanTab
+		expect(screen.getByRole("button", { name: /打开变更/ })).toBeTruthy();
+		expect(screen.getByRole("button", { name: /打开文件/ })).toBeTruthy();
+		expect(screen.getByRole("button", { name: /打开产物/ })).toBeTruthy();
+		expect(screen.getByRole("button", { name: /打开轨迹/ })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /打开计划/ })).toBeNull();
+		expect(screen.getByRole("button", { name: "打开资源" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "全屏" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "收起工作台" })).toBeTruthy();
 	});
 });
-
 describe("Git 工作区变更", () => {
 	it("无会话时也能从变更页进入只读 Git 工作区", async () => {
 		const gitStatus = vi.fn().mockResolvedValue({ ok: true, value: { staged: [], unstaged: [], untracked: [] } });
@@ -362,210 +371,277 @@ describe("附件与引用菜单", () => {
 });
 
 describe("对话右侧审阅台", () => {
-	it("openPlanTab 新增计划页签并渲染 Markdown 预览", () => {
+	const defaultBridge = () => ({
+		sessionsChanges: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+		sessionsChangeStats: vi.fn().mockResolvedValue({ ok: true, value: { files: 0, added: 0, removed: 0 } }),
+		gitWorkspaceStatus: vi.fn().mockResolvedValue({ ok: true, value: { staged: [], unstaged: [], untracked: [] } }),
+		traceGet: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+		workspaceList: vi.fn().mockImplementation((path: string) =>
+			Promise.resolve({
+				ok: true,
+				value:
+					path === ""
+						? [{ name: "docs", path: "docs", kind: "directory" }]
+						: [{ name: "report.md", path: "docs/report.md", kind: "file", bytes: 24 }],
+			}),
+		),
+		workspaceRead: vi.fn().mockResolvedValue({
+			ok: true,
+			value: {
+				path: "docs/report.md",
+				bytes: 24,
+				mtimeMs: 0,
+				text: "artifact preview content",
+				binary: false,
+				truncated: false,
+			},
+		}),
+		copyText: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
+		revealWorkspaceFile: vi.fn().mockResolvedValue({ ok: true, value: undefined }),
+	});
+
+	function WorkbenchProbe(): JSX.Element {
+		const { state } = useApp();
+		return (
+			<div data-testid="wb-probe">
+				{JSON.stringify({ page: state.page, focus: state.pendingFocus, history: state.history.length })}
+			</div>
+		);
+	}
+
+	it("openPlanTab 打开单个计划标签并渲染 Markdown，重复打开只更新同一标签且持久化不含正文", () => {
 		const ref = createRef<ConversationPanelHandle>();
-		render(
-			<Providers>
+		function Harness(): JSX.Element {
+			const [workbench, setWorkbench] = useState<WorkbenchState>(INITIAL_WORKBENCH_STATE);
+			return (
 				<ConversationPanel
 					ref={ref}
 					current={panelCurrent}
 					events={[]}
-					open
-					todo={undefined}
-					subagent={undefined}
-					runError={undefined}
-					onClose={() => undefined}
+					workbench={workbench}
+					onWorkbenchChange={setWorkbench}
+					isFullscreen={false}
+					onToggleFullscreen={() => undefined}
+					onClose={() => setWorkbench((prev) => ({ ...prev, open: false }))}
 				/>
+			);
+		}
+		render(
+			<Providers>
+				<Harness />
 			</Providers>,
 		);
 
 		act(() => ref.current?.openPlanTab({ text: "# 计划标题\n\n1. 步骤一", path: ".moros/plans/test.md" }));
-		expect(screen.getByRole("tab", { name: "计划" })).toBeTruthy();
+		expect(screen.getAllByRole("tab")).toHaveLength(1);
+		expect(screen.getByRole("tab", { name: "计划" }).getAttribute("aria-selected")).toBe("true");
 		expect(screen.getByText("计划标题")).toBeTruthy();
 		expect(screen.getByText(".moros/plans/test.md")).toBeTruthy();
 
-		// 再次打开应更新同一个计划页签，不堆叠。
 		act(() => ref.current?.openPlanTab({ text: "# 新计划\n\n1. 新步骤" }));
-		expect(screen.getAllByRole("tab")).toHaveLength(2);
+		expect(screen.getAllByRole("tab")).toHaveLength(1);
 		expect(screen.getByText("新计划")).toBeTruthy();
 		expect(screen.getByText("计划预览")).toBeTruthy();
 	});
 
-	it("连续新建的标签页都有独立 ID，最后一个关闭后自动收起面板", () => {
-		const onClose = vi.fn();
-		function PanelHarness(): JSX.Element {
-			const [open, setOpen] = useState(true);
+	it("五类标签单例只激活不重复，切换标签不重建无关页面 DOM", async () => {
+		const bridge = defaultBridge();
+		vi.stubGlobal("moros", bridge as unknown as DesktopBridge);
+		function Harness(): JSX.Element {
+			const [workbench, setWorkbench] = useState<WorkbenchState>({ open: true, tabs: ["changes"], active: "changes" });
 			return (
-				<ConversationPanel
-					current={panelCurrent}
-					events={[]}
-					open={open}
-					todo={undefined}
-					subagent={undefined}
-					runError={undefined}
-					onClose={() => {
-						setOpen(false);
-						onClose();
-					}}
-				/>
-			);
-		}
-
-		render(
-			<Providers>
-				<PanelHarness />
-			</Providers>,
-		);
-
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		expect(screen.getAllByRole("tab")).toHaveLength(3);
-
-		const closeButtons = screen.getAllByRole("button", { name: /关闭新标签页/ });
-		fireEvent.click(closeButtons[0]!);
-		expect(screen.getAllByRole("tab")).toHaveLength(2);
-
-		fireEvent.click(screen.getAllByRole("button", { name: /关闭新标签页/ })[0]!);
-		expect(screen.getAllByRole("tab")).toHaveLength(1);
-		expect(onClose).not.toHaveBeenCalled();
-
-		fireEvent.click(screen.getAllByRole("button", { name: /关闭新标签页/ })[0]!);
-		expect(onClose).toHaveBeenCalledTimes(1);
-		expect(screen.queryAllByRole("tab")).toHaveLength(0);
-	});
-
-	it("右键标签页显示操作菜单，可关闭其他标签", () => {
-		const onClose = vi.fn();
-		function PanelHarness(): JSX.Element {
-			const [open, setOpen] = useState(true);
-			return (
-				<ConversationPanel
-					current={panelCurrent}
-					events={[]}
-					open={open}
-					todo={undefined}
-					subagent={undefined}
-					runError={undefined}
-					onClose={() => {
-						setOpen(false);
-						onClose();
-					}}
-				/>
-			);
-		}
-
-		render(
-			<Providers>
-				<PanelHarness />
-			</Providers>,
-		);
-
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		const tabs = screen.getAllByRole("tab");
-		fireEvent.contextMenu(tabs[1]!);
-
-		expect(screen.queryByRole("menuitem", { name: "新建标签页" })).toBeNull();
-		expect(screen.getByRole("menuitem", { name: "关闭标签" })).toBeTruthy();
-		expect(screen.getByRole("menuitem", { name: "关闭其他标签" })).toBeTruthy();
-		expect(screen.getByRole("menuitem", { name: "关闭所有标签" })).toBeTruthy();
-		expect(screen.queryByRole("menuitem", { name: "关闭右侧标签" })).toBeNull();
-
-		fireEvent.click(screen.getByRole("menuitem", { name: "关闭其他标签" }));
-		expect(screen.getAllByRole("tab")).toHaveLength(1);
-
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		fireEvent.contextMenu(screen.getAllByRole("tab")[0]!);
-		fireEvent.click(screen.getByRole("menuitem", { name: "关闭所有标签" }));
-		expect(onClose).toHaveBeenCalledTimes(1);
-		expect(screen.queryAllByRole("tab")).toHaveLength(0);
-	});
-
-	it("四个页签可切换，变更页请求现有接口，产物点击携带定位路径", async () => {
-		const sessionsChanges = vi.fn().mockResolvedValue({ ok: true, value: [] });
-		const sessionsChangeStats = vi.fn().mockResolvedValue({ ok: true, value: { files: 0, added: 0, removed: 0 } });
-		const gitWorkspaceStatus = vi
-			.fn()
-			.mockResolvedValue({ ok: true, value: { staged: [], unstaged: [], untracked: [] } });
-		const copyText = vi.fn().mockResolvedValue({ ok: true, value: undefined });
-		const revealWorkspaceFile = vi.fn().mockResolvedValue({ ok: true, value: undefined });
-		const traceGet = vi.fn().mockResolvedValue({ ok: true, value: [] });
-		vi.stubGlobal("moros", {
-			gitBranches: vi.fn().mockResolvedValue({ ok: true, value: { branches: ["main"], current: "main" } }),
-			gitWorkspaceStatus,
-			sessionsChanges,
-			sessionsChangeStats,
-			copyText,
-			revealWorkspaceFile,
-			traceGet,
-		} as unknown as DesktopBridge);
-
-		render(
-			<Providers actions={[{ type: "init", app: { ...app, project: { ...project, session: panelCurrent } } }]}>
 				<ConversationPanel
 					current={panelCurrent}
 					events={panelEvents}
-					open
-					todo={undefined}
-					subagent={undefined}
-					runError={undefined}
-					onClose={() => undefined}
+					workbench={workbench}
+					onWorkbenchChange={setWorkbench}
+					isFullscreen={false}
+					onToggleFullscreen={() => undefined}
+					onClose={() => setWorkbench((prev) => ({ ...prev, open: false }))}
 				/>
-				<StateProbe />
+			);
+		}
+		const { container } = render(
+			<Providers actions={[{ type: "init", app: { ...app, project: { ...project, session: panelCurrent } } }]}>
+				<Harness />
+			</Providers>,
+		);
+		const originalChangesDom = container.querySelector(".conv-wb-pane-changes .changes-page");
+		expect(originalChangesDom).not.toBeNull();
+
+		// 通过 + 菜单打开其余 4 类，并重复点击文件验证单例去重
+		for (const itemName of ["打开文件", "打开产物", "打开轨迹"]) {
+			fireEvent.click(screen.getByRole("button", { name: "打开资源" }));
+			fireEvent.click(screen.getByRole("menuitem", { name: itemName }));
+		}
+		expect(screen.getAllByRole("tab")).toHaveLength(4);
+		fireEvent.click(screen.getByRole("button", { name: "打开资源" }));
+		fireEvent.click(screen.getByRole("menuitem", { name: "打开文件" }));
+		expect(screen.getAllByRole("tab")).toHaveLength(4);
+		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
+
+		// 切回变更：原来的 DOM 节点仍是同一个实例（未卸载重建）
+		fireEvent.click(screen.getByRole("tab", { name: "变更" }));
+		expect(container.querySelector(".conv-wb-pane-changes .changes-page")).toBe(originalChangesDom);
+		expect(screen.getByRole("tab", { name: "文件" }).closest(".conv-wb-tab-item")).not.toBeNull();
+		const filesPanel = container.querySelector(".conv-wb-pane-files");
+		expect(filesPanel?.hasAttribute("hidden")).toBe(true);
+	});
+
+	it("右键菜单提供关闭/关闭其他/关闭全部，Esc 只关菜单不关工作台，收起保留标签", () => {
+		function Harness(): JSX.Element {
+			const [workbench, setWorkbench] = useState<WorkbenchState>({
+				open: true,
+				tabs: ["changes", "files"],
+				active: "files",
+			});
+			return (
+				<>
+					<button data-testid="reopen-wb" onClick={() => setWorkbench((prev) => ({ ...prev, open: true }))}>
+						reopen
+					</button>
+					<ConversationPanel
+						current={panelCurrent}
+						events={[]}
+						workbench={workbench}
+						onWorkbenchChange={setWorkbench}
+						isFullscreen={false}
+						onToggleFullscreen={() => undefined}
+						onClose={() => setWorkbench((prev) => ({ ...prev, open: false }))}
+					/>
+					<div data-testid="wb-json">{JSON.stringify(workbench)}</div>
+				</>
+			);
+		}
+		const { container } = render(
+			<Providers>
+				<Harness />
 			</Providers>,
 		);
 
+		// 1 个标签时由后续步骤验证 disabled；先测关闭其他
+		fireEvent.contextMenu(screen.getByRole("tab", { name: "文件" }));
+		expect(screen.getByRole("menuitem", { name: "关闭" })).toBeTruthy();
+		expect(screen.getByRole("menuitem", { name: "关闭其他" }).hasAttribute("disabled")).toBe(false);
+		expect(screen.getByRole("menuitem", { name: "关闭全部" })).toBeTruthy();
+
+		// Esc 只关闭菜单，不收起工作台
+		fireEvent.keyDown(window, { key: "Escape" });
+		expect(screen.queryByRole("menuitem")).toBeNull();
+		expect(container.querySelector(".conv-workbench")?.classList.contains("is-collapsed")).toBe(false);
+
+		fireEvent.contextMenu(screen.getByRole("tab", { name: "文件" }));
+		fireEvent.click(screen.getByRole("menuitem", { name: "关闭其他" }));
 		expect(screen.getAllByRole("tab")).toHaveLength(1);
-		expect(screen.getByRole("tab", { name: /新标签页/ }).getAttribute("aria-selected")).toBe("true");
-		expect(screen.getByRole("button", { name: "打开概览" })).toBeTruthy();
 
-		fireEvent.click(screen.getByRole("button", { name: "打开概览" }));
-		expect(screen.getAllByRole("tab")).toHaveLength(2);
-		expect(screen.getByRole("tab", { name: "概览" }).getAttribute("aria-selected")).toBe("true");
-		expect(screen.getByText("会话信息")).toBeTruthy();
+		fireEvent.contextMenu(screen.getByRole("tab", { name: "文件" }));
+		expect(screen.getByRole("menuitem", { name: "关闭其他" }).hasAttribute("disabled")).toBe(true);
+		// 单个标签点“关闭”后关闭区域（open=false, tabs=[]）
+		fireEvent.click(screen.getByRole("menuitem", { name: "关闭" }));
+		expect(screen.queryAllByRole("tab")).toHaveLength(0);
+		expect(container.querySelector(".conv-workbench")?.classList.contains("is-collapsed")).toBe(true);
 
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		// 再展开回启动器，打开变更后点顶部“收起工作台”保留标签
+		fireEvent.click(screen.getByTestId("reopen-wb"));
 		fireEvent.click(screen.getByRole("button", { name: "打开变更" }));
-		await waitFor(() => expect(sessionsChanges).toHaveBeenCalledWith("session-1"));
-		expect(sessionsChangeStats).toHaveBeenCalledWith("session-1");
-		expect(gitWorkspaceStatus).toHaveBeenCalledWith("C:/project");
+		fireEvent.click(screen.getByRole("button", { name: "收起工作台" }));
+		expect(container.querySelector(".conv-workbench")?.classList.contains("is-collapsed")).toBe(true);
+		expect(screen.getByTestId("wb-json").textContent).toBe(
+			JSON.stringify({ open: false, tabs: ["changes"], active: "changes" }),
+		);
+	});
 
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		fireEvent.click(screen.getByRole("button", { name: "打开产物" }));
-		fireEvent.click(screen.getByRole("button", { name: "docs/report.md" }));
-		await waitFor(() => {
-			const probe = screen.getByTestId("state-probe").textContent ?? "";
-			expect(probe).toContain('"page":"files"');
-			expect(probe).toContain('"path":"docs/report.md"');
-		});
+	it("产物点击在工作台文件标签内定位预览，不改全局 page/focus，也不增加历史记录", async () => {
+		const bridge = defaultBridge();
+		vi.stubGlobal("moros", bridge as unknown as DesktopBridge);
+		function Harness(): JSX.Element {
+			const [workbench, setWorkbench] = useState<WorkbenchState>({
+				open: true,
+				tabs: ["artifacts"],
+				active: "artifacts",
+			});
+			return (
+				<ConversationPanel
+					current={panelCurrent}
+					events={panelEvents}
+					workbench={workbench}
+					onWorkbenchChange={setWorkbench}
+					isFullscreen={false}
+					onToggleFullscreen={() => undefined}
+					onClose={() => setWorkbench((prev) => ({ ...prev, open: false }))}
+				/>
+			);
+		}
+		render(
+			<Providers actions={[{ type: "init", app: { ...app, project: { ...project, session: panelCurrent } } }]}>
+				<Harness />
+				<WorkbenchProbe />
+			</Providers>,
+		);
 
+		// 复制路径与文件管理器显示仍然可用
 		fireEvent.click(screen.getByRole("button", { name: "复制路径" }));
-		await waitFor(() => expect(copyText).toHaveBeenCalledWith("docs/report.md"));
+		await waitFor(() => expect(bridge.copyText).toHaveBeenCalledWith("docs/report.md"));
 		fireEvent.click(screen.getByRole("button", { name: "在文件管理器中显示" }));
-		await waitFor(() => expect(revealWorkspaceFile).toHaveBeenCalledWith("docs/report.md"));
+		await waitFor(() => expect(bridge.revealWorkspaceFile).toHaveBeenCalledWith("docs/report.md"));
 
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		fireEvent.click(screen.getByRole("button", { name: "打开轨迹" }));
-		await waitFor(() => expect(traceGet).toHaveBeenCalledWith("session-1"));
-		// 轨迹在面板标签页内直接渲染完整视图，不再只显示摘要与跳转按钮。
+		const before = JSON.parse(screen.getByTestId("wb-probe").textContent ?? "{}") as { page: string; history: number };
+		expect(screen.getByRole("tab", { name: "产物" }).getAttribute("aria-selected")).toBe("true");
+
+		fireEvent.click(screen.getByRole("button", { name: "docs/report.md" }));
+		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
+		expect(screen.getByRole("tab", { name: "产物" }).getAttribute("aria-selected")).toBe("false");
+		expect(screen.getAllByRole("tab")).toHaveLength(2);
+		await waitFor(() => expect(bridge.workspaceRead).toHaveBeenCalledWith("docs/report.md"));
+		await screen.findByText("artifact preview content");
+
+		const after = JSON.parse(screen.getByTestId("wb-probe").textContent ?? "{}") as {
+			page: string;
+			focus: unknown;
+			history: number;
+		};
+		expect(after.page).toBe(before.page);
+		expect(after.page).not.toBe("files");
+		expect(after.focus).toBeUndefined();
+		expect(after.history).toBe(before.history);
+	});
+
+	it("轨迹内嵌完整视图，全屏按钮只切工作台全屏不改 state.page", async () => {
+		const bridge = defaultBridge();
+		vi.stubGlobal("moros", bridge as unknown as DesktopBridge);
+		const onToggleFullscreen = vi.fn();
+		function Harness(): JSX.Element {
+			const [workbench, setWorkbench] = useState<WorkbenchState>({ open: true, tabs: [], active: undefined });
+			return (
+				<ConversationPanel
+					current={panelCurrent}
+					events={panelEvents}
+					workbench={workbench}
+					onWorkbenchChange={setWorkbench}
+					isFullscreen={false}
+					onToggleFullscreen={onToggleFullscreen}
+					onClose={() => setWorkbench((prev) => ({ ...prev, open: false }))}
+				/>
+			);
+		}
+		const { container } = render(
+			<Providers actions={[{ type: "init", app: { ...app, project: { ...project, session: panelCurrent } } }]}>
+				<Harness />
+				<WorkbenchProbe />
+			</Providers>,
+		);
+		fireEvent.click(screen.getByRole("button", { name: /打开轨迹/ }));
+		await waitFor(() => expect(bridge.traceGet).toHaveBeenCalledWith("session-1"));
 		expect(screen.getByRole("button", { name: "全屏查看" })).toBeTruthy();
 		expect(screen.getByRole("searchbox", { name: "搜索轨迹" })).toBeTruthy();
 
-		fireEvent.click(screen.getByRole("button", { name: "关闭概览" }));
-		expect(screen.queryByRole("tab", { name: "概览" })).toBeNull();
-		const beforeAdd = screen.getAllByRole("tab").length;
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		expect(screen.getAllByRole("tab")).toHaveLength(beforeAdd + 1);
-		const selected = screen.getAllByRole("tab").filter((item) => item.getAttribute("aria-selected") === "true");
-		expect(selected[0]?.textContent).toContain("新标签页");
-
-		const closeNewTabButtons = screen.getAllByRole("button", { name: /关闭新标签页/ });
-		fireEvent.click(closeNewTabButtons[0]!);
-		expect(screen.getAllByRole("tab")).toHaveLength(beforeAdd);
+		const before = JSON.parse(screen.getByTestId("wb-probe").textContent ?? "{}") as { page: string };
+		fireEvent.click(screen.getByRole("button", { name: "全屏查看" }));
+		expect(onToggleFullscreen).toHaveBeenCalledTimes(1);
+		expect(container.querySelector(".trace-page.is-embedded")).not.toBeNull();
+		expect(JSON.parse(screen.getByTestId("wb-probe").textContent ?? "{}").page).toBe(before.page);
 	});
 });
-
 describe("文件定位", () => {
 	it("消费 file focus 后展开目录树并选中文件", async () => {
 		const workspaceList = vi.fn().mockImplementation((path: string) =>

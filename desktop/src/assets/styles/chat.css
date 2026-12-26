@@ -8,13 +8,23 @@
 	position: relative;
 }
 
-/* 对话主体与右侧面板并列：面板独立占位、挤压对话列；输入框随对话列一起收窄。 */
+/* 对话主区纵向布局：顶栏 main-bar 横跨整条 chat-stage，下方 chat-stage-body 左右并列对话与工作台。 */
 .chat-stage {
 	display: flex;
+	flex-direction: column;
 	flex: 1;
+	min-width: 0;
 	min-height: 0;
+	position: relative;
 }
 
+.chat-stage-body {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	position: relative;
+}
 .chat-column {
 	display: flex;
 	flex-direction: column;
@@ -99,17 +109,19 @@
 	color: #000;
 }
 
-/* ---------- 对话区右侧工作台面板 ---------- */
+/* ---------- 对话区右侧资源工作台（4.2 / 4.3 / 4.6） ---------- */
 
 .conversation-panel.conv-workbench {
 	display: flex;
 	flex-direction: column;
 	flex: none;
 	width: var(--panel-width);
+	min-height: 0;
 	overflow: hidden;
 	padding: 0;
-	box-shadow: inset 0.5px 0 var(--line);
-	/* 与侧栏收起/展开一致的宽度动画；内容定宽被裁剪并随容器淡出。 */
+	border-radius: 0;
+	background: var(--surface-main);
+	box-shadow: inset 1px 0 var(--line);
 	transition: width var(--duration-sidebar) var(--ease-sidebar);
 }
 
@@ -119,8 +131,15 @@
 	transition: opacity var(--duration-sidebar) var(--ease-sidebar);
 }
 
+/* 收起时绝对定位脱离 flex 流，避免收起动画期间挤压对话列；内容由 inert 禁止聚焦。 */
 .conversation-panel.conv-workbench.is-collapsed {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 31;
 	width: 0;
+	pointer-events: none;
 	box-shadow: none;
 }
 
@@ -128,13 +147,27 @@
 	opacity: 0;
 }
 
-/* 拖拽面板宽度时禁用过渡，避免手柄跟手延迟。 */
-html.is-resizing-panel .conversation-panel.conv-workbench,
-html.is-resizing-panel .conversation-panel.conv-workbench > * {
+/* 全屏覆盖 .chat-stage-body（main-bar 以下、.main 内全部区域），不压对话列 flex 宽、不重挂载 DOM。 */
+.conversation-panel.conv-workbench.is-fullscreen {
+	position: absolute;
+	inset: 0;
+	z-index: 30;
+	width: 100%;
+	border-radius: 0;
+	background: var(--surface-main);
+	box-shadow: none;
 	transition: none;
 }
 
-/* 面板左缘拖拽手柄：命中区 12px，负 margin 不占布局空间，视觉是细线。 */
+.conversation-panel.conv-workbench.is-fullscreen > *,
+.conversation-panel.conv-workbench.is-fullscreen > .conv-workbench-tabbar,
+.conversation-panel.conv-workbench.is-fullscreen > .conv-wb-body {
+	width: 100%;
+	opacity: 1;
+	transition: none;
+}
+
+/* 拖拽手柄：保留原视觉与 hover --accent-ring，命中区扩大且不改变对话列布局逻辑。 */
 .panel-resize-handle {
 	flex: none;
 	position: relative;
@@ -168,76 +201,48 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 3px;
 	flex: none;
-	/* 与对话区顶栏 .main-bar 同高，保证两侧内容垂直居中对齐。 */
-	height: 50px;
-	padding: 0 12px;
+	height: 36px;
+	min-height: 36px;
+	padding: 0 6px;
+	background: var(--surface-main);
 	box-shadow: inset 0 -1px var(--line);
 }
 
-.conv-wb-tab {
-	display: flex;
-	align-items: center;
-	gap: 7px;
-	flex: none;
-	max-width: 100%;
-	min-width: 0;
-	height: 32px;
-	padding: 0 8px;
-	border-radius: var(--r-md);
-	background: var(--fill-soft);
-	color: var(--text-secondary);
-	font-size: var(--text-small);
+.conversation-panel.conv-workbench > .conv-workbench-tabbar {
+	width: var(--panel-width);
 }
 
-.conv-wb-tab > span {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.conv-wb-tab-close,
-.conv-wb-add {
+.conv-wb-back-chat {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	gap: 3px;
 	flex: none;
-	width: 22px;
-	height: 22px;
-	padding: 0;
+	height: 26px;
+	padding: 0 6px 0 4px;
 	border: none;
 	border-radius: var(--r-sm);
 	background: transparent;
-	color: var(--text-dim);
+	color: var(--text-secondary);
+	font-size: 13px;
+	white-space: nowrap;
 	cursor: pointer;
 }
 
-.conv-wb-tab-close {
-	border-radius: var(--r-pill);
-}
-
-.conv-wb-tab-close:hover,
-.conv-wb-add:hover {
+.conv-wb-back-chat:hover {
 	background: var(--fill-hover);
-}
-
-.conv-wb-tab-close:hover {
-	color: var(--danger);
-}
-
-.conv-wb-add:hover {
 	color: var(--text-primary);
 }
 
 .conv-wb-tab-strip {
 	display: flex;
-	align-items: center;
-	gap: 6px;
+	align-items: stretch;
 	flex: 1;
 	min-width: 0;
+	height: 36px;
+	gap: 1px;
 	overflow-x: auto;
 	overflow-y: hidden;
 	scrollbar-width: none;
@@ -248,31 +253,39 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 }
 
 .conv-wb-tab-item {
+	position: relative;
 	display: flex;
 	align-items: center;
-	gap: 2px;
 	flex: none;
 	min-width: 0;
-	height: 28px;
-	padding-right: 4px;
-	border-radius: var(--r-sm);
+	height: 36px;
+	padding: 0 2px 0 0;
 	background: transparent;
+	border-radius: 0;
 }
 
-.conv-wb-tab-item.is-active {
-	background: var(--fill-soft);
+.conv-wb-tab-item.is-active::after {
+	content: "";
+	position: absolute;
+	left: 8px;
+	right: 8px;
+	bottom: 0;
+	height: 2px;
+	background: var(--accent);
+	pointer-events: none;
 }
 
 .conv-wb-tab-button {
-	flex: 1;
+	flex: 0 1 auto;
 	min-width: 0;
-	max-width: 110px;
-	height: 28px;
-	padding: 0 2px 0 9px;
+	max-width: 140px;
+	height: 34px;
+	padding: 0 2px 0 10px;
 	border: none;
 	background: transparent;
-	color: var(--text-dim);
-	font-size: var(--text-caption);
+	color: var(--text-secondary);
+	font-size: 13px;
+	line-height: 1.2;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -287,56 +300,124 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	color: var(--text-primary);
 }
 
-.conv-wb-tab-item .conv-wb-tab-close {
-	position: relative;
-	z-index: 1;
-	width: 20px;
-	height: 20px;
-}
-
-.conv-wb-scroll {
-	position: absolute;
-	top: 50%;
-	z-index: 2;
+.conv-wb-tab-close {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
+	flex: none;
 	width: 20px;
-	height: 24px;
+	height: 20px;
 	padding: 0;
-	border: 1px solid var(--line);
+	border: none;
 	border-radius: var(--r-sm);
-	background: var(--surface-chrome);
+	background: transparent;
 	color: var(--text-dim);
-	transform: translateY(-50%);
 	cursor: pointer;
 }
 
-.conv-wb-scroll.is-left {
-	left: 12px;
+.conv-wb-tab-close:hover {
+	background: var(--fill-hover);
+	color: var(--text-primary);
 }
 
-.conv-wb-scroll.is-right {
-	right: 34px;
+.conv-wb-scroll {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 20px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	border-radius: var(--r-sm);
+	background: transparent;
+	color: var(--text-secondary);
+	cursor: pointer;
 }
 
 .conv-wb-scroll:hover {
-	background: var(--surface-raised);
+	background: var(--fill-hover);
+	color: var(--text-primary);
+}
+
+.conv-wb-controls {
+	display: flex;
+	align-items: center;
+	gap: 1px;
+	flex: none;
+	margin-left: auto;
+}
+
+.conv-wb-control-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	border: none;
+	border-radius: var(--r-sm);
+	background: transparent;
+	color: var(--text-secondary);
+	cursor: pointer;
+}
+
+.conv-wb-control-button:hover,
+.conv-wb-control-button.is-active {
+	background: var(--fill-hover);
 	color: var(--text-primary);
 }
 
 .conv-wb-body {
 	display: flex;
 	flex-direction: column;
-	justify-content: flex-start;
-	align-items: stretch;
+	flex: 1;
+	min-height: 0;
+	overflow: hidden;
+	padding: 0;
+	background: var(--surface-main);
+}
+
+.conversation-panel.conv-workbench > .conv-wb-body {
+	width: var(--panel-width);
+}
+
+.conv-wb-pane {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--surface-main);
+}
+
+.conv-wb-pane[hidden] {
+	display: none !important;
+}
+
+.conv-wb-scroll-body {
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-	padding: 14px 14px 20px;
-	scrollbar-gutter: stable;
+	padding: 12px 14px 16px;
 }
 
+.conv-wb-plan-empty span {
+	font-size: 12px;
+	color: var(--text-faint);
+}
+
+.conv-wb-launcher {
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 18px 12px;
+}
 /* 计划预览页签：文件路径 + 渲染后的 Markdown */
 .plan-preview {
 	display: flex;
@@ -369,50 +450,31 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	font-size: var(--text-h5);
 }
 
-.conv-wb-artifacts {
-	margin-top: 22px;
-}
-
-.conv-wb-artifacts-head {
-	display: flex;
-	align-items: center;
-	gap: 5px;
-	width: 100%;
-	padding: 6px 8px;
-	border: none;
-	background: transparent;
-	color: var(--text-faint);
-	font-size: var(--text-caption);
-	cursor: pointer;
+.conv-wb-artifact-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 8px 8px 14px;
 }
 
 .conv-wb-artifact-list {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	margin-top: 4px;
 }
 
 .conv-wb-artifact-row {
 	display: flex;
 	align-items: center;
-	gap: 9px;
+	gap: 4px;
 	width: 100%;
-	padding: 7px 8px;
+	padding: 3px 4px 3px 8px;
 	border: none;
-	border-radius: var(--r-md);
+	border-radius: var(--r-sm);
 	background: transparent;
 	color: var(--text-secondary);
-	font-size: var(--text-small);
+	font-size: 13px;
 	text-align: left;
-	cursor: pointer;
-}
-
-.conv-wb-artifact-row > span {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
 .conv-wb-artifact-row:hover {
@@ -420,25 +482,56 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	color: var(--text-primary);
 }
 
-.conv-wb-artifact-row.ft-doc > svg {
+.conv-wb-artifact-open {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 1;
+	min-width: 0;
+	padding: 3px 4px 3px 0;
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.conv-wb-artifact-open > svg {
+	flex: none;
+}
+
+.conv-wb-artifact-open > span {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.conv-wb-artifact-row.ft-doc .conv-wb-artifact-open > svg {
 	color: var(--lane-model);
 }
-.conv-wb-artifact-row.ft-web > svg {
+.conv-wb-artifact-row.ft-web .conv-wb-artifact-open > svg {
 	color: var(--warn);
 }
-.conv-wb-artifact-row.ft-data > svg {
+.conv-wb-artifact-row.ft-data .conv-wb-artifact-open > svg {
 	color: var(--lane-input);
 }
-.conv-wb-artifact-row.ft-other > svg {
+.conv-wb-artifact-row.ft-other .conv-wb-artifact-open > svg {
 	color: var(--text-dim);
 }
 
-.conv-wb-empty {
-	padding: 10px 8px;
-	color: var(--text-faint);
-	font-size: var(--text-caption);
+.conv-wb-artifact-row > .icon-button {
+	flex: none;
 }
 
+.conv-wb-empty {
+	padding: 14px 8px;
+	color: var(--text-faint);
+	font-size: 13px;
+	text-align: center;
+}
 .panel-section {
 	margin-bottom: 16px;
 }
@@ -520,39 +613,34 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	font-size: var(--text-caption);
 }
 
-.new-tab-panel {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	min-height: 100%;
-}
-
 .launcher-grid {
-	display: flex;
-	flex-direction: column;
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: 8px;
 	width: 100%;
-	max-width: 340px;
+	max-width: 440px;
 }
 
 .launcher-card {
 	display: flex;
 	flex-direction: row;
-	align-items: center;
+	align-items: flex-start;
 	justify-content: flex-start;
-	gap: 10px;
-	min-height: 64px;
-	padding: 10px 12px;
+	gap: 8px;
+	min-width: 0;
+	min-height: 62px;
+	padding: 10px;
 	border: 1px solid var(--line);
 	border-radius: var(--r-md);
-	background: var(--surface-raised);
+	background: transparent;
+	box-shadow: none;
 	color: var(--text-primary);
 	text-align: left;
 	cursor: pointer;
 }
 
 .launcher-card:hover {
-	border-color: var(--accent-ring);
+	border-color: var(--line-strong);
 	background: var(--fill-hover);
 }
 
@@ -561,36 +649,38 @@ html.is-resizing-panel .conversation-panel.conv-workbench > * {
 	align-items: center;
 	justify-content: center;
 	flex: none;
-	width: 30px;
-	height: 30px;
-	border-radius: var(--r-sm);
-	background: var(--fill-soft);
-	color: var(--accent);
+	width: 20px;
+	height: 20px;
+	color: var(--text-secondary);
 }
 
 .launcher-card-copy {
 	display: flex;
-	flex-direction: row;
-	align-items: baseline;
-	gap: 8px;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 3px;
+	flex: 1;
 	min-width: 0;
 }
 
 .launcher-card-copy strong {
-	flex: none;
-	font-size: var(--text-ui);
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.3;
 	white-space: nowrap;
 }
 
 .launcher-card-copy small {
+	display: block;
+	width: 100%;
 	min-width: 0;
 	overflow: hidden;
 	color: var(--text-faint);
-	font-size: var(--text-caption);
+	font-size: 12px;
+	line-height: 1.3;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-
 .panel-refresh-row {
 	display: flex;
 	justify-content: flex-end;

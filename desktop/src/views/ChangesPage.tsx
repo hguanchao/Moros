@@ -17,9 +17,17 @@ import {
 import { useConfirm } from "../components/ConfirmDialog.tsx";
 import { useApp, type PanelFocus } from "../store/state.tsx";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
+import { useContainerWidth } from "../hooks/use-container-width.ts";
+import { isWorkbenchSingleMode } from "../utils/workbench.ts";
 import { useT, t as tr } from "../i18n/index.tsx";
 
-export function ChangesPage(): JSX.Element {
+export function ChangesPage({
+	embedded = false,
+	active = true,
+}: {
+	readonly embedded?: boolean;
+	readonly active?: boolean;
+} = {}): JSX.Element {
 	const { state, dispatch } = useApp();
 	const { confirm } = useConfirm();
 	const t = useT();
@@ -36,21 +44,30 @@ export function ChangesPage(): JSX.Element {
 	const [error, setError] = useState<string | undefined>(undefined);
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
+	const [detailOpen, setDetailOpen] = useState(false);
+	const { ref: containerRef, width: containerWidth } = useContainerWidth(560);
+	const singleMode = embedded && isWorkbenchSingleMode(containerWidth);
 	const lastSeq = current === undefined ? 0 : (state.eventCursors[current.meta.id]?.lastSeq ?? 0);
 	// 每个事件都重读全量历史代价太高；事件流稳定 300ms 后再刷新。
 	const debouncedSeq = useDebouncedValue(lastSeq, 300);
 	const clearFocus = useCallback(() => setFocus(undefined), []);
 
-	// 右侧面板点击变更文件后，先切到对应来源，再由列表/视图选中该文件。
+	// 全页面模式消费全局变更焦点；嵌入工作台不读也不消费全局 pendingFocus。
 	useEffect(() => {
+		if (embedded || !active) return;
 		const pending = state.pendingFocus;
 		if (pending?.kind !== "snapshot" && pending?.kind !== "git") return;
 		setSource(pending.kind);
 		setFocus(pending);
 		dispatch({ type: "focus-consumed" });
-	}, [state.pendingFocus, dispatch]);
+	}, [embedded, active, state.pendingFocus, dispatch]);
 
 	useEffect(() => {
+		setDetailOpen(false);
+	}, [current?.meta.id]);
+
+	useEffect(() => {
+		if (!active) return;
 		if (current === undefined) {
 			setChanges([]);
 			setStats(undefined);
@@ -93,9 +110,10 @@ export function ChangesPage(): JSX.Element {
 		return () => {
 			cancelled = true;
 		};
-	}, [current?.meta.id, debouncedSeq, version, focus]);
+	}, [current?.meta.id, debouncedSeq, version, focus, active]);
 
 	useEffect(() => {
+		if (!active || (singleMode && !detailOpen)) return;
 		if (current === undefined || selected === undefined) {
 			setDiff(undefined);
 			setDiffLoading(false);
@@ -121,9 +139,64 @@ export function ChangesPage(): JSX.Element {
 		return () => {
 			cancelled = true;
 		};
-	}, [current?.meta.id, selected, version]);
+	}, [current?.meta.id, selected, version, singleMode, detailOpen, active]);
+
+	const embeddedToolbar = (
+		<div className="wb-embedded-toolbar">
+			<div className="view-toggle">
+				<button
+					type="button"
+					className={source === "snapshot" ? "is-active" : ""}
+					aria-pressed={source === "snapshot"}
+					onClick={() => setSource("snapshot")}
+				>
+					{t("Moros 快照")}
+				</button>
+				<button
+					type="button"
+					className={source === "git" ? "is-active" : ""}
+					aria-pressed={source === "git"}
+					onClick={() => setSource("git")}
+				>
+					{t("Git 工作区")}
+				</button>
+			</div>
+			<button
+				type="button"
+				className="icon-button small"
+				data-tooltip={t("刷新")}
+				aria-label={t("刷新")}
+				onClick={() => setVersion((value) => value + 1)}
+			>
+				<RefreshIcon size={15} />
+			</button>
+		</div>
+	);
 
 	if (source === "git") {
+		if (embedded) {
+			return (
+				<div className="changes-page is-embedded">
+					{embeddedToolbar}
+					{project === undefined ? (
+						<div className="page-empty">
+							<DiffIcon size={22} />
+							<p>{t("先打开一个工作区")}</p>
+						</div>
+					) : (
+						<GitChangesView
+							embedded
+							active={active}
+							externalVersion={version}
+							root={project.root}
+							onBack={() => setSource("snapshot")}
+							focus={undefined}
+							onFocusConsumed={clearFocus}
+						/>
+					)}
+				</div>
+			);
+		}
 		return project === undefined ? (
 			<div className="page-empty">
 				<DiffIcon size={22} />
@@ -141,137 +214,146 @@ export function ChangesPage(): JSX.Element {
 
 	if (current === undefined) {
 		return (
-			<div className="page-empty">
-				<DiffIcon size={22} />
-				<p>{t("先打开一个会话")}</p>
-				{project === undefined ? null : (
-					<button className="ghost-button small" onClick={() => setSource("git")}>
-						{t("Git 工作区")}
-					</button>
-				)}
+			<div className={embedded ? "page-empty is-embedded" : "page-empty"}>
+				{embedded ? embeddedToolbar : null}
+				<div className="changes-empty-body">
+					<DiffIcon size={22} />
+					<p>{t("先打开一个会话")}</p>
+					{project === undefined ? null : (
+						<button className="ghost-button small" onClick={() => setSource("git")}>
+							{t("Git 工作区")}
+						</button>
+					)}
+				</div>
 			</div>
 		);
 	}
 
+	const selectedPath = diff?.path ?? changes.find((change) => change.seq === selected)?.path;
+
 	return (
-		<div className="changes-page">
-			<PageHeader
-				title={t("变更")}
-				subtitle={t("快照来源：文件工具产生的事件；不会自动包含 Shell 改动。")}
-				actions={
-					<>
-						<div className="view-toggle">
-							<button className="is-active" aria-pressed="true" onClick={() => setSource("snapshot")}>
-								{t("Moros 快照")}
-							</button>
-							<button onClick={() => setSource("git")}>{t("Git 工作区")}</button>
-						</div>
-						<button
-							className="icon-button"
-							data-tooltip={t("刷新")}
-							aria-label={t("刷新")}
-							onClick={() => setVersion((value) => value + 1)}
-						>
-							<RefreshIcon size={16} />
-						</button>
-						{checkpoint !== null ? (
+		<div className={embedded ? "changes-page is-embedded" : "changes-page"} ref={embedded ? containerRef : undefined}>
+			{embedded ? (
+				embeddedToolbar
+			) : (
+				<PageHeader
+					title={t("变更")}
+					subtitle={t("快照来源：文件工具产生的事件；不会自动包含 Shell 改动。")}
+					actions={
+						<>
+							<div className="view-toggle">
+								<button className="is-active" aria-pressed="true" onClick={() => setSource("snapshot")}>
+									{t("Moros 快照")}
+								</button>
+								<button onClick={() => setSource("git")}>{t("Git 工作区")}</button>
+							</div>
 							<button
 								className="icon-button"
-								data-tooltip={t("恢复检查点")}
-								aria-label={t("恢复检查点")}
+								data-tooltip={t("刷新")}
+								aria-label={t("刷新")}
+								onClick={() => setVersion((value) => value + 1)}
+							>
+								<RefreshIcon size={16} />
+							</button>
+							{checkpoint !== null ? (
+								<button
+									className="icon-button"
+									data-tooltip={t("恢复检查点")}
+									aria-label={t("恢复检查点")}
+									onClick={async () => {
+										const confirmed = await confirm({
+											title: t("恢复检查点"),
+											message: t("恢复到最近检查点？当前工作区中该检查点涉及的文件会被写回。"),
+											confirmLabel: t("恢复"),
+											danger: true,
+										});
+										if (!confirmed) return;
+										try {
+											await call(window.moros.sessionsRestore(checkpoint.id));
+											setVersion((value) => value + 1);
+										} catch (restoreError) {
+											if (current !== undefined) {
+												dispatch({
+													type: "inline-notice",
+													sessionId: current.meta.id,
+													tone: "error",
+													text: errorMessage(restoreError),
+												});
+											} else {
+												console.error(`[moros] ${errorMessage(restoreError)}`);
+											}
+										}
+									}}
+								>
+									<RestoreIcon size={16} />
+								</button>
+							) : null}
+							<button
+								className="icon-button danger"
+								data-tooltip={t("回滚整个任务")}
+								aria-label={t("回滚整个任务")}
 								onClick={async () => {
 									const confirmed = await confirm({
-										title: t("恢复检查点"),
-										message: t("恢复到最近检查点？当前工作区中该检查点涉及的文件会被写回。"),
-										confirmLabel: t("恢复"),
+										title: t("回滚整个任务"),
+										message: t("回滚该会话内的全部文件改动？所有文件将恢复到任务开始前的状态，该操作不可恢复。"),
+										confirmLabel: t("全部回滚"),
 										danger: true,
 									});
 									if (!confirmed) return;
 									try {
-										await call(window.moros.sessionsRestore(checkpoint.id));
+										await call(window.moros.sessionsRollbackTask());
 										setVersion((value) => value + 1);
-									} catch (restoreError) {
-										if (current !== undefined) {
-											dispatch({
-												type: "inline-notice",
-												sessionId: current.meta.id,
-												tone: "error",
-												text: errorMessage(restoreError),
-											});
-										} else {
-											console.error(`[moros] ${errorMessage(restoreError)}`);
-										}
-									}
-								}}
-							>
-								<RestoreIcon size={16} />
-							</button>
-						) : null}
-						<button
-							className="icon-button danger"
-							data-tooltip={t("回滚整个任务")}
-							aria-label={t("回滚整个任务")}
-							onClick={async () => {
-								const confirmed = await confirm({
-									title: t("回滚整个任务"),
-									message: t("回滚该会话内的全部文件改动？所有文件将恢复到任务开始前的状态，该操作不可恢复。"),
-									confirmLabel: t("全部回滚"),
-									danger: true,
-								});
-								if (!confirmed) return;
-								try {
-									await call(window.moros.sessionsRollbackTask());
-									setVersion((value) => value + 1);
-								} catch (rollbackError) {
-									dispatch({
-										type: "inline-notice",
-										sessionId: current.meta.id,
-										tone: "error",
-										text: errorMessage(rollbackError),
-									});
-								}
-							}}
-						>
-							<RotateCcwIcon size={16} />
-						</button>
-						<button
-							className="icon-button danger"
-							data-tooltip={t("回滚最近一步")}
-							aria-label={t("回滚最近一步")}
-							onClick={async () => {
-								const confirmed = await confirm({
-									title: t("回滚改动"),
-									message: t("回滚最近一次文件改动？该操作不可恢复。"),
-									confirmLabel: t("回滚"),
-									danger: true,
-								});
-								if (!confirmed) return;
-								try {
-									await call(window.moros.sessionsRollback());
-									setVersion((value) => value + 1);
-								} catch (rollbackError) {
-									if (current !== undefined) {
+									} catch (rollbackError) {
 										dispatch({
 											type: "inline-notice",
 											sessionId: current.meta.id,
 											tone: "error",
 											text: errorMessage(rollbackError),
 										});
-									} else {
-										console.error(`[moros] ${errorMessage(rollbackError)}`);
 									}
-								}
-							}}
-						>
-							<ArrowLeftIcon size={16} />
-						</button>
-					</>
-				}
-			/>
+								}}
+							>
+								<RotateCcwIcon size={16} />
+							</button>
+							<button
+								className="icon-button danger"
+								data-tooltip={t("回滚最近一步")}
+								aria-label={t("回滚最近一步")}
+								onClick={async () => {
+									const confirmed = await confirm({
+										title: t("回滚改动"),
+										message: t("回滚最近一次文件改动？该操作不可恢复。"),
+										confirmLabel: t("回滚"),
+										danger: true,
+									});
+									if (!confirmed) return;
+									try {
+										await call(window.moros.sessionsRollback());
+										setVersion((value) => value + 1);
+									} catch (rollbackError) {
+										if (current !== undefined) {
+											dispatch({
+												type: "inline-notice",
+												sessionId: current.meta.id,
+												tone: "error",
+												text: errorMessage(rollbackError),
+											});
+										} else {
+											console.error(`[moros] ${errorMessage(rollbackError)}`);
+										}
+									}
+								}}
+							>
+								<ArrowLeftIcon size={16} />
+							</button>
+						</>
+					}
+				/>
+			)}
 
 			{error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null}
-			<div className="changes-body">
-				<div className="change-list">
+			<div className={`changes-body ${singleMode ? "is-single" : ""}`}>
+				<div className="change-list" hidden={singleMode && detailOpen}>
 					{stats !== undefined && stats.files > 0 ? (
 						<div className="change-summary">
 							<span className="change-summary-files">{t("{count} 个文件", { count: stats.files })}</span>
@@ -284,7 +366,10 @@ export function ChangesPage(): JSX.Element {
 						<button
 							key={change.seq}
 							className={`change-row ${selected === change.seq ? "is-selected" : ""}`}
-							onClick={() => setSelected(change.seq)}
+							onClick={() => {
+								setSelected(change.seq);
+								setDetailOpen(true);
+							}}
 							data-tooltip={change.path}
 						>
 							<span className={`file-op op-${change.op}`}>{opLabel(change.op)}</span>
@@ -293,7 +378,18 @@ export function ChangesPage(): JSX.Element {
 						</button>
 					))}
 				</div>
-				<div className="diff-pane">
+				<div className="diff-pane" hidden={singleMode && !detailOpen}>
+					{embedded && singleMode ? (
+						<div className="wb-detail-back-bar">
+							<button type="button" className="ghost-button small" onClick={() => setDetailOpen(false)}>
+								<ArrowLeftIcon size={14} />
+								{t("返回列表")}
+							</button>
+							<span className="wb-detail-path" data-tooltip={selectedPath} title={selectedPath}>
+								{selectedPath !== undefined ? displayPath(selectedPath) : ""}
+							</span>
+						</div>
+					) : null}
 					{diffLoading ? (
 						<div className="page-empty">
 							<span className="spinner" />
@@ -398,11 +494,17 @@ function GitChangesView({
 	onBack,
 	focus,
 	onFocusConsumed,
+	embedded = false,
+	active = true,
+	externalVersion = 0,
 }: {
 	readonly root: string;
 	readonly onBack: () => void;
 	readonly focus: Extract<PanelFocus, { kind: "git" }> | undefined;
 	readonly onFocusConsumed: () => void;
+	readonly embedded?: boolean;
+	readonly active?: boolean;
+	readonly externalVersion?: number;
 }): JSX.Element {
 	const t = useT();
 	const [status, setStatus] = useState<GitWorkspaceStatus | undefined>(undefined);
@@ -412,16 +514,21 @@ function GitChangesView({
 	const [diff, setDiff] = useState<GitChangeDiff | undefined>(undefined);
 	const [diffLoading, setDiffLoading] = useState(false);
 	const [error, setError] = useState<string | undefined>(undefined);
-	const [version, setVersion] = useState(0);
+	const [localVersion, setLocalVersion] = useState(0);
+	const version = localVersion + externalVersion;
 	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
+	const [detailOpen, setDetailOpen] = useState(false);
+	const { ref: containerRef, width: containerWidth } = useContainerWidth(560);
+	const singleMode = embedded && isWorkbenchSingleMode(containerWidth);
 
 	useEffect(() => {
-		if (focus === undefined) return;
+		if (embedded || focus === undefined) return;
 		setSelected({ group: focus.group, path: focus.path });
 		onFocusConsumed();
-	}, [focus, onFocusConsumed]);
+	}, [embedded, focus, onFocusConsumed]);
 
 	useEffect(() => {
+		if (!active) return;
 		let cancelled = false;
 		void call(window.moros.gitWorkspaceStatus(root))
 			.then((next) => {
@@ -444,9 +551,10 @@ function GitChangesView({
 		return () => {
 			cancelled = true;
 		};
-	}, [root, version]);
+	}, [root, version, active]);
 
 	useEffect(() => {
+		if (!active || (singleMode && !detailOpen)) return;
 		if (selected === undefined) {
 			setDiff(undefined);
 			setDiffLoading(false);
@@ -471,37 +579,39 @@ function GitChangesView({
 		return () => {
 			cancelled = true;
 		};
-	}, [root, selected, version]);
+	}, [root, selected, version, singleMode, detailOpen, active]);
 
 	const count = status === undefined ? 0 : GIT_GROUPS.reduce((total, { group }) => total + status[group].length, 0);
 
 	return (
-		<div className="changes-page">
-			<PageHeader
-				title={t("变更")}
-				subtitle={t("Git 来源：当前工作区，只读。")}
-				actions={
-					<>
-						<div className="view-toggle">
-							<button onClick={onBack}>{t("Moros 快照")}</button>
-							<button className="is-active" aria-pressed="true">
-								{t("Git 工作区")}
+		<div className={embedded ? "git-changes-embedded" : "changes-page"} ref={embedded ? containerRef : undefined}>
+			{embedded ? null : (
+				<PageHeader
+					title={t("变更")}
+					subtitle={t("Git 来源：当前工作区，只读。")}
+					actions={
+						<>
+							<div className="view-toggle">
+								<button onClick={onBack}>{t("Moros 快照")}</button>
+								<button className="is-active" aria-pressed="true">
+									{t("Git 工作区")}
+								</button>
+							</div>
+							<button
+								className="icon-button"
+								data-tooltip={t("刷新")}
+								aria-label={t("刷新")}
+								onClick={() => setLocalVersion((value) => value + 1)}
+							>
+								<RefreshIcon size={16} />
 							</button>
-						</div>
-						<button
-							className="icon-button"
-							data-tooltip={t("刷新")}
-							aria-label={t("刷新")}
-							onClick={() => setVersion((value) => value + 1)}
-						>
-							<RefreshIcon size={16} />
-						</button>
-					</>
-				}
-			/>
+						</>
+					}
+				/>
+			)}
 			{error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null}
-			<div className="changes-body">
-				<div className="change-list">
+			<div className={`changes-body ${singleMode ? "is-single" : ""}`}>
+				<div className="change-list" hidden={singleMode && detailOpen}>
 					{status !== undefined && count > 0 ? (
 						<div className="change-summary">{t("{count} 个文件", { count })}</div>
 					) : null}
@@ -514,7 +624,10 @@ function GitChangesView({
 									<button
 										key={`${group}:${change.path}`}
 										className={`change-row ${selected?.group === group && selected.path === change.path ? "is-selected" : ""}`}
-										onClick={() => setSelected({ group, path: change.path })}
+										onClick={() => {
+											setSelected({ group, path: change.path });
+											setDetailOpen(true);
+										}}
 										data-tooltip={change.path}
 									>
 										<span className={`file-op op-${change.op}`}>{opLabel(change.op)}</span>
@@ -525,7 +638,22 @@ function GitChangesView({
 						),
 					)}
 				</div>
-				<div className="diff-pane">
+				<div className="diff-pane" hidden={singleMode && !detailOpen}>
+					{embedded && singleMode ? (
+						<div className="wb-detail-back-bar">
+							<button type="button" className="ghost-button small" onClick={() => setDetailOpen(false)}>
+								<ArrowLeftIcon size={14} />
+								{t("返回列表")}
+							</button>
+							<span
+								className="wb-detail-path"
+								data-tooltip={diff?.path ?? selected?.path}
+								title={diff?.path ?? selected?.path}
+							>
+								{displayPath(diff?.path ?? selected?.path ?? "")}
+							</span>
+						</div>
+					) : null}
 					{diffLoading ? (
 						<div className="page-empty">
 							<span className="spinner" />

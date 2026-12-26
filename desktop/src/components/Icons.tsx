@@ -39,7 +39,9 @@ import {
 	ListChevronsDownUp,
 	ListChevronsUpDown,
 	ListTree,
+	Maximize2,
 	MessageCirclePlus,
+	Minimize2,
 	Minus,
 	Monitor,
 	Moon,
@@ -151,6 +153,8 @@ export const GlobeIcon = wrap(Globe);
 export const LinkIcon = wrap(Link);
 export const MinusIcon = wrap(Minus);
 export const MaximizeIcon = wrap(Square);
+export const Maximize2Icon = wrap(Maximize2);
+export const Minimize2Icon = wrap(Minimize2);
 export const RestoreIcon = wrap(Copy);
 export const ChevronLeftIcon = wrap(ChevronLeft);
 export const PointerIcon = wrap(Pointer);

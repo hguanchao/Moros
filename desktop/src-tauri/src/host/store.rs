@@ -15,9 +15,9 @@ use serde_json::{Map, Value};
 pub const DEFAULT_SIDEBAR_WIDTH: u32 = 280;
 pub const MIN_SIDEBAR_WIDTH: u32 = 200;
 pub const MAX_SIDEBAR_WIDTH: u32 = 480;
-pub const DEFAULT_PANEL_WIDTH: u32 = 320;
-pub const MIN_PANEL_WIDTH: u32 = 260;
-pub const MAX_PANEL_WIDTH: u32 = 560;
+pub const DEFAULT_PANEL_WIDTH: u32 = 420;
+pub const MIN_PANEL_WIDTH: u32 = 320;
+pub const MAX_PANEL_WIDTH: u32 = 720;
 
 const MAX_PINNED_SESSIONS: usize = 50;
 const MAX_SESSION_ID_LENGTH: usize = 200;

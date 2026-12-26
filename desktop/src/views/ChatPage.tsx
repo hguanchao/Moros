@@ -68,7 +68,8 @@ import { TURN_WINDOW_INITIAL, TURN_WINDOW_STEP, windowSizeForTurn, windowTurns }
 import { SubagentCapsule } from "../components/SubagentCapsule.tsx";
 import { TodoPanel } from "../components/TodoPanel.tsx";
 import { SelectionQuote } from "../components/SelectionQuote.tsx";
-import { clampPanelToViewport } from "../utils/layout.ts";
+import { canSplitWorkbench, clampPanelToViewport, maxSplitPanelWidth } from "../utils/layout.ts";
+import { loadWorkbenchState, saveWorkbenchState, toggleOpen, type WorkbenchState } from "../utils/workbench.ts";
 import { needsWorkspaceTrust } from "../utils/trust.ts";
 import { planDocumentParts } from "../utils/plan.ts";
 import { useT } from "../i18n/index.tsx";
@@ -123,14 +124,97 @@ export function ChatPage(): JSX.Element {
 	const [searchQuery, setSearchQuery] = useState("");
 	const [searchActiveIndex, setSearchActiveIndex] = useState(-1);
 	const [searchMatchTurnKeys, setSearchMatchTurnKeys] = useState<readonly string[]>([]);
-	const [panelOpen, setPanelOpen] = useState(false);
+	const sessionId = current?.meta.id ?? "";
+	const [workbenchSlot, setWorkbenchSlot] = useState<{ id: string; state: WorkbenchState }>(() => ({
+		id: sessionId,
+		state: loadWorkbenchState(sessionId),
+	}));
+	const workbench: WorkbenchState =
+		workbenchSlot.id === sessionId ? workbenchSlot.state : loadWorkbenchState(sessionId);
+	const workbenchRef = useRef<{ id: string; state: WorkbenchState }>({ id: sessionId, state: workbench });
+	workbenchRef.current = { id: sessionId, state: workbench };
+	const [fullscreenLock, setFullscreenLock] = useState(false);
+	const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
 	const panelRef = useRef<ConversationPanelHandle | null>(null);
 	const handleSearchActiveIndexChange = useCallback((index: number): void => setSearchActiveIndex(index), []);
 
+	const commitWorkbench = useCallback(
+		(next: WorkbenchState): void => {
+			saveWorkbenchState(sessionId, next);
+			workbenchRef.current = { id: sessionId, state: next };
+			setWorkbenchSlot({ id: sessionId, state: next });
+		},
+		[sessionId],
+	);
+	const updateWorkbench = useCallback(
+		(updater: (prev: WorkbenchState) => WorkbenchState): void => {
+			const prev = workbenchRef.current.id === sessionId ? workbenchRef.current.state : loadWorkbenchState(sessionId);
+			commitWorkbench(updater(prev));
+		},
+		[sessionId, commitWorkbench],
+	);
+	const closeWorkbench = useCallback((): void => {
+		setFullscreenLock(false);
+		updateWorkbench((prev) => ({ ...prev, open: false }));
+	}, [updateWorkbench]);
+
+	// 切会话先加载该会话状态，并重置不持久化的临时全屏锁定（4.4）。
+	useEffect(() => {
+		const stored = loadWorkbenchState(sessionId);
+		workbenchRef.current = { id: sessionId, state: stored };
+		setWorkbenchSlot({ id: sessionId, state: stored });
+		setFullscreenLock(false);
+	}, [sessionId]);
+
+	// 同窗口多标签页/外部修改 localStorage 时同步当前会话工作台状态。
+	useEffect(() => {
+		const onStorage = (event: StorageEvent): void => {
+			if (event.key !== null && event.key !== `moros.workbench.v1.${sessionId}`) return;
+			const stored = loadWorkbenchState(sessionId);
+			workbenchRef.current = { id: sessionId, state: stored };
+			setWorkbenchSlot({ id: sessionId, state: stored });
+		};
+		window.addEventListener("storage", onStorage);
+		return () => window.removeEventListener("storage", onStorage);
+	}, [sessionId]);
+
+	useEffect(() => {
+		const onResize = (): void => setViewportWidth(window.innerWidth);
+		window.addEventListener("resize", onResize);
+		return () => window.removeEventListener("resize", onResize);
+	}, []);
+
+	const canSplit = canSplitWorkbench({
+		viewportWidth,
+		sidebarWidth: state.sidebarWidth,
+		sidebarOpen: state.sidebarOpen,
+	});
+	const panelOpen = workbench.open;
+	const isWorkbenchFullscreen = panelOpen && (fullscreenLock || !canSplit);
+
+	const toggleWorkbench = (): void => {
+		closeSearch();
+		if (panelOpen) setFullscreenLock(false);
+		updateWorkbench((prev) => toggleOpen(prev));
+	};
+
+	const handleToggleFullscreen = useCallback((): void => {
+		if (fullscreenLock) {
+			setFullscreenLock(false);
+			return;
+		}
+		if (!canSplit) {
+			// 窄屏自动全屏下点“还原/退出全屏”收起工作台，之后拖宽也不自动重新展开（与桌面版一致）。
+			closeWorkbench();
+			return;
+		}
+		setFullscreenLock(true);
+	}, [canSplit, fullscreenLock, closeWorkbench]);
+
 	const openSearch = useCallback((): void => {
 		setSearchOpen(true);
-		setPanelOpen(false);
-	}, []);
+		updateWorkbench((prev) => (prev.open ? { ...prev, open: false } : prev));
+	}, [updateWorkbench]);
 	const closeSearch = useCallback((): void => {
 		setSearchOpen(false);
 	}, []);
@@ -152,21 +236,17 @@ export function ChatPage(): JSX.Element {
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [searchOpen, openSearch, closeSearch]);
 
-	// 窗口收窄时自动收窄右侧面板，与侧栏一起为对话区保底；放大不自动放宽。
+	// 拆分态下窗口收窄时只收窄工作台宽度为对话保底 480px；不满足拆分条件时走全屏覆盖，不关闭工作台。
 	useEffect(() => {
 		const apply = (): void => {
 			const next = clampPanelToViewport(
 				state.panelWidth,
 				window.innerWidth,
-				panelOpen,
+				panelOpen && !isWorkbenchFullscreen,
 				state.sidebarWidth,
 				state.sidebarOpen,
 			);
-			if (next === undefined) return;
-			if (next === "close") {
-				setPanelOpen(false);
-				return;
-			}
+			if (next === undefined || next === state.panelWidth) return;
 			dispatch({ type: "panel-width", width: next });
 			void call(window.moros.panelSetWidth(next)).catch((error: unknown) => {
 				console.warn(`[moros] 无法保存面板宽度：${errorMessage(error)}`);
@@ -175,7 +255,7 @@ export function ChatPage(): JSX.Element {
 		apply();
 		window.addEventListener("resize", apply);
 		return () => window.removeEventListener("resize", apply);
-	}, [state.panelWidth, state.sidebarWidth, state.sidebarOpen, panelOpen, dispatch]);
+	}, [state.panelWidth, state.sidebarWidth, state.sidebarOpen, panelOpen, isWorkbenchFullscreen, dispatch]);
 
 	const events = current === undefined ? [] : (state.events[current.meta.id] ?? []);
 	const oldestEventSeq = events[0]?.seq;
@@ -214,7 +294,6 @@ export function ChatPage(): JSX.Element {
 
 	/** 计划卡 / 记录卡的虚线框：打开右侧面板的计划 MD 预览。 */
 	const openPlanPreview = useStableCallback((input: PlanPreviewInput): void => {
-		setPanelOpen(true);
 		closeSearch();
 		panelRef.current?.openPlanTab(input);
 	});
@@ -381,6 +460,33 @@ export function ChatPage(): JSX.Element {
 			? activePlan
 			: undefined;
 	const activePlanSeq = pendingPlan?.seq;
+
+	// Esc 非编辑态退出全屏或收起工作台；严格避让审批/问卷/计划确认卡、搜索、菜单、弹窗、输入态与已处理按键。
+	const workbenchEscBlocked =
+		approvalSlots.length > 0 || questionSlots.length > 0 || pendingPlan !== undefined || trustBlocked || searchOpen;
+	useEffect(() => {
+		if (!panelOpen || workbenchEscBlocked) return;
+		const onKeyDown = (event: KeyboardEvent): void => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			const target = event.target instanceof Element ? event.target : document.activeElement;
+			if (
+				target !== null &&
+				target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], [role="textbox"]') !==
+					null
+			) {
+				return;
+			}
+			if (document.querySelector('[role="dialog"], [role="menu"], .menu-portal') !== null) return;
+			event.preventDefault();
+			if (isWorkbenchFullscreen && fullscreenLock && canSplit) {
+				setFullscreenLock(false);
+				return;
+			}
+			closeWorkbench();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [panelOpen, workbenchEscBlocked, isWorkbenchFullscreen, fullscreenLock, canSplit, closeWorkbench]);
 
 	// 当前阶段最后一份规格提交的 seq：只有它显示批准/修改按钮；与 Core「批准最新提交」语义对齐。
 	const activeSpecSeq = useMemo(() => {
@@ -805,138 +911,145 @@ export function ChatPage(): JSX.Element {
 					{dock}
 				</div>
 			) : (
-				<div className="chat-stage">
-					<div className="chat-column">
-						<header className="main-bar">
-							<div className="main-bar-inner">
-								<div className="main-bar-left">
-									<MarqueeTitle title={displaySessionTitle(current.meta.title)} className="conversation-title" />
-									{current.readOnly === true ? <span className="pill warn">{t("只读")}</span> : null}
-									{current.metrics.contextUsed > 0 ? (
-										<span
-											className="pill usage-pill"
-											data-tooltip={t("上下文 {used} tokens · 缓存命中 {rate}% · 输入 {input} / 输出 {output}", {
-												used: current.metrics.contextUsed.toLocaleString(),
-												rate: (current.metrics.cacheHitRate * 100).toFixed(0),
-												input: current.metrics.inputTokens.toLocaleString(),
-												output: current.metrics.outputTokens.toLocaleString(),
-											})}
-										>
-											{current.metrics.contextUsed.toLocaleString()} tok ·{" "}
-											{t("{rate}% 缓存", { rate: (current.metrics.cacheHitRate * 100).toFixed(0) })}
-										</span>
-									) : null}
-								</div>
-								<div className="main-bar-right">
-									<button
-										className={`icon-button ${searchOpen ? "is-active" : ""}`}
-										aria-label={t("搜索对话")}
-										data-tooltip={t("搜索对话")}
-										onClick={() => {
-											if (searchOpen) closeSearch();
-											else openSearch();
-										}}
+				<div className={`chat-stage ${panelOpen && isWorkbenchFullscreen ? "is-workbench-fullscreen" : ""}`}>
+					<header className="main-bar">
+						<div className="main-bar-inner">
+							<div className="main-bar-left">
+								<MarqueeTitle title={displaySessionTitle(current.meta.title)} className="conversation-title" />
+								{current.readOnly === true ? <span className="pill warn">{t("只读")}</span> : null}
+								{current.metrics.contextUsed > 0 ? (
+									<span
+										className="pill usage-pill"
+										data-tooltip={t("上下文 {used} tokens · 缓存命中 {rate}% · 输入 {input} / 输出 {output}", {
+											used: current.metrics.contextUsed.toLocaleString(),
+											rate: (current.metrics.cacheHitRate * 100).toFixed(0),
+											input: current.metrics.inputTokens.toLocaleString(),
+											output: current.metrics.outputTokens.toLocaleString(),
+										})}
 									>
-										<SearchIcon size={16} />
-									</button>
-									<button
-										className={`icon-button ${panelOpen ? "is-active" : ""}`}
-										aria-label={t("会话面板")}
-										data-tooltip={t("会话面板")}
-										onClick={() => {
-											setPanelOpen((open) => !open);
-											closeSearch();
-										}}
-									>
-										{panelOpen ? <PanelRightCloseIcon size={16} /> : <PanelRightOpenIcon size={16} />}
-									</button>
-								</div>
+										{current.metrics.contextUsed.toLocaleString()} tok ·{" "}
+										{t("{rate}% 缓存", { rate: (current.metrics.cacheHitRate * 100).toFixed(0) })}
+									</span>
+								) : null}
 							</div>
-						</header>
-						<div className="conversation-shell">
-							{searchMounted ? (
-								<div
-									className={`conversation-search-slot menu-surface ${searchClosing ? "is-closing" : ""}`}
-									data-menu-direction="down"
+							<div className="main-bar-right">
+								<button
+									className={`icon-button ${searchOpen ? "is-active" : ""}`}
+									aria-label={t("搜索对话")}
+									data-tooltip={t("搜索对话")}
+									onClick={() => {
+										if (searchOpen) closeSearch();
+										else openSearch();
+									}}
 								>
-									<ConversationSearch
-										matchTurnKeys={searchMatchTurnKeys}
-										query={searchQuery}
-
-										onQueryChange={setSearchQuery}
-										onJump={revealTurnWindow}
-										onClose={closeSearch}
-										onActiveIndexChange={handleSearchActiveIndexChange}
-									/>
-								</div>
-							) : null}
-							<div
-								className="conversation"
-								ref={scrollRef}
-								onWheel={(event) => {
-									// 用户主动上翻就立刻停止跟随：scroll 事件要晚一帧，期间正文增量
-									// 触发的贴底会把刚翻上去的视图拽回去
-									if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) stickToBottom.current = false;
-								}}
-								onScroll={handleScroll}
-							>
-								<SelectionQuote onQuote={handleQuote}>
-									<div className="transcript">
-										{state.loadError !== undefined ? (
-											<div className="load-error">
-												<CircleAlertIcon size={16} />
-												<span>{state.loadError}</span>
-											</div>
-										) : null}
-										{hasEarlierTurns || hasOlderEvents ? (
-											<div className="load-earlier">
-												<button
-													type="button"
-													className="ghost-button small"
-													onClick={hasEarlierTurns ? expandTurnWindow : loadOlder}
-												>
-													{t("加载更早的对话")}
-												</button>
-											</div>
-										) : null}
-										<Transcript
-											turns={visibleTurns}
-											sessionId={current.meta.id}
-											notices={flowNotices}
-											onRetry={handleRetryRun}
-											planning={current.plan === true}
-											activePlanSeq={activePlanSeq}
-											specStage={current.spec?.stage}
-											specSeq={activeSpecSeq}
-											running={current.running === true}
-											approvalPending={state.approvals.some((card) => card.sessionId === current.meta.id)}
-											{...(workSteps === undefined ? {} : { workSteps })}
-											feedbacks={feedbacks}
-											onFeedback={handleFeedback}
-											{...(project === undefined ? {} : { projectRoot: project.root })}
-											onOpenPlan={openPlanPreview}
-											onApproveSpec={approveSpec}
-											onReviseSpec={reviseSpec}
-											onEditUserMessage={handleEditUserMessage}
-											canEditUserMessage={canEditUserMessage}
-										/>
-									</div>
-								</SelectionQuote>
+									<SearchIcon size={16} />
+								</button>
+								<button
+									type="button"
+									className={`icon-button ${panelOpen ? "is-active" : ""}`}
+									aria-label={t("工作台")}
+									data-tooltip={t("工作台")}
+									aria-pressed={panelOpen}
+									onClick={toggleWorkbench}
+								>
+									{panelOpen ? <PanelRightCloseIcon size={16} /> : <PanelRightOpenIcon size={16} />}
+								</button>
 							</div>
 						</div>
-						{dock}
+					</header>
+					<div className="chat-stage-body">
+						<div className="chat-column">
+							<div className="conversation-shell">
+								{searchMounted ? (
+									<div
+										className={`conversation-search-slot menu-surface ${searchClosing ? "is-closing" : ""}`}
+										data-menu-direction="down"
+									>
+										<ConversationSearch
+											matchTurnKeys={searchMatchTurnKeys}
+											query={searchQuery}
+
+											onQueryChange={setSearchQuery}
+											onJump={revealTurnWindow}
+											onClose={closeSearch}
+											onActiveIndexChange={handleSearchActiveIndexChange}
+										/>
+									</div>
+								) : null}
+								<div
+									className="conversation"
+									ref={scrollRef}
+									onWheel={(event) => {
+										// 用户主动上翻就立刻停止跟随：scroll 事件要晚一帧，期间正文增量
+										// 触发的贴底会把刚翻上去的视图拽回去
+										if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) stickToBottom.current = false;
+									}}
+									onScroll={handleScroll}
+								>
+									<SelectionQuote onQuote={handleQuote}>
+										<div className="transcript">
+											{state.loadError !== undefined ? (
+												<div className="load-error">
+													<CircleAlertIcon size={16} />
+													<span>{state.loadError}</span>
+												</div>
+											) : null}
+											{hasEarlierTurns || hasOlderEvents ? (
+												<div className="load-earlier">
+													<button
+														type="button"
+														className="ghost-button small"
+														onClick={hasEarlierTurns ? expandTurnWindow : loadOlder}
+													>
+														{t("加载更早的对话")}
+													</button>
+												</div>
+											) : null}
+											<Transcript
+												turns={visibleTurns}
+												sessionId={current.meta.id}
+												notices={flowNotices}
+												onRetry={handleRetryRun}
+												planning={current.plan === true}
+												activePlanSeq={activePlanSeq}
+												specStage={current.spec?.stage}
+												specSeq={activeSpecSeq}
+												running={current.running === true}
+												approvalPending={state.approvals.some((card) => card.sessionId === current.meta.id)}
+												{...(workSteps === undefined ? {} : { workSteps })}
+												feedbacks={feedbacks}
+												onFeedback={handleFeedback}
+												{...(project === undefined ? {} : { projectRoot: project.root })}
+												onOpenPlan={openPlanPreview}
+												onApproveSpec={approveSpec}
+												onReviseSpec={reviseSpec}
+												onEditUserMessage={handleEditUserMessage}
+												canEditUserMessage={canEditUserMessage}
+											/>
+										</div>
+									</SelectionQuote>
+								</div>
+							</div>
+							{dock}
+						</div>
+						{panelOpen && !isWorkbenchFullscreen ? (
+							<PanelResizeHandle
+								width={state.panelWidth}
+								dispatch={dispatch}
+								maxWidth={maxSplitPanelWidth(viewportWidth, state.sidebarWidth, state.sidebarOpen)}
+							/>
+						) : null}
+						<ConversationPanel
+							ref={panelRef}
+							current={current}
+							events={events}
+							workbench={workbench}
+							onWorkbenchChange={commitWorkbench}
+							isFullscreen={isWorkbenchFullscreen}
+							onToggleFullscreen={handleToggleFullscreen}
+							onClose={closeWorkbench}
+						/>
 					</div>
-					{panelOpen ? <PanelResizeHandle width={state.panelWidth} dispatch={dispatch} /> : null}
-					<ConversationPanel
-						ref={panelRef}
-						current={current}
-						events={events}
-						open={panelOpen}
-						todo={currentTodo}
-						subagent={currentSubagent}
-						runError={runError}
-						onClose={() => setPanelOpen(false)}
-					/>
 				</div>
 			)}
 
@@ -1587,9 +1700,11 @@ function ReviewModal(): JSX.Element {
 function PanelResizeHandle({
 	width,
 	dispatch,
+	maxWidth = MAX_PANEL_WIDTH,
 }: {
 	readonly width: number;
 	readonly dispatch: Dispatch<Action>;
+	readonly maxWidth?: number;
 }): JSX.Element {
 	const t = useT();
 	const [dragging, setDragging] = useState(false);
@@ -1613,7 +1728,7 @@ function PanelResizeHandle({
 		// 面板在右侧：向左拖（clientX 减小）应加宽，故用差值取反。
 		const next = Math.max(
 			MIN_PANEL_WIDTH,
-			Math.min(MAX_PANEL_WIDTH, startWidth.current - (event.clientX - startX.current)),
+			Math.min(Math.max(MIN_PANEL_WIDTH, maxWidth), startWidth.current - (event.clientX - startX.current)),
 		);
 		latestWidth.current = next;
 		dispatch({ type: "panel-width", width: next });

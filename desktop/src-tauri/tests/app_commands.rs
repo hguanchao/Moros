@@ -52,7 +52,7 @@ fn app_state_command_returns_initial_snapshot_through_ipc() {
     assert_eq!(response["version"], env!("CARGO_PKG_VERSION"));
     assert!(response["taskRoot"].as_str().unwrap().ends_with("Moros"));
     assert_eq!(response["sidebarWidth"], 280);
-    assert_eq!(response["panelWidth"], 320);
+    assert_eq!(response["panelWidth"], 420);
     assert_eq!(response["recentProjects"], serde_json::json!([]));
     assert_eq!(response["pinnedSessionIds"], serde_json::json!([]));
     assert_eq!(

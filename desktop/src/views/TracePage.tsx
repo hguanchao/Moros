@@ -85,7 +85,19 @@ function highlight(text: string, query: string): JSX.Element {
 	return <>{parts}</>;
 }
 
-export function TracePage({ embedded = false }: { readonly embedded?: boolean } = {}): JSX.Element {
+export function TracePage({
+	embedded = false,
+	active = true,
+	onToggleFullscreen,
+	onLocateInConversation,
+}: {
+	readonly embedded?: boolean;
+	readonly active?: boolean;
+	/** 嵌入工作台时由宿主切换工作台全屏，而不是跳全页轨迹。 */
+	readonly onToggleFullscreen?: () => void;
+	/** 定位到对话后执行（如收起工作台以露出目标回合）。 */
+	readonly onLocateInConversation?: () => void;
+} = {}): JSX.Element {
 	const { state, dispatch } = useApp();
 	const t = useT();
 	const current = state.current;
@@ -116,8 +128,9 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 		setDetailOpen(false);
 	}, [current?.meta.id]);
 
-	// 从嵌入面板进入全屏时，恢复筛选、搜索、视图和选中步骤。
+	// 全页模式从嵌入面板进入全屏时恢复筛选等；嵌入工作台不消费全局 pendingFocus。
 	useEffect(() => {
+		if (embedded) return;
 		const focus = state.pendingFocus;
 		if (focus?.kind !== "trace") return;
 		setFilter(focus.filter as TraceFilter);
@@ -128,9 +141,10 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 				? { turnId: focus.turnId, stepId: focus.stepId }
 				: undefined;
 		dispatch({ type: "focus-consumed" });
-	}, [state.pendingFocus, dispatch]);
+	}, [embedded, state.pendingFocus, dispatch]);
 
 	useEffect(() => {
+		if (!active) return;
 		if (current === undefined) {
 			setTurns([]);
 			setLoading(false);
@@ -172,7 +186,7 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 		return () => {
 			cancelled = true;
 		};
-	}, [current?.meta.id, debouncedSeq, version]);
+	}, [current?.meta.id, debouncedSeq, version, active]);
 
 	const needle = query.trim();
 	// 过滤只影响展示：保留回合壳，去掉不匹配的步，避免用户丢失回合上下文。
@@ -228,7 +242,11 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 			className="icon-button"
 			data-tooltip={t("全屏查看")}
 			aria-label={t("全屏查看")}
-			onClick={() =>
+			onClick={() => {
+				if (onToggleFullscreen !== undefined) {
+					onToggleFullscreen();
+					return;
+				}
 				dispatch({
 					type: "page",
 					page: "trace",
@@ -239,8 +257,8 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 						viewMode,
 						...(selection === undefined ? {} : { turnId: selection.turn.id, stepId: selection.step.id }),
 					},
-				})
-			}
+				});
+			}}
 		>
 			<MaximizeIcon size={15} />
 		</button>
@@ -337,7 +355,8 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 								type="button"
 								className="ghost-button small"
 								data-tooltip={t("跳到对话中这一回合")}
-								onClick={() =>
+								onClick={() => {
+									onLocateInConversation?.();
 									dispatch({
 										type: "page",
 										page: "chat",
@@ -346,8 +365,8 @@ export function TracePage({ embedded = false }: { readonly embedded?: boolean } 
 											sessionId: current.meta.id,
 											turnKey: `turn-${selection.turn.anchorSeq}`,
 										},
-									})
-								}
+									});
+								}}
 							>
 								{t("定位到对话")}
 							</button>

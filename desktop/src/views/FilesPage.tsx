@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type JSX } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
 
 import type { WorkspaceEntry, ReadTextFileResult } from "@moros/core/workspace/files.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
@@ -7,7 +7,10 @@ import { formatBytes } from "../utils/format.ts";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { useT, t as tr } from "../i18n/index.tsx";
 import { SkeletonLine } from "../components/Skeleton.tsx";
+import { useContainerWidth } from "../hooks/use-container-width.ts";
+import { isWorkbenchSingleMode } from "../utils/workbench.ts";
 import {
+	ArrowLeftIcon,
 	ChevronDownIcon,
 	ChevronRightIcon,
 	CircleAlertIcon,
@@ -30,7 +33,15 @@ type Preview =
 	| { readonly kind: "binary"; readonly bytes: number }
 	| { readonly kind: "error"; readonly message: string };
 
-export function FilesPage(): JSX.Element {
+export function FilesPage({
+	embedded = false,
+	active = true,
+	focusRequest,
+}: {
+	readonly embedded?: boolean;
+	readonly active?: boolean;
+	readonly focusRequest?: { readonly path: string; readonly nonce: number } | undefined;
+} = {}): JSX.Element {
 	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
 	const t = useT();
@@ -44,20 +55,42 @@ export function FilesPage(): JSX.Element {
 	const [query, setQuery] = useState("");
 	const [matches, setMatches] = useState<readonly string[]>([]);
 	const [searching, setSearching] = useState(false);
+	const [fileDetailOpen, setFileDetailOpen] = useState(false);
+	const { ref: containerRef, width: containerWidth } = useContainerWidth(560);
+	const singleMode = embedded && isWorkbenchSingleMode(containerWidth);
+	const lastFocusNonce = useRef<number | undefined>(undefined);
 	const version = state.workspaceVersion + localVersion;
 
-	// 右侧面板的产物条目跳到文件页时，选中目标文件并让目录树展开到它的位置。
+	const chooseFile = (path: string): void => {
+		setSelected(path);
+		if (singleMode) setFileDetailOpen(true);
+	};
+
+	// 全页模式下右侧面板产物条目跳到文件页时定位；嵌入工作台不消费全局 pendingFocus。
 	useEffect(() => {
+		if (embedded || !active) return;
 		const focus = state.pendingFocus;
 		if (focus?.kind !== "file") return;
 		setSelected(focus.path);
 		setRevealPath(focus.path);
 		setQuery("");
 		dispatch({ type: "focus-consumed" });
-	}, [state.pendingFocus, dispatch]);
+	}, [embedded, active, state.pendingFocus, dispatch]);
+
+	// 嵌入工作台本地焦点请求：不写全局 pendingFocus，不触发页面跳转。
+	useEffect(() => {
+		if (!embedded || focusRequest === undefined) return;
+		if (lastFocusNonce.current === focusRequest.nonce) return;
+		lastFocusNonce.current = focusRequest.nonce;
+		setSelected(focusRequest.path);
+		setRevealPath(focusRequest.path);
+		setQuery("");
+		setFileDetailOpen(true);
+	}, [embedded, focusRequest]);
 
 	/** 文件名搜索：防抖后递归遍历工作区（忽略目录由 listDirectory 统一处理），大小写不敏感。 */
 	useEffect(() => {
+		if (!active) return;
 		const needle = query.trim().toLocaleLowerCase();
 		if (needle.length === 0) {
 			setMatches([]);
@@ -78,9 +111,10 @@ export function FilesPage(): JSX.Element {
 			cancelled = true;
 			clearTimeout(timer);
 		};
-	}, [query, version]);
+	}, [query, version, active]);
 
 	useEffect(() => {
+		if (!active) return;
 		if (selected === undefined || project === undefined) {
 			setPreview({ kind: "empty" });
 			return;
@@ -116,11 +150,11 @@ export function FilesPage(): JSX.Element {
 		return () => {
 			cancelled = true;
 		};
-	}, [selected, project, version]);
+	}, [selected, project, version, active]);
 
 	if (project === undefined) {
 		return (
-			<div className="page-empty">
+			<div className={embedded ? "page-empty is-embedded" : "page-empty"}>
 				<FolderIcon size={22} />
 				<p>{t("先打开一个工作区")}</p>
 				<button
@@ -145,27 +179,29 @@ export function FilesPage(): JSX.Element {
 	}
 
 	return (
-		<div className="files-page">
-			<PageHeader
-				title={t("文件")}
-				subtitle={
-					(project.roots?.length ?? 1) > 1
-						? t("{root} 等 {count} 个文件夹", { root: project.root, count: project.roots?.length ?? 1 })
-						: project.root
-				}
-				actions={
-					<button
-						className="icon-button"
-						data-tooltip={t("刷新")}
-						aria-label={t("刷新")}
-						onClick={() => setLocalVersion((value) => value + 1)}
-					>
-						<RefreshIcon size={16} />
-					</button>
-				}
-			/>
-			<div className="files-body">
-				<div className="file-tree-pane">
+		<div className={embedded ? "files-page is-embedded" : "files-page"} ref={embedded ? containerRef : undefined}>
+			{embedded ? null : (
+				<PageHeader
+					title={t("文件")}
+					subtitle={
+						(project.roots?.length ?? 1) > 1
+							? t("{root} 等 {count} 个文件夹", { root: project.root, count: project.roots?.length ?? 1 })
+							: project.root
+					}
+					actions={
+						<button
+							className="icon-button"
+							data-tooltip={t("刷新")}
+							aria-label={t("刷新")}
+							onClick={() => setLocalVersion((value) => value + 1)}
+						>
+							<RefreshIcon size={16} />
+						</button>
+					}
+				/>
+			)}
+			<div className={singleMode ? "files-body is-single" : "files-body"}>
+				<div className="file-tree-pane" hidden={singleMode && fileDetailOpen}>
 					<div className="file-search">
 						<SearchIcon size={14} />
 						<input
@@ -177,6 +213,15 @@ export function FilesPage(): JSX.Element {
 						{query.length > 0 ? (
 							<button className="icon-button icon-close" aria-label={t("清除搜索")} onClick={() => setQuery("")}>
 								<XIcon size={13} />
+							</button>
+						) : embedded ? (
+							<button
+								className="icon-button icon-close"
+								aria-label={t("刷新")}
+								data-tooltip={t("刷新")}
+								onClick={() => setLocalVersion((value) => value + 1)}
+							>
+								<RefreshIcon size={13} />
 							</button>
 						) : null}
 					</div>
@@ -192,7 +237,7 @@ export function FilesPage(): JSX.Element {
 										key={path}
 										className={`tree-row file ${selected === path ? "is-selected" : ""}`}
 										data-tooltip={path}
-										onClick={() => setSelected(path)}
+										onClick={() => chooseFile(path)}
 									>
 										<FileIcon size={14} />
 										<span>{path.split("/").at(-1) ?? path}</span>
@@ -206,14 +251,15 @@ export function FilesPage(): JSX.Element {
 							name={project.name}
 							depth={0}
 							version={version}
+							active={active}
 							selected={selected}
 							revealPath={revealPath}
-							onSelect={setSelected}
+							onSelect={chooseFile}
 							defaultOpen
 						/>
 					)}
 				</div>
-				<div className="file-preview-pane">
+				<div className="file-preview-pane" hidden={singleMode && !fileDetailOpen}>
 					{selected === undefined ? (
 						<div className="page-empty">
 							<FileIcon size={22} />
@@ -222,8 +268,18 @@ export function FilesPage(): JSX.Element {
 					) : (
 						<>
 							<div className="file-preview-head">
-								<div>
-									<strong>{selected}</strong>
+								<div className="file-preview-head-info">
+									{embedded && singleMode ? (
+										<button
+											type="button"
+											className="ghost-button small wb-back-button"
+											onClick={() => setFileDetailOpen(false)}
+										>
+											<ArrowLeftIcon size={14} />
+											{t("返回")}
+										</button>
+									) : null}
+									<strong data-tooltip={selected}>{selected}</strong>
 									{preview.kind === "text" ? (
 										<small>
 											{formatBytes(preview.data.bytes)}
@@ -246,7 +302,10 @@ export function FilesPage(): JSX.Element {
 									className="icon-button icon-close"
 									data-tooltip={t("关闭预览")}
 									aria-label={t("关闭预览")}
-									onClick={() => setSelected(undefined)}
+									onClick={() => {
+										setSelected(undefined);
+										setFileDetailOpen(false);
+									}}
 								>
 									<XIcon size={15} />
 								</button>
@@ -271,6 +330,7 @@ function DirectoryNode({
 	name,
 	depth,
 	version,
+	active,
 	selected,
 	revealPath,
 	onSelect,
@@ -280,6 +340,7 @@ function DirectoryNode({
 	readonly name: string;
 	readonly depth: number;
 	readonly version: number;
+	readonly active: boolean;
 	readonly selected: string | undefined;
 	readonly revealPath: string | undefined;
 	readonly onSelect: (path: string) => void;
@@ -298,7 +359,7 @@ function DirectoryNode({
 	}, [shouldReveal]);
 
 	useEffect(() => {
-		if (!open) return;
+		if (!open || !active) return;
 		let cancelled = false;
 		setLoading(true);
 		void (async () => {
@@ -318,7 +379,7 @@ function DirectoryNode({
 		return () => {
 			cancelled = true;
 		};
-	}, [open, path, version, dispatch]);
+	}, [open, active, path, version, dispatch]);
 
 	return (
 		<div className="tree-node">
@@ -350,6 +411,7 @@ function DirectoryNode({
 								name={entry.name}
 								depth={depth + 1}
 								version={version}
+								active={active}
 								selected={selected}
 								revealPath={revealPath}
 								onSelect={onSelect}

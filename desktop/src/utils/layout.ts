@@ -1,10 +1,15 @@
 import {
+	DEFAULT_PANEL_WIDTH,
 	MAX_PANEL_WIDTH,
 	MAX_SIDEBAR_WIDTH,
 	MIN_CONTENT_WIDTH,
 	MIN_PANEL_WIDTH,
 	MIN_SIDEBAR_WIDTH,
 } from "../shared/contract.ts";
+
+/** 工作台拆分/全屏判定的视口下限与拖拽分隔条计入宽度（px）。 */
+export const WORKBENCH_SPLIT_MIN_VIEWPORT = 1024;
+export const WORKBENCH_SPLIT_HANDLE_WIDTH = 4;
 
 /**
  * 窗口收窄时把侧栏宽度钳制到能为内容区保底的范围。
@@ -32,12 +37,36 @@ export function clampSidebarToViewport(
 }
 
 /**
- * 窗口收窄时把右侧面板宽度钳制到能为内容区保底的范围。
- * 面板与侧栏同时展开时，内容区还需扣除侧栏宽度，因此上限 = 视口 - 侧栏 - MIN_CONTENT_WIDTH；
+ * 工作台是否采用「对话 + 工作台」左右拆分（4.6）：
+ * 视口 >= 1024 且 视口 - 侧栏占用 - 默认面板宽 - 拖拽条 >= 480（对话保底）。
+ */
+export function canSplitWorkbench({
+	viewportWidth,
+	sidebarWidth,
+	sidebarOpen,
+}: {
+	readonly viewportWidth: number;
+	readonly sidebarWidth: number;
+	readonly sidebarOpen: boolean;
+}): boolean {
+	if (viewportWidth <= 0) return false;
+	const sidebarOccupied = sidebarOpen ? sidebarWidth : 0;
+	return (
+		viewportWidth >= WORKBENCH_SPLIT_MIN_VIEWPORT &&
+		viewportWidth - sidebarOccupied - DEFAULT_PANEL_WIDTH - WORKBENCH_SPLIT_HANDLE_WIDTH >= MIN_CONTENT_WIDTH
+	);
+}
+
+/** 拆分态下为对话保留 MIN_CONTENT_WIDTH 时，工作台面板允许的最大宽度。 */
+export function maxSplitPanelWidth(viewportWidth: number, sidebarWidth: number, sidebarOpen: boolean): number {
+	const upper = Math.min(MAX_PANEL_WIDTH, viewportWidth - (sidebarOpen ? sidebarWidth : 0) - MIN_CONTENT_WIDTH);
+	return Math.max(MIN_PANEL_WIDTH, Math.floor(upper));
+}
+
+/**
+ * 窗口变化时把拆分态面板宽度收窄到对话保底允许的上限。
+ * 不满足拆分条件时不收窄也不返回关闭：此时工作台走全屏覆盖，不挤压对话列；
  * 窗口放大时不主动放宽，避免覆盖用户手动设定的宽度。
- *
- * 连最小面板宽度都放不下时返回 "close"：此时保留面板会把对话区压到不可读，
- * 由调用方收起面板，而不是继续压缩到低于 MIN_PANEL_WIDTH。
  */
 export function clampPanelToViewport(
 	panelWidth: number,
@@ -45,11 +74,10 @@ export function clampPanelToViewport(
 	panelOpen: boolean,
 	sidebarWidth: number,
 	sidebarOpen: boolean,
-): number | "close" | undefined {
+): number | undefined {
 	if (!panelOpen || viewportWidth <= 0) return undefined;
-	const available = viewportWidth - (sidebarOpen ? sidebarWidth : 0);
-	if (available < MIN_CONTENT_WIDTH + MIN_PANEL_WIDTH) return "close";
-	const maxAllowed = Math.min(MAX_PANEL_WIDTH, available - MIN_CONTENT_WIDTH);
-	if (panelWidth <= maxAllowed) return undefined;
-	return maxAllowed;
+	if (!canSplitWorkbench({ viewportWidth, sidebarWidth, sidebarOpen })) return undefined;
+	const upper = maxSplitPanelWidth(viewportWidth, sidebarWidth, sidebarOpen);
+	if (panelWidth <= upper) return undefined;
+	return Math.max(MIN_PANEL_WIDTH, upper);
 }

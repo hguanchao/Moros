@@ -159,10 +159,10 @@ export const MAX_SIDEBAR_WIDTH = 480;
 /** 内容区保底宽度：窗口收窄时侧栏自动让位，避免对话与输入框被挤变形。 */
 export const MIN_CONTENT_WIDTH = 480;
 
-/** 右侧面板宽度默认值与拖拽范围；比侧栏略窄，避免挤占对话正文。 */
-export const DEFAULT_PANEL_WIDTH = 320;
-export const MIN_PANEL_WIDTH = 260;
-export const MAX_PANEL_WIDTH = 560;
+/** 右侧面板（资源工作台）宽度默认值与拖拽范围；运行时还需为对话区保留 MIN_CONTENT_WIDTH。 */
+export const DEFAULT_PANEL_WIDTH = 420;
+export const MIN_PANEL_WIDTH = 320;
+export const MAX_PANEL_WIDTH = 720;
 
 export interface RpcError {
 	readonly message: string;

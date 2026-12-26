@@ -107,7 +107,7 @@
 	/* 窗口标题栏高度：标题栏与信任遮罩共用，避免遮罩盖住窗口按钮。 */
 	--titlebar-height: 40px;
 	/* 右侧面板默认宽度；启动时由 JS 注入持久化值覆盖此兜底。 */
-	--panel-width: 320px;
+	--panel-width: 420px;
 	--duration-sidebar: 220ms;
 	--ease-sidebar: cubic-bezier(0.4, 0, 0.2, 1);
 
