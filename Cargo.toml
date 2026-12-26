@@ -32,6 +32,7 @@ base64 = "0.22"
 tauri = "2.13"
 tauri-build = "2.8"
 tauri-plugin-dialog = "2.9"
+tauri-plugin-notification = "2.8"
 
 # 开发构建：依赖开优化（编译快、运行也快），但不给依赖产完整 debug 信息，缩短编译与链接时间。
 [profile.dev]

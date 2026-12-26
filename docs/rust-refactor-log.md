@@ -15758,3 +15758,48 @@ Rust 现有 `run_turn` 调 `app.start_turn(prompt.clone())`，而 `start_turn` �
 - **校验**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --offline -- -D warnings` 退出码 0（仅 `moros-desktop` 增量目录 GC 既有 warning）；`cargo test -p moros-tui --offline --quiet` 288 passed / 0 failed；`cargo test --workspace --offline --quiet` 1782 passed / 0 failed / 114 suites。
 - **构建与安装**：`cargo build -p moros-tui --release --offline --locked --quiet` 成功，release `D:\Environment\Rust\moros-target\release\moros-tui.exe` 18,887,680 字节，SHA256 `1F4EFAF6BBCE666BB5B851DB6E547F0EEADF2CAB5F25E7F812E44B592C4EE9B3`；旧全局 `D:\Environment\Rust\.cargo\bin\moros-tui.exe` 备份为 `moros-tui.exe.bak.20261225225518` 并替换，哈希一致；运行中的旧 TUI 需重启后生效。
 - **状态边界**：`core/`、`cli/`、`desktop/` 零改动；工作区未提交（HEAD `7bceab0`）。
+
+## 266. 修复：Tauri 桌面宿主回归（工作区根、会话生命周期、运行与队列）
+
+**状态**：已完成（2026-12-26，开始前日志 15760 行）
+
+**调研（六家）**：
+- **Grok Build**：会话租约与视图归属集中由会话管理器维护，切换工作区时重建 watcher/技能/MCP 上下文并释放空闲租约。
+- **Codex**：app-server 协议对 turn 失败返回结构化错误字段，前端按错误类型决定重试/切换模型，不把错误压成纯字符串。
+- **pi**：工作区文件监听与当前 cwd 绑定，切换项目时同步更新监听根；运行完成主动推送状态快照。
+- **opencode**：发送队列对“已注入下一轮但尚未消费”的消息保留占位状态，运行结束恢复未消费条目避免丢失。
+- **DeepSeek Harness**：会话级选项与全局默认分离，选择默认写入设置快照并刷新前端；归档/删除当前会话后推送清理或激活最近会话。
+- **ZCode**：项目切换通过统一工作区服务同步根路径、watcher 与配置上下文，避免多套状态各自持有根目录。
+
+**六问**：
+1. **是否复杂**：中，改动集中在 desktop Tauri 宿主适配层，不新增 core 领域实现，不改前端协议字段（补齐已有字段/推送）。
+2. **是否有更好方案**：有——把 WorkspaceHost 改为 AppHost/AppState 共享的 Arc 实例，由 switch_workspace 统一同步 roots、watcher、MCP 准备与空闲租约释放；其他读取统一走 active_root/active_roots；运行错误复用 core 的 LoopErrorInfo 并补齐旧宿主同款分类与动作；队列用 sending 状态保留未消费注入消息。
+3. **能否最小代码**：可以，尽量复用 core 已有能力（ApprovalBroker::allow_session、discard_empty_session、prepare_mcp、get_config_summary、on_input_committed、ApprovalPrompt 结构）；仅在宿主层补状态投影与推送。
+4. **性能是否最好**：读取路径只在切换工作区时重建一次 watcher 与 MCP 准备；事件推送沿用现有 PushSink；运行收尾只增加一次会话视图计算；不引入轮询或额外后台线程。
+5. **主流 harness 逻辑是否一致及对齐**：一致；对齐旧 Electron 宿主已实现的桌面行为（只读租约、空会话清理、结构化错误、队列 sending 恢复、窗口状态持久化）。
+6. **功能设计是否合理**：合理；修复重构后桌面端实际不可用/回归的宿主接线问题，保持现有 UI 契约不变，不增加新配置项。
+
+**设计**：
+- `desktop/src-tauri/src/host/workspace.rs` / `state.rs` / `app.rs`：共享同一个 WorkspaceHost（Arc），switch_workspace 统一 `set_roots`、`prepare_mcp`、释放旧工作区空闲租约；只读配置/模型/技能/MCP/图片准备统一走当前工作区根与全部 roots；修正会话读取/附件/事件/反馈/变更使用 active_root，sessionChanges 无 id 取当前会话。
+- `desktop/src-tauri/src/host/sessions_ext.rs` / `project.rs` / `chat.rs` / `events.rs`：
+  - session_view 回退配置默认 effort/approval，readOnly 按租约失败会话标记；激活会话成功后释放旧会话空闲租约、清理新建空会话并设置只读状态；显式读取当前根子目录会话工作区可打开。
+  - selectModel/Effort 写回全局默认并推 settings，model.changed 事件与 catalog 刷新；selectApproval 在 yolo 时放行当前挂起审批。
+  - rename/archive/delete/fork 按旧宿主推送 metadata/view/session-cleared/session-pins/自动激活最近会话；删除前拒绝运行/排队会话并清理由宿主缓存；export 使用保存对话框；fork 后激活新会话。
+  - 运行结束补推 session_view；推 Run 错误时附 errorStatus/errorType/errorSource/errorActions 与本地化错误文案；保留替换消息 on_input_committed 提交结果与 on_reject 语义；队列消息增加 sending 状态，send_now 不立即移除，运行结束恢复未消费 sending；运行完成按 ui.notify 触发 bell/桌面通知（无插件时保持可用的降级）。
+  - 审批卡复用 core ApprovalPrompt（含 saveShort、summary、preview）。
+- `desktop/src-tauri/src/host/store.rs` + `lib.rs` / `commands/window.rs`：持久化窗口 bounds/maximized，启动恢复并做屏幕可见性校验，移动/缩放 debounce 保存。
+
+**校验目标**：`cargo test -p moros-desktop`、`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、`pnpm check`；补本次宿主回归测试；完成后补完成记录，不自动提交。
+
+**完成记录（2026-12-26）**：
+- **共享工作区与根路径**：`AppState` 改为持有共享的 `Arc<WorkspaceHost>` 供 Tauri 命令与 `AppHost` 使用；`switch_workspace` 统一同步 primary/roots、重建 watcher/MCP 准备并分页释放旧根空闲会话租约（跳过运行/排队会话）；图片准备、会话列表、附件/事件/重放/变更/反馈/模型/配置/技能/MCP 等读取统一走 `active_root()/active_roots()`；`mcp_status` 改为 async；支持打开任务子目录会话工作区。
+- **会话视图与生命周期**：`session_view` 在 effort/approval 未显式覆盖时回退项目配置默认值并按只读租约标记 `readOnly`；创建/激活会话清理上一个新建空会话、释放空闲租约并处理他窗只读冲突；rename/archive/delete/fork/恢复归档补齐推送与当前会话切换，归档/删除当前会话后自动激活最近未归档会话或推送 `SessionCleared`；删除拒绝运行/排队会话并清理聊天队列/置顶/标记；fork 自动激活新会话。
+- **选项与设置**：`session_select_model` 校验目录内模型、写入全局默认、必要时发 `InlineNotice` 警告、推送设置快照并追加/推送 `model.changed` 事件（运行/排队时 `appliesNextTurn=true`）；`session_select_effort` 同步默认并推设置与视图；`session_select_approval` 切到 yolo 时放行当前会话挂起审批；设置/供应商变更后推送 settings 并刷新当前会话视图。
+- **运行、错误、队列与审批**：运行失败按旧宿主补齐结构化 `errorStatus/errorType/errorSource/errorActions` 与本地化错误信息；`Run` 结束补推会话视图/队列并恢复未消费的 `sending` 占位；替换消息等待 `on_input_committed`，拒绝或失败时恢复原图片缓存并保留草稿附件；队列编辑/删除拒绝 sending 条目，`chat_queue_send_now` 启动失败把条目放回原位置并同步队列推送；审批回调复用 Core `ApprovalPrompt` 输出 summary/preview/saveShort；运行结束按 `ui.notify` 支持 bell/系统桌面通知（接入 `tauri-plugin-notification 2.8`，无对话框/焦点时按旧逻辑过滤）。
+- **导出、检查点与事件推送**：`sessions_export` 改为原生保存对话框（保留测试用可选显式 `path`）；`sessions_restore` 修正为把参数当检查点 ID 并作用于当前会话；rollback/rollback_task/restore/compact 增加运行/排队守卫，完成后推送新落盘事件与视图；回滚/压缩/模型切换等非运行期写入的事件也会即时推送给前端。
+- **MCP/技能守卫**：技能 upsert/remove/import 与 MCP upsert/remove/reload 在所属工作区存在运行/排队会话时拒绝修改。
+- **窗口状态持久化**：`desktop-state.json` 支持读取/保存旧格式 `window {x,y,width,height}` 与 `maximized`（无变化不写盘，非法边界丢弃）；主窗口改为恢复到可见显示器范围内后显示，移动/缩放 500ms debounce 保存，关闭时立即保存普通边界与最大化状态，使用内容区尺寸避免多次启动窗口膨胀；启动配置 `visible:false` 避免居中闪烁后恢复坐标。
+- **新增/调整测试**：`store.rs` 新增 `remember_window_persists_bounds_and_maximized_and_drops_invalid_bounds`；`tests/end_to_end_commands.rs` 导出测试显式传路径并断言文件落盘；桌面端 140 passed / 0 failed（92 unit + 48 integration）。
+- **校验**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 1783 passed / 0 failed；`pnpm check` 通过（prettier/eslint/vitest 42 files 416 tests/vite build）；`pnpm typecheck` 通过；`cargo build -p moros-desktop` 成功；真实 exe 冒烟通过（标题 Moros Harness、hwnd 正常、CloseMainWindow 退出码 0、stdout/stderr 均 0 字节）；连续三次启动 `desktop-state.json` 窗口尺寸稳定在 1280×820、坐标 640,290 不漂移。
+- **改动文件**：`Cargo.toml`、`Cargo.lock`、`core/src/harness/{approval_broker,mod}.rs`、`desktop/src-tauri/Cargo.toml`、`desktop/src-tauri/tauri.conf.json`、`desktop/src-tauri/src/{lib,state,events}.rs`、`desktop/src-tauri/src/commands/{mcp,sessions_ext}.rs`、`desktop/src-tauri/src/host/{app,chat,images,project,sessions_ext,store}.rs`、`desktop/src-tauri/tests/end_to_end_commands.rs`、`docs/rust-refactor-log.md`。
+- **Git 状态**：未提交（HEAD `9c681ff`），等待用户确认后按 Conventional Commits 拆分提交。
