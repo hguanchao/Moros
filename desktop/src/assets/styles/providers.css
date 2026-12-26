@@ -1676,7 +1676,7 @@
 	border-radius: 999px;
 	background: var(--fill-soft);
 	color: var(--text-faint);
-	font-size: 11px;
+	font-size: var(--text-micro);
 	line-height: 16px;
 }
 

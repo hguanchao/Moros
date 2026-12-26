@@ -1028,7 +1028,7 @@
 }
 
 .queue-item-state {
-	color: var(--brand);
+	color: var(--text-muted);
 }
 
 .queue-item-content p {

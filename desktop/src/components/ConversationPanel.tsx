@@ -586,7 +586,7 @@ function PlanPreview({ text, path }: { readonly text: string; readonly path?: st
 		<div className="plan-preview">
 			<div className="plan-preview-file">
 				<FileTextIcon size={13} />
-				<span>{path ?? t("计划预览")}</span>
+				<span data-tooltip={path ?? t("计划预览")}>{path ?? t("计划预览")}</span>
 			</div>
 			<Markdown text={text} className="plan-preview-md" />
 		</div>

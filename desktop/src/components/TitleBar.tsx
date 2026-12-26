@@ -1,4 +1,4 @@
-import { useEffect, type JSX } from "react";
+import { useEffect, type JSX, type RefObject } from "react";
 
 import { call, errorMessage } from "../api/api.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
@@ -10,6 +10,7 @@ import {
 	PanelLeftCloseIcon,
 	PanelLeftOpenIcon,
 	RestoreIcon,
+	SearchIcon,
 	XIcon,
 } from "./Icons.tsx";
 import { useApp } from "../store/state.tsx";
@@ -18,10 +19,20 @@ import { useT } from "../i18n/index.tsx";
 export interface TitleBarProps {
 	readonly sidebarOpen: boolean;
 	readonly onToggleSidebar: () => void;
+	/** 抽屉关闭后把焦点归还给侧栏开关按钮。 */
+	readonly toggleRef?: RefObject<HTMLButtonElement | null>;
+	readonly quickPickOpen: boolean;
+	readonly onOpenQuickPick: () => void;
 }
 
-/** Windows 11 风格标题栏：左侧侧栏开关与前进/后退（设置页隐藏），右侧自绘窗口控制。 */
-export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.Element {
+/** Windows 11 风格标题栏：左侧侧栏开关、全局搜索与前进/后退（设置页隐藏导航），右侧自绘窗口控制。 */
+export function TitleBar({
+	sidebarOpen,
+	onToggleSidebar,
+	toggleRef,
+	quickPickOpen,
+	onOpenQuickPick,
+}: TitleBarProps): JSX.Element {
 	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
 	const t = useT();
@@ -53,12 +64,24 @@ export function TitleBar({ sidebarOpen, onToggleSidebar }: TitleBarProps): JSX.E
 		>
 			<div className="titlebar-left">
 				<button
+					ref={toggleRef}
 					className={`titlebar-toggle ${sidebarOpen ? "is-active" : ""}`}
 					aria-label={sidebarOpen ? t("收起侧栏") : t("展开侧栏")}
 					data-tooltip={sidebarOpen ? t("收起侧栏") : t("展开侧栏")}
 					onClick={onToggleSidebar}
 				>
 					{sidebarOpen ? <PanelLeftCloseIcon size={16} /> : <PanelLeftOpenIcon size={16} />}
+				</button>
+				<button
+					className={`titlebar-toggle titlebar-search-trigger ${quickPickOpen ? "is-active" : ""}`}
+					aria-label={t("打开全局搜索")}
+					aria-haspopup="dialog"
+					aria-expanded={quickPickOpen}
+					aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
+					data-tooltip={t("全局搜索（{shortcut}）", { shortcut: isMac ? "⌘K" : "Ctrl K" })}
+					onClick={onOpenQuickPick}
+				>
+					<SearchIcon size={16} />
 				</button>
 				{inSettings ? null : (
 					<div className="titlebar-nav">

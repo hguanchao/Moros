@@ -48,6 +48,7 @@ import {
 } from "../components/Icons.tsx";
 import { Markdown } from "../components/Markdown.tsx";
 import { Modal } from "../components/Modal.tsx";
+import { SessionInfoPopover } from "../components/SessionInfoPopover.tsx";
 import { ConversationPanel, type ConversationPanelHandle } from "../components/ConversationPanel.tsx";
 import { ConversationSearch } from "../components/ConversationSearch.tsx";
 import { canEditUserMessages, partitionNotices, useApp, type Action } from "../store/state.tsx";
@@ -60,6 +61,7 @@ import {
 	buildTimelineBase,
 	currentSubagentGroup,
 	currentTodoView,
+	latestSubagentGroup,
 	Transcript,
 	type PlanBlock,
 	type WorkStepsConfig,
@@ -72,6 +74,7 @@ import { canSplitWorkbench, clampPanelToViewport, maxSplitPanelWidth } from "../
 import { loadWorkbenchState, saveWorkbenchState, toggleOpen, type WorkbenchState } from "../utils/workbench.ts";
 import { needsWorkspaceTrust } from "../utils/trust.ts";
 import { planDocumentParts } from "../utils/plan.ts";
+import { contextPercent, contextTone, formatTokenCount, resolveContextWindow } from "../utils/context-window.ts";
 import { useT } from "../i18n/index.tsx";
 
 /** 距底部多少像素内算「贴底」：进入该范围恢复自动跟随，超出则不再把视图拽回底部。 */
@@ -120,6 +123,8 @@ export function ChatPage(): JSX.Element {
 	const lastScrollTop = useRef(0);
 	/** 标题栏：对话搜索与右侧面板的开合状态。 */
 	const [searchOpen, setSearchOpen] = useState(false);
+	const [infoOpen, setInfoOpen] = useState(false);
+	const infoTriggerRef = useRef<HTMLButtonElement | null>(null);
 	const { mounted: searchMounted, closing: searchClosing } = useMenuPresence(searchOpen);
 	const [searchQuery, setSearchQuery] = useState("");
 	const [searchActiveIndex, setSearchActiveIndex] = useState(-1);
@@ -164,6 +169,7 @@ export function ChatPage(): JSX.Element {
 		workbenchRef.current = { id: sessionId, state: stored };
 		setWorkbenchSlot({ id: sessionId, state: stored });
 		setFullscreenLock(false);
+		setInfoOpen(false);
 	}, [sessionId]);
 
 	// 同窗口多标签页/外部修改 localStorage 时同步当前会话工作台状态。
@@ -193,6 +199,7 @@ export function ChatPage(): JSX.Element {
 	const isWorkbenchFullscreen = panelOpen && (fullscreenLock || !canSplit);
 
 	const toggleWorkbench = (): void => {
+		setInfoOpen(false);
 		closeSearch();
 		if (panelOpen) setFullscreenLock(false);
 		updateWorkbench((prev) => toggleOpen(prev));
@@ -212,11 +219,15 @@ export function ChatPage(): JSX.Element {
 	}, [canSplit, fullscreenLock, closeWorkbench]);
 
 	const openSearch = useCallback((): void => {
+		setInfoOpen(false);
 		setSearchOpen(true);
 		updateWorkbench((prev) => (prev.open ? { ...prev, open: false } : prev));
 	}, [updateWorkbench]);
 	const closeSearch = useCallback((): void => {
 		setSearchOpen(false);
+	}, []);
+	const closeInfo = useCallback((): void => {
+		setInfoOpen(false);
 	}, []);
 
 	useEffect(() => {
@@ -386,6 +397,8 @@ export function ChatPage(): JSX.Element {
 	const currentTodo = useMemo(() => currentTodoView(turns), [turns]);
 	// 当前轮仍在运行的子代理组（胶囊显示）；已收尾的由对话流 SubagentGroupView 接手。
 	const currentSubagent = useMemo(() => currentSubagentGroup(turns), [turns]);
+	// 会话信息 popover 汇总最后一轮全部子代理（含已完成/失败）。
+	const sessionSubagents = useMemo(() => latestSubagentGroup(turns), [turns]);
 	// 反馈状态由事件流还原（唯一事实源），随事件推送自动刷新。
 	const feedbacks = useMemo(() => resolveFeedbacks(events), [events]);
 	const handleQuote = useCallback(
@@ -463,7 +476,12 @@ export function ChatPage(): JSX.Element {
 
 	// Esc 非编辑态退出全屏或收起工作台；严格避让审批/问卷/计划确认卡、搜索、菜单、弹窗、输入态与已处理按键。
 	const workbenchEscBlocked =
-		approvalSlots.length > 0 || questionSlots.length > 0 || pendingPlan !== undefined || trustBlocked || searchOpen;
+		approvalSlots.length > 0 ||
+		questionSlots.length > 0 ||
+		pendingPlan !== undefined ||
+		trustBlocked ||
+		searchOpen ||
+		infoOpen;
 	useEffect(() => {
 		if (!panelOpen || workbenchEscBlocked) return;
 		const onKeyDown = (event: KeyboardEvent): void => {
@@ -889,6 +907,23 @@ export function ChatPage(): JSX.Element {
 		</div>
 	);
 
+	const workspaceRoot = project?.root ?? current?.meta.workspaceRoot ?? current?.meta.projectRoot ?? "";
+	const workspaceName =
+		project?.name ?? (workspaceRoot.length > 0 ? fileName(displayPath(workspaceRoot)) || workspaceRoot : "");
+	const contextWindow = resolveContextWindow(state.models, current?.model);
+	const contextPercentValue =
+		current === undefined ? undefined : contextPercent(current.metrics.contextUsed, contextWindow);
+	const ringPercent = contextPercentValue ?? 0;
+	const ringTone = contextTone(ringPercent);
+	const ringTooltip =
+		contextWindow !== undefined && contextPercentValue !== undefined
+			? t("上下文已用 {percent}%（{used} / {window} tokens）", {
+					percent: contextPercentValue,
+					used: formatTokenCount(current?.metrics.contextUsed ?? 0),
+					window: formatTokenCount(contextWindow),
+				})
+			: t("上下文已用 {used} tokens", { used: formatTokenCount(current?.metrics.contextUsed ?? 0) });
+
 	return (
 		<div className={`chat-page ${current === undefined ? "is-new-task" : ""}`}>
 			{current === undefined ? (
@@ -916,21 +951,6 @@ export function ChatPage(): JSX.Element {
 						<div className="main-bar-inner">
 							<div className="main-bar-left">
 								<MarqueeTitle title={displaySessionTitle(current.meta.title)} className="conversation-title" />
-								{current.readOnly === true ? <span className="pill warn">{t("只读")}</span> : null}
-								{current.metrics.contextUsed > 0 ? (
-									<span
-										className="pill usage-pill"
-										data-tooltip={t("上下文 {used} tokens · 缓存命中 {rate}% · 输入 {input} / 输出 {output}", {
-											used: current.metrics.contextUsed.toLocaleString(),
-											rate: (current.metrics.cacheHitRate * 100).toFixed(0),
-											input: current.metrics.inputTokens.toLocaleString(),
-											output: current.metrics.outputTokens.toLocaleString(),
-										})}
-									>
-										{current.metrics.contextUsed.toLocaleString()} tok ·{" "}
-										{t("{rate}% 缓存", { rate: (current.metrics.cacheHitRate * 100).toFixed(0) })}
-									</span>
-								) : null}
 							</div>
 							<div className="main-bar-right">
 								<button
@@ -945,6 +965,42 @@ export function ChatPage(): JSX.Element {
 									<SearchIcon size={16} />
 								</button>
 								<button
+									ref={infoTriggerRef}
+									type="button"
+									className={`icon-button context-ring-trigger ${infoOpen ? "is-active" : ""}`}
+									aria-label={ringTooltip}
+									aria-haspopup="dialog"
+									aria-expanded={infoOpen}
+									data-tooltip={ringTooltip}
+									onPointerDown={(event) => event.stopPropagation()}
+									onClick={() => {
+										if (infoOpen) {
+											setInfoOpen(false);
+										} else {
+											closeSearch();
+											setInfoOpen(true);
+										}
+									}}
+								>
+									<svg className="context-ring" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+										<circle className="context-ring-track" cx="10" cy="10" r="8" fill="none" strokeWidth="2" />
+										{contextWindow === undefined ? null : (
+											<circle
+												className={`context-ring-fill tone-${ringTone}`}
+												cx="10"
+												cy="10"
+												r="8"
+												fill="none"
+												strokeWidth="2"
+												pathLength={100}
+												strokeDasharray="100"
+												strokeDashoffset={100 - Math.min(100, Math.max(0, ringPercent))}
+												transform="rotate(-90 10 10)"
+											/>
+										)}
+									</svg>
+								</button>
+								<button
 									type="button"
 									className={`icon-button ${panelOpen ? "is-active" : ""}`}
 									aria-label={t("工作台")}
@@ -957,6 +1013,22 @@ export function ChatPage(): JSX.Element {
 							</div>
 						</div>
 					</header>
+					{infoOpen ? (
+						<SessionInfoPopover
+							triggerRef={infoTriggerRef}
+							onClose={closeInfo}
+							workspaceName={workspaceName}
+							workspaceRoot={workspaceRoot}
+							sessionId={current.meta.id}
+							readOnly={current.readOnly === true}
+							metrics={current.metrics}
+							contextWindow={contextWindow}
+							running={current.running === true}
+							todo={currentTodo}
+							subagents={sessionSubagents}
+							runError={runError}
+						/>
+					) : null}
 					<div className="chat-stage-body">
 						<div className="chat-column">
 							<div className="conversation-shell">

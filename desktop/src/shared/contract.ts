@@ -152,10 +152,10 @@ export const IPC = {
 	auditQuery: "moros:audit-query",
 } as const;
 
-/** 侧栏宽度默认值与拖拽范围；与主流 agent 会话列表（约 264~300px）对齐。 */
+/** 侧栏宽度默认值与拖拽范围（240–360px）；抽屉模式不写回该宽度。 */
 export const DEFAULT_SIDEBAR_WIDTH = 280;
-export const MIN_SIDEBAR_WIDTH = 200;
-export const MAX_SIDEBAR_WIDTH = 480;
+export const MIN_SIDEBAR_WIDTH = 240;
+export const MAX_SIDEBAR_WIDTH = 360;
 /** 内容区保底宽度：窗口收窄时侧栏自动让位，避免对话与输入框被挤变形。 */
 export const MIN_CONTENT_WIDTH = 480;
 

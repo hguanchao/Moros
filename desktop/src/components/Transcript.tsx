@@ -686,10 +686,10 @@ export function currentTodoView(turns: readonly TurnView[]): TodoView | undefine
 }
 
 /**
- * 取胶囊要显示的子代理组：最后一轮里仍在运行的连续 task 块。
- * 全部收尾后成员从胶囊移除，由对话流里的 SubagentGroupView 常驻卡片接手。
+ * 取最后一轮里的全部子代理成员（含已完成/失败），供会话信息 popover 汇总。
+ * 只取最后一轮：用户发新消息后旧的子任务不再算“当前子任务”。
  */
-export function currentSubagentGroup(turns: readonly TurnView[]): SubagentGroup | undefined {
+export function latestSubagentGroup(turns: readonly TurnView[]): SubagentGroup | undefined {
 	const lastTurn = turns.at(-1);
 	if (lastTurn === undefined) return undefined;
 	const members: SubagentMember[] = [];
@@ -704,8 +704,17 @@ export function currentSubagentGroup(turns: readonly TurnView[]): SubagentGroup 
 			...(block.durationMs === undefined ? {} : { durationMs: block.durationMs }),
 		});
 	}
-	if (members.length === 0 || members.every((member) => member.status !== "running")) return undefined;
-	return { members };
+	return members.length === 0 ? undefined : { members };
+}
+
+/**
+ * 取胶囊要显示的子代理组：最后一轮里仍在运行的连续 task 块。
+ * 全部收尾后成员从胶囊移除，由对话流里的 SubagentGroupView 常驻卡片接手。
+ */
+export function currentSubagentGroup(turns: readonly TurnView[]): SubagentGroup | undefined {
+	const group = latestSubagentGroup(turns);
+	if (group === undefined || group.members.every((member) => member.status !== "running")) return undefined;
+	return group;
 }
 
 interface MutableTurn {

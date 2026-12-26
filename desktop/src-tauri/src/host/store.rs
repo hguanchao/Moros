@@ -13,8 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub const DEFAULT_SIDEBAR_WIDTH: u32 = 280;
-pub const MIN_SIDEBAR_WIDTH: u32 = 200;
-pub const MAX_SIDEBAR_WIDTH: u32 = 480;
+pub const MIN_SIDEBAR_WIDTH: u32 = 240;
+pub const MAX_SIDEBAR_WIDTH: u32 = 360;
 pub const DEFAULT_PANEL_WIDTH: u32 = 420;
 pub const MIN_PANEL_WIDTH: u32 = 320;
 pub const MAX_PANEL_WIDTH: u32 = 720;

@@ -46,12 +46,23 @@ interface RowTarget {
 	readonly project: ProjectRef | null;
 }
 
-/** 侧栏：新任务草稿、未关联工作区的任务与工作区会话；设置固定在底部。 */
-export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
+/** 侧栏：新任务草稿、未关联工作区的任务与工作区会话；设置固定在底部。抽屉模式下为左侧临时导航。 */
+export function Sidebar({
+	open,
+	drawer = false,
+	onClose,
+	onNavigate,
+}: {
+	readonly open: boolean;
+	readonly drawer?: boolean;
+	readonly onClose?: () => void;
+	readonly onNavigate?: () => void;
+}): JSX.Element {
 	const { state, dispatch } = useApp();
 	const { confirm } = useConfirm();
 	const actions = useDesktopActions();
 	const t = useT();
+	const sidebarRef = useRef<HTMLElement>(null);
 	const [expanded, setExpanded] = useState<Readonly<Record<string, boolean>>>({});
 	const [openMenu, setOpenMenu] = useState<MenuKey | undefined>(undefined);
 	const [menuClosing, setMenuClosing] = useState(false);
@@ -104,9 +115,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 
 	// 批量模式的候选集与下方渲染同源：任务根会话 + 各工作区会话，每个 id 只归属一处。
 	const visibleTargets = new Map<string, WorkspaceTarget>();
-	if (taskRoot !== undefined) {
-		for (const meta of tasks) visibleTargets.set(meta.id, { kind: "tasks" });
-	}
+	for (const meta of tasks) visibleTargets.set(meta.id, { kind: "tasks" });
 	for (const project of projects) {
 		const target: WorkspaceTarget = { kind: "project", root: project.root };
 		for (const meta of grouped.get(project.root) ?? []) {
@@ -240,6 +249,30 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 		return () => document.removeEventListener("keydown", onKeyDown);
 	}, [batchMode]);
 
+	// 抽屉打开时把焦点移入抽屉主体；关闭后的焦点归还由 App 负责。
+	useEffect(() => {
+		if (!drawer || !open) return;
+		sidebarRef.current?.focus({ preventScroll: true });
+	}, [drawer, open]);
+
+	// 抽屉模式下 Escape 关闭：避让输入控件、行菜单、批量模式与弹窗，并阻止继续冒泡到工作台 Esc。
+	useEffect(() => {
+		if (!drawer || !open) return;
+		const onKeyDown = (event: KeyboardEvent): void => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			if (openMenu !== undefined || batchMode || renaming !== undefined) return;
+			if (document.querySelector(".modal-backdrop") !== null) return;
+			const target = event.target;
+			if (target instanceof Element && target.closest("input, textarea, select, [contenteditable='true']") !== null)
+				return;
+			event.preventDefault();
+			event.stopPropagation();
+			onClose?.();
+		};
+		document.addEventListener("keydown", onKeyDown);
+		return () => document.removeEventListener("keydown", onKeyDown);
+	}, [drawer, open, openMenu, batchMode, renaming, onClose]);
+
 	const toggleMenu = (key: MenuKey, button: HTMLButtonElement): void => {
 		if (openMenu === key) {
 			closeMenu();
@@ -248,6 +281,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 		openMenuAt(key, button.getBoundingClientRect());
 	};
 	const select = (id: string): void => {
+		onNavigate?.();
 		// 已选中的会话不再重复激活，避免重复拉取事件与刷新导致闪烁。
 		if (state.current?.meta.id === id) return;
 		void actions.activateSession(id).catch(report);
@@ -402,7 +436,12 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 
 	return (
 		<aside
+			ref={sidebarRef}
 			className={`sidebar ${open ? "" : "is-collapsed"} ${batchMode ? "is-batch-mode" : ""}`}
+			tabIndex={drawer ? -1 : undefined}
+			role={drawer ? "dialog" : undefined}
+			aria-modal={drawer ? true : undefined}
+			aria-label={drawer ? t("侧栏") : undefined}
 			inert={!open}
 			aria-hidden={!open}
 		>
@@ -427,13 +466,22 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 			) : null}
 
 			<div className="side-menu">
-				<button className="row-menu-item" onClick={() => actions.newTask()}>
+				<button
+					className="row-menu-item"
+					onClick={() => {
+						onNavigate?.();
+						actions.newTask();
+					}}
+				>
 					<MessagePlusIcon size={14} />
 					<span>{t("新建任务")}</span>
 				</button>
 				<button
 					className="row-menu-item"
-					onClick={() => dispatch({ type: "page", page: "settings", settingsSection: "extensions" })}
+					onClick={() => {
+						onNavigate?.();
+						dispatch({ type: "page", page: "settings", settingsSection: "extensions" });
+					}}
 				>
 					<PuzzleIcon size={14} />
 					<span>{t("技能·连接器")}</span>
@@ -447,7 +495,10 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 						className="group-add"
 						aria-label={t("在任务中新建任务")}
 						data-tooltip={t("新建任务")}
-						onClick={() => actions.newTaskInProject(null)}
+						onClick={() => {
+							onNavigate?.();
+							actions.newTaskInProject(null);
+						}}
 					>
 						<MessagePlusIcon size={14} />
 					</button>
@@ -473,7 +524,10 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 							className="group-add"
 							aria-label={t("添加工作区")}
 							data-tooltip={t("添加工作区")}
-							onClick={() => void actions.openProjectDialog().catch(report)}
+							onClick={() => {
+								onNavigate?.();
+								void actions.openProjectDialog().catch(report);
+							}}
 						>
 							<FolderPlusIcon size={14} />
 						</button>
@@ -481,10 +535,10 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 				</div>
 				{projects.length === 0 ? <div className="side-empty">{t("暂无工作区")}</div> : null}
 				{projects.map((project) => {
+					const items = grouped.get(project.root) ?? [];
 					const target: WorkspaceTarget = { kind: "project", root: project.root };
 					const projectRef: ProjectRef = { root: project.root, name: project.name };
 					const isExpanded = isProjectExpanded(project.root);
-					const items = grouped.get(project.root) ?? [];
 					const menuKey = `project:${project.root}`;
 					return (
 						<div key={project.root} className={`project-group ${isExpanded ? "is-expanded" : ""}`}>
@@ -493,7 +547,9 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 									className="row-main project-row"
 									aria-expanded={isExpanded}
 									data-tooltip={project.root}
-									onClick={() => setExpanded((previous) => ({ ...previous, [project.root]: !isExpanded }))}
+									onClick={() => {
+										setExpanded((previous) => ({ ...previous, [project.root]: !isExpanded }));
+									}}
 								>
 									{isExpanded ? <FolderOpenIcon size={16} /> : <FolderIcon size={16} />}
 									<span className="project-name">{project.name}</span>
@@ -502,7 +558,10 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 									className="project-add"
 									aria-label={t("在 {name} 中新建任务", { name: project.name })}
 									data-tooltip={t("在工作区中新建任务")}
-									onClick={() => actions.newTaskInProject(projectRef)}
+									onClick={() => {
+										onNavigate?.();
+										actions.newTaskInProject(projectRef);
+									}}
 								>
 									<MessagePlusIcon size={14} />
 								</button>
@@ -524,6 +583,7 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 											label={t("浏览文件")}
 											onClick={() => {
 												closeMenu();
+												onNavigate?.();
 												void actions
 													.openProject(project.root, project.roots)
 													.then(() => dispatch({ type: "page", page: "files" }))
@@ -613,7 +673,10 @@ export function Sidebar({ open }: { readonly open: boolean }): JSX.Element {
 						className="settings-button"
 						aria-label={t("设置")}
 						disabled={!state.ready}
-						onClick={() => dispatch({ type: "page", page: "settings" })}
+						onClick={() => {
+							onNavigate?.();
+							dispatch({ type: "page", page: "settings" });
+						}}
 					>
 						<SettingsIcon size={16} />
 						<span>{t("设置")}</span>

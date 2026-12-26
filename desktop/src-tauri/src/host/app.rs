@@ -3035,18 +3035,18 @@ mod tests {
         .unwrap();
 
         assert_eq!(host.set_sidebar_width(350.6).unwrap(), 351);
-        assert_eq!(host.set_sidebar_width(9999.0).unwrap(), 480);
-        assert_eq!(host.set_sidebar_width(-5.0).unwrap(), 200);
-        assert_eq!(host.set_sidebar_width(f64::NAN).unwrap(), 200);
+        assert_eq!(host.set_sidebar_width(9999.0).unwrap(), 360);
+        assert_eq!(host.set_sidebar_width(-5.0).unwrap(), 240);
+        assert_eq!(host.set_sidebar_width(f64::NAN).unwrap(), 240);
         {
             let captured = messages.lock().unwrap();
             assert_eq!(
                 captured.as_slice(),
                 &[
                     PushMessage::SidebarWidth { width: 351 },
-                    PushMessage::SidebarWidth { width: 480 },
-                    PushMessage::SidebarWidth { width: 200 },
-                    PushMessage::SidebarWidth { width: 200 },
+                    PushMessage::SidebarWidth { width: 360 },
+                    PushMessage::SidebarWidth { width: 240 },
+                    PushMessage::SidebarWidth { width: 240 },
                 ]
             );
         }
@@ -3054,12 +3054,12 @@ mod tests {
             &std::fs::read_to_string(user_data.join("desktop-state.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(stored["sidebarWidth"], 200);
+        assert_eq!(stored["sidebarWidth"], 240);
         assert_eq!(stored["panelWidth"], 420);
         assert_eq!(stored["window"]["width"], 800);
 
         let snapshot = host.initialize().await.unwrap();
-        assert_eq!(snapshot.sidebar_width, 200);
+        assert_eq!(snapshot.sidebar_width, 240);
         assert_eq!(snapshot.panel_width, 420);
     }
 

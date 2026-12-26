@@ -10,11 +10,13 @@
      markdown.css     Markdown 正文排版
      agent.css        工具调用、审批、子代理
      modal.css        弹窗、通用输入框
+     quick-picker.css 全局 QuickPick（命令/任务/工作区搜索）
      pages.css        文件/变更/轨迹页与页面头
      settings.css     设置页共用控件
      feedback.css     审批卡、反馈与提示
      composer.css     输入框及其弹层
      task-view.css    待办与子代理胶囊
+     session-info.css 会话信息 popover（顶栏上下文环形按钮展开）
      interaction.css  跨组件交互态（悬停过渡、操作栏对齐）
      responsive.css   响应式与窗口尺寸适配
      settings-app.css 设置应用（导航 + 分组）
@@ -33,11 +35,13 @@
 @import "./markdown.css";
 @import "./agent.css";
 @import "./modal.css";
+@import "./quick-picker.css";
 @import "./pages.css";
 @import "./settings.css";
 @import "./feedback.css";
 @import "./composer.css";
 @import "./task-view.css";
+@import "./session-info.css";
 @import "./interaction.css";
 @import "./responsive.css";
 @import "./settings-app.css";

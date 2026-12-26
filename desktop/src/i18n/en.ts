@@ -45,6 +45,7 @@ export const EN: Readonly<Record<string, string>> = {
 	最大化: "Maximize",
 	向下还原: "Restore",
 	调整侧栏宽度: "Resize sidebar",
+	侧栏: "Sidebar",
 	"无法加载工作区：{message}": "Failed to load workspace: {message}",
 	"打开工作区失败：{message}": "Failed to open workspace: {message}",
 	界面语言: "Language",
@@ -441,9 +442,10 @@ export const EN: Readonly<Record<string, string>> = {
 
 	// 对话
 	"引用：{text}": "Quote: {text}",
-	"上下文 {used} tokens · 缓存命中 {rate}% · 输入 {input} / 输出 {output}":
-		"Context {used} tokens · Cache hit {rate}% · Input {input} / Output {output}",
-	"{rate}% 缓存": "{rate}% cached",
+	会话信息: "Session info",
+	"已用 / 窗口": "Used / window",
+	"上下文已用 {percent}%（{used} / {window} tokens）": "Context used {percent}% ({used} / {window} tokens)",
+	"上下文已用 {used} tokens": "Context used {used} tokens",
 	搜索对话: "Search conversation",
 	会话面板: "Conversation panel",
 	回到底部: "Back to bottom",
@@ -1021,4 +1023,14 @@ export const EN: Readonly<Record<string, string>> = {
 	打开产物: "Open artifacts",
 	打开轨迹: "Open trace",
 	轨迹: "Trace",
+
+	// 全局 QuickPick 与标题栏搜索
+	快速打开: "Quick open",
+	"搜索命令、任务或工作区…": "Search commands, tasks, or workspaces…",
+	没有匹配的结果: "No matching results",
+	切换侧栏: "Toggle sidebar",
+	打开全局搜索: "Open global search",
+	"全局搜索（{shortcut}）": "Global search ({shortcut})",
+	选择: "Select",
+	打开: "Open",
 };

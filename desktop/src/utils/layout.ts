@@ -10,6 +10,22 @@ import {
 /** 工作台拆分/全屏判定的视口下限与拖拽分隔条计入宽度（px）。 */
 export const WORKBENCH_SPLIT_MIN_VIEWPORT = 1024;
 export const WORKBENCH_SPLIT_HANDLE_WIDTH = 4;
+/** 侧栏文档流与左侧抽屉的视口分界：低于 1024px 时侧栏脱离文档流。 */
+export const SIDEBAR_DRAWER_BREAKPOINT = 1024;
+/** 抽屉宽度上限与右侧最小留白（px）：具体宽度为 min(300, 视口 - 48)。 */
+export const SIDEBAR_DRAWER_MAX_WIDTH = 300;
+export const SIDEBAR_DRAWER_GUTTER = 48;
+
+/** 视口是否处于侧栏抽屉模式（760–1023px 可用范围，与工作台拆分断点一致）。 */
+export function isSidebarDrawer(viewportWidth: number): boolean {
+	return viewportWidth > 0 && viewportWidth < SIDEBAR_DRAWER_BREAKPOINT;
+}
+
+/** 抽屉模式下的侧栏宽度：min(300px, 100vw - 48px)，与 CSS 保持同一公式。 */
+export function sidebarDrawerWidth(viewportWidth: number): number {
+	if (viewportWidth <= 0) return SIDEBAR_DRAWER_MAX_WIDTH;
+	return Math.max(0, Math.min(SIDEBAR_DRAWER_MAX_WIDTH, viewportWidth - SIDEBAR_DRAWER_GUTTER));
+}
 
 /**
  * 窗口收窄时把侧栏宽度钳制到能为内容区保底的范围。

@@ -1,0 +1,238 @@
+/* 会话信息 popover：顶栏上下文环形按钮点开后的概览浮层。 */
+
+.session-info-popover {
+	position: fixed;
+	z-index: var(--z-popover);
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	width: min(320px, calc(100vw - 16px));
+	max-height: 70vh;
+	padding: 12px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	color: var(--text-primary);
+	font-size: var(--text-small);
+	outline: none;
+}
+
+.session-info-head {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+
+.session-info-head-top {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.session-info-workspace-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: var(--text-ui);
+	font-weight: var(--weight-semibold);
+	line-height: var(--leading-heading);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.session-info-readonly {
+	flex: none;
+}
+
+.session-info-close {
+	flex: none;
+	width: 24px;
+	height: 24px;
+	color: var(--text-muted);
+}
+
+.session-info-workspace-path {
+	display: block;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--text-faint);
+	font-family: var(--font-code);
+	font-size: var(--text-micro);
+	line-height: var(--leading-small);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.session-info-facts {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 8px 0 0;
+}
+
+.session-info-fact {
+	display: grid;
+	grid-template-columns: 56px minmax(0, 1fr);
+	align-items: baseline;
+	gap: 8px;
+}
+
+.session-info-fact dt {
+	color: var(--text-faint);
+	font-size: var(--text-caption);
+	white-space: nowrap;
+}
+
+.session-info-fact dd {
+	min-width: 0;
+	margin: 0;
+	overflow: hidden;
+	color: var(--text-secondary);
+	font-size: var(--text-caption);
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.session-info-id {
+	font-family: var(--font-code);
+	font-variant-numeric: tabular-nums;
+}
+
+.session-info-section {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	padding-top: 10px;
+	border-top: 1px solid var(--line);
+}
+
+.session-info-section-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.session-info-heading {
+	margin: 0;
+	color: var(--text-secondary);
+	font-size: var(--text-caption);
+	font-weight: var(--weight-semibold);
+	line-height: var(--leading-heading);
+}
+
+.session-info-section-meta {
+	color: var(--text-faint);
+	font-size: var(--text-caption);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.session-info-percent {
+	color: var(--text-primary);
+	font-size: var(--text-ui);
+	font-weight: var(--weight-semibold);
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+}
+
+.session-info-meter {
+	height: 6px;
+	overflow: hidden;
+	border-radius: var(--r-pill);
+	background: var(--line-strong);
+}
+
+.session-info-meter-fill {
+	display: block;
+	height: 100%;
+	border-radius: inherit;
+	transition: width var(--duration-normal) var(--ease-out);
+}
+
+/* 进度条用中性强调色，品牌色只留给顶栏环形进度。 */
+.session-info-meter-fill.tone-brand {
+	background: var(--accent);
+}
+
+.session-info-meter-fill.tone-warn {
+	background: var(--warn);
+}
+
+.session-info-meter-fill.tone-danger {
+	background: var(--danger);
+}
+
+.session-info-rows {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+}
+
+.session-info-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 12px;
+	font-size: var(--text-caption);
+}
+
+.session-info-row dt {
+	flex: none;
+	color: var(--text-faint);
+}
+
+.session-info-row dd {
+	margin: 0;
+	color: var(--text-secondary);
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+
+.session-info-empty {
+	margin: 0;
+	color: var(--text-faint);
+	font-size: var(--text-caption);
+	line-height: var(--leading-small);
+}
+
+.session-info-todo .todo-items {
+	gap: 4px;
+	padding: 0;
+}
+
+.session-info-todo .todo-item {
+	padding: 0;
+}
+
+.session-info-subagents .subagent-members {
+	gap: 4px;
+	margin-top: 0;
+	padding-left: 0;
+	border-left: 0;
+}
+
+.session-info-subagents .subagent-member-metric {
+	font-variant-numeric: tabular-nums;
+}
+
+.session-info-error {
+	align-items: flex-start;
+	margin: 0;
+	font-size: var(--text-caption);
+	line-height: var(--leading-small);
+	overflow-wrap: anywhere;
+}
+
+.session-info-error > svg {
+	flex: none;
+	margin-top: 1px;
+}
+
+.session-info-error > span {
+	min-width: 0;
+}

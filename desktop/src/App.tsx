@@ -1,4 +1,4 @@
-import { useEffect, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 
 import { currentNavigationEpoch, useDesktopActions } from "./hooks/actions.ts";
 import { call, errorMessage } from "./api/api.ts";
@@ -9,13 +9,14 @@ import { SettingsApp } from "./views/SettingsApp.tsx";
 import { TracePage } from "./views/TracePage.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SidebarResizeHandle } from "./components/SidebarResizeHandle.tsx";
+import { QuickPicker } from "./components/QuickPicker.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { TooltipHost } from "./components/Tooltip.tsx";
 import { FocusRingHost } from "./components/FocusRingHost.tsx";
 import { resetLiveText, routeLivePush } from "./store/live.ts";
 import { useApp } from "./store/state.tsx";
 import { t as tr } from "./i18n/index.tsx";
-import { clampSidebarToViewport } from "./utils/layout.ts";
+import { clampSidebarToViewport, isSidebarDrawer } from "./utils/layout.ts";
 
 const isMac = navigator.platform.toLowerCase().includes("mac");
 /** 主题切换颜色过渡时长；与 base.css 中 data-theme-transition 的过渡时长保持一致。 */
@@ -26,6 +27,34 @@ let themeTransitionTimer: number | undefined;
 export function App(): JSX.Element {
 	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
+	// 窄窗（<1024px）侧栏改为左侧临时抽屉：打开态不持久化，跨断点自动关闭。
+	const [drawerMode, setDrawerMode] = useState(() => isSidebarDrawer(window.innerWidth));
+	const [drawerOpen, setDrawerOpen] = useState(false);
+	const [quickPickOpen, setQuickPickOpen] = useState(false);
+	const sidebarToggleRef = useRef<HTMLButtonElement | null>(null);
+	const drawerPage = drawerMode && state.page !== "settings";
+	const openQuickPick = useCallback((): void => setQuickPickOpen(true), []);
+	const closeQuickPick = useCallback((): void => setQuickPickOpen(false), []);
+
+	const closeDrawer = useCallback((): void => {
+		if (!drawerOpen) return;
+		setDrawerOpen(false);
+		sidebarToggleRef.current?.focus({ preventScroll: true });
+	}, [drawerOpen]);
+
+	const toggleSidebar = useCallback((): void => {
+		// 设置页使用独立导航（沿用 sidebarOpen），不进入抽屉形态。
+		if (drawerMode && state.page !== "settings") {
+			if (drawerOpen) {
+				setDrawerOpen(false);
+				sidebarToggleRef.current?.focus({ preventScroll: true });
+			} else {
+				setDrawerOpen(true);
+			}
+			return;
+		}
+		dispatch({ type: "sidebar", open: !state.sidebarOpen });
+	}, [drawerMode, drawerOpen, state.page, state.sidebarOpen, dispatch]);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -123,16 +152,37 @@ export function App(): JSX.Element {
 	}, [state.theme, dispatch]);
 
 	// 侧栏与右侧面板宽度：渲染层即时应用，拖拽结束时由宿主持久化；覆盖 CSS 默认与响应式断点。
+	// 抽屉模式下侧栏不占文档流宽度：写 0px 让 --content-max 公式按无侧栏计算，且不改持久化宽度。
 	useEffect(() => {
-		document.documentElement.style.setProperty("--sidebar-width", `${state.sidebarWidth}px`);
-	}, [state.sidebarWidth]);
+		document.documentElement.style.setProperty("--sidebar-width", drawerPage ? "0px" : `${state.sidebarWidth}px`);
+	}, [state.sidebarWidth, drawerPage]);
 
 	useEffect(() => {
 		document.documentElement.style.setProperty("--panel-width", `${state.panelWidth}px`);
 	}, [state.panelWidth]);
 
-	// 窗口收窄时自动收窄侧栏，为内容区保底；窗口放大不自动放宽，避免覆盖用户设定。
+	// 断点监听：只在跨 1024px 时更新（同值 setState 不触发重渲染），跨断点自动关抽屉。
 	useEffect(() => {
+		const apply = (): void => setDrawerMode(isSidebarDrawer(window.innerWidth));
+		apply();
+		window.addEventListener("resize", apply);
+		return () => window.removeEventListener("resize", apply);
+	}, []);
+
+	useEffect(() => {
+		setDrawerOpen(false);
+	}, [drawerMode]);
+
+	// 抽屉打开时锁定页面滚动。
+	useEffect(() => {
+		const root = document.documentElement;
+		root.classList.toggle("is-drawer-open", drawerPage && drawerOpen);
+		return () => root.classList.remove("is-drawer-open");
+	}, [drawerPage, drawerOpen]);
+
+	// 窗口收窄时自动收窄侧栏，为内容区保底；抽屉模式不写回持久化宽度。
+	useEffect(() => {
+		if (drawerPage) return;
 		const apply = (): void => {
 			const next = clampSidebarToViewport(state.sidebarWidth, window.innerWidth, state.sidebarOpen);
 			if (next === undefined) return;
@@ -144,7 +194,7 @@ export function App(): JSX.Element {
 		apply();
 		window.addEventListener("resize", apply);
 		return () => window.removeEventListener("resize", apply);
-	}, [state.sidebarWidth, state.sidebarOpen, dispatch]);
+	}, [drawerPage, state.sidebarWidth, state.sidebarOpen, dispatch]);
 
 	// 界面字号：只缩放文字，图标与布局尺寸保持不变
 	useEffect(() => {
@@ -164,9 +214,14 @@ export function App(): JSX.Element {
 		const onKeyDown = (event: KeyboardEvent): void => {
 			const modifier = isMac ? event.metaKey : event.ctrlKey;
 			if (!modifier) return;
+			if (event.key.toLowerCase() === "k") {
+				event.preventDefault();
+				if (!event.repeat) setQuickPickOpen((open) => !open);
+				return;
+			}
 			if (event.key.toLowerCase() === "b") {
 				event.preventDefault();
-				dispatch({ type: "sidebar", open: !state.sidebarOpen });
+				toggleSidebar();
 				return;
 			}
 			if (event.key === ",") {
@@ -190,7 +245,7 @@ export function App(): JSX.Element {
 		};
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
-	}, [state.sidebarOpen, state.ready, actions, dispatch]);
+	}, [state.ready, actions, dispatch, toggleSidebar]);
 
 	if (!state.ready) return <div className="app" aria-hidden="true" />;
 
@@ -201,15 +256,26 @@ export function App(): JSX.Element {
 			data-has-project={state.project?.target.kind === "project" ? "true" : "false"}
 		>
 			<TitleBar
-				sidebarOpen={state.sidebarOpen}
-				onToggleSidebar={() => dispatch({ type: "sidebar", open: !state.sidebarOpen })}
+				sidebarOpen={drawerPage ? drawerOpen : state.sidebarOpen}
+				onToggleSidebar={toggleSidebar}
+				toggleRef={sidebarToggleRef}
+				quickPickOpen={quickPickOpen}
+				onOpenQuickPick={openQuickPick}
 			/>
 			{state.page === "settings" ? (
 				<SettingsApp />
 			) : (
-				<div className="app-body">
-					<Sidebar open={state.sidebarOpen} />
-					{state.sidebarOpen ? <SidebarResizeHandle width={state.sidebarWidth} dispatch={dispatch} /> : null}
+				<div className="app-body" data-sidebar-drawer={drawerMode ? "true" : "false"}>
+					{drawerMode && drawerOpen ? <div className="sidebar-scrim" aria-hidden="true" onClick={closeDrawer} /> : null}
+					<Sidebar
+						open={drawerMode ? drawerOpen : state.sidebarOpen}
+						drawer={drawerMode}
+						onClose={closeDrawer}
+						onNavigate={closeDrawer}
+					/>
+					{!drawerMode && state.sidebarOpen ? (
+						<SidebarResizeHandle width={state.sidebarWidth} dispatch={dispatch} />
+					) : null}
 					<main className="main">
 						{state.page === "chat" ? <ChatPage /> : null}
 						{state.page === "files" ? <FilesPage /> : null}
@@ -218,6 +284,7 @@ export function App(): JSX.Element {
 					</main>
 				</div>
 			)}
+			<QuickPicker open={quickPickOpen} onClose={closeQuickPick} onToggleSidebar={toggleSidebar} />
 			<TooltipHost />
 			<FocusRingHost />
 		</div>

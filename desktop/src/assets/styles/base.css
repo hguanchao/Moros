@@ -102,8 +102,8 @@
 	/* 工具栏内联下拉的触发高度，避免因分支选择器是否出现而改变输入栏高度。 */
 	--control-inline-height: 28px;
 
-	/* 侧栏收起/展开动画 */
-	--sidebar-width: 260px;
+	/* 侧栏收起/展开动画；窄窗抽屉模式不写回该宽度 */
+	--sidebar-width: 280px;
 	/* 窗口标题栏高度：标题栏与信任遮罩共用，避免遮罩盖住窗口按钮。 */
 	--titlebar-height: 40px;
 	/* 右侧面板默认宽度；启动时由 JS 注入持久化值覆盖此兜底。 */
@@ -215,7 +215,7 @@
 	--lane-model: #2f6fd0;
 	--lane-tools: #a15c16;
 	--lane-input: #1f7a4c;
-	--input-image: var(--brand);
+	--input-image: var(--lane-model);
 	--input-video: #7c3aed;
 	--input-pdf: var(--danger);
 	--syn-keyword: #a626a4;
@@ -246,8 +246,8 @@
 	/* 代码字体与界面字体分离，代码块保持等宽。 */
 	--font-code: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
 
-	/* 对话内容列最大宽度：随窗口平缓变化，下限 700px、上限 1200px；对话流与输入栏共用 */
-	--content-max: clamp(700px, calc((100vw - var(--sidebar-width)) * 0.28 + 510px), 1200px);
+	/* 对话内容列最大宽度：随窗口平缓变化，下限 700px、上限 920px；对话流与输入栏共用 */
+	--content-max: clamp(700px, calc((100vw - var(--sidebar-width)) * 0.28 + 510px), 920px);
 
 	--ui-scale: 1;
 
@@ -266,7 +266,7 @@
 	--text-brand: calc(1.125rem * var(--ui-scale)); /* 18px，品牌字 */
 	--text-small: calc(0.8125rem * var(--ui-scale)); /* 13px */
 	--text-caption: calc(0.75rem * var(--ui-scale)); /* 12px */
-	--text-micro: calc(0.6875rem * var(--ui-scale)); /* 11px */
+	--text-micro: calc(0.75rem * var(--ui-scale)); /* 12px，最小辅助字号 */
 
 	--leading-h1: 1.25;
 	--leading-h2: 1.3;

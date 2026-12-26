@@ -31,10 +31,6 @@
 }
 
 @media (max-width: 1080px) {
-	:root {
-		--sidebar-width: 232px;
-	}
-
 	.file-tree-pane,
 	.change-list {
 		width: 260px;

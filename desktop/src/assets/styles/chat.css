@@ -48,11 +48,41 @@
 	color: var(--text-primary);
 }
 
-/* 上下文用量徽标：紧凑展示 token 与缓存命中率，完整指标见 tooltip。 */
-.usage-pill {
-	flex: none;
-	color: var(--text-muted);
-	font-variant-numeric: tabular-nums;
+/* 上下文环形按钮：28×28 圆形命中区 + 20px SVG 环，颜色按占用率取品牌/警告/危险。 */
+.context-ring-trigger {
+	width: 28px;
+	height: 28px;
+	padding: 0;
+	border-radius: var(--r-pill);
+	color: var(--text-secondary);
+}
+
+.context-ring {
+	display: block;
+	width: 20px;
+	height: 20px;
+}
+
+.context-ring-track {
+	stroke: var(--line-strong);
+}
+
+.context-ring-fill {
+	transition:
+		stroke-dashoffset var(--duration-normal) var(--ease-out),
+		stroke var(--duration-fast) var(--ease-standard);
+}
+
+.context-ring-fill.tone-brand {
+	stroke: var(--brand);
+}
+
+.context-ring-fill.tone-warn {
+	stroke: var(--warn);
+}
+
+.context-ring-fill.tone-danger {
+	stroke: var(--danger);
 }
 
 .conversation-search-slot {
@@ -430,10 +460,21 @@
 	display: flex;
 	align-items: center;
 	gap: 6px;
+	min-width: 0;
 	color: var(--text-faint);
 	font-family: var(--font-code);
 	font-size: var(--text-micro);
-	overflow-wrap: anywhere;
+}
+
+.plan-preview-file > svg {
+	flex: none;
+}
+
+.plan-preview-file > span {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
 }
 
 .plan-preview-md {

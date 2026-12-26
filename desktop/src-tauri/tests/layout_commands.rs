@@ -71,16 +71,16 @@ fn sidebar_set_width_command_clamps_and_persists_through_ipc() {
         "sidebar_set_width",
         serde_json::json!({ "width": 9999 }),
     );
-    assert_eq!(response, serde_json::json!(480));
+    assert_eq!(response, serde_json::json!(360));
     let response = invoke_command(
         &webview,
         "sidebar_set_width",
         serde_json::json!({ "width": -5 }),
     );
-    assert_eq!(response, serde_json::json!(200));
+    assert_eq!(response, serde_json::json!(240));
     let stored: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&state_path).unwrap()).unwrap();
-    assert_eq!(stored["sidebarWidth"], 200);
+    assert_eq!(stored["sidebarWidth"], 240);
 }
 
 #[test]

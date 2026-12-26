@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	DEFAULT_SIDEBAR_WIDTH,
 	DEFAULT_PANEL_WIDTH,
 	MIN_PANEL_WIDTH,
 	MAX_PANEL_WIDTH,
@@ -12,17 +13,52 @@ import {
 	canSplitWorkbench,
 	clampPanelToViewport,
 	clampSidebarToViewport,
+	isSidebarDrawer,
 	maxSplitPanelWidth,
+	SIDEBAR_DRAWER_BREAKPOINT,
+	sidebarDrawerWidth,
 } from "../src/utils/layout.ts";
+
+describe("侧栏宽度契约（阶段 2）", () => {
+	it("默认 280、范围 240–360", () => {
+		expect(DEFAULT_SIDEBAR_WIDTH).toBe(280);
+		expect(MIN_SIDEBAR_WIDTH).toBe(240);
+		expect(MAX_SIDEBAR_WIDTH).toBe(360);
+	});
+
+	it("1024 是侧栏抽屉分界：760–1023 为抽屉，>=1024 回文档流", () => {
+		expect(SIDEBAR_DRAWER_BREAKPOINT).toBe(1024);
+		expect(isSidebarDrawer(0)).toBe(false);
+		expect(isSidebarDrawer(759)).toBe(true);
+		expect(isSidebarDrawer(760)).toBe(true);
+		expect(isSidebarDrawer(1000)).toBe(true);
+		expect(isSidebarDrawer(1023)).toBe(true);
+		expect(isSidebarDrawer(1024)).toBe(false);
+		expect(isSidebarDrawer(1280)).toBe(false);
+	});
+
+	it("抽屉宽度为 min(300px, 100vw - 48px)", () => {
+		expect(sidebarDrawerWidth(760)).toBe(300);
+		expect(sidebarDrawerWidth(1000)).toBe(300);
+		expect(sidebarDrawerWidth(320)).toBe(272);
+		expect(sidebarDrawerWidth(48)).toBe(0);
+		expect(sidebarDrawerWidth(0)).toBe(300);
+	});
+});
 
 describe("clampSidebarToViewport", () => {
 	it("侧栏未超上限时不调整", () => {
 		expect(clampSidebarToViewport(280, 1200, true)).toBeUndefined();
 	});
 
-	it("窗口收窄导致内容不足保底时收窄侧栏", () => {
-		// 860 - 480 = 380，当前 480 需收到 380
-		expect(clampSidebarToViewport(MAX_SIDEBAR_WIDTH, 860, true)).toBe(380);
+	it("宽屏下 360 上限本身满足对话保底 480，不触发收窄", () => {
+		// 1024 - 480 = 544 > MAX_SIDEBAR_WIDTH，宽屏可用范围内容区始终 >= 480
+		expect(clampSidebarToViewport(MAX_SIDEBAR_WIDTH, 1024, true)).toBeUndefined();
+	});
+
+	it("极窄视口仍按 视口 - 保底 收窄侧栏", () => {
+		// 800 - 480 = 320，低于 360 上限：需从 360 收到 320
+		expect(clampSidebarToViewport(MAX_SIDEBAR_WIDTH, 800, true)).toBe(320);
 	});
 
 	it("收窄结果不低于侧栏最小宽度", () => {

@@ -25,7 +25,8 @@
 	-webkit-app-region: no-drag;
 }
 
-.titlebar-toggle.is-active {
+.titlebar-toggle.is-active,
+.titlebar-search-trigger.is-active {
 	color: var(--text-primary);
 }
 
@@ -276,7 +277,7 @@
 	color: var(--text-primary);
 }
 
-/* 顶栏导航：后退 / 前进 / 搜索占位 */
+/* 顶栏导航：后退 / 前进（全局搜索按钮复用 .titlebar-toggle 外观，位于侧栏开关右侧） */
 .titlebar-nav {
 	display: flex;
 	align-items: center;
@@ -372,6 +373,44 @@
 
 .sidebar.is-collapsed > * {
 	opacity: 0;
+}
+
+/* 窄窗抽屉（<1024px）：侧栏脱离文档流，从标题栏下方左侧滑入，保留底色与右侧 1px 细线，不加圆角/阴影。 */
+.app-body[data-sidebar-drawer="true"] .sidebar {
+	position: fixed;
+	top: var(--titlebar-height);
+	left: 0;
+	bottom: 0;
+	z-index: calc(var(--z-nav) + 1);
+	width: min(300px, calc(100vw - 48px));
+	border-right: 1px solid var(--line);
+	transform: translateX(0);
+	transition: transform var(--duration-sidebar) var(--ease-sidebar);
+}
+
+.app-body[data-sidebar-drawer="true"] .sidebar.is-collapsed {
+	width: min(300px, calc(100vw - 48px));
+	transform: translateX(-100%);
+	pointer-events: none;
+}
+
+.app-body[data-sidebar-drawer="true"] .sidebar > * {
+	width: 100%;
+}
+
+/* 抽屉遮罩：覆盖标题栏以下区域，点击关闭；不遮挡抽屉（抽屉 z-index 更高）。 */
+.sidebar-scrim {
+	position: fixed;
+	inset: var(--titlebar-height) 0 0 0;
+	z-index: var(--z-nav);
+	background: rgba(0, 0, 0, 0.28);
+	touch-action: none;
+	overscroll-behavior: contain;
+}
+
+html.is-drawer-open,
+html.is-drawer-open body {
+	overflow: hidden;
 }
 
 /* 拖拽调整宽度时禁用过渡，避免手柄跟手延迟。 */
@@ -729,6 +768,7 @@ html.is-resizing-sidebar .sidebar > * {
 	margin-left: 6px;
 	font-size: var(--text-micro);
 	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 }
 
@@ -854,6 +894,7 @@ html.is-resizing-sidebar .sidebar > * {
 	overflow: hidden;
 	color: var(--text-dim);
 	font-size: var(--text-caption);
+	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
 	text-overflow: ellipsis;
 }
@@ -1011,7 +1052,7 @@ html.is-resizing-sidebar .sidebar > * {
 /* 顶栏横跨整个主区：标题贴左、操作按钮贴右，不与正文共用居中的内容列。 */
 .main-bar-inner {
 	width: 100%;
-	padding: 0 24px;
+	padding: 0 16px;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
