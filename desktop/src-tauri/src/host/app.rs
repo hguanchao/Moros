@@ -1,5 +1,6 @@
 //! 桌面宿主启动状态：任务根、本地状态与 `AppSnapshot`（对应 TS `initialize`）。
 
+use std::collections::HashSet;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -21,7 +22,8 @@ use moros_core::instructions::{InstructionsError, UserInstructionsSnapshot};
 use moros_core::llm::{MAX_IMAGE_BYTES_PER_REQUEST, format_image_bytes};
 use moros_core::mcp::McpStatus;
 use moros_core::services::session::{
-    ConfigSummary, ModelCatalog, SessionService, SessionServiceError, SessionServiceOptions,
+    ConfigSummary, ModelCatalog, SessionListPageOptions, SessionService, SessionServiceError,
+    SessionServiceOptions,
 };
 use moros_core::session::{SessionImageInput, SessionManager, normalize_project_root};
 use moros_core::skills::SkillSummary;
@@ -45,8 +47,8 @@ use crate::host::sessions::{
     ArchivedSessionPage, ArchivedSessionsQuery, AttachmentReadResult, ConversationEventsPage,
     FileChangeSummary, SessionListQuery, SessionPage, list_archived_sessions, list_sessions,
 };
-use crate::host::store::{DesktopStore, RecentProject};
-use crate::host::workspace::create_task_workspace;
+use crate::host::store::{DesktopStore, RecentProject, WindowBounds};
+use crate::host::workspace::{WorkspaceHost, create_task_workspace};
 use moros_core::diff::ChangeSummary;
 
 const MAX_MCP_SERVER_NAME_UTF16_UNITS: usize = 200;
@@ -282,6 +284,9 @@ pub struct AppHost {
     pub(crate) picked_files: Mutex<PickedFiles>,
     pub(crate) feedback_writes: AsyncMutex<()>,
     pub(crate) workspace: AsyncMutex<ActiveWorkspace>,
+    pub(crate) workspace_host: Arc<WorkspaceHost>,
+    pub(crate) read_only_sessions: Mutex<HashSet<String>>,
+    pub(crate) created_sessions: Mutex<HashSet<String>>,
     pub(crate) chat: crate::host::chat::ChatRuntime,
     pub(crate) approvals: ApprovalBroker,
     pub(crate) questions: QuestionBroker,
@@ -319,6 +324,7 @@ impl AppHost {
                 ..Default::default()
             },
         ));
+        let workspace_host = Arc::new(WorkspaceHost::new(push.clone()));
         Ok(Self {
             store: Mutex::new(store),
             task_root,
@@ -329,6 +335,9 @@ impl AppHost {
             picked_files: Mutex::new(PickedFiles::default()),
             feedback_writes: AsyncMutex::new(()),
             workspace: AsyncMutex::new(ActiveWorkspace::default()),
+            workspace_host,
+            read_only_sessions: Mutex::new(HashSet::new()),
+            created_sessions: Mutex::new(HashSet::new()),
             chat: crate::host::chat::ChatRuntime::default(),
             approvals,
             questions,
@@ -337,6 +346,10 @@ impl AppHost {
 
     pub fn task_root(&self) -> &str {
         &self.task_root
+    }
+
+    pub(crate) fn workspace_host_arc(&self) -> Arc<WorkspaceHost> {
+        Arc::clone(&self.workspace_host)
     }
 
     pub(crate) fn emit(&self, message: PushMessage) {
@@ -397,10 +410,18 @@ impl AppHost {
                 return Err(RpcError::new(format!("Unknown model: {provider}/{model}")));
             }
         }
-        self.service
+        let snapshot = self
+            .service
             .update_settings(&parsed)
             .await
-            .map_err(|error| RpcError::new(error.to_string()))
+            .map_err(|error| RpcError::new(error.to_string()))?;
+        self.after_settings_change().await;
+        Ok(snapshot)
+    }
+
+    async fn after_settings_change(&self) {
+        self.push_settings_snapshot().await;
+        self.refresh_current_view().await;
     }
 
     /// 按 IPC 名称边界与草稿 schema 校验后新增或局部更新供应商，返回脱敏设置快照。
@@ -411,19 +432,25 @@ impl AppHost {
     ) -> Result<SettingsSnapshot, RpcError> {
         validate_provider_name(name)?;
         let parsed = parse_provider_draft(draft).map_err(RpcError::invalid_request)?;
-        self.service
+        let snapshot = self
+            .service
             .upsert_provider(name, &parsed)
             .await
-            .map_err(|error| RpcError::new(error.to_string()))
+            .map_err(|error| RpcError::new(error.to_string()))?;
+        self.after_settings_change().await;
+        Ok(snapshot)
     }
 
     /// 按 IPC 名称边界校验后删除供应商及其模型与密钥配置，清理失效默认模型并返回最新快照。
     pub async fn delete_provider(&self, name: &str) -> Result<SettingsSnapshot, RpcError> {
         validate_provider_name(name)?;
-        self.service
+        let snapshot = self
+            .service
             .delete_provider(name)
             .await
-            .map_err(|error| RpcError::new(error.to_string()))
+            .map_err(|error| RpcError::new(error.to_string()))?;
+        self.after_settings_change().await;
+        Ok(snapshot)
     }
 
     /// 按 IPC 名称边界校验后重命名供应商并迁移其全部配置，同步激活引用并返回最新快照。
@@ -434,10 +461,13 @@ impl AppHost {
     ) -> Result<SettingsSnapshot, RpcError> {
         validate_provider_name(from)?;
         validate_provider_name(to)?;
-        self.service
+        let snapshot = self
+            .service
             .rename_provider(from, to)
             .await
-            .map_err(|error| RpcError::new(error.to_string()))
+            .map_err(|error| RpcError::new(error.to_string()))?;
+        self.after_settings_change().await;
+        Ok(snapshot)
     }
 
     /// 按 IPC 名称边界校验后返回供应商的原始密钥表达式（不展开环境变量、不执行命令）。
@@ -500,9 +530,10 @@ impl AppHost {
 
     /// 读取并校验本地图片，生成预览并缓存，供后续会话发送按 id 取用。
     pub async fn prepare_image_path(&self, path: &Path) -> Result<PreparedImage, RpcError> {
+        let root = self.active_root().await;
         let image = self
             .service
-            .prepare_image(Path::new(&self.task_root), path)
+            .prepare_image(Path::new(&root), path)
             .await
             .map_err(|error| RpcError::new(error.to_string()))?;
         Ok(self.remember_prepared_image(image))
@@ -520,15 +551,21 @@ impl AppHost {
                 "Workspace image path is too long",
             ));
         }
-        let roots = vec![self.task_root.clone()];
+        let root = self.active_root().await;
+        let root_paths = self.active_roots().await;
+        let roots: Vec<String> = root_paths
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
         let unqualified = unqualify_workspace_path(&roots, path, PathPlatform::host())
             .map_err(|error| RpcError::new(error.to_string()))?;
-        let absolute = resolve_sandbox_path(&roots, &unqualified, &PathSandboxOptions::default())
-            .await
-            .map_err(|error| RpcError::new(error.to_string()))?;
+        let absolute =
+            resolve_sandbox_path(&root_paths, &unqualified, &PathSandboxOptions::default())
+                .await
+                .map_err(|error| RpcError::new(error.to_string()))?;
         let image = self
             .service
-            .prepare_image(Path::new(&self.task_root), Path::new(&absolute))
+            .prepare_image(Path::new(&root), Path::new(&absolute))
             .await
             .map_err(|error| RpcError::new(error.to_string()))?;
         Ok(self.remember_prepared_image(image))
@@ -619,12 +656,20 @@ impl AppHost {
             .map_err(RpcError::from)
     }
 
-    async fn dialog_language(&self) -> UiLanguage {
+    pub(crate) async fn dialog_language(&self) -> UiLanguage {
         self.settings()
             .await
             .ok()
             .map(|snapshot| snapshot.config.ui.language)
             .unwrap_or(UiLanguage::Auto)
+    }
+
+    pub(crate) async fn prefers_chinese(&self) -> bool {
+        match self.dialog_language().await {
+            UiLanguage::ZhCn => true,
+            UiLanguage::En => false,
+            UiLanguage::Auto => system_prefers_chinese(),
+        }
     }
 
     /// 原生选图对话框标题，与界面语言保持一致；读取设置失败时按系统语言兜底。
@@ -652,36 +697,56 @@ impl AppHost {
         file_dialog_title_for(self.dialog_language().await, system_prefers_chinese())
     }
 
-    /// 按目标归属分页列出会话；只读，每次走 Core 列表投影。
-    pub async fn list_sessions(&self, query: SessionListQuery) -> Result<SessionPage, RpcError> {
+    /// 按目标归属分页列出会话；只读，每次走 Core 列表投影。未显式指定目标时查询当前工作区。
+    pub async fn list_sessions(
+        &self,
+        mut query: SessionListQuery,
+    ) -> Result<SessionPage, RpcError> {
+        if query.target.is_none() {
+            let root = self.active_root().await;
+            let roots = if same_root_text(&root, &self.task_root) {
+                None
+            } else {
+                Some(
+                    self.active_roots()
+                        .await
+                        .into_iter()
+                        .map(|path| path.to_string_lossy().into_owned())
+                        .collect::<Vec<_>>(),
+                )
+            };
+            query.target = Some(if roots.is_none() {
+                WorkspaceTarget::Tasks
+            } else {
+                let roots = roots.filter(|items| items.len() > 1);
+                WorkspaceTarget::Project { root, roots }
+            });
+        }
         list_sessions(&self.service, &self.task_root, query).await
     }
 
-    /// 读取历史消息图片附件，校验会话归属当前任务根后返回 dataUrl。
+    /// 读取历史消息图片附件，校验会话归属当前工作区后返回 dataUrl。
     pub async fn read_attachment(
         &self,
         session_id: &str,
         attachment_id: &str,
     ) -> Result<AttachmentReadResult, RpcError> {
-        crate::host::sessions::read_attachment(
-            &self.service,
-            &self.task_root,
-            session_id,
-            attachment_id,
-        )
-        .await
+        let root = self.active_root().await;
+        crate::host::sessions::read_attachment(&self.service, &root, session_id, attachment_id)
+            .await
     }
 
-    /// 分页读取输入替换折叠后的对话事件，校验会话归属当前任务根。
+    /// 分页读取输入替换折叠后的对话事件，校验会话归属当前工作区。
     pub async fn read_conversation_events_page(
         &self,
         session_id: &str,
         before_seq: Option<i64>,
         limit: Option<i64>,
     ) -> Result<ConversationEventsPage, RpcError> {
+        let root = self.active_root().await;
         crate::host::sessions::read_conversation_events_page(
             &self.service,
-            &self.task_root,
+            &root,
             session_id,
             before_seq,
             limit,
@@ -689,27 +754,32 @@ impl AppHost {
         .await
     }
 
-    /// 返回会话全部原始事件，校验会话归属当前任务根。
+    /// 返回会话全部原始事件，校验会话归属当前工作区。
     pub async fn replay_session(&self, session_id: &str) -> Result<Vec<EventRecord>, RpcError> {
-        crate::host::sessions::replay_session(&self.service, &self.task_root, session_id).await
+        let root = self.active_root().await;
+        crate::host::sessions::replay_session(&self.service, &root, session_id).await
     }
 
-    /// 返回会话最近 500 条文件变更摘要；缺省会话 ID 依赖尚未迁移的活动会话状态。
+    /// 返回会话最近 500 条文件变更摘要；缺省会话 ID 取当前活动会话。
     pub async fn read_session_changes(
         &self,
         session_id: Option<&str>,
     ) -> Result<Vec<FileChangeSummary>, RpcError> {
-        crate::host::sessions::read_session_changes(&self.service, &self.task_root, session_id)
-            .await
+        let root = self.active_root().await;
+        let owned = match session_id {
+            Some(id) => id.to_owned(),
+            None => self.active_session().await?,
+        };
+        crate::host::sessions::read_session_changes(&self.service, &root, Some(&owned)).await
     }
 
-    /// 读取会话级净变更统计，校验会话归属当前任务根。
+    /// 读取会话级净变更统计，校验会话归属当前工作区。
     pub async fn read_session_change_stats(
         &self,
         session_id: &str,
     ) -> Result<ChangeSummary, RpcError> {
-        crate::host::sessions::read_session_change_stats(&self.service, &self.task_root, session_id)
-            .await
+        let root = self.active_root().await;
+        crate::host::sessions::read_session_change_stats(&self.service, &root, session_id).await
     }
 
     /// 写入消息反馈；串行化并发请求，避免一次性 Session 句柄各自基于旧末尾分配同一 seq。
@@ -720,9 +790,10 @@ impl AppHost {
         rating: &str,
     ) -> Result<(), RpcError> {
         let _guard = self.feedback_writes.lock().await;
+        let root = self.active_root().await;
         crate::host::sessions::message_feedback(
             &self.service,
-            &self.task_root,
+            &root,
             session_id,
             target_seq,
             rating,
@@ -730,33 +801,39 @@ impl AppHost {
         .await
     }
 
-    /// 读取当前任务根的脱敏模型目录与默认选择；只读，直接走 Core 投影。
+    /// 读取当前工作区的脱敏模型目录与默认选择；只读，直接走 Core 投影。
     pub async fn list_models(&self) -> Result<ModelCatalog, RpcError> {
+        let root = self.active_root().await;
         self.service
-            .list_models(Some(Path::new(&self.task_root)))
+            .list_models(Some(Path::new(&root)))
             .await
             .map_err(|error| RpcError::new(error.to_string()))
     }
 
-    /// 读取当前任务根的脱敏生效配置摘要；只读，合并与信任门控由 Core 负责。
+    /// 读取当前工作区的脱敏生效配置摘要；只读，合并与信任门控由 Core 负责。
     pub async fn config_summary(&self) -> Result<ConfigSummary, RpcError> {
+        let root = self.active_root().await;
         self.service
-            .get_config_summary(Some(Path::new(&self.task_root)))
+            .get_config_summary(Some(Path::new(&root)))
             .await
             .map_err(|error| RpcError::new(error.to_string()))
     }
 
-    /// 列出当前任务根可用的技能摘要；只读，扫描、排序与信任门控由 Core 负责。
+    /// 列出当前工作区可用的技能摘要；只读，扫描、排序与信任门控由 Core 负责。
     pub async fn list_skills(&self) -> Result<Vec<SkillSummary>, RpcError> {
+        let root = self.active_root().await;
+        let roots = self.active_roots().await;
         self.service
-            .list_skills(Some(Path::new(&self.task_root)), None)
+            .list_skills(Some(Path::new(&root)), Some(&roots))
             .await
             .map_err(|error| RpcError::new(error.to_string()))
     }
 
-    /// 读取当前任务根的 MCP 连接状态快照；只读，尚未准备或配置损坏降级时为空。
-    pub fn mcp_status(&self) -> Vec<McpStatus> {
-        self.service.mcp_status(&self.task_root, None)
+    /// 读取当前工作区的 MCP 连接状态快照；只读，尚未准备或配置损坏降级时为空。
+    pub async fn mcp_status(&self) -> Vec<McpStatus> {
+        let root = self.active_root().await;
+        let roots = self.active_roots().await;
+        self.service.mcp_status(&root, Some(&roots))
     }
 
     /// 手动重连单个 MCP server，返回可直接展示的结果说明；未知名称、无配置或服务释放返回错误。
@@ -771,40 +848,48 @@ impl AppHost {
                 "MCP server name must be at most {MAX_MCP_SERVER_NAME_UTF16_UNITS} characters"
             )));
         }
+        let root = self.active_root().await;
+        let roots = self.active_roots().await;
         self.service
-            .reconnect_mcp(&self.task_root, name, None)
+            .reconnect_mcp(&root, name, Some(&roots))
             .await
             .map_err(|error| RpcError::new(error.to_string()))
     }
 
-    /// 并发检查当前任务根全部 MCP 连接，每个 server 返回一行结果；无配置或未准备时为空。
+    /// 并发检查当前工作区全部 MCP 连接，每个 server 返回一行结果；无配置或未准备时为空。
     pub async fn mcp_health(&self) -> Vec<String> {
-        self.service.health_check_mcp(&self.task_root, None).await
+        let root = self.active_root().await;
+        let roots = self.active_roots().await;
+        self.service.health_check_mcp(&root, Some(&roots)).await
     }
 
-    /// 新增或编辑当前任务根的用户级 MCP server；成功返回仅含表单字段的详情。
+    /// 新增或编辑当前工作区的用户级 MCP server；成功返回仅含表单字段的详情。
     pub async fn upsert_mcp_server(
         &self,
         name: &str,
         draft: McpServerDraftInput,
     ) -> Result<McpServerDetail, RpcError> {
+        self.assert_workspace_idle().await?;
         validate_server_name(name)?;
         validate_draft_input(&draft)?;
         let core_draft = draft.to_core_draft();
+        let root = self.active_root().await;
+        let roots = self.active_roots().await;
         let config = self
             .service
-            .upsert_mcp_server(&self.task_root, name, &core_draft, None)
+            .upsert_mcp_server(&root, name, &core_draft, Some(&roots))
             .await
             .map_err(|error| RpcError::new(error.to_string()))?;
         Ok(McpServerDetail::from_config(config))
     }
 
-    /// 读取当前任务根的用户级 MCP server 表单详情；不存在返回 `None`，只读且不触碰管理器。
+    /// 读取当前工作区的用户级 MCP server 表单详情；不存在返回 `None`，只读且不触碰管理器。
     pub async fn mcp_server_detail(&self, name: &str) -> Result<Option<McpServerDetail>, RpcError> {
         validate_server_name(name)?;
+        let root = self.active_root().await;
         let loaded = self
             .service
-            .load_config(Some(Path::new(&self.task_root)))
+            .load_config(Some(Path::new(&root)))
             .await
             .map_err(|error| RpcError::new(error.to_string()))?;
         Ok(loaded
@@ -815,19 +900,25 @@ impl AppHost {
             .map(McpServerDetail::from_config))
     }
 
-    /// 删除当前任务根的用户级 MCP server；成功写入配置后断开目标连接并在需要时关闭空管理器。
+    /// 删除当前工作区的用户级 MCP server；成功写入配置后断开目标连接并在需要时关闭空管理器。
     pub async fn remove_mcp_server(&self, name: &str) -> Result<(), RpcError> {
+        self.assert_workspace_idle().await?;
         validate_server_name(name)?;
+        let root = self.active_root().await;
+        let roots = self.active_roots().await;
         self.service
-            .remove_mcp_server(&self.task_root, name, None)
+            .remove_mcp_server(&root, name, Some(&roots))
             .await
             .map_err(|error| RpcError::new(error.to_string()))
     }
 
-    /// 重新读取磁盘上的 MCP 配置并重建当前任务根的连接；配置损坏时 Core 返回空状态并记录警告。
+    /// 重新读取磁盘上的 MCP 配置并重建当前工作区的连接；配置损坏时 Core 返回空状态并记录警告。
     pub async fn reload_mcp(&self) -> Result<(), RpcError> {
+        self.assert_workspace_idle().await?;
+        let root = self.active_root().await;
+        let roots = self.active_roots().await;
         self.service
-            .reload_mcp(&self.task_root, None)
+            .reload_mcp(&root, Some(&roots))
             .await
             .map_err(|error| RpcError::new(error.to_string()))
     }
@@ -859,10 +950,45 @@ impl AppHost {
             }
             store.pinned_session_ids().to_vec()
         };
+        self.chat.forget_session(&deleted_id);
+        self.unmark_created(&deleted_id);
+        self.set_read_only(&deleted_id, false);
+        let active = self.workspace.lock().await.current_session.clone();
+        let cleared = active.as_deref() == Some(deleted_id.as_str());
+        if cleared {
+            self.workspace.lock().await.current_session = None;
+        }
         self.push(PushMessage::SessionsChanged);
         self.push(PushMessage::SessionPins {
             ids: pinned_session_ids,
         });
+        if cleared {
+            let root = self.active_root().await;
+            let page = self
+                .service
+                .list_sessions_page(
+                    Path::new(&root),
+                    SessionListPageOptions {
+                        limit: Some(1),
+                        include_archived: false,
+                        ..Default::default()
+                    },
+                )
+                .await;
+            let mut activated = false;
+            if let Some(latest) = page.items.first()
+                && let Ok(context) = self.sessions_activate(&latest.id).await
+                && let Some(view) = context.get("session").cloned()
+            {
+                self.push(PushMessage::SessionActivated { view });
+                activated = true;
+            }
+            if !activated {
+                self.push(PushMessage::SessionCleared {
+                    session_id: deleted_id,
+                });
+            }
+        }
         Ok(())
     }
 
@@ -883,6 +1009,24 @@ impl AppHost {
         };
         self.push(PushMessage::SessionPins { ids: ids.clone() });
         Ok(ids)
+    }
+
+    pub fn window_bounds(&self) -> Option<WindowBounds> {
+        self.lock_store().window_bounds()
+    }
+
+    pub fn window_maximized(&self) -> bool {
+        self.lock_store().window_maximized()
+    }
+
+    pub fn remember_window(
+        &self,
+        bounds: Option<WindowBounds>,
+        maximized: bool,
+    ) -> Result<(), RpcError> {
+        self.lock_store()
+            .remember_window(bounds, maximized)
+            .map_err(RpcError::new)
     }
 
     /// 持久化侧栏宽度；返回钳制后的实际值并推送给渲染层。
@@ -915,16 +1059,22 @@ impl AppHost {
 
     /// 返回启动快照；首次进入 tasks 工作区，最近项目保留在侧栏列表中。
     pub async fn initialize(&self) -> Result<AppSnapshot, RpcError> {
-        self.service
-            .prepare_mcp(self.task_root.as_str(), None)
-            .await;
-        {
+        let roots = {
             let mut workspace = self.workspace.lock().await;
             if workspace.project_root.is_none() {
                 workspace.project_root = Some(self.task_root.clone());
                 workspace.roots = vec![self.task_root.clone()];
             }
-        }
+            if workspace.roots.is_empty() {
+                workspace.roots = vec![self.task_root.clone()];
+            }
+            workspace.roots.clone()
+        };
+        self.workspace_host.set_roots(roots.clone());
+        let root_paths: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
+        self.service
+            .prepare_mcp(&self.task_root, Some(&root_paths))
+            .await;
         let recent_projects = self.filtered_recent_projects();
         let (sidebar_width, panel_width, pinned_session_ids) = {
             let store = self.lock_store();
@@ -1031,6 +1181,10 @@ impl AppHost {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
+
+fn same_root_text(left: &str, right: &str) -> bool {
+    normalize_project_root(Path::new(left)) == normalize_project_root(Path::new(right))
 }
 
 fn paths_to_strings(paths: Vec<PathBuf>) -> Vec<String> {
@@ -3205,7 +3359,7 @@ disabled = true
         .await
         .unwrap();
         host.initialize().await.unwrap();
-        let statuses = host.mcp_status();
+        let statuses = host.mcp_status().await;
 
         assert_eq!(statuses.len(), 1);
         assert_eq!(statuses[0].name, "disabled");
@@ -3281,7 +3435,7 @@ disabled = true
         let error = host.reconnect_mcp("missing").await.unwrap_err();
         assert_eq!(error.message, "Unknown MCP server: missing");
         assert_eq!(error.code, None);
-        let statuses = host.mcp_status();
+        let statuses = host.mcp_status().await;
         assert_eq!(statuses.len(), 1);
         assert_eq!(
             statuses[0].status,
@@ -3502,7 +3656,7 @@ disabled = true
         .await
         .unwrap();
         host.initialize().await.unwrap();
-        assert_eq!(host.mcp_status().len(), 2);
+        assert_eq!(host.mcp_status().await.len(), 2);
 
         host.remove_mcp_server("second").await.unwrap();
         let text = std::fs::read_to_string(&config_path).unwrap();
@@ -3512,19 +3666,19 @@ disabled = true
         assert!(text.contains("disabled = true"));
         assert!(!text.contains("[mcp_servers.second]"));
         assert!(!text.contains("second.mjs"));
-        let statuses = host.mcp_status();
+        let statuses = host.mcp_status().await;
         assert_eq!(statuses.len(), 1);
         assert_eq!(statuses[0].name, "first");
 
         host.remove_mcp_server("missing").await.unwrap();
         assert_eq!(std::fs::read_to_string(&config_path).unwrap(), text);
-        assert_eq!(host.mcp_status().len(), 1);
+        assert_eq!(host.mcp_status().await.len(), 1);
 
         host.remove_mcp_server("first").await.unwrap();
         let text = std::fs::read_to_string(&config_path).unwrap();
         assert!(!text.contains("[mcp_servers.first]"));
         assert!(!text.contains("first.mjs"));
-        assert!(host.mcp_status().is_empty());
+        assert!(host.mcp_status().await.is_empty());
     }
 
     #[tokio::test]
@@ -3619,7 +3773,7 @@ Authorization = "Bearer token"
         );
         assert!(host.mcp_server_detail("missing").await.unwrap().is_none());
         assert_eq!(std::fs::read_to_string(&config_path).unwrap(), original);
-        assert!(host.mcp_status().is_empty());
+        assert!(host.mcp_status().await.is_empty());
     }
 
     #[tokio::test]
@@ -3684,7 +3838,7 @@ disabled = true
         .await
         .unwrap();
         host.initialize().await.unwrap();
-        assert_eq!(host.mcp_status()[0].name, "first");
+        assert_eq!(host.mcp_status().await[0].name, "first");
 
         let manual = r#"[mcp_servers.manual]
 command = "node"
@@ -3692,10 +3846,10 @@ args = ["manual.mjs"]
 disabled = true
 "#;
         std::fs::write(&config_path, manual).unwrap();
-        assert_eq!(host.mcp_status()[0].name, "first");
+        assert_eq!(host.mcp_status().await[0].name, "first");
 
         host.reload_mcp().await.unwrap();
-        let statuses = host.mcp_status();
+        let statuses = host.mcp_status().await;
         assert_eq!(statuses.len(), 1);
         assert_eq!(statuses[0].name, "manual");
         assert_eq!(std::fs::read_to_string(&config_path).unwrap(), manual);
@@ -3703,12 +3857,12 @@ disabled = true
         let broken = "provider = [\n";
         std::fs::write(&config_path, broken).unwrap();
         host.reload_mcp().await.unwrap();
-        assert!(host.mcp_status().is_empty());
+        assert!(host.mcp_status().await.is_empty());
         assert_eq!(std::fs::read_to_string(&config_path).unwrap(), broken);
 
         std::fs::write(&config_path, "").unwrap();
         host.reload_mcp().await.unwrap();
-        assert!(host.mcp_status().is_empty());
+        assert!(host.mcp_status().await.is_empty());
         assert_eq!(std::fs::read_to_string(&config_path).unwrap(), "");
     }
 

@@ -1,10 +1,12 @@
 //! 会话运行、流式推送、输入队列、审批与提问桥。
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use moros_core::agent_loop::{AgentLoopInput, LoopTextCallback, LoopVoidCallback};
+use moros_core::config::schema::{UiLanguage, UiNotify};
 use moros_core::events::AbortReason;
 use moros_core::harness::{ApprovalDecision, ApprovalRequest, QuestionRequest};
 use moros_core::services::session::{RunSessionOptions, SessionService, SubagentProgress};
@@ -17,12 +19,15 @@ use uuid::Uuid;
 use crate::error::RpcError;
 use crate::events::{PushMessage, PushSink};
 use crate::host::app::AppHost;
+use crate::host::sessions_ext::build_session_view;
 
 #[derive(Debug, Clone)]
 pub struct QueueEntry {
     pub id: String,
     pub text: String,
     pub images: Vec<QueueImage>,
+    pub sending: bool,
+    pub retry: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -47,9 +52,12 @@ struct ChatState {
     queues: HashMap<String, Vec<QueueEntry>>,
 }
 
+pub type RunNotifier = Arc<dyn Fn(UiNotify, bool, String, String) + Send + Sync>;
+
 #[derive(Clone, Default)]
 pub struct ChatRuntime {
     inner: Arc<Mutex<ChatState>>,
+    notifier: Arc<Mutex<Option<RunNotifier>>>,
 }
 
 fn lock_state(inner: &Mutex<ChatState>) -> MutexGuard<'_, ChatState> {
@@ -83,6 +91,283 @@ fn mime(media_type: &moros_core::events::ImageMediaType) -> &'static str {
     }
 }
 
+pub(crate) fn beep() {
+    use std::io::Write;
+    let mut stdout = std::io::stdout();
+    let _ = stdout.write_all(b"\x07");
+    let _ = stdout.flush();
+}
+#[derive(Debug, Clone)]
+struct RunFailure {
+    message: String,
+    status: Option<u32>,
+    error_type: Option<String>,
+    source: &'static str,
+    actions: Value,
+}
+
+fn has_any(haystack: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| haystack.contains(needle))
+}
+
+fn classify_run_category(
+    status: Option<u32>,
+    error_type: Option<&str>,
+    message: &str,
+) -> &'static str {
+    if let Some(status) = status {
+        match status {
+            402 => return "quota",
+            401 | 403 => return "auth",
+            404 => return "notFound",
+            429 => return "rate",
+            408 | 409 => return "transient",
+            500..=599 => return "transient",
+            400..=499 => return "invalid",
+            _ => {}
+        }
+    }
+    let type_lower = error_type.unwrap_or_default().to_lowercase();
+    let category_from = |text: &str| -> Option<&'static str> {
+        if has_any(
+            text,
+            &[
+                "insufficient credits",
+                "insufficient credit",
+                "insufficient quota",
+                "insufficient balance",
+                "out of its allowance",
+                "out of allowance",
+                "billing",
+                "quota",
+                "余额",
+                "额度",
+            ],
+        ) {
+            Some("quota")
+        } else if has_any(
+            text,
+            &[
+                "invalid api key",
+                "invalid_api_key",
+                "unauthorized",
+                "authentication",
+                "permission",
+                "401",
+                "403",
+            ],
+        ) {
+            Some("auth")
+        } else if has_any(
+            text,
+            &[
+                "not found",
+                "not_found",
+                "does not exist",
+                "doesn't exist",
+                "404",
+            ],
+        ) {
+            Some("notFound")
+        } else if has_any(
+            text,
+            &[
+                "rate limit",
+                "rate_limit",
+                "too many requests",
+                "overloaded",
+                "429",
+            ],
+        ) {
+            Some("rate")
+        } else if has_any(
+            text,
+            &[
+                "context length",
+                "context_length",
+                "context_window",
+                "maximum context",
+                "too many tokens",
+                "prompt size",
+                "上下文长度",
+                "上下文超出",
+                "上下文超限",
+            ],
+        ) {
+            Some("context")
+        } else if has_any(
+            text,
+            &[
+                "http 408",
+                "http 409",
+                "http 500",
+                "http 502",
+                "http 503",
+                "http 504",
+                "timeout",
+                "timed out",
+                "fetch failed",
+                "econn",
+                "enotfound",
+                "etimedout",
+                "socket hang up",
+                "network",
+                "server error",
+                "internal error",
+                "unavailable",
+            ],
+        ) {
+            Some("transient")
+        } else if has_any(
+            text,
+            &["invalid request", "invalid_request", "bad request", "400"],
+        ) {
+            Some("invalid")
+        } else {
+            None
+        }
+    };
+    if let Some(category) = category_from(&type_lower) {
+        return category;
+    }
+    if let Some(category) = category_from(&message.to_lowercase()) {
+        return category;
+    }
+    "unknown"
+}
+
+fn classify_run_error_actions(
+    message: &str,
+    status: Option<u32>,
+    error_type: Option<&str>,
+) -> Value {
+    let category = classify_run_category(status, error_type, message);
+    json!({
+        "retry": true,
+        "switchModel": category != "unknown" || status.is_some(),
+    })
+}
+
+/// 对齐桌面旧版错误文案映射：中文界面翻译已知技术错误，模型/网络错误保留原文。
+fn describe_user_error(raw: &str, chinese: bool) -> String {
+    if !chinese {
+        return raw.to_owned();
+    }
+    let lower = raw.to_lowercase();
+    let exact_rules: &[(&str, &str)] = &[
+        (
+            "a turn is already running",
+            "当前回合仍在运行，请等待完成后再试",
+        ),
+        ("a review is already running", "已有审查任务在运行，请稍候"),
+        ("a review is running", "审查任务正在运行，请等待完成"),
+        ("the active session changed", "当前会话已切换，请重新发送"),
+        ("session is being updated", "会话正在更新，请稍后重试"),
+        ("session is busy", "会话正忙，请稍后重试"),
+        ("session is read-only", "会话为只读，可能正在另一个窗口使用"),
+        ("message is empty", "消息内容为空"),
+        ("no active user input at seq", "这条消息已不在当前对话中"),
+        (
+            "the conversation before this message contains unfinished tool calls",
+            "这条消息之前还有未结束的工具调用，无法重发",
+        ),
+        ("workspace trust is required", "请先确认工作区信任"),
+        ("no project is open", "当前没有打开的工作区"),
+        ("no session is active", "当前没有活动会话"),
+        ("the selected session is unavailable", "所选会话不可用"),
+        (
+            "session lease heartbeat failed",
+            "会话心跳异常，写入已暂停；请重新打开会话后再继续",
+        ),
+        ("the review produced no report", "审查没有产出报告"),
+        ("skipped empty instruction file", "指令文件为空，已跳过"),
+        ("subagent event write failed", "子代理事件写入失败"),
+        ("cannot load mcp configuration", "无法加载 MCP 配置"),
+        (
+            "cannot read sessions directory",
+            "无法读取会话目录，部分会话可能未显示",
+        ),
+        (
+            "cannot read project session directory",
+            "无法读取工作区会话目录，部分会话可能未显示",
+        ),
+    ];
+    for (prefix, label) in exact_rules {
+        if lower.starts_with(prefix) {
+            if (*prefix == "cannot load mcp configuration"
+                || *prefix == "subagent event write failed")
+                && let Some(detail) = raw.split_once(':').map(|(_, tail)| tail.trim())
+            {
+                return format!("{label}：{detail}");
+            }
+            return (*label).to_owned();
+        }
+    }
+    if lower.starts_with("review failed:") {
+        return format!(
+            "审查失败：{}",
+            raw.split_once(':')
+                .map(|(_, tail)| tail.trim())
+                .unwrap_or(raw)
+        );
+    }
+    if lower.starts_with("session ") && lower.contains(" is not available in this project") {
+        return "会话不属于当前工作区或已被删除".to_owned();
+    }
+    if lower.starts_with("skipped instruction file ") {
+        return format!(
+            "无法读取指令文件：{}",
+            raw.trim_start_matches("Skipped instruction file ").trim()
+        );
+    }
+    if lower.starts_with("reviewer model is unavailable:")
+        || lower.starts_with("compactor model is unavailable:")
+    {
+        let label = if lower.starts_with("reviewer") {
+            "审查"
+        } else {
+            "压缩"
+        };
+        let detail = raw
+            .split_once(':')
+            .map(|(_, tail)| tail.trim())
+            .unwrap_or(raw);
+        return format!("{label}模型不可用：{detail}");
+    }
+    const RAW_MARKERS: &[&str] = &[
+        "http ",
+        "invalid_request_error",
+        "rate limit",
+        "context length",
+        "insufficient credits",
+        "insufficient quota",
+        "insufficient balance",
+        "out of its allowance",
+        "billing",
+        "quota",
+        "fetch failed",
+        "econn",
+        "enotfound",
+        "etimedout",
+        "socket hang up",
+    ];
+    if has_any(&lower, RAW_MARKERS)
+        || raw
+            .chars()
+            .any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
+    {
+        return raw.to_owned();
+    }
+    format!("操作失败：{raw}")
+}
+
+fn prefers_chinese(language: UiLanguage) -> bool {
+    match language {
+        UiLanguage::ZhCn => true,
+        UiLanguage::En => false,
+        UiLanguage::Auto => crate::host::images::system_prefers_chinese(),
+    }
+}
 impl ChatRuntime {
     pub fn is_running(&self, session_id: &str) -> bool {
         lock_state(&self.inner).runs.contains_key(session_id)
@@ -114,6 +399,44 @@ impl ChatRuntime {
                 "reasoning": "",
                 "toolOutputs": {},
             }),
+        }
+    }
+
+    /// 安装桌面运行完成通知回调（由 Tauri 入口注入窗口聚焦与系统通知能力）。
+    pub fn set_notifier(&self, notifier: RunNotifier) {
+        *self
+            .notifier
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(notifier);
+    }
+
+    async fn notify_run_finished(&self, service: &SessionService, title: &str, failed: bool) {
+        let Ok(settings) = service.get_settings().await else {
+            return;
+        };
+        let mode = settings.config.ui.notify;
+        if mode == UiNotify::Off {
+            return;
+        }
+        let chinese = prefers_chinese(settings.config.ui.language);
+        let body = match (chinese, failed) {
+            (true, true) => format!("会话 {title} 执行失败"),
+            (true, false) => format!("会话 {title} 已完成"),
+            (false, true) => format!("Session \"{title}\" failed"),
+            (false, false) => format!("Session \"{title}\" finished"),
+        };
+        let notifier = self
+            .notifier
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(notifier) = notifier {
+            notifier(mode, failed, title.to_owned(), body);
+        } else if mode == UiNotify::Bell {
+            beep();
+        } else {
+            // 未接入窗口层时（测试/无 GUI）降级为提示音，避免桌面通知完全缺失。
+            beep();
         }
     }
 
@@ -168,6 +491,46 @@ impl ChatRuntime {
         entries.push(entry);
         true
     }
+
+    fn mark_sending(&self, session_id: &str, id: &str) -> bool {
+        let mut state = lock_state(&self.inner);
+        let Some(entries) = state.queues.get_mut(session_id) else {
+            return false;
+        };
+        let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) else {
+            return false;
+        };
+        entry.sending = true;
+        true
+    }
+
+    /// 运行结束后把尚未被消费的 sending 条目恢复为 queued，避免消息丢失。
+    fn restore_sending(&self, session_id: &str) {
+        let mut state = lock_state(&self.inner);
+        if let Some(entries) = state.queues.get_mut(session_id) {
+            for entry in entries {
+                entry.sending = false;
+            }
+        }
+    }
+
+    /// 删除会话后丢弃其队列与运行占位，避免残留消息继续触发异常续跑。
+    /// 当前有运行或排队工作的会话 ID，用于按工作区判定能否修改 MCP/技能。
+    pub fn busy_session_ids(&self) -> Vec<String> {
+        let state = lock_state(&self.inner);
+        let mut ids: Vec<String> = state.runs.keys().cloned().collect();
+        for (id, entries) in &state.queues {
+            if !entries.is_empty() && !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        ids
+    }
+
+    pub fn forget_session(&self, session_id: &str) {
+        let mut state = lock_state(&self.inner);
+        state.queues.remove(session_id);
+    }
 }
 
 fn queue_message_value(entry: &QueueEntry) -> Value {
@@ -182,7 +545,7 @@ fn queue_message_value(entry: &QueueEntry) -> Value {
             "height": image.input.height,
             "bytes": base64_bytes(&image.input.data),
         })).collect::<Vec<_>>(),
-        "state": "queued",
+        "state": if entry.sending { "sending" } else { "queued" },
     })
 }
 
@@ -197,22 +560,26 @@ pub fn approval_callback(
             let push = push.clone();
             async move {
                 let id = request.id.clone();
-                let risk = serde_json::to_value(request.risk)
+                let prompt = moros_core::harness::approval_prompt(&request);
+                let risk = serde_json::to_value(prompt.risk)
                     .ok()
                     .and_then(|value| value.as_str().map(str::to_owned))
                     .unwrap_or_else(|| "medium".to_owned());
-                let preview = serde_json::to_string_pretty(&request.args).unwrap_or_default();
-                let card = json!({
-                    "id": id,
-                    "sessionId": session_id,
-                    "tool": request.tool,
-                    "risk": risk,
-                    "reason": request.reason,
-                    "summary": truncate(&preview.replace('\n', " "), 200),
-                    "preview": truncate(&preview, 4000),
-                    "requestedAt": iso8601_now(),
+                let mut card = serde_json::Map::new();
+                card.insert("id".into(), json!(id));
+                card.insert("sessionId".into(), json!(session_id));
+                card.insert("tool".into(), json!(prompt.tool));
+                card.insert("risk".into(), json!(risk));
+                card.insert("reason".into(), json!(prompt.detail));
+                card.insert("summary".into(), json!(prompt.summary.unwrap_or_default()));
+                card.insert("preview".into(), json!(prompt.preview.unwrap_or_default()));
+                if let Some(save_short) = prompt.save_short {
+                    card.insert("saveShort".into(), json!(save_short));
+                }
+                card.insert("requestedAt".into(), json!(iso8601_now()));
+                push(PushMessage::Approval {
+                    card: Value::Object(card),
                 });
-                push(PushMessage::Approval { card });
                 let result = broker.request(request, signal, Some(&session_id)).await;
                 push(PushMessage::ApprovalCleared { id });
                 result.map_err(|error| error.to_string())
@@ -248,16 +615,9 @@ pub fn question_callback(
     )
 }
 
-fn truncate(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        text.to_owned()
-    } else {
-        format!("{}…", text.chars().take(max).collect::<String>())
-    }
-}
-
 impl ChatRuntime {
-    /// 启动一轮运行：打开会话、登记运行态、订阅事件并推流；结束后自动续跑队列。
+    /// 启动一轮运行：打开会话、登记运行态、订阅事件并推流；结束后恢复队列、推送视图并自动续跑。
+    #[allow(clippy::too_many_arguments)]
     pub fn launch(
         &self,
         service: Arc<SessionService>,
@@ -266,6 +626,7 @@ impl ChatRuntime {
         session_id: String,
         entry: QueueEntry,
         replace_input_seq: Option<u64>,
+        commit: Option<tokio::sync::oneshot::Sender<Result<(), String>>>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), RpcError>> + Send + '_>>
     {
         Box::pin(async move {
@@ -287,6 +648,8 @@ impl ChatRuntime {
             let run_id = Uuid::new_v4().to_string();
             let cancel = CancellationToken::new();
             let started_at = now_millis();
+            let is_replacement = replace_input_seq.is_some();
+            let entry_retry = entry.retry;
             {
                 let mut state = lock_state(&self.inner);
                 state.runs.insert(
@@ -307,6 +670,10 @@ impl ChatRuntime {
                 run_id: run_id.clone(),
                 state: "running".to_owned(),
                 error: None,
+                error_status: None,
+                error_type: None,
+                error_source: None,
+                error_actions: None,
             });
             self.push_queue(&push, &session_id);
 
@@ -332,6 +699,8 @@ impl ChatRuntime {
                 ) == moros_core::session::normalize_project_root(
                     std::path::Path::new(&task_root),
                 );
+                let committed = Arc::new(AtomicBool::new(false));
+                let commit_sender = Arc::new(Mutex::new(commit));
 
                 let on_text: LoopTextCallback = {
                     let runtime = runtime.clone();
@@ -444,15 +813,40 @@ impl ChatRuntime {
                     })
                 };
                 let on_consumed: moros_core::agent_loop::LoopInputConsumedCallback = {
-                    let inner = runtime.inner.clone();
+                    let runtime = runtime.clone();
+                    let push = task_push.clone();
                     let sid = task_session_id.clone();
                     Arc::new(move |id: &str| {
-                        let mut state = lock_state(&inner);
-                        if let Some(entries) = state.queues.get_mut(&sid) {
-                            entries.retain(|entry| entry.id != id);
-                            if entries.is_empty() {
-                                state.queues.remove(&sid);
+                        let removed = {
+                            let mut state = lock_state(&runtime.inner);
+                            if let Some(entries) = state.queues.get_mut(&sid) {
+                                let before = entries.len();
+                                entries.retain(|entry| entry.id != id);
+                                let removed = entries.len() != before;
+                                if entries.is_empty() {
+                                    state.queues.remove(&sid);
+                                }
+                                removed
+                            } else {
+                                false
                             }
+                        };
+                        if removed {
+                            runtime.push_queue(&push, &sid);
+                        }
+                    })
+                };
+                let on_input_committed: LoopVoidCallback = {
+                    let committed = Arc::clone(&committed);
+                    let commit_sender = Arc::clone(&commit_sender);
+                    Arc::new(move || {
+                        committed.store(true, Ordering::SeqCst);
+                        let sender = commit_sender
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .take();
+                        if let Some(sender) = sender {
+                            let _ = sender.send(Ok(()));
                         }
                     })
                 };
@@ -465,6 +859,7 @@ impl ChatRuntime {
                         .map(|image| image.input.clone())
                         .collect(),
                     replaces_input_seq: replace_input_seq,
+                    on_input_committed: Some(on_input_committed),
                     on_text: Some(on_text),
                     on_warning: Some(on_warning),
                     on_reasoning: Some(on_reasoning),
@@ -478,20 +873,68 @@ impl ChatRuntime {
                 let outcome = task_service
                     .run_session(&mut session, &entry.text, options)
                     .await;
-                let mut error_message: Option<String> = None;
+                let chinese = task_service
+                    .get_settings()
+                    .await
+                    .ok()
+                    .map(|settings| prefers_chinese(settings.config.ui.language))
+                    .unwrap_or_else(crate::host::images::system_prefers_chinese);
+                let mut failure: Option<RunFailure> = None;
+                let mut rejected: Option<String> = None;
                 match outcome {
                     Ok(result) => {
                         if let Some(error) = result.error {
-                            error_message = Some(error);
+                            let info = result.error_info;
+                            let message = info
+                                .as_ref()
+                                .map(|info| info.message.clone())
+                                .unwrap_or_else(|| error.clone());
+                            if is_replacement && !committed.load(Ordering::SeqCst) {
+                                rejected = Some(describe_user_error(&message, chinese));
+                            } else {
+                                let status =
+                                    info.as_ref().and_then(|info| info.status.map(u32::from));
+                                let error_type =
+                                    info.as_ref().and_then(|info| info.error_type.clone());
+                                failure = Some(RunFailure {
+                                    message: describe_user_error(&message, chinese),
+                                    status,
+                                    error_type: error_type.clone(),
+                                    source: "llm",
+                                    actions: classify_run_error_actions(
+                                        &message,
+                                        status,
+                                        error_type.as_deref(),
+                                    ),
+                                });
+                            }
+                        } else if is_replacement && !committed.load(Ordering::SeqCst) {
+                            rejected = Some(if chinese {
+                                "操作已取消".to_owned()
+                            } else {
+                                "Operation aborted".to_owned()
+                            });
                         }
                     }
                     Err(error) => {
-                        if !task_cancel.is_cancelled() {
-                            error_message = Some(error.to_string());
+                        let raw = error.to_string();
+                        if is_replacement && !committed.load(Ordering::SeqCst) {
+                            rejected = Some(describe_user_error(&raw, chinese));
+                        } else if !task_cancel.is_cancelled() {
+                            let committed_now = committed.load(Ordering::SeqCst);
+                            failure = Some(RunFailure {
+                                message: describe_user_error(&raw, chinese),
+                                status: None,
+                                error_type: None,
+                                source: "run",
+                                actions: json!({
+                                    "retry": entry_retry || committed_now,
+                                    "switchModel": false,
+                                }),
+                            });
                         }
                     }
                 }
-                let was_error = error_message.is_some();
                 {
                     let mut state = lock_state(&runtime.inner);
                     if state
@@ -502,18 +945,68 @@ impl ChatRuntime {
                         state.runs.remove(&task_session_id);
                     }
                 }
-                let meta = match task_service.open_session(&task_session_id).await {
-                    Ok(latest) => latest.meta().clone(),
-                    Err(_) => session.meta().clone(),
-                };
-                task_push(PushMessage::SessionUpdated { meta });
-                task_push(PushMessage::Run {
-                    session_id: task_session_id.clone(),
-                    run_id: task_run_id,
-                    state: if was_error { "error" } else { "idle" }.to_owned(),
-                    error: error_message,
-                });
+                runtime.restore_sending(&task_session_id);
+                let latest = task_service.open_session(&task_session_id).await.ok();
+                let meta = latest
+                    .as_ref()
+                    .map(|latest| latest.meta().clone())
+                    .unwrap_or_else(|| session.meta().clone());
+                task_push(PushMessage::SessionUpdated { meta: meta.clone() });
+                let view_session = latest.as_ref().unwrap_or(&session);
+                if let Ok(view) = build_session_view(
+                    &task_service,
+                    view_session,
+                    false,
+                    false,
+                    runtime.live_state(&task_session_id),
+                    runtime.queued_count(&task_session_id),
+                )
+                .await
+                {
+                    task_push(PushMessage::SessionView { view });
+                }
                 runtime.push_queue(&task_push, &task_session_id);
+                let failed = failure.is_some();
+                match failure {
+                    Some(failure) => task_push(PushMessage::Run {
+                        session_id: task_session_id.clone(),
+                        run_id: task_run_id,
+                        state: "error".to_owned(),
+                        error: Some(failure.message),
+                        error_status: failure.status,
+                        error_type: failure.error_type,
+                        error_source: Some(failure.source.to_owned()),
+                        error_actions: Some(failure.actions),
+                    }),
+                    None => task_push(PushMessage::Run {
+                        session_id: task_session_id.clone(),
+                        run_id: task_run_id,
+                        state: "idle".to_owned(),
+                        error: None,
+                        error_status: None,
+                        error_type: None,
+                        error_source: None,
+                        error_actions: None,
+                    }),
+                }
+                let pending_sender = commit_sender
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .take();
+                if let Some(sender) = pending_sender {
+                    let message = rejected.unwrap_or_else(|| {
+                        if chinese {
+                            "运行已结束但消息未提交".to_owned()
+                        } else {
+                            "Run ended before the message was committed".to_owned()
+                        }
+                    });
+                    let _ = sender.send(Err(message));
+                } else if rejected.is_none() {
+                    runtime
+                        .notify_run_finished(&task_service, &meta.title, failed)
+                        .await;
+                }
                 // 自动续跑该会话的下一条排队消息。
                 if let Some(next) = runtime.take_next(&task_session_id) {
                     runtime.push_queue(&task_push, &task_session_id);
@@ -524,6 +1017,7 @@ impl ChatRuntime {
                             task_root.clone(),
                             task_session_id.clone(),
                             next,
+                            None,
                             None,
                         )
                         .await
@@ -540,7 +1034,6 @@ impl ChatRuntime {
         })
     }
 }
-
 #[derive(Debug, Clone)]
 struct ChatSendInput {
     session_id: String,
@@ -635,6 +1128,11 @@ impl AppHost {
         if active != session_id {
             return Err(RpcError::new("The active session changed; send again"));
         }
+        if self.is_read_only(session_id) {
+            return Err(RpcError::new(
+                "Session is read-only: it is open in another window",
+            ));
+        }
         let root = self.active_root().await;
         let roots = self.active_roots().await;
         if let Ok(status) = self
@@ -669,6 +1167,8 @@ impl AppHost {
             id: Uuid::new_v4().to_string(),
             text: input.text,
             images,
+            sending: false,
+            retry: false,
         })
     }
 
@@ -694,6 +1194,7 @@ impl AppHost {
                 session_id,
                 entry.clone(),
                 None,
+                None,
             )
             .await?;
         Ok(json!({ "queued": false }))
@@ -708,9 +1209,18 @@ impl AppHost {
             return Err(RpcError::new("Session is running or has queued messages"));
         }
         let session_id = parsed.session_id.clone();
+        let mut backup_images = Vec::new();
+        for image_id in &parsed.image_ids {
+            let image = self
+                .lock_prepared_images()
+                .peek(image_id)
+                .ok_or_else(|| RpcError::new("An attached image has expired; attach it again"))?;
+            backup_images.push((image_id.clone(), image));
+        }
         let entry = self.take_entry(parsed)?;
-        let entry_id = entry.id.clone();
-        self.chat
+        let (commit_tx, commit_rx) = tokio::sync::oneshot::channel();
+        let result = match self
+            .chat
             .launch(
                 self.service.clone(),
                 self.push.clone(),
@@ -718,10 +1228,24 @@ impl AppHost {
                 session_id.clone(),
                 entry,
                 seq,
+                Some(commit_tx),
             )
-            .await?;
-        let _ = entry_id;
-        Ok(())
+            .await
+        {
+            Ok(()) => match commit_rx.await {
+                Ok(Ok(())) => Ok(()),
+                Ok(Err(message)) => Err(RpcError::new(message)),
+                Err(_) => Err(RpcError::new("Run ended before the message was committed")),
+            },
+            Err(error) => Err(error),
+        };
+        if result.is_err() {
+            let mut store = self.lock_prepared_images();
+            for (id, image) in backup_images {
+                store.restore(id, image);
+            }
+        }
+        result
     }
 
     pub async fn chat_abort(&self) -> Result<(), RpcError> {
@@ -745,6 +1269,8 @@ impl AppHost {
             id: Uuid::new_v4().to_string(),
             text: String::new(),
             images: Vec::new(),
+            sending: false,
+            retry: true,
         };
         self.chat
             .launch(
@@ -753,6 +1279,7 @@ impl AppHost {
                 self.task_root.clone(),
                 session_id,
                 entry,
+                None,
                 None,
             )
             .await
@@ -830,6 +1357,9 @@ impl AppHost {
             .chat
             .queued_entry(session_id, id)
             .ok_or_else(|| RpcError::new("Queued message is no longer editable"))?;
+        if existing.sending {
+            return Err(RpcError::new("Queued message is already being sent"));
+        }
         let references = object
             .get("images")
             .and_then(Value::as_array)
@@ -883,6 +1413,8 @@ impl AppHost {
                 id: id.to_owned(),
                 text,
                 images,
+                sending: false,
+                retry: existing.retry,
             },
         )?;
         let items = self.chat.queue_snapshot(session_id);
@@ -895,6 +1427,13 @@ impl AppHost {
 
     pub async fn chat_queue_item_delete(&self, session_id: &str, id: &str) -> Result<(), RpcError> {
         self.verify_queue_session(session_id).await?;
+        if self
+            .chat
+            .queued_entry(session_id, id)
+            .is_some_and(|entry| entry.sending)
+        {
+            return Err(RpcError::new("Queued message is already being sent"));
+        }
         if self.chat.remove_queued(session_id, id).is_none() {
             return Err(RpcError::new("Queued message is no longer deletable"));
         }
@@ -928,6 +1467,9 @@ impl AppHost {
             .queued_entry(session_id, id)
             .ok_or_else(|| RpcError::new("Queued message is no longer available"))?;
         if self.chat.is_running(session_id) {
+            if entry.sending {
+                return Err(RpcError::new("Queued message is already being sent"));
+            }
             let accepted = self.service.enqueue_session_input(
                 session_id,
                 AgentLoopInput {
@@ -941,7 +1483,7 @@ impl AppHost {
                 },
             );
             if accepted {
-                self.chat.remove_queued(session_id, id);
+                self.chat.mark_sending(session_id, id);
             } else {
                 self.chat.move_to_front(session_id, id);
             }
@@ -952,10 +1494,20 @@ impl AppHost {
             });
             return Ok(json!({ "state": if accepted { "inserted" } else { "queued" } }));
         }
+        let Some(index) = self.chat.queued_index(session_id, id) else {
+            return Err(RpcError::new("Queued message is no longer available"));
+        };
         let Some(entry) = self.chat.remove_queued(session_id, id) else {
             return Err(RpcError::new("Queued message is no longer available"));
         };
-        self.chat
+        let backup = entry.clone();
+        let items = self.chat.queue_snapshot(session_id);
+        self.emit(PushMessage::Queue {
+            session_id: session_id.to_owned(),
+            items,
+        });
+        if let Err(error) = self
+            .chat
             .launch(
                 self.service.clone(),
                 self.push.clone(),
@@ -963,8 +1515,18 @@ impl AppHost {
                 session_id.to_owned(),
                 entry,
                 None,
+                None,
             )
-            .await?;
+            .await
+        {
+            self.chat.insert_queued_at(session_id, index, backup);
+            let items = self.chat.queue_snapshot(session_id);
+            self.emit(PushMessage::Queue {
+                session_id: session_id.to_owned(),
+                items,
+            });
+            return Err(error);
+        }
         Ok(json!({ "state": "started" }))
     }
 
@@ -1071,6 +1633,21 @@ impl ChatRuntime {
         }
         state.queues.insert(session_id.to_owned(), reordered);
         Ok(())
+    }
+
+    fn queued_index(&self, session_id: &str, id: &str) -> Option<usize> {
+        lock_state(&self.inner)
+            .queues
+            .get(session_id)?
+            .iter()
+            .position(|entry| entry.id == id)
+    }
+
+    fn insert_queued_at(&self, session_id: &str, index: usize, entry: QueueEntry) {
+        let mut state = lock_state(&self.inner);
+        let entries = state.queues.entry(session_id.to_owned()).or_default();
+        let index = index.min(entries.len());
+        entries.insert(index, entry);
     }
 
     fn move_to_front(&self, session_id: &str, id: &str) {

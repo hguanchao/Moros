@@ -8,8 +8,8 @@ use crate::host::mcp::{McpServerDetail, McpServerDraftInput};
 use crate::state::AppState;
 
 #[tauri::command]
-pub fn mcp_status(state: State<'_, AppState>) -> Result<Vec<McpStatus>, RpcError> {
-    Ok(state.host()?.mcp_status())
+pub async fn mcp_status(state: State<'_, AppState>) -> Result<Vec<McpStatus>, RpcError> {
+    Ok(state.host()?.mcp_status().await)
 }
 
 #[tauri::command]

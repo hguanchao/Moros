@@ -430,6 +430,11 @@ fn first_line(text: &str, limit: usize) -> String {
     result
 }
 
+/// 把审批请求映射为前端审批卡所需的统一提示结构（summary/preview/saveShort）。
+pub fn approval_prompt(request: &ApprovalRequest) -> ApprovalPrompt {
+    to_prompt(request)
+}
+
 fn to_prompt(request: &ApprovalRequest) -> ApprovalPrompt {
     let args = match &request.args {
         Value::String(text) => text.clone(),

@@ -19,6 +19,14 @@ const MAX_WORKSPACE_ROOTS: usize = 16;
 const MAX_PROJECT_NAME_LENGTH: usize = 255;
 const GIT_DIFF_MAX_BYTES: usize = 1024 * 1024;
 
+fn same_roots(left: &[String], right: &[String]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(a, b)| same_root(Path::new(a), Path::new(b)))
+}
+
 fn same_root(left: &Path, right: &Path) -> bool {
     normalize_project_root(left) == normalize_project_root(right)
 }
@@ -164,15 +172,57 @@ impl AppHost {
     }
 
     pub(crate) async fn switch_workspace(&self, root: String, roots: Vec<String>) {
-        let mut state = self.workspace.lock().await;
-        let changed = state
-            .project_root
-            .as_deref()
-            .is_none_or(|current| !same_root(Path::new(current), Path::new(&root)));
-        state.project_root = Some(root.clone());
-        state.roots = roots.clone();
-        if changed {
+        let previous_root = {
+            let mut state = self.workspace.lock().await;
+            let same_primary = state
+                .project_root
+                .as_deref()
+                .is_some_and(|current| same_root(Path::new(current), Path::new(&root)));
+            let same_scope = same_roots(&state.roots, &roots);
+            if same_primary && same_scope {
+                return;
+            }
+            let previous_root = state.project_root.clone();
+            state.project_root = Some(root.clone());
+            state.roots = roots.clone();
             state.current_session = None;
+            previous_root
+        };
+        if let Some(previous_root) = previous_root {
+            self.release_idle_leases_in_root(&previous_root).await;
+        }
+        self.workspace_host.set_roots(roots.clone());
+        let root_paths: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
+        self.service.prepare_mcp(&root, Some(&root_paths)).await;
+    }
+
+    async fn release_idle_leases_in_root(&self, root: &str) {
+        let mut cursor = None;
+        loop {
+            let page = self
+                .service
+                .list_sessions_page(
+                    Path::new(root),
+                    SessionListPageOptions {
+                        cursor,
+                        limit: Some(100),
+                        query: None,
+                        include_archived: true,
+                    },
+                )
+                .await;
+            for meta in &page.items {
+                if self.chat.is_running(&meta.id) || self.chat.queued_count(&meta.id) > 0 {
+                    continue;
+                }
+                if self.service.has_session_lease(&meta.id) {
+                    self.service.release_session_lease(&meta.id).await;
+                }
+            }
+            match page.next_cursor {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
         }
     }
 
@@ -195,10 +245,15 @@ impl AppHost {
             .remember_project(root, &name, extra.as_deref());
     }
 
-    async fn read_trust(&self, root: &str) -> crate::host::app::WorkspaceTrustView {
+    async fn read_trust(
+        &self,
+        root: &str,
+        roots: &[String],
+    ) -> crate::host::app::WorkspaceTrustView {
+        let root_paths: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
         let status = self
             .service
-            .get_workspace_trust(Path::new(root), None)
+            .get_workspace_trust(Path::new(root), Some(&root_paths))
             .await;
         match status {
             Ok(status) => crate::host::app::WorkspaceTrustView {
@@ -237,7 +292,8 @@ impl AppHost {
             state.roots.clone()
         };
         let path = Path::new(&root);
-        let trust = self.read_trust(&root).await;
+        let root_paths: Vec<PathBuf> = roots.iter().map(PathBuf::from).collect();
+        let trust = self.read_trust(&root, &roots).await;
         let models = self
             .service
             .list_models(Some(path))
@@ -248,10 +304,10 @@ impl AppHost {
             });
         let skills = self
             .service
-            .list_skills(Some(path), None)
+            .list_skills(Some(path), Some(&root_paths))
             .await
             .unwrap_or_default();
-        let mcp = self.service.mcp_status(path, None);
+        let mcp = self.service.mcp_status(&root, Some(&root_paths));
         let config = self
             .service
             .get_config_summary(Some(path))
@@ -465,6 +521,26 @@ impl AppHost {
     pub async fn open_project_folder(&self, root: &str) -> Result<(), RpcError> {
         let root = self.require_registered_root(root).await?;
         open_path_in_file_manager(&root)
+    }
+
+    /// 打开任务根下由会话创建的任务子目录；只允许直接子目录，不要求登记为工作区。
+    pub(crate) async fn open_task_workspace_folder(&self, root: &str) -> Result<(), RpcError> {
+        let canonical = assert_workspace_root(Path::new(root)).await.map_err(|_| {
+            workspace_error(
+                "invalid-project",
+                "The task workspace folder is not accessible",
+            )
+        })?;
+        let parent_matches = Path::new(&canonical)
+            .parent()
+            .is_some_and(|parent| same_root(parent, Path::new(&self.task_root)));
+        if !parent_matches {
+            return Err(workspace_error(
+                "invalid-project",
+                "The task workspace folder is not accessible",
+            ));
+        }
+        open_path_in_file_manager(Path::new(&canonical))
     }
 
     pub async fn open_terminal(&self, root: &str) -> Result<(), RpcError> {

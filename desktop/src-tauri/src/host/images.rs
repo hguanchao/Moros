@@ -92,6 +92,27 @@ impl PreparedImageStore {
         self.entries.remove(id).map(|entry| entry.image)
     }
 
+    /// 预检图片仍可用并返回副本，不消费；用于替换消息被拒绝时保留草稿图片。
+    pub fn peek(&mut self, id: &str) -> Option<SessionImageInput> {
+        self.prune(Instant::now());
+        self.entries.get(id).map(|entry| entry.image.clone())
+    }
+
+    /// 把未提交的图片以原 id 放回缓存，使前端草稿中的 imageIds 继续可用。
+    pub fn restore(&mut self, id: String, image: SessionImageInput) {
+        let now = Instant::now();
+        self.prune(now);
+        self.next_seq += 1;
+        self.entries.insert(
+            id,
+            PreparedImageEntry {
+                image,
+                created_at: now,
+                seq: self.next_seq,
+            },
+        );
+    }
+
     fn prune(&mut self, now: Instant) {
         if let Some(cutoff) = now.checked_sub(PREPARED_IMAGE_TTL) {
             self.entries.retain(|_, entry| entry.created_at >= cutoff);

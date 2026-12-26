@@ -16,7 +16,7 @@ pub mod risk;
 pub use approval_broker::{
     ApprovalAnswer, ApprovalBroker, ApprovalBrokerError, ApprovalBrokerOptions, ApprovalDecision,
     ApprovalPrompt, ApprovalRequest, ApprovalRequestFuture, ApprovalSubscription,
-    DEFAULT_APPROVAL_TIMEOUT_MS, create_approval_broker,
+    DEFAULT_APPROVAL_TIMEOUT_MS, approval_prompt, create_approval_broker,
 };
 pub use approval_scope::{ApprovalScope, approval_scope, is_shell_tool};
 pub use command_text::{split_command_segments, tokenize_command_segment};

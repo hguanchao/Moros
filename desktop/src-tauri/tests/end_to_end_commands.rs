@@ -175,12 +175,14 @@ fn session_lifecycle_commands_create_activate_rename_fork_and_export() {
     assert!(fork["meta"]["id"].as_str().is_some());
     assert_eq!(fork["meta"]["forkedFrom"], session_id);
 
+    let export_path = std::path::Path::new(&root_text).join("moros-export.md");
     let exported = invoke(
         &webview,
         "sessions_export",
-        serde_json::json!({ "id": session_id }),
+        serde_json::json!({ "id": session_id, "path": export_path.to_string_lossy() }),
     );
     assert!(exported.is_object());
+    assert!(export_path.is_file());
 
     let checkpoint = invoke(&webview, "sessions_checkpoint", serde_json::json!({}));
     assert!(checkpoint.is_null() || checkpoint.is_object());

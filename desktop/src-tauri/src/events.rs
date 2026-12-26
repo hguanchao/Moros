@@ -29,6 +29,9 @@ pub enum PushMessage {
     PanelWidth {
         width: u32,
     },
+    Settings {
+        settings: serde_json::Value,
+    },
     Project {
         project: crate::host::app::ProjectSnapshot,
     },
@@ -93,6 +96,14 @@ pub enum PushMessage {
         state: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        #[serde(rename = "errorStatus", skip_serializing_if = "Option::is_none")]
+        error_status: Option<u32>,
+        #[serde(rename = "errorType", skip_serializing_if = "Option::is_none")]
+        error_type: Option<String>,
+        #[serde(rename = "errorSource", skip_serializing_if = "Option::is_none")]
+        error_source: Option<String>,
+        #[serde(rename = "errorActions", skip_serializing_if = "Option::is_none")]
+        error_actions: Option<serde_json::Value>,
     },
     InlineNotice {
         #[serde(rename = "sessionId")]

@@ -90,11 +90,48 @@ pub async fn sessions_fork(
 }
 
 #[tauri::command]
-pub async fn sessions_export(
+pub async fn sessions_export<R: Runtime>(
+    window: Window<R>,
     state: State<'_, AppState>,
     id: String,
+    path: Option<String>,
 ) -> Result<Option<Value>, RpcError> {
-    state.host()?.sessions_export(&id).await
+    let host = state.host()?;
+    let target = if let Some(path) = path {
+        path
+    } else {
+        let default_path = host.session_export_default_path(&id).await?;
+        let default = std::path::Path::new(&default_path);
+        let file_name = default
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("moros-session.md")
+            .to_owned();
+        let directory = default
+            .parent()
+            .map(|directory| directory.to_path_buf())
+            .unwrap_or_default();
+        let title = host.folder_dialog_title("导出会话", "Export session").await;
+        let Some(picked) = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title(title)
+            .set_directory(directory)
+            .set_file_name(&file_name)
+            .add_filter("Markdown", &["md"])
+            .add_filter("JSON", &["json"])
+            .add_filter("HTML", &["html"])
+            .blocking_save_file()
+        else {
+            return Ok(None);
+        };
+        picked
+            .into_path()
+            .map(|path| path.to_string_lossy().into_owned())
+            .map_err(|error| RpcError::new(error.to_string()))?
+    };
+    host.sessions_export(&id, &target).await.map(Some)
 }
 
 #[tauri::command]

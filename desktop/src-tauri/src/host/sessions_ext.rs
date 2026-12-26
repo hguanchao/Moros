@@ -3,10 +3,14 @@
 use std::path::{Path, PathBuf};
 
 use moros_core::config::model_discovery::TestModelRequest;
-use moros_core::config::schema::{ProviderApi, ReasoningEffort};
+use moros_core::config::schema::{ApprovalPolicy, ProviderApi, ReasoningEffort};
+use moros_core::events::{Event, ModelChangedPayload};
 use moros_core::harness::ApprovalMode;
-use moros_core::services::session::ReviewSessionOptions;
-use moros_core::session::{CreateSessionOptions, Session};
+use moros_core::services::session::{
+    ModelCatalog, ReviewSessionOptions, SelectedModel, SessionListPageOptions, SessionService,
+    SessionServiceError,
+};
+use moros_core::session::{CreateSessionOptions, NewEvent, Session};
 use moros_core::skills::{SkillDocument, SkillDraft, SkillSummary};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -61,6 +65,29 @@ fn parse_approval(value: &str) -> Result<ApprovalMode, RpcError> {
     }
 }
 
+fn approval_mode(policy: ApprovalPolicy) -> ApprovalMode {
+    match policy {
+        ApprovalPolicy::Ask => ApprovalMode::Ask,
+        ApprovalPolicy::Auto => ApprovalMode::Auto,
+        ApprovalPolicy::Yolo => ApprovalMode::Yolo,
+    }
+}
+
+fn model_label(catalog: &ModelCatalog, selected: &SelectedModel) -> String {
+    catalog
+        .providers
+        .iter()
+        .find(|provider| provider.name == selected.provider)
+        .and_then(|provider| {
+            provider
+                .models
+                .iter()
+                .find(|model| model.id == selected.model)
+        })
+        .and_then(|model| model.name.clone())
+        .unwrap_or_else(|| selected.model.clone())
+}
+
 fn skill_path(value: &str) -> PathBuf {
     PathBuf::from(value)
 }
@@ -98,6 +125,125 @@ impl AppHost {
         self.workspace.lock().await.current_session = Some(id.to_owned());
     }
 
+    pub(crate) fn set_read_only(&self, id: &str, read_only: bool) {
+        let mut set = self
+            .read_only_sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if read_only {
+            set.insert(id.to_owned());
+        } else {
+            set.remove(id);
+        }
+    }
+
+    pub(crate) fn is_read_only(&self, id: &str) -> bool {
+        self.read_only_sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(id)
+    }
+
+    fn mark_created(&self, id: &str) {
+        self.created_sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id.to_owned());
+    }
+
+    pub(crate) fn unmark_created(&self, id: &str) {
+        self.created_sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(id);
+    }
+
+    /// 本窗口持有租约则跳过；租约被其他窗口占用时标记只读并返回 false；
+    /// 其他租约错误向上返回。成功获取时清除只读标记。
+    pub(crate) async fn acquire_lease_for_view(&self, session: &Session) -> Result<bool, RpcError> {
+        let id = session.meta().id.clone();
+        if self.service.has_session_lease(&id) {
+            self.set_read_only(&id, false);
+            return Ok(true);
+        }
+        match self.service.acquire_session_lease(session, false).await {
+            Ok(()) => {
+                self.set_read_only(&id, false);
+                Ok(true)
+            }
+            Err(SessionServiceError::SessionLease(error)) if error.is_busy() => {
+                self.set_read_only(&id, true);
+                eprintln!(
+                    "[moros] Session {id} is open in another window; this window is read-only."
+                );
+                Ok(false)
+            }
+            Err(error) => Err(error_text(error)),
+        }
+    }
+
+    pub(crate) async fn release_if_idle(&self, id: &str) {
+        if self.chat.is_running(id) || self.chat.queued_count(id) > 0 {
+            return;
+        }
+        if self.service.has_session_lease(id) {
+            self.service.release_session_lease(id).await;
+        }
+    }
+
+    /// 清理本窗口新建后从未产生活动的空会话，并回收其在任务根下的空目录。
+    pub(crate) async fn discard_if_empty(&self, id: &str) {
+        let created = self
+            .created_sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(id);
+        if !created || self.chat.is_running(id) || self.chat.queued_count(id) > 0 {
+            return;
+        }
+        let workspace_root = self
+            .service
+            .open_session(id)
+            .await
+            .ok()
+            .and_then(|session| session.meta().workspace_root.clone());
+        match self.service.discard_empty_session(id).await {
+            Ok(true) => {
+                self.unmark_created(id);
+                self.set_read_only(id, false);
+                if let Some(directory) = workspace_root {
+                    let path = Path::new(&directory);
+                    let parent_matches = path
+                        .parent()
+                        .is_some_and(|parent| same_root_text_for_path(parent, &self.task_root));
+                    if parent_matches {
+                        let _ = tokio::fs::remove_dir(path).await;
+                    }
+                }
+            }
+            Ok(false) => {}
+            Err(error) => {
+                eprintln!("[moros] Could not clean up an empty session {id}: {error}");
+            }
+        }
+    }
+
+    pub(crate) async fn push_settings_snapshot(&self) {
+        if let Ok(settings) = self.settings().await {
+            self.emit(PushMessage::Settings {
+                settings: serde_json::to_value(&settings).unwrap_or(Value::Null),
+            });
+        }
+    }
+
+    pub(crate) async fn refresh_current_view(&self) {
+        if let Ok(id) = self.active_session().await
+            && let Ok(session) = self.service.open_session(&id).await
+        {
+            self.emit_session_view(&session).await;
+        }
+    }
+
     async fn set_workspace_scope(&self, root: String, roots: Vec<String>) {
         self.switch_workspace(root, roots).await;
     }
@@ -105,61 +251,18 @@ impl AppHost {
     /// 当前会话的 UI 投影；不改变 Core 状态。
     pub async fn session_view(&self, session: &Session) -> Result<Value, RpcError> {
         let meta = session.meta();
-        let model = self
-            .service
-            .get_selected_model(session)
-            .await
-            .map_err(error_text)?;
-        let effort = self
-            .service
-            .get_selected_effort(session)
-            .unwrap_or(ReasoningEffort::Off);
-        let approval = self.service.get_selected_approval(session);
-        let plan = self.service.is_session_plan(session);
-        let plan_since = self.service.plan_since_seq(session);
-        let spec = self
-            .service
-            .get_active_spec(session)
-            .map(|spec| json!({ "slug": spec.slug, "stage": spec.stage.as_str() }));
-        let metrics = self
-            .service
-            .get_session_metrics(session)
-            .await
-            .map_err(error_text)?;
         let live = self.chat.live_state(&meta.id);
         let queued = self.chat.queued_count(&meta.id);
-        let mut object = Map::new();
-        object.insert(
-            "meta".into(),
-            serde_json::to_value(meta).map_err(|e| RpcError::new(e.to_string()))?,
-        );
-        object.insert("readOnly".into(), json!(false));
-        object.insert("running".into(), json!(self.chat.is_running(&meta.id)));
-        if let Some(model) = model {
-            object.insert(
-                "model".into(),
-                json!({ "provider": model.provider, "model": model.model }),
-            );
-        }
-        object.insert("effort".into(), json!(effort.as_str()));
-        object.insert(
-            "approval".into(),
-            json!(approval_name(approval.unwrap_or(ApprovalMode::Ask))),
-        );
-        object.insert("plan".into(), json!(plan));
-        if let Some(seq) = plan_since {
-            object.insert("planSinceSeq".into(), json!(seq));
-        }
-        object.insert("spec".into(), spec.unwrap_or(Value::Null));
-        object.insert(
-            "metrics".into(),
-            serde_json::to_value(metrics).map_err(|e| RpcError::new(e.to_string()))?,
-        );
-        object.insert("live".into(), live);
-        object.insert("queued".into(), json!(queued));
-        Ok(Value::Object(object))
+        build_session_view(
+            &self.service,
+            session,
+            self.chat.is_running(&meta.id),
+            self.is_read_only(&meta.id),
+            live,
+            queued,
+        )
+        .await
     }
-
     async fn push_context(&self, session: &Session) {
         if let Ok(project) = self.project_snapshot().await {
             self.emit(PushMessage::Project { project });
@@ -192,6 +295,7 @@ impl AppHost {
         } else {
             None
         };
+        let previous = self.workspace.lock().await.current_session.clone();
         self.set_workspace_scope(root.clone(), roots.clone()).await;
         self.remember_project(&root, &roots).await;
         let options = CreateSessionOptions {
@@ -209,6 +313,7 @@ impl AppHost {
             .await
             .map_err(error_text)?;
         let id = session.meta().id.clone();
+        self.mark_created(&id);
         let applied = async {
             self.service
                 .acquire_session_lease(&session, false)
@@ -237,12 +342,18 @@ impl AppHost {
         if let Err(error) = applied {
             let _ = self.service.delete_session(&id).await;
             self.service.release_session_lease(&id).await;
+            self.unmark_created(&id);
             if let Some(dir) = workspace_root {
                 let _ = tokio::fs::remove_dir(dir).await;
             }
             return Err(error);
         }
         self.set_active_session(&id).await;
+        self.set_read_only(&id, false);
+        if let Some(previous) = previous.filter(|previous| previous != &id) {
+            self.discard_if_empty(&previous).await;
+            self.release_if_idle(&previous).await;
+        }
         self.push_context(&session).await;
         let view = self.session_view(&session).await?;
         let project = self.project_snapshot().await?;
@@ -261,17 +372,30 @@ impl AppHost {
             .clone()
             .or_else(|| meta.workspace_root.clone().map(|root| vec![root]))
             .unwrap_or_else(|| vec![root.clone()]);
+        let previous = self.workspace.lock().await.current_session.clone();
         self.set_workspace_scope(root.clone(), roots.clone()).await;
         self.remember_project(&root, &roots).await;
         self.set_active_session(&meta.id).await;
-        if let Err(error) = self.service.acquire_session_lease(&session, false).await {
-            // 另一个窗口持有时仍返回只读上下文，不改变会话内容。
-            eprintln!("[moros] Could not acquire session lease: {error}");
+        // 另一个窗口持有时仍返回只读上下文，不改变会话内容。
+        self.acquire_lease_for_view(&session).await?;
+        if let Some(previous) = previous.filter(|previous| previous != &meta.id) {
+            self.discard_if_empty(&previous).await;
+            self.release_if_idle(&previous).await;
         }
         self.push_context(&session).await;
         let view = self.session_view(&session).await?;
         let project = self.project_snapshot().await?;
         Ok(json!({ "project": project, "session": view }))
+    }
+
+    async fn finish_rename(&self, session: &Session) {
+        let meta = session.meta().clone();
+        let current = self.active_session().await.ok().as_deref() == Some(meta.id.as_str());
+        self.emit(PushMessage::SessionUpdated { meta });
+        self.emit(PushMessage::SessionsChanged);
+        if current {
+            self.emit_session_view(session).await;
+        }
     }
 
     pub async fn sessions_rename(&self, id: &str, title: &str) -> Result<(), RpcError> {
@@ -280,8 +404,25 @@ impl AppHost {
             .rename_session(&mut session, title)
             .await
             .map_err(error_text)?;
-        self.emit(PushMessage::SessionsChanged);
+        self.finish_rename(&session).await;
         Ok(())
+    }
+
+    async fn finish_archive(&self, session: &Session, archived: bool) {
+        let meta = session.meta().clone();
+        let id = meta.id.clone();
+        let is_current =
+            self.workspace.lock().await.current_session.as_deref() == Some(id.as_str());
+        self.emit(PushMessage::SessionUpdated { meta });
+        self.emit(PushMessage::SessionsChanged);
+        if archived && is_current {
+            self.release_if_idle(&id).await;
+            self.workspace.lock().await.current_session = None;
+            self.set_read_only(&id, false);
+            self.emit(PushMessage::SessionCleared { session_id: id });
+        } else if is_current {
+            self.emit_session_view(session).await;
+        }
     }
 
     pub async fn sessions_archive(&self, id: &str, archived: bool) -> Result<(), RpcError> {
@@ -290,30 +431,84 @@ impl AppHost {
             .archive_session(&mut session, archived)
             .await
             .map_err(error_text)?;
-        if archived
-            && self.workspace.lock().await.current_session.as_deref()
-                == Some(session.meta().id.as_str())
-        {
-            self.workspace.lock().await.current_session = None;
-        }
-        self.emit(PushMessage::SessionsChanged);
+        self.finish_archive(&session, archived).await;
         Ok(())
     }
 
     pub async fn sessions_delete(&self, ids: &[String]) -> Result<Value, RpcError> {
-        let result = self.service.delete_sessions(ids, false).await;
+        let mut allowed = Vec::new();
+        let mut rejected = Vec::new();
+        for id in ids {
+            if self.chat.is_running(id) || self.chat.queued_count(id) > 0 {
+                rejected.push(json!({
+                    "id": id,
+                    "error": "Session is running or has queued messages",
+                }));
+            } else {
+                allowed.push(id.clone());
+            }
+        }
+        let result = self.service.delete_sessions(&allowed, false).await;
+        if !result.deleted.is_empty() {
+            let mut store = self.lock_store();
+            if let Err(error) = store.unpin_sessions(&result.deleted) {
+                eprintln!("[moros] Deleted sessions, but could not clear pins: {error}");
+            }
+        }
+        let pinned = self.lock_store().pinned_session_ids().to_vec();
+        let deleted_set: std::collections::HashSet<&str> =
+            result.deleted.iter().map(String::as_str).collect();
         let active = self.workspace.lock().await.current_session.clone();
-        if active
-            .as_deref()
-            .is_some_and(|id| result.deleted.iter().any(|item| item == id))
-        {
+        let cleared_id = active.filter(|id| deleted_set.contains(id.as_str()));
+        if cleared_id.is_some() {
             self.workspace.lock().await.current_session = None;
         }
+        for id in &result.deleted {
+            self.chat.forget_session(id);
+            self.unmark_created(id);
+            self.set_read_only(id, false);
+        }
         self.emit(PushMessage::SessionsChanged);
-        Ok(json!({
-            "deleted": result.deleted,
-            "failed": result.failed.into_iter().map(|failure| json!({ "id": failure.id, "error": failure.error })).collect::<Vec<_>>(),
-        }))
+        if !result.deleted.is_empty() {
+            self.emit(PushMessage::SessionPins { ids: pinned });
+        }
+        if let Some(cleared_id) = cleared_id {
+            let root = self.active_root().await;
+            let page = self
+                .service
+                .list_sessions_page(
+                    Path::new(&root),
+                    SessionListPageOptions {
+                        limit: Some(1),
+                        include_archived: false,
+                        ..Default::default()
+                    },
+                )
+                .await;
+            if let Some(latest) = page.items.first()
+                && let Ok(context) = self.sessions_activate(&latest.id).await
+            {
+                if let Some(view) = context.get("session").cloned() {
+                    self.emit(PushMessage::SessionActivated { view });
+                } else {
+                    self.emit(PushMessage::SessionCleared {
+                        session_id: cleared_id,
+                    });
+                }
+            } else {
+                self.emit(PushMessage::SessionCleared {
+                    session_id: cleared_id,
+                });
+            }
+        }
+        let mut failed: Vec<Value> = rejected;
+        failed.extend(
+            result
+                .failed
+                .into_iter()
+                .map(|failure| json!({ "id": failure.id, "error": failure.error })),
+        );
+        Ok(json!({ "deleted": result.deleted, "failed": failed }))
     }
 
     fn check_target_matches(
@@ -347,7 +542,7 @@ impl AppHost {
             .rename_session(&mut session, title)
             .await
             .map_err(error_text)?;
-        self.emit(PushMessage::SessionsChanged);
+        self.finish_rename(&session).await;
         Ok(())
     }
 
@@ -363,7 +558,7 @@ impl AppHost {
             .archive_session(&mut session, archived)
             .await
             .map_err(error_text)?;
-        self.emit(PushMessage::SessionsChanged);
+        self.finish_archive(&session, archived).await;
         Ok(())
     }
 
@@ -380,35 +575,53 @@ impl AppHost {
     }
 
     pub async fn sessions_fork(&self, id: &str, upto_seq: Option<u64>) -> Result<Value, RpcError> {
+        if self.chat.is_running(id) || self.chat.queued_count(id) > 0 {
+            return Err(RpcError::new("Session is running or has queued messages"));
+        }
         let mut session = self.service.open_session(id).await.map_err(error_text)?;
         let result = self
             .service
             .fork_session(&mut session, upto_seq)
             .await
             .map_err(error_text)?;
-        self.emit(PushMessage::SessionsChanged);
-        self.session_view(&result.session).await
+        let forked_id = result.session.meta().id.clone();
+        self.mark_created(&forked_id);
+        let context = self.sessions_activate(&forked_id).await?;
+        let view = context
+            .get("session")
+            .cloned()
+            .ok_or_else(|| RpcError::new("Forked session view is unavailable"))?;
+        self.emit(PushMessage::SessionActivated { view: view.clone() });
+        Ok(view)
     }
 
-    pub async fn sessions_export(&self, id: &str) -> Result<Option<Value>, RpcError> {
+    /// 默认导出文件名按项目根生成，供保存对话框定位。
+    pub async fn session_export_default_path(&self, id: &str) -> Result<String, RpcError> {
+        let session = self.service.open_session(id).await.map_err(error_text)?;
+        let meta = session.meta();
+        Ok(Path::new(&meta.project_root)
+            .join(format!("moros-{}.md", meta.id))
+            .to_string_lossy()
+            .into_owned())
+    }
+
+    pub async fn sessions_export(&self, id: &str, target: &str) -> Result<Value, RpcError> {
         let session = self.service.open_session(id).await.map_err(error_text)?;
         let result = self
             .service
-            .export_session(&session, None, false)
+            .export_session(&session, Some(target), true)
             .await
             .map_err(error_text)?;
-        serde_json::to_value(result)
-            .map(Some)
-            .map_err(|error| RpcError::new(error.to_string()))
+        serde_json::to_value(result).map_err(|error| RpcError::new(error.to_string()))
     }
 
     pub async fn sessions_open_workspace(&self, id: &str) -> Result<(), RpcError> {
         let session = self.service.open_session(id).await.map_err(error_text)?;
         let meta = session.meta();
-        let root = meta
-            .workspace_root
-            .clone()
-            .unwrap_or_else(|| meta.project_root.clone());
+        if let Some(root) = meta.workspace_root.as_deref() {
+            return self.open_task_workspace_folder(root).await;
+        }
+        let root = meta.project_root.clone();
         self.open_project_folder(&root).await
     }
 
@@ -450,47 +663,67 @@ impl AppHost {
 
     pub async fn sessions_rollback(&self) -> Result<(), RpcError> {
         let mut session = self.current_session().await?;
+        self.ensure_no_pending_work(
+            &session.meta().id,
+            "A turn is running; wait for it to finish",
+        )?;
+        let watermark = self.session_seq_watermark(&session).await;
         self.service
             .rollback_step(&mut session, false)
             .await
             .map_err(error_text)?;
+        self.push_new_events_after(&session, watermark).await;
+        self.emit_session_view(&session).await;
         self.emit(PushMessage::SessionsChanged);
         Ok(())
     }
 
     pub async fn sessions_rollback_task(&self) -> Result<(), RpcError> {
         let mut session = self.current_session().await?;
+        self.ensure_no_pending_work(
+            &session.meta().id,
+            "A turn is running; wait for it to finish",
+        )?;
+        let watermark = self.session_seq_watermark(&session).await;
         self.service
             .rollback_task(&mut session, false)
             .await
             .map_err(error_text)?;
+        self.push_new_events_after(&session, watermark).await;
+        self.emit_session_view(&session).await;
         self.emit(PushMessage::SessionsChanged);
         Ok(())
     }
 
-    pub async fn sessions_restore(&self, id: &str) -> Result<Value, RpcError> {
-        let mut session = self.service.open_session(id).await.map_err(error_text)?;
-        let checkpoint = self
-            .service
-            .latest_checkpoint(&session)
-            .await
-            .map_err(error_text)?
-            .ok_or_else(|| RpcError::new("No checkpoint is available"))?;
+    /// `checkpoint_id` 是检查点 ID（不是会话 ID）；与旧宿主一致恢复当前会话到该检查点。
+    pub async fn sessions_restore(&self, checkpoint_id: &str) -> Result<Value, RpcError> {
+        let mut session = self.current_session().await?;
+        self.ensure_no_pending_work(
+            &session.meta().id,
+            "A turn is running; wait for it to finish",
+        )?;
+        let watermark = self.session_seq_watermark(&session).await;
         let restored = self
             .service
-            .restore_checkpoint(&mut session, &checkpoint.id, false)
+            .restore_checkpoint(&mut session, checkpoint_id, false)
             .await
             .map_err(error_text)?;
+        self.push_new_events_after(&session, watermark).await;
+        self.emit_session_view(&session).await;
         Ok(json!({ "restored": restored.restored, "removed": restored.removed }))
     }
 
     pub async fn sessions_compact(&self) -> Result<Value, RpcError> {
         let mut session = self.current_session().await?;
+        self.ensure_no_pending_work(&session.meta().id, "A turn is already running")?;
+        let watermark = self.session_seq_watermark(&session).await;
         let result = self
             .service
             .compact_session(&mut session, None)
             .await
             .map_err(error_text)?;
+        self.push_new_events_after(&session, watermark).await;
+        self.emit_session_view(&session).await;
         Ok(json!({
             "compacted": result.compacted,
             "covered": result.covered,
@@ -514,12 +747,86 @@ impl AppHost {
         }))
     }
 
+    async fn save_default_notice(&self, session_id: &str, error: impl std::fmt::Display) {
+        let prefix = if self.prefers_chinese().await {
+            "无法保存默认模型设置："
+        } else {
+            "Could not save the default model settings: "
+        };
+        self.emit(PushMessage::InlineNotice {
+            session_id: session_id.to_owned(),
+            tone: "warn".into(),
+            text: format!("{prefix}{error}"),
+        });
+    }
+
     pub async fn session_select_model(&self, provider: &str, model: &str) -> Result<(), RpcError> {
         let session = self.current_session().await?;
+        let session_id = session.meta().id.clone();
+        let root = self.active_root().await;
+        let catalog = self
+            .service
+            .list_models(Some(Path::new(&root)))
+            .await
+            .map_err(error_text)?;
+        let known = catalog.providers.iter().any(|entry| {
+            entry.name == provider && entry.models.iter().any(|item| item.id == model)
+        });
+        if !known {
+            return Err(RpcError::new(format!("Unknown model: {provider}/{model}")));
+        }
+        let previous = self
+            .service
+            .get_selected_model(&session)
+            .await
+            .ok()
+            .flatten();
         self.service
             .select_model(&session, provider, model)
             .await
             .map_err(error_text)?;
+        let saved = match self.service.set_default_model(provider, model).await {
+            Ok(()) => true,
+            Err(error) => {
+                self.save_default_notice(&session_id, error).await;
+                false
+            }
+        };
+        if saved {
+            self.push_settings_snapshot().await;
+        }
+        let next = SelectedModel {
+            provider: provider.to_owned(),
+            model: model.to_owned(),
+        };
+        let changed = previous
+            .as_ref()
+            .is_none_or(|previous| previous.provider != provider || previous.model != model);
+        if changed {
+            let applies_next_turn =
+                self.chat.is_running(&session_id) || self.chat.queued_count(&session_id) > 0;
+            let payload = ModelChangedPayload {
+                from: previous
+                    .as_ref()
+                    .map(|previous| model_label(&catalog, previous))
+                    .unwrap_or_else(|| "默认模型".to_owned()),
+                to: model_label(&catalog, &next),
+                from_model: previous
+                    .as_ref()
+                    .map(|previous| format!("{}/{}", previous.provider, previous.model))
+                    .unwrap_or_default(),
+                to_model: format!("{provider}/{model}"),
+                applies_next_turn,
+            };
+            let record = session
+                .append(NewEvent::new(Event::ModelChanged { payload }))
+                .await
+                .map_err(|error| RpcError::new(error.to_string()))?;
+            self.emit(PushMessage::Event {
+                session_id: session_id.clone(),
+                event: record,
+            });
+        }
         self.emit_session_view(&session).await;
         Ok(())
     }
@@ -527,7 +834,18 @@ impl AppHost {
     pub async fn session_select_effort(&self, effort: &str) -> Result<(), RpcError> {
         let effort = parse_effort(effort)?;
         let session = self.current_session().await?;
+        let session_id = session.meta().id.clone();
         self.service.select_effort(&session, effort);
+        let saved = match self.service.set_default_effort(effort).await {
+            Ok(()) => true,
+            Err(error) => {
+                self.save_default_notice(&session_id, error).await;
+                false
+            }
+        };
+        if saved {
+            self.push_settings_snapshot().await;
+        }
         self.emit_session_view(&session).await;
         Ok(())
     }
@@ -536,6 +854,9 @@ impl AppHost {
         let mode = parse_approval(mode)?;
         let session = self.current_session().await?;
         self.service.set_session_approval(&session, mode);
+        if mode == ApprovalMode::Yolo {
+            self.approvals.allow_session(&session.meta().id);
+        }
         self.emit_session_view(&session).await;
         Ok(())
     }
@@ -614,11 +935,58 @@ impl AppHost {
         }
     }
 
+    /// 载入事件流并返回当前末尾 seq，作为增量推送新事件的水位。
+    async fn session_seq_watermark(&self, session: &Session) -> Option<u64> {
+        session.events().load().await.ok()?;
+        Some(session.events().last_seq())
+    }
+
+    /// 把水位之后新落盘的事件推给渲染层；用于压缩、回滚、恢复与模型切换等非运行期事件。
+    async fn push_new_events_after(&self, session: &Session, watermark: Option<u64>) {
+        let Some(after_seq) = watermark else {
+            return;
+        };
+        let Ok(events) = session.events().load().await else {
+            return;
+        };
+        let session_id = session.meta().id.clone();
+        for record in events.iter().filter(|record| record.seq > after_seq) {
+            self.emit(PushMessage::Event {
+                session_id: session_id.clone(),
+                event: record.clone(),
+            });
+        }
+    }
+
+    fn ensure_no_pending_work(&self, session_id: &str, message: &str) -> Result<(), RpcError> {
+        if self.chat.is_running(session_id) || self.chat.queued_count(session_id) > 0 {
+            return Err(RpcError::new(message));
+        }
+        Ok(())
+    }
+
+    /// 工作区里只要有运行/排队任务就拒绝修改 MCP 或技能，避免运行中能力面变化。
+    pub(crate) async fn assert_workspace_idle(&self) -> Result<(), RpcError> {
+        let root = self.active_root().await;
+        for session_id in self.chat.busy_session_ids() {
+            let Ok(session) = self.service.open_session(&session_id).await else {
+                continue;
+            };
+            if same_root_text_for_path(Path::new(&session.meta().project_root), &root) {
+                return Err(RpcError::new(
+                    "A turn is running; wait for it to finish before changing MCP servers or skills",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     pub async fn skill_upsert(
         &self,
         draft: &Value,
         path: Option<&str>,
     ) -> Result<SkillSummary, RpcError> {
+        self.assert_workspace_idle().await?;
         let object = draft
             .as_object()
             .ok_or_else(|| RpcError::invalid_request("Invalid input: expected object"))?;
@@ -664,6 +1032,7 @@ impl AppHost {
     }
 
     pub async fn skill_remove(&self, path: &str) -> Result<(), RpcError> {
+        self.assert_workspace_idle().await?;
         self.service
             .delete_skill(&skill_path(path))
             .await
@@ -680,6 +1049,7 @@ impl AppHost {
     }
 
     pub async fn skill_import(&self, source_dir: &str) -> Result<SkillSummary, RpcError> {
+        self.assert_workspace_idle().await?;
         self.service
             .import_skill(Path::new(source_dir))
             .await
@@ -729,6 +1099,7 @@ impl AppHost {
         self.emit(PushMessage::Trust {
             trust: trust.clone(),
         });
+        self.refresh_current_view().await;
         Ok(trust)
     }
 
@@ -1548,6 +1919,77 @@ fn granted_result(payload: &Value) -> &'static str {
     }
 }
 
+/// 共享会话视图投影：宿主动作与运行结束后的后台推送共用同一口径。
+pub(crate) async fn build_session_view(
+    service: &SessionService,
+    session: &Session,
+    running: bool,
+    read_only: bool,
+    live: Value,
+    queued: usize,
+) -> Result<Value, RpcError> {
+    let meta = session.meta();
+    let summary = service
+        .get_config_summary(Some(Path::new(&meta.project_root)))
+        .await
+        .ok();
+    let model = service
+        .get_selected_model(session)
+        .await
+        .map_err(error_text)?;
+    let effort = service
+        .get_selected_effort(session)
+        .or_else(|| summary.as_ref().map(|summary| summary.reasoning_effort))
+        .unwrap_or(ReasoningEffort::Off);
+    let approval = service.get_selected_approval(session).or_else(|| {
+        summary
+            .as_ref()
+            .map(|summary| approval_mode(summary.approval))
+    });
+    let plan = service.is_session_plan(session);
+    let plan_since = service.plan_since_seq(session);
+    let spec = service
+        .get_active_spec(session)
+        .map(|spec| json!({ "slug": spec.slug, "stage": spec.stage.as_str() }));
+    let metrics = service
+        .get_session_metrics(session)
+        .await
+        .map_err(error_text)?;
+    let mut object = Map::new();
+    object.insert(
+        "meta".into(),
+        serde_json::to_value(meta).map_err(|e| RpcError::new(e.to_string()))?,
+    );
+    object.insert("readOnly".into(), json!(read_only));
+    object.insert("running".into(), json!(running));
+    if let Some(model) = model {
+        object.insert(
+            "model".into(),
+            json!({ "provider": model.provider, "model": model.model }),
+        );
+    }
+    object.insert("effort".into(), json!(effort.as_str()));
+    object.insert(
+        "approval".into(),
+        json!(approval_name(approval.unwrap_or(ApprovalMode::Ask))),
+    );
+    object.insert("plan".into(), json!(plan));
+    if let Some(seq) = plan_since {
+        object.insert("planSinceSeq".into(), json!(seq));
+    }
+    object.insert("spec".into(), spec.unwrap_or(Value::Null));
+    object.insert(
+        "metrics".into(),
+        serde_json::to_value(metrics).map_err(|e| RpcError::new(e.to_string()))?,
+    );
+    object.insert("live".into(), live);
+    object.insert("queued".into(), json!(queued));
+    Ok(Value::Object(object))
+}
+fn same_root_text_for_path(path: &Path, root: &str) -> bool {
+    moros_core::session::normalize_project_root(path)
+        == moros_core::session::normalize_project_root(Path::new(root))
+}
 #[cfg(test)]
 mod tests {
     use super::*;

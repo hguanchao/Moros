@@ -34,9 +34,21 @@ pub struct RecentProject {
     pub last_opened_at: String,
 }
 
+/// 主窗口上次的普通（非最大化）边界；对应旧 Electron `store.ts` 的 `window` 字段。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopState {
     pub recent_projects: Vec<RecentProject>,
+    pub window: Option<WindowBounds>,
+    pub maximized: bool,
     pub pinned_session_ids: Vec<String>,
     pub sidebar_width: u32,
     pub panel_width: u32,
@@ -46,6 +58,8 @@ impl Default for DesktopState {
     fn default() -> Self {
         Self {
             recent_projects: Vec::new(),
+            window: None,
+            maximized: false,
             pinned_session_ids: Vec::new(),
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             panel_width: DEFAULT_PANEL_WIDTH,
@@ -185,8 +199,46 @@ impl DesktopStore {
         Ok(clamped)
     }
 
+    /// 持久化主窗口普通边界与最大化状态；边界为空时保留已有记录，无变化不写盘。
+    pub fn remember_window(
+        &mut self,
+        bounds: Option<WindowBounds>,
+        maximized: bool,
+    ) -> Result<(), String> {
+        let mut changed = false;
+        if let Some(bounds) = bounds
+            && self.state.window.as_ref() != Some(&bounds)
+        {
+            self.state.window = Some(bounds);
+            changed = true;
+        }
+        if self.state.maximized != maximized {
+            self.state.maximized = maximized;
+            changed = true;
+        }
+        if changed {
+            self.save()?;
+        }
+        Ok(())
+    }
+
     fn save(&self) -> Result<(), String> {
         let mut object = self.raw_object.clone();
+        match &self.state.window {
+            Some(bounds) => {
+                object.insert(
+                    "window".to_owned(),
+                    serde_json::to_value(bounds).map_err(|e| e.to_string())?,
+                );
+            }
+            None => {
+                object.remove("window");
+            }
+        }
+        object.insert(
+            "maximized".to_owned(),
+            serde_json::to_value(self.state.maximized).map_err(|e| e.to_string())?,
+        );
         object.insert(
             "recentProjects".to_owned(),
             serde_json::to_value(&self.state.recent_projects).map_err(|e| e.to_string())?,
@@ -211,6 +263,14 @@ impl DesktopStore {
 
     pub fn recent_projects(&self) -> &[RecentProject] {
         &self.state.recent_projects
+    }
+
+    pub fn window_bounds(&self) -> Option<WindowBounds> {
+        self.state.window.clone()
+    }
+
+    pub fn window_maximized(&self) -> bool {
+        self.state.maximized
     }
 
     pub fn pinned_session_ids(&self) -> &[String] {
@@ -309,6 +369,11 @@ fn parse_state(value: &Value) -> DesktopState {
             None => return DesktopState::default(),
         },
     };
+    let window = object.get("window").and_then(parse_window_bounds);
+    let maximized = object
+        .get("maximized")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let pinned_session_ids = match object.get("pinnedSessionIds") {
         None => Vec::new(),
         Some(value) => parse_pinned_session_ids(value).unwrap_or_default(),
@@ -327,10 +392,29 @@ fn parse_state(value: &Value) -> DesktopState {
     );
     DesktopState {
         recent_projects,
+        window,
+        maximized,
         pinned_session_ids,
         sidebar_width,
         panel_width,
     }
+}
+
+fn parse_window_bounds(value: &Value) -> Option<WindowBounds> {
+    let object = value.as_object()?;
+    let x = i32::try_from(object.get("x")?.as_i64()?).ok()?;
+    let y = i32::try_from(object.get("y")?.as_i64()?).ok()?;
+    let width = u32::try_from(object.get("width")?.as_i64()?).ok()?;
+    let height = u32::try_from(object.get("height")?.as_i64()?).ok()?;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(WindowBounds {
+        x,
+        y,
+        width,
+        height,
+    })
 }
 
 fn parse_recent_projects(value: &Value) -> Option<Vec<RecentProject>> {
@@ -637,5 +721,46 @@ mod tests {
         let reopened = DesktopStore::open(dir.path());
         assert_eq!(reopened.panel_width(), MAX_PANEL_WIDTH);
         assert_eq!(reopened.sidebar_width(), 300);
+    }
+
+    #[test]
+    fn remember_window_persists_bounds_and_maximized_and_drops_invalid_bounds() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(STATE_FILE_NAME);
+        let mut store = DesktopStore::open(dir.path());
+        assert_eq!(store.window_bounds(), None);
+        assert!(!store.window_maximized());
+
+        let bounds = WindowBounds {
+            x: -40,
+            y: 16,
+            width: 1440,
+            height: 900,
+        };
+        store.remember_window(Some(bounds.clone()), true).unwrap();
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["window"]["x"], -40);
+        assert_eq!(raw["window"]["height"], 900);
+        assert_eq!(raw["maximized"], true);
+        let reopened = DesktopStore::open(dir.path());
+        assert_eq!(reopened.window_bounds(), Some(bounds.clone()));
+        assert!(reopened.window_maximized());
+
+        let before = fs::read_to_string(&path).unwrap();
+        store.remember_window(None, true).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), before);
+
+        fs::write(
+            &path,
+            r#"{ "window": { "x": 1, "y": 2, "width": 0, "height": 600 }, "maximized": "yes" }"#,
+        )
+        .unwrap();
+        let mut store = DesktopStore::open(dir.path());
+        assert_eq!(store.window_bounds(), None);
+        assert!(!store.window_maximized());
+        store.remember_window(None, true).unwrap();
+        let raw: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(raw.get("window").is_none());
+        assert_eq!(raw["maximized"], true);
     }
 }
