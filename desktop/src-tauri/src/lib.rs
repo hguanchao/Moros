@@ -1,6 +1,6 @@
 //! Moros 桌面端 Tauri 2 宿主 glue；窗口、插件与核心服务接线在后续阶段接入。
 
-// 仅 webview_memory 模块允许最小范围 WebView2 COM 调用，其余代码禁止 unsafe。
+// 仅 webview_memory（WebView2 COM 调用）与 window_shadow（DWM 投影）允许最小范围 unsafe，其余代码禁止 unsafe。
 #![deny(unsafe_code)]
 
 use std::env;
@@ -28,6 +28,7 @@ pub mod events;
 pub mod host;
 pub mod state;
 mod webview_memory;
+mod window_shadow;
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const WINDOW_SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
@@ -79,6 +80,7 @@ pub fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
                 record_normal_bounds(window);
                 schedule_window_state_save(window);
                 webview_memory::sync_window_memory_policy(window);
+                window_shadow::sync_window_shadow(window);
             }
             WindowEvent::Moved(_) => {
                 record_normal_bounds(window);
@@ -140,6 +142,7 @@ fn setup_main_window<R: Runtime>(app: &App<R>) {
     }
     let _ = webview_window.show();
     webview_memory::sync_window_memory_policy(&window);
+    window_shadow::sync_window_shadow(&window);
 }
 
 /// 注入桌面运行完成通知：bell 响铃、auto 仅失焦通知、desktop 始终系统通知。
