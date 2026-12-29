@@ -552,6 +552,7 @@ export const EN: Readonly<Record<string, string>> = {
 	"打开网页、传输数据，并调用已启用的 MCP 工具或连接应用":
 		"Open web pages, transfer data, and call enabled MCP tools or connected apps",
 	选择模型: "Select model",
+	请先选择模型: "Select a model first",
 	模型与推理强度: "Model and reasoning effort",
 	"暂无可用供应商，请先在设置中添加": "No providers available. Add one in Settings first.",
 	"模型与推理强度（选择后写回默认，之后的新任务沿用）":

@@ -195,11 +195,6 @@ export function Composer(): JSX.Element {
 		trustBlocked ||
 		(editingMessage && (messageEdit.loading || isSending));
 	const hasMessage = text.trim().length > 0 || images.length > 0 || quotes.length > 0 || mentions.length > 0;
-	const canSend =
-		!disabled &&
-		!isSending &&
-		(hasMessage || commands.length > 0) &&
-		(!editingMessage || !hasMessage || canEditUserMessages(state));
 	const queued = state.queue[current?.meta.id ?? ""] ?? [];
 	// 草稿默认值用「草稿目标工作区的生效配置」（含 project.toml 且经过信任门控）；
 	// 尚未取回时回退全局设置。切换目标工作区后由下方 effect 重新拉取。
@@ -214,6 +209,14 @@ export function Composer(): JSX.Element {
 				projectDefaultModel ??
 				configuredModel(state.models, state.settings))
 			: availableModel(state.models, current.model);
+	// 真正发给模型的消息必须已选定模型；纯命令（无正文/附件/引用）不经过模型，不受此限。
+	const modelReady = !hasMessage || model !== undefined;
+	const canSend =
+		!disabled &&
+		!isSending &&
+		(hasMessage || commands.length > 0) &&
+		modelReady &&
+		(!editingMessage || !hasMessage || canEditUserMessages(state));
 	const effort =
 		current?.effort ??
 		state.draft.effort ??
@@ -1071,8 +1074,12 @@ export function Composer(): JSX.Element {
 						/>
 						<button
 							className={`send-button ${stoppable ? "is-stop" : canSend ? "is-ready" : ""}`}
-							data-tooltip={stoppable ? t("停止当前回合") : t("发送")}
-							aria-label={stoppable ? t("停止当前回合") : t("发送")}
+							data-tooltip={
+								stoppable ? t("停止当前回合") : model === undefined && hasMessage ? t("请先选择模型") : t("发送")
+							}
+							aria-label={
+								stoppable ? t("停止当前回合") : model === undefined && hasMessage ? t("请先选择模型") : t("发送")
+							}
 							disabled={!stoppable && !canSend}
 							onClick={() => {
 								if (stoppable) {
