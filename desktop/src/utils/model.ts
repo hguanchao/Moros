@@ -1,5 +1,5 @@
-import type { SettingsSnapshot } from "@moros/core/config/settings.ts";
-import type { ModelCatalog } from "@moros/core/core.ts";
+import type { SettingsSnapshot } from "@moros/core";
+import type { ModelCatalog } from "@moros/core";
 import type { SessionView } from "../shared/contract.ts";
 
 /**

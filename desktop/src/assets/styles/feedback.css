@@ -1,5 +1,40 @@
 /* ---------- 反馈组件与通用小工具（关键帧见 animations.css） ---------- */
 
+.app-error-fallback {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	padding: 32px;
+	background: var(--surface-main);
+	color: var(--text-primary);
+	text-align: center;
+}
+
+.app-error-fallback h1 {
+	margin: 0;
+	font-size: 18px;
+}
+
+.app-error-fallback p {
+	margin: 0;
+	color: var(--text-muted);
+}
+
+.app-error-detail {
+	max-width: 640px;
+	max-height: 200px;
+	overflow: auto;
+	margin: 0;
+	white-space: pre-wrap;
+	word-break: break-word;
+	font-family: monospace;
+	font-size: var(--text-micro);
+	color: var(--text-muted);
+}
+
 .spinner {
 	width: 14px;
 	height: 14px;

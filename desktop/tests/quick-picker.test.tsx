@@ -3,7 +3,7 @@ import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testi
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SessionMeta } from "@moros/core/session/session-manager.ts";
+import type { SessionMeta } from "@moros/core";
 import type { AppSnapshot, DesktopBridge, ProjectSnapshot, RpcResult } from "../src/shared/contract.ts";
 import { AppProvider, useApp, type Action } from "../src/store/state.tsx";
 import { QuickPicker } from "../src/components/QuickPicker.tsx";

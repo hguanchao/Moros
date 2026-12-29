@@ -231,7 +231,7 @@ export const EN: Readonly<Record<string, string>> = {
 	环境诊断: "Environment diagnostics",
 	"运行与终端 moros doctor 相同的检查，结果显示在下方。":
 		"Run the same checks as `moros doctor` in the terminal. Results appear below.",
-	"Node {version} · 配置{state}": "Node {version} · Config {state}",
+	"Core {version} · 配置{state}": "Core {version} · Config {state}",
 	已加载: "loaded",
 	未加载: "not loaded",
 	"供应商 {name}: {state} · {count} 个模型": "Provider {name}: {state} · {count} models",
@@ -1033,4 +1033,7 @@ export const EN: Readonly<Record<string, string>> = {
 	"全局搜索（{shortcut}）": "Global search ({shortcut})",
 	选择: "Select",
 	打开: "Open",
+	界面出现错误: "Something went wrong",
+	"请重新加载应用。如果问题持续出现，请重启应用。":
+		"Please reload the app. If the problem persists, restart the application.",
 };

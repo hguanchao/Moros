@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 
-import type { SettingsPatch, SettingsSnapshot } from "@moros/core/config/settings.ts";
+import type { SettingsPatch, SettingsSnapshot } from "@moros/core";
 
 import { call, errorMessage } from "../../api/api.ts";
 
@@ -490,8 +490,8 @@ export function GeneralSettings({
 									void call(window.moros.doctor())
 										.then((report) => {
 											const lines = [
-												t("Node {version} · 配置{state}", {
-													version: report.nodeVersion,
+												t("Core {version} · 配置{state}", {
+													version: report.coreVersion,
 													state: report.configLoaded ? t("已加载") : t("未加载"),
 												}),
 												...report.providers.map((provider) =>

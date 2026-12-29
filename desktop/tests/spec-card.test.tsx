@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { EventRecord } from "@moros/core";
 import { Transcript, buildTimelineBase } from "../src/components/Transcript.tsx";
 
 afterEach(cleanup);

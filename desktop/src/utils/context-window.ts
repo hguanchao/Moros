@@ -1,4 +1,4 @@
-import type { ModelCatalog } from "@moros/core/core.ts";
+import type { ModelCatalog } from "@moros/core";
 
 /** 模型在目录中的上下文窗口上限；缺省、0、负数或非有限数视为未知（不展示百分比）。 */
 export function resolveContextWindow(

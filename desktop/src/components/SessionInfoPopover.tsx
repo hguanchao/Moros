@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import type { SessionMetrics } from "@moros/core/core.ts";
+import type { SessionMetrics } from "@moros/core";
 import { call } from "../api/api.ts";
 import { CircleAlertIcon, XIcon } from "./Icons.tsx";
 import { SubagentMemberList } from "./SubagentGroupView.tsx";

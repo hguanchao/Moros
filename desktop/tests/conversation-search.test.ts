@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { EventRecord } from "@moros/core";
 import { searchEvents } from "../src/components/ConversationSearch.tsx";
 
 function userInput(seq: number, text: string): EventRecord {

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
 
-import type { WorkspaceEntry, ReadTextFileResult } from "@moros/core/workspace/files.ts";
+import type { WorkspaceEntry, ReadTextFileResult } from "@moros/core";
 import { useDesktopActions } from "../hooks/actions.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { formatBytes } from "../utils/format.ts";

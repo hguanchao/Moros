@@ -4,11 +4,11 @@
  * 抽出来是为了能单独测：这些函数决定「打开设置页时看到什么、保存时写回什么」，
  * 一旦把数字字符串解析错，坏的是用户配置文件，而不是界面。
  */
-import type { DiscoveredModel } from "@moros/core/config/model-discovery.ts";
-import type { ModelMetadata } from "@moros/core/config/model-catalog/fill.ts";
-import type { ModelCapability, ModelInputType } from "@moros/core/config/schema.ts";
-import type { ProviderView } from "@moros/core/config/settings.ts";
-import type { ReasoningEffort } from "@moros/core/llm/types.ts";
+import type { DiscoveredModel } from "@moros/core";
+import type { ModelMetadata } from "@moros/core";
+import type { ModelCapability, ModelInputType } from "@moros/core";
+import type { ProviderView } from "@moros/core";
+import type { ReasoningEffort } from "@moros/core";
 
 /** 输入类型（多选）允许的取值；文本是必选项，其他可选。 */
 export const MODEL_INPUT_VALUES: readonly ModelInputType[] = ["text", "image", "video", "pdf"];

@@ -12,7 +12,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { EventRecord } from "@moros/core";
 import type { PlanPreviewInput, SessionView } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { displayPath } from "../utils/format.ts";

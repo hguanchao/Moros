@@ -5,7 +5,7 @@
  * 被评价的 llm.response 事件，按 seq 取最后一条即为当前评价；"none" 表示撤销。
  */
 
-import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { EventRecord } from "@moros/core";
 
 /** 点赞/点踩评价；none 表示撤销。 */
 export type FeedbackRating = "up" | "down";

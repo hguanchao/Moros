@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import type { SessionMeta } from "@moros/core/session/session-manager.ts";
+import type { SessionMeta } from "@moros/core";
 import type { ProjectRef, WorkspaceTarget } from "../shared/contract.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
 import { call, errorMessage } from "../api/api.ts";

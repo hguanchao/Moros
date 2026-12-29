@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { EventRecord } from "@moros/core/events/schema.ts";
-import type { SessionMeta } from "@moros/core/session/session-manager.ts";
+import type { EventRecord } from "@moros/core";
+import type { SessionMeta } from "@moros/core";
 
 import type {
 	AppSnapshot,

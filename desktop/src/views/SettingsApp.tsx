@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react";
 
-import type { SettingsPatch, SettingsSnapshot } from "@moros/core/config/settings.ts";
-import type { McpStatus } from "@moros/core/mcp/types.ts";
-import type { SkillSummary } from "@moros/core/skills.ts";
+import type { SettingsPatch, SettingsSnapshot } from "@moros/core";
+import type { McpStatus } from "@moros/core";
+import type { SkillSummary } from "@moros/core";
 import type {
 	ArchivedSessionPage,
 	ArchivedSessionsQuery,

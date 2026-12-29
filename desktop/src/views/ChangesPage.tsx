@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type JSX } from "react";
 
-import type { ChangeStats, FileChangeDiff } from "@moros/core/core.ts";
-import type { DiffHunk, DiffLine } from "@moros/core/diff/line-diff.ts";
+import type { ChangeStats, FileChangeDiff } from "@moros/core";
+import type { DiffHunk, DiffLine } from "@moros/core";
 import type { CheckpointView, FileChangeSummary, GitChangeDiff, GitWorkspaceStatus } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { displayPath, relativeTime } from "../utils/format.ts";

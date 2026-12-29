@@ -3,8 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { createRef, useEffect, useState, type JSX, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { SessionMeta } from "@moros/core/session/session-manager.ts";
-import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { SessionMeta } from "@moros/core";
+import type { EventRecord } from "@moros/core";
 import type { AppSnapshot, DesktopBridge, ProjectSnapshot, SessionView } from "../src/shared/contract.ts";
 import { useApp, AppProvider, type Action } from "../src/store/state.tsx";
 import { ConfirmProvider } from "../src/components/ConfirmDialog.tsx";

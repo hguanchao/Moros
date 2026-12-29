@@ -1,6 +1,6 @@
 import { useEffect, useState, type JSX } from "react";
 
-import type { FileChangeDiff } from "@moros/core/core.ts";
+import type { FileChangeDiff } from "@moros/core";
 import { call } from "../api/api.ts";
 import { displayPath } from "../utils/format.ts";
 import { Collapse, DisclosureChevron } from "./Collapse.tsx";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { SettingsSnapshot } from "@moros/core/config/settings.ts";
+import type { SettingsSnapshot } from "@moros/core";
 import { availableModel, clampEffortToModel, configuredModel } from "../src/utils/model.ts";
 
 /** 测试只关心 provider/model 字段，用最小对象断言为完整快照。 */

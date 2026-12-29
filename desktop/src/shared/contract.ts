@@ -1,11 +1,6 @@
-import type {
-	DiscoveredModel,
-	DiscoverModelsRequest,
-	TestModelRequest,
-	TestModelResult,
-} from "@moros/core/config/model-discovery.ts";
-import type { ModelMetadata as CatalogModelMetadata } from "@moros/core/config/model-catalog/fill.ts";
-import type { SettingsPatch, SettingsSnapshot, ProviderDraft } from "@moros/core/config/settings.ts";
+import type { DiscoveredModel, DiscoverModelsRequest, TestModelRequest, TestModelResult } from "@moros/core";
+import type { ModelMetadata as CatalogModelMetadata } from "@moros/core";
+import type { SettingsPatch, SettingsSnapshot, ProviderDraft } from "@moros/core";
 import type {
 	ApprovalMode,
 	ChangeStats,
@@ -13,19 +8,19 @@ import type {
 	FileChangeDiff,
 	ModelCatalog,
 	SessionMetrics,
-} from "@moros/core/core.ts";
+} from "@moros/core";
 import type { ConversationEventsPage } from "@moros/core";
-import type { QuestionAnswer, QuestionItem } from "@moros/core/harness/types.ts";
-import type { EventRecord } from "@moros/core/events/schema.ts";
-import type { ReasoningEffort } from "@moros/core/llm/types.ts";
+import type { QuestionAnswer, QuestionItem } from "@moros/core";
+import type { EventRecord } from "@moros/core";
+import type { ReasoningEffort } from "@moros/core";
 
-export type { ChangeStats } from "@moros/core/core.ts";
-import type { McpStatus } from "@moros/core/mcp/types.ts";
-import type { SessionMeta } from "@moros/core/session/session-manager.ts";
-import type { SessionExportResult } from "@moros/core/session/session-export.ts";
-import type { SkillSummary } from "@moros/core/skills.ts";
-import type { SpecProgress, SpecStage } from "@moros/core/specs.ts";
-import type { WorkspaceEntry, ReadTextFileResult } from "@moros/core/workspace/files.ts";
+export type { ChangeStats } from "@moros/core";
+import type { McpStatus } from "@moros/core";
+import type { SessionMeta } from "@moros/core";
+import type { SessionExportResult } from "@moros/core";
+import type { SkillSummary } from "@moros/core";
+import type { SpecProgress, SpecStage } from "@moros/core";
+import type { WorkspaceEntry, ReadTextFileResult } from "@moros/core";
 import type { RunErrorActions } from "./run-error.ts";
 
 /** 主进程推送统一走这一个 channel；消息按 type 判别。 */

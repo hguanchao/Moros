@@ -6,7 +6,7 @@
  */
 
 import type { ReasoningEffort } from "@moros/core";
-import type { RiskLevel } from "@moros/core/harness/risk.ts";
+import type { RiskLevel } from "@moros/core";
 import { t } from "../i18n/index.tsx";
 
 /** Core 的默认会话标题哨兵；展示为「新会话」。 */

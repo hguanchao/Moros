@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 
-import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { EventRecord } from "@moros/core";
 import { ArrowDownIcon, ArrowUpIcon, SearchIcon, XIcon } from "./Icons.tsx";
 import { useT, t as tr } from "../i18n/index.tsx";
 

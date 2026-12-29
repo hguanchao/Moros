@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ModelCatalog } from "@moros/core/core.ts";
+import type { ModelCatalog } from "@moros/core";
 
 import { contextPercent, contextTone, formatTokenCount, resolveContextWindow } from "../src/utils/context-window.ts";
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from "react";
 
-import type { McpStatus } from "@moros/core/mcp/types.ts";
-import type { SkillSummary } from "@moros/core/skills.ts";
+import type { McpStatus } from "@moros/core";
+import type { SkillSummary } from "@moros/core";
 import type { ConfigSummary } from "../../shared/contract.ts";
 
 import { FileTextIcon, FolderIcon, RefreshIcon, PlusIcon, SearchIcon, SparklesIcon } from "../../components/Icons.tsx";

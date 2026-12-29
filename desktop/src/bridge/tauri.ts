@@ -1,16 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { ConversationEventsPage, EventRecord } from "@moros/core";
-import type { DiscoveredModel, DiscoverModelsRequest } from "@moros/core/config/model-discovery.ts";
-import type { ModelMetadata as CatalogModelMetadata } from "@moros/core/config/model-catalog/fill.ts";
-import type { TestModelRequest, TestModelResult } from "@moros/core/config/model-discovery.ts";
-import type { ApprovalMode, DiagnosticReport, FileChangeDiff } from "@moros/core/core.ts";
-import type { QuestionAnswer } from "@moros/core/harness/types.ts";
-import type { ReasoningEffort } from "@moros/core/llm/types.ts";
-import type { SessionExportResult } from "@moros/core/session/session-export.ts";
-import type { SkillSummary } from "@moros/core/skills.ts";
-import type { ProviderDraft, SettingsPatch, SettingsSnapshot } from "@moros/core/config/settings.ts";
-import type { ReadTextFileResult } from "@moros/core/workspace/files.ts";
+import type { DiscoveredModel, DiscoverModelsRequest } from "@moros/core";
+import type { ModelMetadata as CatalogModelMetadata } from "@moros/core";
+import type { TestModelRequest, TestModelResult } from "@moros/core";
+import type { ApprovalMode, DiagnosticReport, FileChangeDiff } from "@moros/core";
+import type { QuestionAnswer } from "@moros/core";
+import type { ReasoningEffort } from "@moros/core";
+import type { SessionExportResult } from "@moros/core";
+import type { SkillSummary } from "@moros/core";
+import type { ProviderDraft, SettingsPatch, SettingsSnapshot } from "@moros/core";
+import type { ReadTextFileResult } from "@moros/core";
 
 import {
 	PUSH_CHANNEL,

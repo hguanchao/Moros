@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useEffect, useState, type JSX, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SessionMeta } from "@moros/core/session/session-manager.ts";
+import type { SessionMeta } from "@moros/core";
 import type { AppSnapshot, DesktopBridge, RpcResult, WindowState } from "../src/shared/contract.ts";
 import { AppProvider, useApp, type Action } from "../src/store/state.tsx";
 import { ConfirmProvider } from "../src/components/ConfirmDialog.tsx";

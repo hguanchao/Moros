@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { EventRecord } from "@moros/core";
 import { buildQuote, resolveFeedbacks } from "../src/utils/message-actions.ts";
 
 function feedback(seq: number, targetSeq: number, rating: "up" | "down" | "none"): EventRecord {

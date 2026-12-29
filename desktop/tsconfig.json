@@ -19,8 +19,7 @@
 		"types": ["node", "vitest/globals"],
 		"paths": {
 			"highlight.js": ["./src/types/highlight.js.d.ts"],
-			"@moros/core": ["./src/shared/core-types/index.d.ts"],
-			"@moros/core/*": ["./src/shared/core-types/*"]
+			"@moros/core": ["./src/shared/core-types/index.d.ts"]
 		}
 	},
 	"include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.d.ts", "tests/**/*.ts", "tests/**/*.tsx"]

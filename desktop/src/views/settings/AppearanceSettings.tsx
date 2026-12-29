@@ -1,6 +1,6 @@
 import { type JSX } from "react";
 
-import type { SettingsPatch, SettingsSnapshot } from "@moros/core/config/settings.ts";
+import type { SettingsPatch, SettingsSnapshot } from "@moros/core";
 
 import { Dropdown } from "../../components/Dropdown.tsx";
 

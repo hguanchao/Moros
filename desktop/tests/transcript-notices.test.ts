@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type { EventRecord } from "@moros/core/events/schema.ts";
+import type { EventRecord } from "@moros/core";
 import type { LiveState } from "../src/shared/contract.ts";
 import { buildTimeline, Transcript } from "../src/components/Transcript.tsx";
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { ModelMetadata } from "@moros/core/config/model-catalog/fill.ts";
-import type { ProviderView } from "@moros/core/config/settings.ts";
+import type { ModelMetadata } from "@moros/core";
+import type { ProviderView } from "@moros/core";
 
 import {
 	MODEL_INPUT_VALUES,

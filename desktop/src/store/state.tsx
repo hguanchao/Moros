@@ -1,10 +1,10 @@
 import { createContext, useContext, useReducer, type Dispatch, type JSX, type ReactNode } from "react";
 
 import type { ConversationEventsPage } from "@moros/core";
-import type { SettingsSnapshot } from "@moros/core/config/settings.ts";
-import type { EventRecord } from "@moros/core/events/schema.ts";
-import type { ModelCatalog } from "@moros/core/core.ts";
-import type { SessionMeta } from "@moros/core/session/session-manager.ts";
+import type { SettingsSnapshot } from "@moros/core";
+import type { EventRecord } from "@moros/core";
+import type { ModelCatalog } from "@moros/core";
+import type { SessionMeta } from "@moros/core";
 import type {
 	AppSnapshot,
 	ApprovalCard,

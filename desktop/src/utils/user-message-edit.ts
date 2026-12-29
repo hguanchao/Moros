@@ -1,4 +1,4 @@
-import type { UserInputImage } from "@moros/core/events/schema.ts";
+import type { UserInputImage } from "@moros/core";
 import type { DesktopBridge, PreparedImage } from "../shared/contract.ts";
 import { call } from "../api/api.ts";
 

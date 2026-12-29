@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useRef, useState, type JSX } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { SessionMetrics } from "@moros/core/core.ts";
+import type { SessionMetrics } from "@moros/core";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { SessionInfoPopover, type SessionInfoPopoverProps } from "../src/components/SessionInfoPopover.tsx";
 import type { SubagentGroup, TodoView } from "../src/utils/task-view.ts";
