@@ -706,9 +706,34 @@ pub async fn run_cli(args: &[String], signal: Option<CancellationToken>) -> i32 
     }
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // `--help` / `--version` 与参数错误不依赖 Tokio 运行时，直接同步返回以减少进程启动开销。
+    match parse_cli_arguments(&args) {
+        Ok(parsed) => match parsed.command {
+            Command::Help => {
+                print!("{HELP_TEXT}");
+                return ExitCode::SUCCESS;
+            }
+            Command::Version => {
+                println!("{VERSION}");
+                return ExitCode::SUCCESS;
+            }
+            _ => {}
+        },
+        Err(message) => {
+            eprintln!("Error: {message}");
+            return ExitCode::from(1);
+        }
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("failed to build Tokio runtime");
+    runtime.block_on(async_main(args))
+}
+
+async fn async_main(args: Vec<String>) -> ExitCode {
     let signal = CancellationToken::new();
     let signal_holder = signal.clone();
     drop(tokio::spawn(async move {
