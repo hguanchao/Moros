@@ -39,10 +39,13 @@ pub fn window_state<R: Runtime>(window: Window<R>) -> Result<WindowState, RpcErr
     })
 }
 
+/// `dark` 为 `Some` 时把窗口钉在深/浅色，`None` 恢复跟随系统。
+/// 跟随系统必须走 `None`：强制主题会同时改写 webview 的 `prefers-color-scheme`，
+/// 前端切回「系统」后会读到被钉死的值，也收不到系统主题变化。
 #[tauri::command]
-pub fn window_set_theme<R: Runtime>(window: Window<R>, dark: bool) -> Result<(), RpcError> {
-    let theme = if dark { Theme::Dark } else { Theme::Light };
-    window.set_theme(Some(theme)).map_err(rpc_error)
+pub fn window_set_theme<R: Runtime>(window: Window<R>, dark: Option<bool>) -> Result<(), RpcError> {
+    let theme = dark.map(|dark| if dark { Theme::Dark } else { Theme::Light });
+    window.set_theme(theme).map_err(rpc_error)
 }
 
 fn rpc_error(error: tauri::Error) -> RpcError {

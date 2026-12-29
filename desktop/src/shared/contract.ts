@@ -735,7 +735,8 @@ export interface DesktopBridge {
 	windowToggleMaximize(): Promise<RpcResult<void>>;
 	windowClose(): Promise<RpcResult<void>>;
 	windowState(): Promise<RpcResult<WindowState>>;
-	windowSetTheme(dark: boolean): Promise<RpcResult<void>>;
+	/** 强制窗口深/浅色；传 null 恢复跟随系统主题。 */
+	windowSetTheme(dark: boolean | null): Promise<RpcResult<void>>;
 	/** 持久化拖拽调整后的侧栏宽度，返回钳制后的实际值。 */
 	sidebarSetWidth(width: number): Promise<RpcResult<number>>;
 	/** 持久化拖拽调整后的右侧面板宽度，返回钳制后的实际值。 */

@@ -43,6 +43,8 @@ fn window_commands_are_registered_and_return_contract_shapes() {
         ("window_minimize", serde_json::json!({})),
         ("window_toggle_maximize", serde_json::json!({})),
         ("window_set_theme", serde_json::json!({ "dark": true })),
+        ("window_set_theme", serde_json::json!({ "dark": null })),
+        ("window_set_theme", serde_json::json!({})),
         ("window_close", serde_json::json!({})),
     ] {
         let response = invoke(cmd, body).unwrap_or_else(|error| panic!("{cmd} failed: {error}"));

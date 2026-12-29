@@ -144,7 +144,9 @@ export function App(): JSX.Element {
 				}, THEME_TRANSITION_MS);
 			}
 			dispatch({ type: "resolved-theme", theme: resolved });
-			void window.moros.windowSetTheme(resolved === "dark");
+			// 强制主题会连带把 webview 的 prefers-color-scheme 钉在强制值上；「系统」必须交还控制权（null），
+			// 否则切回「系统」时 query.matches 读到的仍是上次强制值，系统主题变化也收不到 change。
+			void window.moros.windowSetTheme(state.theme === "auto" ? null : resolved === "dark");
 		};
 		apply();
 		if (state.theme !== "auto") return;

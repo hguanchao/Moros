@@ -293,7 +293,7 @@ const implemented = {
 	windowToggleMaximize: () => invokeCommand<void>("window_toggle_maximize"),
 	windowClose: () => invokeCommand<void>("window_close"),
 	windowState: () => invokeCommand("window_state"),
-	windowSetTheme: (dark: boolean) => invokeCommand("window_set_theme", { dark }),
+	windowSetTheme: (dark: boolean | null) => invokeCommand("window_set_theme", { dark }),
 
 	onPush: subscribePush,
 };

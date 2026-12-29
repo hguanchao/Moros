@@ -110,6 +110,8 @@ describe("Tauri 桌面桥接", () => {
 		expect(invokeMock).toHaveBeenNthCalledWith(4, "window_close");
 		await expect(bridge.windowSetTheme(true)).resolves.toEqual({ ok: true, value: undefined });
 		expect(invokeMock).toHaveBeenNthCalledWith(5, "window_set_theme", { dark: true });
+		await expect(bridge.windowSetTheme(null)).resolves.toEqual({ ok: true, value: undefined });
+		expect(invokeMock).toHaveBeenNthCalledWith(6, "window_set_theme", { dark: null });
 	});
 
 	it("appState 调用 app_state 并返回启动快照", async () => {
