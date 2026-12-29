@@ -272,3 +272,17 @@ $env:CARGO_TARGET_DIR = "D:\Environment\Rust\moros-target"
 pnpm --filter @moros/desktop build
 cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
 ```
+
+## 8. WebView2 内存专项优化
+
+统一口径：工作集（WS）包含共享页、私有字节（Private）为提交量、USS 为私有工作集（更接近任务管理器「内存」）。
+
+- 空闲基线：WS 约 382 MB、Private 约 331 MB、USS 约 122 MB；其中 Rust 主进程 USS 约 5.5 MB，大头为 WebView2 GPU / 浏览器 / 渲染进程。
+- GPU 参数实验：`--disable-gpu` 使 USS 从约 122 MB 降到约 112 MB（约 8%），但工作集从约 382 MB 升到 408 MB，并引入软件合成风险，因此未硬编码到配置；保留硬件加速。
+- 已落地优化：
+  1. `desktop/src-tauri/src/webview_memory.rs`：窗口最小化或不可见时通过 `ICoreWebView2_19::SetMemoryUsageTargetLevel(Low)` 降低内存目标级别，恢复/聚焦时切回 `Normal`；仅保留这一处最小范围 unsafe COM 调用。
+  2. `desktop/src/store/state.tsx`：非当前会话事件缓存裁剪为最近 200 条并最多保留 4 个会话；后台会话实时推送也只保留最近一页，切回会话时由 hydrate 重新加载。
+  3. `desktop/src/components/TranscriptBlocks.tsx`：历史图片 Data URL 缓存按「会话 + attachmentId」隔离，切换会话时释放旧会话附件内存。
+  4. `desktop/src/App.tsx`：设置页 `SettingsApp` 改为按需加载，入口 JS 从 413.67 KB 降到 340.89 KB，设置页拆为 75.14 KB 独立 chunk。
+- 最终复测：活跃 WS 383.5 MB / Private 297.8 MB / USS 120.1 MB；最小化后 WS 308.5 MB / USS 92.3 MB（USS 下降约 23%）；恢复后界面正常渲染，USS 95.4 MB。
+- 校验：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过，`cargo test --workspace` **1794 passed / 0 failed**；`pnpm --filter @moros/desktop check` 通过（52 文件 / 488 用例 + Vite build）。
