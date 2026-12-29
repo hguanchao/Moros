@@ -400,10 +400,12 @@
 }
 
 /* chip 的装饰器宿主。间距放在宿主的 padding-right 上，而不是内部 .editor-chip
-   的 margin 上：caret 画在宿主 border-box（含 padding）的右边缘，这样光标与 chip
-   之间也有间距；若用 margin，caret 会紧贴 chip 内容右边缘。padding 不进正文，
-   不会污染送给模型的文本。 */
+   的 margin 上；并且宿主必须是 inline-block：宿主为 inline 时，紧跟 chip 的光标
+   （节点选区，落点在下一个 <br> 前）画在宿主内容右缘——padding 不参与，光标紧贴
+   chip 背景。inline-block 是原子行内盒，光标落在它边框盒（含 padding）外侧，才有间距。
+   padding 不进正文，不会污染送给模型的文本。 */
 .editor-chip-host {
+	display: inline-block;
 	padding-right: 4px;
 }
 

@@ -86,7 +86,7 @@ function EditorBridge({
 		handleRef.current = {
 			insertChip: (chip) => {
 				editor.update(() => {
-					// 间距由 .editor-chip 的 CSS margin 负责，这里不插空格文本节点——
+					// 间距由 .editor-chip-host 的 CSS 负责，这里不插空格文本节点——
 					// 空格会进正文、污染送给模型的文本。
 					const node = $createChipNode(chip.id, chip.kind, chip.value, chip.label);
 					const selection = $getSelection();
