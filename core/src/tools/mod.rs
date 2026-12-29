@@ -43,7 +43,8 @@ pub use output_collector::{
 };
 pub use tool_images::{ToolImageError, ToolImageInput, store_tool_images};
 pub use tool_utils::{
-    TruncatedText, as_tool_arguments, truncate_utf8, utf8_boundary_end, utf8_boundary_start,
+    TruncatedText, as_tool_arguments, json_object, truncate_utf8, utf8_boundary_end,
+    utf8_boundary_start,
 };
 
 /// 工具访问的资源类别；序列化值对齐 TS 的 `"read" | "write" | "shell"`。
@@ -235,18 +236,34 @@ pub trait Tool: Send + Sync {
         Ok(arguments.clone())
     }
 
-    /// 声明本次调用涉及的路径，供管线在沙箱内解析。
-    fn paths(&self, _arguments: &Map<String, Value>) -> Vec<String> {
-        Vec::new()
+    /// 单路径工具声明的路径字段名（如 `"path"`）。
+    ///
+    /// 声明后默认的 `paths` / `apply_resolved_paths` 会读写该字段；
+    /// 多路径或无路径工具保持默认 `None` 并自行覆盖。
+    fn path_key(&self) -> Option<&'static str> {
+        None
     }
 
-    /// 把解析后的绝对路径写回参数；默认原样 clone。
+    /// 声明本次调用涉及的路径，供管线在沙箱内解析。
+    fn paths(&self, arguments: &Map<String, Value>) -> Vec<String> {
+        self.path_key()
+            .and_then(|key| arguments.get(key))
+            .and_then(Value::as_str)
+            .map(|path| vec![path.to_owned()])
+            .unwrap_or_default()
+    }
+
+    /// 把解析后的绝对路径写回参数；默认按 `path_key` 回填首个路径。
     fn apply_resolved_paths(
         &self,
         arguments: &Map<String, Value>,
-        _resolved_paths: &[String],
+        resolved_paths: &[String],
     ) -> Map<String, Value> {
-        arguments.clone()
+        let mut updated = arguments.clone();
+        if let (Some(key), Some(path)) = (self.path_key(), resolved_paths.first()) {
+            updated.insert(key.to_owned(), Value::String(path.clone()));
+        }
+        updated
     }
 
     /// shell 类工具返回待执行命令文本，供风险分级与 denylist 检查。
@@ -704,6 +721,61 @@ mod tests {
                 .get("echo")
                 .unwrap()
                 .is_concurrency_safe(&Map::new())
+        );
+    }
+
+    #[test]
+    fn default_path_helpers_follow_path_key() {
+        struct SinglePathTool;
+
+        impl Tool for SinglePathTool {
+            fn name(&self) -> &str {
+                "single-path"
+            }
+
+            fn description(&self) -> &str {
+                "Single path test tool"
+            }
+
+            fn parameters(&self) -> Map<String, Value> {
+                arguments(json!({"type": "object", "properties": {}}))
+            }
+
+            fn resource(&self) -> ToolResource {
+                ToolResource::Read
+            }
+
+            fn path_key(&self) -> Option<&'static str> {
+                Some("path")
+            }
+
+            fn execute<'a>(
+                &'a self,
+                _arguments: Map<String, Value>,
+                _context: &'a ToolContext,
+            ) -> ToolFuture<'a, Result<ToolResult, ToolError>> {
+                Box::pin(async { Ok(ToolResult::text("ok")) })
+            }
+        }
+
+        let tool = SinglePathTool;
+        let args = arguments(json!({"path": "src/a.ts", "other": 1}));
+        assert_eq!(tool.paths(&args), vec!["src/a.ts"]);
+
+        let resolved = tool.apply_resolved_paths(&args, &["/abs/src/a.ts".to_owned()]);
+        assert_eq!(resolved["path"], json!("/abs/src/a.ts"));
+        assert_eq!(resolved["other"], json!(1));
+
+        // 无路径键的参数保持不变；不声明 path_key 的工具沿用空实现。
+        let empty = arguments(json!({}));
+        assert!(tool.paths(&empty).is_empty());
+        assert_eq!(tool.apply_resolved_paths(&args, &[]), args);
+
+        let minimal = MinimalTool;
+        assert!(minimal.paths(&args).is_empty());
+        assert_eq!(
+            minimal.apply_resolved_paths(&args, &["/abs/src/a.ts".to_owned()]),
+            args
         );
     }
 }

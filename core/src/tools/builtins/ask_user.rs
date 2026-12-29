@@ -14,7 +14,7 @@ use uuid::Uuid;
 pub use crate::harness::question_broker::{
     QuestionAnswer, QuestionItem, QuestionOption, QuestionOutcome, QuestionRequest, QuestionResult,
 };
-use crate::tools::tool_utils::json_type_name;
+use crate::tools::tool_utils::{json_object, json_type_name};
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
 
 const ASK_USER_DESCRIPTION: &str = concat!(
@@ -88,7 +88,7 @@ impl Tool for AskUserTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -146,10 +146,7 @@ impl Tool for AskUserTool {
             },
             "required": ["questions"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("ask_user schema is a JSON object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use crate::tools::tool_utils::{is_js_whitespace, json_type_name};
+use crate::tools::tool_utils::{is_js_whitespace, json_object, json_type_name};
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
 
 const SKILL_DESCRIPTION: &str = "Load a skill's full instructions by name. Use it when a skill listed in the Skills section matches the task; call it before following that skill's workflow. The name must match the list exactly.";
@@ -66,7 +66,7 @@ impl Tool for SkillTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -78,10 +78,7 @@ impl Tool for SkillTool {
             },
             "required": ["name"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("skill schema is a JSON object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {

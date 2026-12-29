@@ -1126,8 +1126,8 @@ impl AgentLoop {
             .ok()
             .and_then(|value| value.as_str().map(str::to_owned))
             .unwrap_or_else(|| "end_turn".to_owned());
-        let usage = response.usage.map_or_else(
-            || Usage {
+        let usage = response.usage.map_or(
+            Usage {
                 input_tokens: 0,
                 output_tokens: 0,
                 cache_read_tokens: None,

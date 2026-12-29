@@ -13,7 +13,7 @@ use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::harness::path_sandbox::{PathSandboxOptions, resolve_sandbox_path};
-use crate::tools::tool_utils::json_type_name;
+use crate::tools::tool_utils::{json_object, json_type_name};
 use crate::tools::{
     Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult, WriteOutput,
 };
@@ -290,7 +290,7 @@ impl Tool for ShellTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -308,10 +308,7 @@ impl Tool for ShellTool {
             },
             "required": ["command"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("bash schema is an object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {

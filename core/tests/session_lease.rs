@@ -458,6 +458,53 @@ async fn heartbeat_reports_replacement_once_and_never_overwrites_new_owner() {
 }
 
 #[tokio::test]
+async fn heartbeat_reports_corrupt_lock_once_and_does_not_overwrite_it() {
+    let directory = tempdir().unwrap();
+    let errors = Arc::new(Mutex::new(Vec::<String>::new()));
+    let mut options = base_options(BASE_MS);
+    options.now = Some(fixed_clock(BASE_MS + 5_000));
+    options.heartbeat_ms = 5;
+    options.pid = Some(4242);
+    options.token = Some("mine".to_owned());
+    let callback_errors = Arc::clone(&errors);
+    options.on_heartbeat_error = Some(Arc::new(move |message: &str| {
+        callback_errors.lock().unwrap().push(message.to_owned());
+    }));
+    let lease = SessionLease::acquire_with_options(directory.path(), SESSION_ID, options)
+        .await
+        .unwrap();
+
+    let corrupt = "{not-valid-json\n";
+    write_lock(directory.path(), corrupt).await;
+
+    let mut observed = false;
+    for _ in 0..200 {
+        if !errors.lock().unwrap().is_empty() {
+            observed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        observed,
+        "corrupt lock must trigger heartbeat error callback"
+    );
+    assert_eq!(errors.lock().unwrap().len(), 1);
+
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(errors.lock().unwrap().len(), 1);
+    assert_eq!(
+        tokio::fs::read_to_string(lease_path(directory.path()))
+            .await
+            .unwrap(),
+        corrupt
+    );
+
+    lease.release().await;
+    assert_directory_empty(directory.path());
+}
+
+#[tokio::test]
 async fn heartbeat_does_not_recreate_missing_lock() {
     let directory = tempdir().unwrap();
     let errors = Arc::new(Mutex::new(Vec::<String>::new()));

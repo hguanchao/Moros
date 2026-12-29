@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::tools::tool_utils::json_type_name;
+use crate::tools::tool_utils::{json_object, json_type_name};
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
 
 const DESCRIPTION: &str = "Record and update the user-visible task list for multi-step work (3+ distinct steps). Skip it for trivial single-step or purely conversational requests. Send the complete list on every call — it replaces the previous list. Add one todo per concrete step before you start, keep exactly one item in_progress while working, and mark each completed as soon as it is done. Do not call it just to repeat an unchanged list, and do not restate the list in your reply — the harness already displays it. Use it for progress tracking, not for notes or results.";
@@ -31,7 +31,7 @@ impl Tool for TodoTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -67,10 +67,7 @@ impl Tool for TodoTool {
             },
             "required": ["todos"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("todo schema is an object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {

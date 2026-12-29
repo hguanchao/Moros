@@ -11,6 +11,16 @@ use serde_json::{Map, Value};
 
 static EMPTY_TOOL_ARGUMENTS: OnceLock<Map<String, Value>> = OnceLock::new();
 
+/// 将工具参数 JSON Schema 字面量收窄为对象 map。
+///
+/// 所有 Schema 均由静态 `json!` 对象字面量构造，非对象属于编码错误。
+pub fn json_object(value: Value) -> Map<String, Value> {
+    value
+        .as_object()
+        .cloned()
+        .expect("tool schema must be a JSON object")
+}
+
 /// 将不可信参数收窄为普通对象引用；非对象（数组/null/原始值）返回共享空对象。
 ///
 /// 对象直接借用原 map，不 clone；调用方需要改写参数时应自行 clone 成新 `Map`。

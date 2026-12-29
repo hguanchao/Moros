@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use tokio::task;
 
 use crate::support::fs_error::is_missing_path;
-use crate::tools::tool_utils::json_type_name;
+use crate::tools::tool_utils::{json_object, json_type_name};
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
 
 const IGNORED_DIRECTORIES: &[&str] = &[".git", ".moros", "node_modules", "dist"];
@@ -54,24 +54,8 @@ impl Tool for GlobTool {
         Ok(normalized)
     }
 
-    fn paths(&self, arguments: &Map<String, Value>) -> Vec<String> {
-        arguments
-            .get("path")
-            .and_then(Value::as_str)
-            .map(|path| vec![path.to_owned()])
-            .unwrap_or_default()
-    }
-
-    fn apply_resolved_paths(
-        &self,
-        arguments: &Map<String, Value>,
-        resolved_paths: &[String],
-    ) -> Map<String, Value> {
-        let mut updated = arguments.clone();
-        if let Some(path) = resolved_paths.first() {
-            updated.insert("path".to_owned(), Value::String(path.clone()));
-        }
-        updated
+    fn path_key(&self) -> Option<&'static str> {
+        Some("path")
     }
 
     fn is_concurrency_safe(&self, _arguments: &Map<String, Value>) -> bool {
@@ -91,7 +75,7 @@ impl Tool for GlobTool {
 }
 
 fn glob_parameters() -> Map<String, Value> {
-    json!({
+    json_object(json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
@@ -108,10 +92,7 @@ fn glob_parameters() -> Map<String, Value> {
         },
         "required": ["pattern", "path"],
         "additionalProperties": false
-    })
-    .as_object()
-    .expect("glob schema is an object")
-    .clone()
+    }))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

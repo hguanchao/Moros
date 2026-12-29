@@ -5,7 +5,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::tools::tool_utils::json_type_name;
+use crate::tools::tool_utils::{json_object, json_type_name};
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
 
 const SPEC_DESCRIPTION: &str = "Submit one spec document for user review. Use it only in spec mode: pass the current stage (\"requirements\", \"design\", or \"tasks\") and the complete document in Markdown. The document is saved to the spec directory only after the user approves it. Produce one stage at a time, then end your turn and wait for review; never implement the spec here.";
@@ -41,7 +41,7 @@ impl Tool for SpecTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -58,10 +58,7 @@ impl Tool for SpecTool {
             },
             "required": ["stage", "content"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("spec schema is a JSON object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {

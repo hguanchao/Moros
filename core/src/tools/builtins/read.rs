@@ -14,7 +14,7 @@ use crate::events::ImageMediaType;
 use crate::session::prepare_image_buffer;
 use crate::support::fs_error::is_missing_path;
 use crate::tools::output_collector::READ_RESULT_MAX_BYTES;
-use crate::tools::tool_utils::{json_type_name, utf8_boundary_end};
+use crate::tools::tool_utils::{json_object, json_type_name, utf8_boundary_end};
 use crate::tools::{
     Tool, ToolContext, ToolError, ToolFuture, ToolImageInput, ToolResource, ToolResult,
 };
@@ -66,24 +66,8 @@ impl Tool for ReadTool {
         Ok(normalized)
     }
 
-    fn paths(&self, arguments: &Map<String, Value>) -> Vec<String> {
-        arguments
-            .get("path")
-            .and_then(Value::as_str)
-            .map(|path| vec![path.to_owned()])
-            .unwrap_or_default()
-    }
-
-    fn apply_resolved_paths(
-        &self,
-        arguments: &Map<String, Value>,
-        resolved_paths: &[String],
-    ) -> Map<String, Value> {
-        let mut updated = arguments.clone();
-        if let Some(path) = resolved_paths.first() {
-            updated.insert("path".to_owned(), Value::String(path.clone()));
-        }
-        updated
+    fn path_key(&self) -> Option<&'static str> {
+        Some("path")
     }
 
     fn is_concurrency_safe(&self, _arguments: &Map<String, Value>) -> bool {
@@ -103,7 +87,7 @@ impl Tool for ReadTool {
 }
 
 fn read_parameters() -> Map<String, Value> {
-    json!({
+    json_object(json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
@@ -129,10 +113,7 @@ fn read_parameters() -> Map<String, Value> {
         },
         "required": ["path", "offset", "limit"],
         "additionalProperties": false
-    })
-    .as_object()
-    .expect("read schema is an object")
-    .clone()
+    }))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

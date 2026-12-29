@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use crate::tools::tool_utils::json_type_name;
+use crate::tools::tool_utils::{json_object, json_type_name};
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
 
 const TASK_DESCRIPTION: &str = "Delegate a self-contained subtask to a one-shot subagent. Use it for isolated research, exploration, or batch work that does not need this conversation; do not delegate work you can finish directly. Write a complete brief: the subagent cannot see the chat, ask questions, or delegate further. Only its final answer returns.";
@@ -62,7 +62,7 @@ impl Tool for TaskTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -74,10 +74,7 @@ impl Tool for TaskTool {
             },
             "required": ["task"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("task schema is a JSON object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {

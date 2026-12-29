@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -716,4 +717,36 @@ async fn tool_pipeline_writes_before_after_records_and_objects_through_file_stor
             .count(),
         3
     );
+}
+
+#[tokio::test]
+async fn concurrent_append_records_keep_all_lines_valid() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("snapshots");
+    let store = Arc::new(FileSnapshotStore::new(&root));
+    let mut handles = Vec::new();
+    for worker in 0..8u64 {
+        let store = Arc::clone(&store);
+        handles.push(tokio::spawn(async move {
+            for round in 0..10u64 {
+                let seq = worker * 10 + round + 1;
+                let record = sample_record(
+                    &format!("worker-{worker}-round-{round}"),
+                    SnapshotPhase::Before,
+                    seq,
+                );
+                store.append_record("sess", record).await.unwrap();
+            }
+        }));
+    }
+    for handle in handles {
+        handle.await.unwrap();
+    }
+
+    let records = store.read_records("sess").await.unwrap();
+    assert_eq!(records.len(), 80);
+    let ids: HashSet<String> = records.iter().map(|record| record.id.clone()).collect();
+    assert_eq!(ids.len(), 80);
+    let raw = fs::read_to_string(index_path(&root, "sess")).await.unwrap();
+    assert_eq!(raw.lines().count(), 80);
 }

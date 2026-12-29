@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::support::atomic_file::atomic_write_file;
 use crate::support::fs_error::{is_directory_error, is_missing_path};
-use crate::tools::tool_utils::{basename, json_type_name};
+use crate::tools::tool_utils::{basename, json_object, json_type_name};
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
 
 const DESCRIPTION: &str = "Apply exact, unique text replacements to an existing workspace file. Read the file first; oldText must match the current content exactly, including whitespace. Use write only for new files or full rewrites.";
@@ -35,7 +35,7 @@ impl Tool for EditTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -67,10 +67,7 @@ impl Tool for EditTool {
             },
             "required": ["path", "edits"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("edit schema is an object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {
@@ -98,24 +95,8 @@ impl Tool for EditTool {
         Ok(normalized)
     }
 
-    fn paths(&self, arguments: &Map<String, Value>) -> Vec<String> {
-        arguments
-            .get("path")
-            .and_then(Value::as_str)
-            .map(|path| vec![path.to_owned()])
-            .unwrap_or_default()
-    }
-
-    fn apply_resolved_paths(
-        &self,
-        arguments: &Map<String, Value>,
-        resolved_paths: &[String],
-    ) -> Map<String, Value> {
-        let mut updated = arguments.clone();
-        if let Some(path) = resolved_paths.first() {
-            updated.insert("path".to_owned(), Value::String(path.clone()));
-        }
-        updated
+    fn path_key(&self) -> Option<&'static str> {
+        Some("path")
     }
 
     fn execute<'a>(

@@ -985,3 +985,50 @@ async fn error_display_for_io_and_serialization_is_readable() {
         "Failed to serialize event: bad value"
     );
 }
+
+#[tokio::test]
+async fn concurrent_appends_keep_strict_sequence_and_survive_reload() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("stream.jsonl");
+    let store = Arc::new(EventStore::with_options(&path, fixed_clock()));
+    let workers = 16;
+    let per_worker = 20;
+
+    let mut handles = Vec::new();
+    for worker in 0..workers {
+        let store = Arc::clone(&store);
+        handles.push(tokio::spawn(async move {
+            let mut seqs = Vec::with_capacity(per_worker);
+            for index in 0..per_worker {
+                let record = store
+                    .append(NewEvent::new(user_input(&format!("w{worker}-{index}"))))
+                    .await
+                    .unwrap();
+                seqs.push(record.seq);
+            }
+            seqs
+        }));
+    }
+
+    let mut seqs = Vec::new();
+    for handle in handles {
+        seqs.extend(handle.await.unwrap());
+    }
+    seqs.sort_unstable();
+    let total = (workers * per_worker) as u64;
+    assert_eq!(seqs, (1..=total).collect::<Vec<_>>());
+    assert_eq!(store.last_seq(), total);
+
+    store.flush_durable().await.unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().count() as u64, total);
+
+    let reopened = EventStore::with_options(&path, fixed_clock());
+    let events = reopened.load().await.unwrap();
+    assert_eq!(events.len() as u64, total);
+    for (index, event) in events.iter().enumerate() {
+        assert_eq!(event.seq, index as u64 + 1);
+    }
+    store.close().await;
+    reopened.close().await;
+}

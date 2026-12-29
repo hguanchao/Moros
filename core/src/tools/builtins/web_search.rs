@@ -13,7 +13,7 @@ use url::Url;
 use crate::tools::builtins::web_fetch::{
     UNTRUSTED_NOTICE, WebFetchOptions, fetch_with_guards, is_private_address,
 };
-use crate::tools::tool_utils::{is_js_whitespace, json_type_name};
+use crate::tools::tool_utils::{is_js_whitespace, json_object, json_type_name};
 use crate::tools::{
     Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult, truncate_utf8,
 };
@@ -77,7 +77,7 @@ impl Tool for WebSearchTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -111,10 +111,7 @@ impl Tool for WebSearchTool {
             },
             "required": ["query", "maxResults"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("web_search schema is a JSON object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use crate::memory::{MemoryEntry, MemoryStore, MemoryType, MemoryUpdateInput, MemoryWriteInput};
-use crate::tools::tool_utils::json_type_name;
+use crate::tools::tool_utils::{json_object, json_type_name};
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
 
 const READ_MEMORY_DESCRIPTION: &str =
@@ -224,15 +224,8 @@ impl Tool for MemoryTool {
     }
 }
 
-fn schema_object(value: Value) -> Map<String, Value> {
-    match value {
-        Value::Object(map) => map,
-        _ => unreachable!("memory schema is a JSON object"),
-    }
-}
-
 fn id_schema() -> Map<String, Value> {
-    schema_object(json!({
+    json_object(json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
@@ -244,7 +237,7 @@ fn id_schema() -> Map<String, Value> {
 }
 
 fn search_schema() -> Map<String, Value> {
-    schema_object(json!({
+    json_object(json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
@@ -257,7 +250,7 @@ fn search_schema() -> Map<String, Value> {
 }
 
 fn remember_schema() -> Map<String, Value> {
-    schema_object(json!({
+    json_object(json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
@@ -282,7 +275,7 @@ fn remember_schema() -> Map<String, Value> {
 }
 
 fn update_schema() -> Map<String, Value> {
-    schema_object(json!({
+    json_object(json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {

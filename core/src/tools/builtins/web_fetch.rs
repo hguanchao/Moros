@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::config::ProxyMode;
-use crate::tools::tool_utils::json_type_name;
+use crate::tools::tool_utils::{json_object, json_type_name};
 use crate::tools::{
     Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult, truncate_utf8,
 };
@@ -234,7 +234,7 @@ impl Tool for WebFetchTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -247,10 +247,7 @@ impl Tool for WebFetchTool {
             },
             "required": ["url"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("web_fetch schema is a JSON object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {

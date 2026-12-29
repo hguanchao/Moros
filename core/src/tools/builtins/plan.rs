@@ -5,7 +5,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::tools::tool_utils::json_type_name;
+use crate::tools::tool_utils::{json_object, json_type_name};
 use crate::tools::{Tool, ToolContext, ToolError, ToolFuture, ToolResource, ToolResult};
 
 const PLAN_DESCRIPTION: &str = "Submit the complete implementation plan for user approval. Use it only in plan mode, after inspecting the workspace; include the goal, steps, files, risks, and verification. Do not use it for ordinary answers.";
@@ -24,7 +24,7 @@ impl Tool for PlanTool {
     }
 
     fn parameters(&self) -> Map<String, Value> {
-        json!({
+        json_object(json!({
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "object",
             "properties": {
@@ -36,10 +36,7 @@ impl Tool for PlanTool {
             },
             "required": ["plan"],
             "additionalProperties": false
-        })
-        .as_object()
-        .expect("plan schema is a JSON object")
-        .clone()
+        }))
     }
 
     fn resource(&self) -> ToolResource {

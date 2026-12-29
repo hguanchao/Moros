@@ -69,3 +69,31 @@ async fn cleans_up_temp_file_when_replace_fails() {
     );
     assert_eq!(fs::read_to_string(target.join("keep.txt")).unwrap(), "keep");
 }
+
+#[tokio::test]
+async fn concurrent_writes_leave_one_complete_value_without_temp_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("shared.txt");
+    let mut handles = Vec::new();
+    for worker in 0..8 {
+        let target = target.clone();
+        handles.push(tokio::spawn(async move {
+            for round in 0..10 {
+                let content = format!("worker-{worker}-round-{round}\n");
+                atomic_write_file(&target, content).await.unwrap();
+            }
+        }));
+    }
+    for handle in handles {
+        handle.await.unwrap();
+    }
+
+    let final_text = fs::read_to_string(&target).unwrap();
+    assert!(final_text.starts_with("worker-"));
+    assert!(final_text.ends_with('\n'));
+    assert_eq!(final_text.lines().count(), 1);
+    assert_eq!(
+        temp_names(dir.path()),
+        BTreeSet::from(["shared.txt".to_string()])
+    );
+}
