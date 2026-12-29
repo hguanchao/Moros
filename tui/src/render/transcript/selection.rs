@@ -314,7 +314,13 @@ pub(super) fn escape_length(line: &str, index: usize) -> usize {
         }
         return line.len() - index;
     }
-    (line.len() - index).min(2)
+    // 未识别的 ESC 序列：后随 ASCII 时沿用吞两字节旧行为；后随 UTF-8 多字节字符时只吞 ESC，
+    // 否则步进会落到字符中间，后续 `&line[index..]` 切片直接 panic。
+    if bytes.get(index + 1).is_some_and(|b| b.is_ascii()) {
+        2
+    } else {
+        1
+    }
 }
 
 fn slice_cells(text: &str, from: usize, to: usize) -> String {
@@ -336,4 +342,66 @@ fn slice_cells(text: &str, from: usize, to: usize) -> String {
 #[allow(dead_code)]
 fn _keep(_m: LineMeta) {
     let _ = (RESET, RESPONSE_INDENT);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn malformed_escape_before_multibyte_text_does_not_panic() {
+        let line = "\x1b中\x1b[31m红\x1b[0m";
+        assert_eq!(strip_terminal_styles(line), "中红");
+        assert_eq!(visible_text_width(line), 4);
+    }
+
+    #[test]
+    fn highlight_selection_handles_escape_before_multibyte_text() {
+        let out = highlight_selection("\x1b中文", &SelectionRange { from: 0, to: 3 });
+        assert!(out.contains('中'));
+        assert!(out.contains('文'));
+    }
+
+    #[test]
+    fn escape_length_stays_on_char_boundaries_for_malformed_mixed_input() {
+        let pieces = [
+            "\x1b",
+            "[31m",
+            "]",
+            "8;;https://x\x1b\\",
+            "中",
+            "文",
+            "😀",
+            "a",
+            "\x07",
+            "\x1b[",
+            "0m",
+        ];
+        let mut seed = 0x9e3779b97f4a7c15u64;
+        for _ in 0..200 {
+            let mut line = String::new();
+            for _ in 0..40 {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                line.push_str(pieces[(seed as usize) % pieces.len()]);
+            }
+            let mut index = 0usize;
+            while index < line.len() {
+                if line.as_bytes()[index] == 0x1b {
+                    let length = escape_length(&line, index);
+                    assert!(length >= 1);
+                    assert!(index + length <= line.len());
+                    assert!(
+                        line.is_char_boundary(index + length),
+                        "escape_length left index inside a UTF-8 char: index={index} len={length} line={line:?}"
+                    );
+                    index += length;
+                } else {
+                    index += line[index..].chars().next().unwrap().len_utf8();
+                }
+            }
+            let _ = strip_terminal_styles(&line);
+            let _ = visible_text_width(&line);
+            let _ = highlight_selection(&line, &SelectionRange { from: 0, to: 8 });
+        }
+    }
 }

@@ -324,6 +324,41 @@ mod tests {
     }
 
     #[test]
+    fn malformed_escape_before_multibyte_text_does_not_panic() {
+        let links = build_visible_links(&["\x1b中文".to_string()]);
+        assert!(links.is_empty());
+    }
+
+    #[test]
+    fn links_survive_malformed_mixed_escape_input() {
+        let pieces = [
+            "\x1b",
+            "[31m",
+            "]8;;https://x\x1b\\",
+            "中",
+            "文",
+            "😀",
+            "a",
+            "\x07",
+            "\x1b[",
+            "0m",
+        ];
+        let mut seed = 0x2545f4914f6cdd1du64;
+        for _ in 0..100 {
+            let mut line = String::new();
+            for _ in 0..30 {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                line.push_str(pieces[(seed as usize) % pieces.len()]);
+            }
+            let links = build_visible_links(std::slice::from_ref(&line));
+            let mut lines = vec![line];
+            for link in &links {
+                highlight_link_segments(&mut lines, &link.segments);
+            }
+        }
+    }
+
+    #[test]
     fn ignores_non_osc8_escapes_and_tracks_sgr_width() {
         let line = format!("{PATH}前{}后\x1b[0m", osc8("https://a.test", "链接"));
         let links = build_visible_links(&[line]);
