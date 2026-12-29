@@ -70,6 +70,8 @@
 	--diff-add-text: #7ee787;
 	--diff-remove-text: #ffa198;
 	--scrollbar: color-mix(in srgb, var(--n-12) 16%, transparent);
+	/* 全局滚动条宽度同时参与滚动容器留白计算，避免右侧槽位造成左右不对称。 */
+	--scrollbar-width: 9px;
 	--lane-model: #8fb8ff;
 	--lane-tools: #e0a96d;
 	--lane-input: #7fd1a7;
@@ -429,8 +431,8 @@ html[data-theme-transition] *::after {
 
 /* 全局滚动条：细轨 + 半透明滑块，滑块四周留透明间距，不贴着内容 */
 ::-webkit-scrollbar {
-	width: 9px;
-	height: 9px;
+	width: var(--scrollbar-width);
+	height: var(--scrollbar-width);
 }
 
 ::-webkit-scrollbar-thumb {

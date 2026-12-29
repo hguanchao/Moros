@@ -453,8 +453,8 @@ html.is-resizing-sidebar .sidebar > * {
 	align-items: center;
 	gap: 8px;
 	height: 38px;
-	/* 与 .side-menu 的 8px 外边距 + .row-menu-item 的 9px 内边距对齐。 */
-	padding: 0 8px 0 17px;
+	/* 与 .side-menu 的 9px 外边距 + .row-menu-item 的 8px 内边距对齐。 */
+	padding: 0 9px 0 17px;
 	margin: 10px 0 12px;
 	flex: none;
 }
@@ -479,7 +479,7 @@ html.is-resizing-sidebar .sidebar > * {
 }
 
 .sidebar-error {
-	margin: 0 8px 8px;
+	margin: 0 9px 8px;
 	align-items: flex-start;
 }
 
@@ -497,16 +497,17 @@ html.is-resizing-sidebar .sidebar > * {
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-	/* 保留稳定滚动条占位，避免列表增减时右侧跳动；仅收窄内容水平内边距。 */
+	/* 保留稳定滚动条占位，避免列表增减时右侧跳动；右侧 9px 槽位即视觉留白，
+	   与左侧 9px 内边距保持卡片左右边距一致。 */
 	scrollbar-gutter: stable;
-	padding: 0 8px 16px;
+	padding: 0 0 16px 9px;
 }
 
 .side-menu {
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	padding: 6px 8px 10px;
+	padding: 6px 9px 10px;
 	border-bottom: 1px solid var(--line);
 }
 
@@ -809,7 +810,7 @@ html.is-resizing-sidebar .sidebar > * {
 	gap: 8px;
 	width: 100%;
 	min-height: 32px;
-	padding: 0 9px;
+	padding: 0 8px;
 	border: none;
 	border-radius: var(--r-md);
 	background: transparent;
@@ -1085,7 +1086,8 @@ html.is-resizing-sidebar .sidebar > * {
 	min-width: 0;
 	min-height: 0;
 	overflow-y: auto;
-	scrollbar-gutter: stable;
+	/* 两侧都保留滚动条槽位，避免居中正文相对主区偏移。 */
+	scrollbar-gutter: stable both-edges;
 	display: flex;
 	flex-direction: column;
 }

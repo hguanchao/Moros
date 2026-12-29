@@ -62,14 +62,14 @@
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-	padding: 12px 10px;
+	padding: 12px 0;
 	border-right: 1px solid var(--line);
 	/* 浅色主题纯白，与右侧详情面板一致；深色主题沿用原主区色。 */
 	background: var(--control-bg);
 }
 
 .prov-sidebar-label {
-	padding: 4px 8px 10px;
+	padding: 4px 10px 10px;
 	font-size: var(--text-caption);
 	color: var(--text-faint);
 }
@@ -82,8 +82,9 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-	/* 列表项与滚动条之间留出间隙 */
-	padding-right: 6px;
+	/* 右侧滚动条槽位 9px + 左边框/间隔对齐，和左侧 10px 保持对称 */
+	scrollbar-gutter: stable;
+	padding: 0 0 0 10px;
 }
 
 .prov-sidebar .provider-card.prov-item {
@@ -1061,7 +1062,8 @@
 	display: flex;
 	flex-direction: column;
 	gap: 14px;
-	padding: 16px;
+	scrollbar-gutter: stable;
+	padding: 16px calc(16px - var(--scrollbar-width)) 16px 16px;
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-xl);
 	background: var(--surface-main);
@@ -1318,7 +1320,9 @@
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
-	padding: 6px;
+	/* 外层菜单内边距 6px，右侧由滚动条槽位补偿到与左侧一致。 */
+	scrollbar-gutter: stable;
+	padding: 6px 0 6px 9px;
 	overflow-y: auto;
 }
 
@@ -1397,8 +1401,9 @@
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
-	/* 卡片与滚动条之间留出间隙，避免贴边 */
-	padding-right: 10px;
+	/* 右侧滚动条槽位与左侧内边距对齐，避免卡片贴边不对称 */
+	scrollbar-gutter: stable;
+	padding: 0 0 0 9px;
 }
 
 .prov-model-card {
@@ -1567,8 +1572,8 @@
 	font-size: var(--text-caption);
 	font-weight: 600;
 	background: var(--fill-soft);
-	/* 数据区滚动条宽 6px，表头补同宽 padding 以对齐列边缘 */
-	padding-right: 14px;
+	/* 表头在滚动区外，补上数据区右侧滚动条槽位与行内左右 padding，保证列对齐。 */
+	padding-right: calc(8px + var(--scrollbar-width));
 }
 
 .discover-list {

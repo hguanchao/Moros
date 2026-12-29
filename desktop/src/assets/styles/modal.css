@@ -76,7 +76,10 @@
 	max-height: min(80vh, 760px);
 	overflow: auto;
 	overscroll-behavior: contain;
+	scrollbar-gutter: stable;
 	padding: var(--modal-card-padding);
+	/* 右侧滚动条槽位计入视觉留白，与左侧卡片内边距保持相同。 */
+	padding-right: calc(var(--modal-card-padding) - var(--scrollbar-width));
 	border: 1px solid var(--line-strong);
 	border-radius: var(--r-2xl);
 	background: var(--modal-card-bg);
@@ -216,7 +219,8 @@
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	padding: 6px;
+	/* 右侧 9px 滚动条槽位 + 1px 边框与左侧 10px 内边距对齐。 */
+	padding: 6px 0 6px 9px;
 	border: 1px solid var(--line);
 	border-radius: var(--r-lg);
 	background: var(--fill-soft);
@@ -460,6 +464,7 @@
 .rename-dialog.yolo-dialog {
 	width: min(520px, calc(100% - 32px));
 	padding: var(--modal-card-padding);
+	padding-right: calc(var(--modal-card-padding) - var(--scrollbar-width));
 }
 
 .yolo-head h2 {

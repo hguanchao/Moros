@@ -128,8 +128,10 @@
 	width: 300px;
 	flex: none;
 	overflow: auto;
+	scrollbar-gutter: stable;
 	border-right: 1px solid var(--line);
-	padding: 8px 6px 12px;
+	/* 右侧 9px 滚动条槽位 + 1px 边框与左侧 10px 内边距对齐。 */
+	padding: 8px 0 12px 10px;
 }
 
 /* 文件树搜索框与结果列表 */
@@ -271,7 +273,8 @@
 	flex: 1;
 	min-height: 0;
 	overflow: auto;
-	padding: 14px 16px;
+	scrollbar-gutter: stable;
+	padding: 14px calc(16px - var(--scrollbar-width)) 14px 16px;
 }
 
 .file-preview-content > img {
@@ -317,8 +320,10 @@
 	width: 320px;
 	flex: none;
 	overflow: auto;
+	scrollbar-gutter: stable;
 	border-right: 1px solid var(--line);
-	padding: 8px;
+	/* 右侧 9px 滚动条槽位 + 1px 边框与左侧 10px 内边距对齐。 */
+	padding: 8px 0 8px 10px;
 }
 
 /* 净变更统计条：累计新增/删除行数与涉及文件数。 */
@@ -587,7 +592,9 @@
 	width: 56%;
 	flex: none;
 	overflow: auto;
-	padding: 14px 16px;
+	scrollbar-gutter: stable;
+	/* 右侧 9px 滚动条槽位 + 1px 边框与左侧 16px 内边距对齐。 */
+	padding: 14px 6px 14px 16px;
 	border-right: 1px solid var(--line);
 }
 
@@ -861,7 +868,8 @@
 	flex: 1;
 	min-width: 0;
 	overflow: auto;
-	padding: 18px 20px;
+	scrollbar-gutter: stable;
+	padding: 18px calc(20px - var(--scrollbar-width)) 18px 20px;
 }
 
 .trace-detail-head {
@@ -991,7 +999,7 @@
 .trace-page.is-embedded .trace-list {
 	width: 100%;
 	border-right: none;
-	padding: 10px;
+	padding: 10px calc(10px - var(--scrollbar-width)) 10px 10px;
 }
 
 .trace-page.is-embedded .trace-detail {

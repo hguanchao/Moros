@@ -216,6 +216,8 @@
 	min-width: 200px;
 	max-height: 280px;
 	overflow-y: auto;
+	scrollbar-gutter: stable;
+	padding: 7px 0 7px 9px;
 }
 
 .project-picker-wrap {
@@ -627,7 +629,8 @@
 	flex-direction: column;
 	gap: 1px;
 	overflow-y: auto;
-	padding: 5px;
+	scrollbar-gutter: stable;
+	padding: 5px 0 5px 9px;
 	min-height: 120px;
 }
 
@@ -738,7 +741,7 @@
 	flex: 0 1 auto;
 	min-height: 0;
 	overflow-y: auto;
-	scrollbar-gutter: stable;
+	scrollbar-gutter: stable both-edges;
 }
 
 .model-picker .dropdown-group:not(.is-scrollable) {
@@ -973,7 +976,8 @@
 	max-height: min(34vh, 260px);
 	overflow: auto;
 	overscroll-behavior: contain;
-	padding: 4px;
+	scrollbar-gutter: stable;
+	padding: 4px 0 4px 9px;
 }
 
 .queue-item {
@@ -1092,7 +1096,8 @@
 .queue-edit-body {
 	min-height: 0;
 	overflow: auto;
-	padding: 14px 18px;
+	scrollbar-gutter: stable;
+	padding: 14px calc(18px - var(--scrollbar-width)) 14px 18px;
 }
 
 .queue-edit-field,
