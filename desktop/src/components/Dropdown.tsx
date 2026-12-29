@@ -109,7 +109,9 @@ export function Dropdown({
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const menuRef = useRef<HTMLDivElement>(null);
 	const [menuPosition, setMenuPosition] = useState<CSSProperties | undefined>(undefined);
-	const [menuUp, setMenuUp] = useState(false);
+	// 首帧方向先按触发器的偏好方向给（inline 贴底向上、box 向下），测量后再纠正；
+	// 否则首次打开时起始位移会按“向下”算，上弹菜单会从反方向滑入。
+	const [menuUp, setMenuUp] = useState(variant === "inline");
 	const updatePositionRef = useRef<() => void>(() => undefined);
 	const selected = options.find((option) => option.value === value && option.disabled !== true);
 	const label = selected?.label ?? placeholderText;
@@ -127,12 +129,13 @@ export function Dropdown({
 	];
 
 	// 打开后把焦点移入菜单：优先当前选中项，否则第一项；关闭时由调用方决定是否归还触发器。
+	// 依赖 open：退场动画未结束就重新打开时 menuMounted 始终为 true，只盯 menuMounted 会漏掉这次聚焦。
 	useEffect(() => {
-		if (!menuMounted) return;
+		if (!menuMounted || !open) return;
 		const items = enabledItems();
 		const selectedItem = items.find((item) => item.getAttribute("aria-selected") === "true");
 		(selectedItem ?? items[0])?.focus();
-	}, [menuMounted]);
+	}, [menuMounted, open]);
 
 	// 菜单按触发器位置测量：优先沿用方向（box 向下、inline 向上），空间不足时翻转，
 	// 并水平夹在视口内、限制最大高度，避免在设置页/输入栏靠边时溢出窗口。

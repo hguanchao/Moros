@@ -272,7 +272,6 @@
 	box-shadow:
 		0 1px 0 rgba(255, 255, 255, 0.12) inset,
 		0 8px 32px var(--shadow-soft);
-	animation: capsule-pop-in var(--duration-normal) var(--ease-out);
 }
 
 /* 胶囊弹层里清单不继承任务卡缩进；四边内边距完全由弹窗的 7px 统一控制。 */
@@ -378,7 +377,6 @@
 	box-shadow:
 		0 1px 0 rgba(255, 255, 255, 0.12) inset,
 		0 8px 32px var(--shadow-soft);
-	animation: capsule-pop-in var(--duration-normal) var(--ease-out);
 }
 
 .subagent-capsule-popover-head {

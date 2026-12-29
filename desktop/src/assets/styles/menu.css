@@ -1,6 +1,8 @@
-/* 浮层菜单统一表面与入场：新组件只需加 .menu-surface + data-menu-direction。
-   下列选择器兼容已有组件，后续不应再在各自文件里重复这些声明。 */
-.menu-surface:not(.todo-capsule-popover):not(.subagent-capsule-popover),
+/* 浮层菜单统一表面与入场/退场。
+   用 transition + @starting-style 而不是关键帧动画：过渡总会从“当前实际值”反向，
+   入场没播完就关闭、退场中途又重开时不会把透明度瞬间跳回 1 或 0（之前偶发闪烁的来源）。
+   新组件只需加 .menu-surface + data-menu-direction="up|down|pop"。 */
+.menu-surface:not([data-menu-direction="pop"]),
 .dropdown-menu,
 .prov-more-menu,
 .row-menu,
@@ -15,39 +17,87 @@
 	border-radius: var(--r-xl);
 	background: var(--surface-chrome);
 	box-shadow: var(--shadow);
-	animation: menu-down-in var(--duration-fast) var(--ease-out);
+	opacity: 1;
+	transform: none;
+	transition:
+		opacity var(--duration-fast) var(--ease-out),
+		transform var(--duration-fast) var(--ease-out);
 }
 
-.menu-surface[data-menu-direction="up"],
-.dropdown-menu[data-open-up="true"],
-.dropdown-inline .dropdown-menu,
-.attach-menu,
-.attach-workspace-panel,
-.ext-add-dropdown {
-	animation-name: menu-up-in;
+/* 挂载首帧的起始态：只有新插入（或从 display:none 显示）时生效。 */
+@starting-style {
+	.menu-surface:not([data-menu-direction="pop"]),
+	.dropdown-menu,
+	.prov-more-menu,
+	.row-menu,
+	.project-menu,
+	.attach-menu,
+	.attach-submenu,
+	.attach-workspace-panel,
+	.ext-add-dropdown,
+	.archive-row-dropdown,
+	.multi-select-menu {
+		opacity: 0;
+		transform: translateY(-5px);
+	}
 }
 
-.multi-select-menu {
-	animation-name: menu-pop-in;
+@starting-style {
+	/* 向上弹：从下方 5px 滑入。 */
+	.menu-surface[data-menu-direction="up"],
+	.attach-menu,
+	.attach-workspace-panel,
+	.ext-add-dropdown {
+		transform: translateY(5px);
+	}
+
+	/* 方向不定的多选菜单：中性缩放。 */
+	.menu-surface.multi-select-menu {
+		transform: scale(0.97);
+	}
 }
 
-/* 退场：组件在关闭中附加 .is-closing。 */
-.menu-surface.is-closing {
-	animation: menu-pop-out var(--duration-fast) var(--ease-in) both;
+/* 退场：组件在关闭中附加 .is-closing，从当前状态过渡到透明并偏移 5px。 */
+.menu-surface:not([data-menu-direction="pop"]).is-closing {
+	opacity: 0;
+	transform: translateY(-5px);
 	pointer-events: none;
+	transition-timing-function: var(--ease-in);
 }
 
-.menu-surface[data-menu-direction="down"].is-closing {
-	animation-name: menu-down-out;
+.menu-surface[data-menu-direction="up"].is-closing,
+.attach-menu.is-closing,
+.attach-workspace-panel.is-closing,
+.ext-add-dropdown.is-closing {
+	transform: translateY(5px);
 }
 
-.menu-surface[data-menu-direction="up"].is-closing {
-	animation-name: menu-up-out;
+.menu-surface.multi-select-menu.is-closing {
+	transform: scale(0.97);
 }
 
-.todo-capsule-popover.is-closing,
-.subagent-capsule-popover.is-closing {
-	animation-name: capsule-pop-out;
+/* 胶囊弹层（data-menu-direction="pop"）：自身已用 translateX(-50%) 居中，
+   起始/退场沿用同一基准，从当前值平滑过渡。 */
+.menu-surface[data-menu-direction="pop"] {
+	opacity: 1;
+	transform: translateX(-50%);
+	transition:
+		opacity var(--duration-normal) var(--ease-out),
+		transform var(--duration-normal) var(--ease-out);
+}
+
+@starting-style {
+	.menu-surface[data-menu-direction="pop"] {
+		opacity: 0;
+		transform: translateX(-50%) translateY(6px) scale(0.97);
+	}
+}
+
+.menu-surface[data-menu-direction="pop"].is-closing {
+	opacity: 0;
+	transform: translateX(-50%) translateY(6px) scale(0.97);
+	pointer-events: none;
+	transition-timing-function: var(--ease-in);
 }
 
 .menu-backdrop.is-closing {
@@ -56,8 +106,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.menu-surface.is-closing,
+	.menu-surface,
 	.menu-backdrop.is-closing {
 		animation: none;
+		transition: none;
 	}
 }

@@ -64,18 +64,7 @@
 	}
 }
 
-/* 下拉 / 行菜单 */
-@keyframes menu-down-in {
-	from {
-		opacity: 0;
-		transform: translateY(-5px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-
+/* 上弹菜单/上浮控件入场（浮层菜单本体已改用 transition，见 menu.css）。 */
 @keyframes menu-up-in {
 	from {
 		opacity: 0;
@@ -84,52 +73,6 @@
 	to {
 		opacity: 1;
 		transform: translateY(0);
-	}
-}
-
-/* 方向不固定的浮层菜单：中性缩放淡入。 */
-@keyframes menu-pop-in {
-	from {
-		opacity: 0;
-		transform: scale(0.97);
-	}
-	to {
-		opacity: 1;
-		transform: scale(1);
-	}
-}
-
-/* 浮层菜单退场：与入场方向相反，避免关闭时瞬间消失。 */
-@keyframes menu-down-out {
-	from {
-		opacity: 1;
-		transform: translateY(0);
-	}
-	to {
-		opacity: 0;
-		transform: translateY(-5px);
-	}
-}
-
-@keyframes menu-up-out {
-	from {
-		opacity: 1;
-		transform: translateY(0);
-	}
-	to {
-		opacity: 0;
-		transform: translateY(5px);
-	}
-}
-
-@keyframes menu-pop-out {
-	from {
-		opacity: 1;
-		transform: scale(1);
-	}
-	to {
-		opacity: 0;
-		transform: scale(0.97);
 	}
 }
 
@@ -328,28 +271,6 @@
 	to {
 		opacity: 1;
 		transform: translateY(0) scale(1);
-	}
-}
-
-@keyframes capsule-pop-in {
-	from {
-		opacity: 0;
-		transform: translateX(-50%) translateY(6px) scale(0.97);
-	}
-	to {
-		opacity: 1;
-		transform: translateX(-50%) translateY(0) scale(1);
-	}
-}
-
-@keyframes capsule-pop-out {
-	from {
-		opacity: 1;
-		transform: translateX(-50%) translateY(0) scale(1);
-	}
-	to {
-		opacity: 0;
-		transform: translateX(-50%) translateY(6px) scale(0.97);
 	}
 }
 
