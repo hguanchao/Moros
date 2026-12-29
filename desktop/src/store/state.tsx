@@ -80,6 +80,10 @@ export interface RunError {
 
 /** 单条会话最多保留的内联提示条数，避免长期积累拖慢渲染。 */
 const MAX_INLINE_NOTICES = 20;
+/** 非当前会话只缓存最近一页事件，切回时重新从宿主 hydrate。 */
+const MAX_INACTIVE_SESSION_EVENTS = 200;
+/** 最多保留多少个非当前会话的事件快照，避免常驻进程按访问过的会话数持续增长。 */
+const MAX_INACTIVE_SESSION_CACHES = 4;
 
 export interface ReviewState {
 	readonly runId: string;
@@ -382,6 +386,7 @@ export function reducer(state: AppState, action: Action): AppState {
 		case "view-new-task":
 			return {
 				...restoreMessageDraft(state),
+				...pruneEventCaches(state.events, state.eventCursors, undefined),
 				current: undefined,
 				page: "chat",
 				loadError: undefined,
@@ -602,6 +607,7 @@ export function reducer(state: AppState, action: Action): AppState {
 					: { type: "session", sessionId: action.project.session.meta.id };
 			return {
 				...updateWorkspace(state, action.project),
+				...pruneEventCaches(state.events, state.eventCursors, action.project.session?.meta.id),
 				current: action.project.session,
 				// 打开没有可恢复会话的工作区时，新建任务直接关联该工作区，
 				// 否则输入框会退回「选择工作区」，用户得再选一次刚添加的工作区。
@@ -779,6 +785,8 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 				replacesInputSeq === undefined
 					? existing
 					: existing.filter((entry) => entry.seq < replacesInputSeq || entry.seq > event.seq);
+			const merged = mergeEvents(retained, [event]);
+			const nextEvents = state.current?.meta.id === sessionId ? merged : merged.slice(-MAX_INACTIVE_SESSION_EVENTS);
 			const live = state.live[sessionId];
 			let nextLive = live;
 			if (live !== undefined) {
@@ -792,7 +800,7 @@ function applyPush(state: AppState, message: PushMessage): AppState {
 			}
 			return {
 				...state,
-				events: { ...state.events, [sessionId]: mergeEvents(retained, [event]) },
+				events: { ...state.events, [sessionId]: nextEvents },
 				eventCursors: {
 					...state.eventCursors,
 					[sessionId]: {
@@ -1046,10 +1054,12 @@ function sameHistoryEntry(left: HistoryEntry, right: HistoryEntry): boolean {
  *   false（当前会话被删除）用空草稿并从被删会话继承模型/强度。
  */
 function newTaskState(state: AppState, preserveDraft: boolean): AppState {
+	const eventCache = pruneEventCaches(state.events, state.eventCursors, undefined);
 	if (!preserveDraft) {
 		const seed = state.current === undefined ? {} : { model: state.current.model, effort: state.current.effort };
 		return {
 			...state,
+			...eventCache,
 			current: undefined,
 			page: "chat",
 			loadError: undefined,
@@ -1073,6 +1083,7 @@ function newTaskState(state: AppState, preserveDraft: boolean): AppState {
 				};
 	return {
 		...state,
+		...eventCache,
 		current: undefined,
 		page: "chat",
 		loadError: undefined,
@@ -1115,6 +1126,7 @@ function updateWorkspace(state: AppState, project: ProjectSnapshot): AppState {
 function selectSession(state: AppState, view: SessionView): AppState {
 	return {
 		...restoreMessageDraft(state),
+		...pruneEventCaches(state.events, state.eventCursors, view.meta.id),
 		current: view,
 		loadError: undefined,
 		live: { ...state.live, [view.meta.id]: view.live },
@@ -1149,6 +1161,40 @@ function withoutKey<T>(record: Readonly<Record<string, T>>, key: string): Record
 	if (!(key in record)) return record as Record<string, T>;
 	const { [key]: _removed, ...rest } = record;
 	return rest;
+}
+
+/**
+ * 切换视图时裁剪事件缓存：当前会话保留完整已加载历史，其余会话只保留最近一页且限制数量；
+ * 切回旧会话时 hydrate 会重新读取快照并合并。
+ */
+function pruneEventCaches(
+	events: Readonly<Record<string, readonly EventRecord[]>>,
+	cursors: AppState["eventCursors"],
+	activeSessionId: string | undefined,
+): Pick<AppState, "events" | "eventCursors"> {
+	const ids = Object.keys(events);
+	if (ids.length === 0) return { events, eventCursors: cursors };
+	const inactive = ids
+		.filter((id) => id !== activeSessionId)
+		.sort((left, right) => (cursors[right]?.lastSeq ?? 0) - (cursors[left]?.lastSeq ?? 0));
+	const keep = new Set(inactive.slice(0, MAX_INACTIVE_SESSION_CACHES));
+	if (activeSessionId !== undefined && activeSessionId in events) keep.add(activeSessionId);
+	const nextEvents: Record<string, readonly EventRecord[]> = {};
+	const nextCursors: Record<string, AppState["eventCursors"][string]> = {};
+	for (const id of ids) {
+		if (!keep.has(id)) continue;
+		const list = events[id] ?? [];
+		nextEvents[id] = id === activeSessionId ? list : list.slice(-MAX_INACTIVE_SESSION_EVENTS);
+		const cursor = cursors[id];
+		if (cursor !== undefined) nextCursors[id] = cursor;
+	}
+	if (activeSessionId !== undefined) {
+		const activeCursor = cursors[activeSessionId];
+		if (activeCursor !== undefined && nextCursors[activeSessionId] === undefined) {
+			nextCursors[activeSessionId] = activeCursor;
+		}
+	}
+	return { events: nextEvents, eventCursors: nextCursors };
 }
 
 function appendInlineNotice(

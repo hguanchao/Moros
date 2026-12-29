@@ -917,8 +917,12 @@ function formatArgs(value: unknown): string {
 	}
 }
 
-/** 历史图片 bytes 以 attachmentId 为键缓存，避免重复 RPC。null 表示读取失败，不再重试。 */
+/** 历史图片 bytes 以“会话 + attachmentId”为键缓存，避免重复 RPC；null 表示读取失败，不再重试。 */
 const attachmentDataUrlCache = new Map<string, string | null>();
+
+function attachmentCacheKey(sessionId: string, attachmentId: string): string {
+	return `${sessionId}\u0000${attachmentId}`;
+}
 
 /** 用户消息中的图片附件：按需从主进程读取字节并渲染缩略图。 */
 function MessageImages({
@@ -928,19 +932,25 @@ function MessageImages({
 	readonly sessionId: string | undefined;
 	readonly images: readonly UserInputImage[];
 }): JSX.Element {
-	const [, setTick] = useState(0);
+	const [tick, setTick] = useState(0);
 
 	useEffect(() => {
 		if (sessionId === undefined) return;
+		// 切换会话时释放上一会话的图片 Data URL，避免长跑进程保留所有访问过的附件。
+		const prefix = `${sessionId}\u0000`;
+		for (const key of attachmentDataUrlCache.keys()) {
+			if (!key.startsWith(prefix)) attachmentDataUrlCache.delete(key);
+		}
 		let cancelled = false;
 		for (const image of images) {
-			if (attachmentDataUrlCache.has(image.attachmentId)) continue;
+			const key = attachmentCacheKey(sessionId, image.attachmentId);
+			if (attachmentDataUrlCache.has(key)) continue;
 			void call(window.moros.attachmentRead(sessionId, image.attachmentId))
 				.then((result) => {
-					attachmentDataUrlCache.set(image.attachmentId, result.dataUrl);
+					if (!cancelled) attachmentDataUrlCache.set(key, result.dataUrl);
 				})
 				.catch(() => {
-					attachmentDataUrlCache.set(image.attachmentId, null);
+					if (!cancelled) attachmentDataUrlCache.set(key, null);
 				})
 				.finally(() => {
 					if (!cancelled) setTick((value) => value + 1);
@@ -949,12 +959,13 @@ function MessageImages({
 		return () => {
 			cancelled = true;
 		};
-	}, [sessionId, images]);
+	}, [sessionId, images, tick]);
 
 	return (
 		<div className="message-images">
 			{images.map((image) => {
-				const dataUrl = attachmentDataUrlCache.get(image.attachmentId);
+				const key = sessionId === undefined ? undefined : attachmentCacheKey(sessionId, image.attachmentId);
+				const dataUrl = key === undefined ? undefined : attachmentDataUrlCache.get(key);
 				return (
 					<div className="message-image" key={image.attachmentId}>
 						{dataUrl === undefined || dataUrl === null ? (

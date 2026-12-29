@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from "react";
 
 import { currentNavigationEpoch, useDesktopActions } from "./hooks/actions.ts";
 import { call, errorMessage } from "./api/api.ts";
 import { ChangesPage } from "./views/ChangesPage.tsx";
 import { ChatPage } from "./views/ChatPage.tsx";
 import { FilesPage } from "./views/FilesPage.tsx";
-import { SettingsApp } from "./views/SettingsApp.tsx";
 import { TracePage } from "./views/TracePage.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SidebarResizeHandle } from "./components/SidebarResizeHandle.tsx";
@@ -19,6 +18,8 @@ import { t as tr } from "./i18n/index.tsx";
 import { clampSidebarToViewport, isSidebarDrawer } from "./utils/layout.ts";
 
 const isMac = navigator.platform.toLowerCase().includes("mac");
+/** 设置页按需加载：主界面启动时不必解析设置页与提供商配置组件。 */
+const SettingsApp = lazy(() => import("./views/SettingsApp.tsx").then((module) => ({ default: module.SettingsApp })));
 /** 主题切换颜色过渡时长；与 base.css 中 data-theme-transition 的过渡时长保持一致。 */
 const THEME_TRANSITION_MS = 150;
 /** 主题切换过渡类的清理定时器；连续切换时先清掉上一次。 */
@@ -263,7 +264,9 @@ export function App(): JSX.Element {
 				onOpenQuickPick={openQuickPick}
 			/>
 			{state.page === "settings" ? (
-				<SettingsApp />
+				<Suspense fallback={null}>
+					<SettingsApp />
+				</Suspense>
 			) : (
 				<div className="app-body" data-sidebar-drawer={drawerMode ? "true" : "false"}>
 					{drawerMode && drawerOpen ? <div className="sidebar-scrim" aria-hidden="true" onClick={closeDrawer} /> : null}

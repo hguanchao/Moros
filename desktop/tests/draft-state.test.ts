@@ -866,6 +866,28 @@ describe("有效对话分页与实时替换", () => {
 		expect(next.events[sessionId]).toEqual([before, revised, newInput]);
 		expect(reducer(next, olderPage)).toBe(next);
 	});
+
+	it("切换会话裁剪非当前会话事件缓存，后台推送也只保留最近一页", () => {
+		const events = Array.from({ length: 260 }, (_, index) => userInput(index + 1, `input-${index + 1}`));
+		const loaded = reducer(activeState(), {
+			type: "events",
+			sessionId,
+			page: { events, revisionSeq: 0, lastSeq: 260 },
+		});
+		expect(loaded.events[sessionId]).toHaveLength(260);
+		const other: SessionView = {
+			...SESSION,
+			meta: { ...SESSION.meta, id: "other-session", title: "Other session" },
+		};
+		const switched = reducer(loaded, { type: "session", view: other });
+		expect(switched.events["other-session"]).toBeUndefined();
+		expect(switched.events[sessionId]).toHaveLength(200);
+		expect(switched.events[sessionId]?.[0]?.seq).toBe(61);
+		const background = push(switched, userInput(261, "background"));
+		expect(background.events[sessionId]).toHaveLength(200);
+		expect(background.events[sessionId]?.[0]?.seq).toBe(62);
+		expect(background.events[sessionId]?.at(-1)?.seq).toBe(261);
+	});
 });
 
 describe("draft-quote 引用消息 chip", () => {
