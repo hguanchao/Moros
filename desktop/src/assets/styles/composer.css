@@ -819,7 +819,6 @@
 /* 与菜单项保持一致：计划模式统一用 --lane-model，避免触发器黑色、菜单蓝
    两种颜色同时出现。末位 svg 是下拉箭头，跟随文字同色。 */
 .permission.is-plan.dropdown-inline .dropdown-trigger {
-	background: var(--fill-soft);
 	color: var(--lane-model);
 }
 
@@ -829,7 +828,6 @@
 
 /* 完全访问：触发器与菜单项统一用 warn 色，避免只给菜单项上色导致两处不一致。 */
 .permission.is-yolo.dropdown-inline .dropdown-trigger {
-	background: var(--fill-soft);
 	color: var(--warn);
 }
 

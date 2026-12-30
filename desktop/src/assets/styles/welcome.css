@@ -29,39 +29,3 @@
 	font-size: var(--text-small);
 	color: var(--text-help);
 }
-
-.welcome-brand-examples {
-	margin-top: 10px;
-}
-
-.welcome-brand-hint {
-	margin: 0 0 9px;
-	font-size: var(--text-caption);
-	color: var(--text-help);
-}
-
-.welcome-example-list {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: center;
-	gap: 8px;
-}
-
-.welcome-example {
-	padding: 6px 12px;
-	border: 1px solid var(--line-strong);
-	border-radius: var(--r-pill);
-	background: transparent;
-	color: var(--text-secondary);
-	font-size: var(--text-caption);
-	transition:
-		background var(--duration-fast) var(--ease-standard),
-		border-color var(--duration-fast) var(--ease-standard),
-		color var(--duration-fast) var(--ease-standard);
-}
-
-.welcome-example:hover {
-	background: var(--accent-soft);
-	border-color: var(--accent-ring);
-	color: var(--text-primary);
-}

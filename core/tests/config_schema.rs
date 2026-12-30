@@ -4,11 +4,12 @@
 use serde_json::{Value, json};
 
 use moros_core::config::{
-    AppConfig, ApprovalPolicy, ClientIdentity, CompactionConfig, ConfigSkip, LimitsConfig,
-    LspConfig, MemoryConfig, ModelCapability, ModelCost, ModelInputType, ModelReasoningEffort,
-    ProviderApi, ProvidersFile, ProxyMode, ReasoningEffort, RetryConfig, UiConfig, UiLanguage,
-    WorkStepDetail, normalize_config_keys, parse_config, parse_config_with_mcp_servers,
-    parse_model, parse_provider, parse_providers_file,
+    AppConfig, ApprovalPolicy, ClientIdentity, CodeThemeDark, CodeThemeLight, CollapseTiming,
+    CollapsedReplies, CompactionConfig, ConfigSkip, LimitsConfig, LspConfig, MemoryConfig,
+    ModelCapability, ModelCost, ModelInputType, ModelReasoningEffort, ProviderApi, ProvidersFile,
+    ProxyMode, ReasoningEffort, RetryConfig, UiConfig, UiLanguage, WorkStepDetail,
+    normalize_config_keys, parse_config, parse_config_with_mcp_servers, parse_model,
+    parse_provider, parse_providers_file,
 };
 use moros_core::mcp::McpServerType;
 
@@ -44,7 +45,15 @@ fn config_defaults_match_schema() {
             "language": "auto",
             "notify": "auto",
             "fontSize": 14,
-            "workStepDetail": "standard"
+            "workStepDetail": "standard",
+            "collapseTiming": "afterAnswer",
+            "collapsedReplies": "all",
+            "codeWorkspace": true,
+            "codeThemeLight": "github-light",
+            "codeThemeDark": "github-dark",
+            "codeLineNumbers": true,
+            "codeWrap": true,
+            "codeFontSize": 12
         })
     );
     assert_eq!(
@@ -112,13 +121,21 @@ fn strips_deleted_ui_keys_in_source_order() {
             "codeThemeLight": "one-light",
             "codeThemeDark": "one-dark",
             "codeLineNumbers": false,
-            "codeWrap": true,
-            "codeFontSize": 14
+            "codeWrap": false,
+            "codeFontSize": 16
         }
     }))
     .unwrap();
 
     assert_eq!(parsed.config.ui.work_step_detail, WorkStepDetail::Full);
+    assert_eq!(parsed.config.ui.collapse_timing, CollapseTiming::Never);
+    assert_eq!(parsed.config.ui.collapsed_replies, CollapsedReplies::None);
+    assert!(!parsed.config.ui.code_workspace);
+    assert_eq!(parsed.config.ui.code_theme_light, CodeThemeLight::OneLight);
+    assert_eq!(parsed.config.ui.code_theme_dark, CodeThemeDark::OneDark);
+    assert!(!parsed.config.ui.code_line_numbers);
+    assert!(!parsed.config.ui.code_wrap);
+    assert_eq!(parsed.config.ui.code_font_size, 16);
     assert_eq!(
         serde_json::to_value(&parsed.config.ui).unwrap(),
         json!({
@@ -126,7 +143,15 @@ fn strips_deleted_ui_keys_in_source_order() {
             "language": "auto",
             "notify": "auto",
             "fontSize": 14,
-            "workStepDetail": "full"
+            "workStepDetail": "full",
+            "collapseTiming": "never",
+            "collapsedReplies": "none",
+            "codeWorkspace": false,
+            "codeThemeLight": "one-light",
+            "codeThemeDark": "one-dark",
+            "codeLineNumbers": false,
+            "codeWrap": false,
+            "codeFontSize": 16
         })
     );
     let paths: Vec<_> = parsed
@@ -134,20 +159,7 @@ fn strips_deleted_ui_keys_in_source_order() {
         .iter()
         .map(|skip| skip.path.as_str())
         .collect();
-    assert_eq!(
-        paths,
-        [
-            "ui.llmTitle",
-            "ui.collapseTiming",
-            "ui.collapsedReplies",
-            "ui.codeWorkspace",
-            "ui.codeThemeLight",
-            "ui.codeThemeDark",
-            "ui.codeLineNumbers",
-            "ui.codeWrap",
-            "ui.codeFontSize",
-        ]
-    );
+    assert_eq!(paths, ["ui.llmTitle"]);
     assert!(
         parsed
             .skipped

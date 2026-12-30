@@ -372,6 +372,40 @@ pub(super) fn parse_ui_patch(object: &Map<String, Value>) -> Result<UiSettingsPa
             "ui.workStepDetail",
             WORK_STEP_DETAILS,
         )?,
+        collapse_timing: parse_enum_value(
+            object,
+            "collapseTiming",
+            "ui.collapseTiming",
+            COLLAPSE_TIMINGS,
+        )?,
+        collapsed_replies: parse_enum_value(
+            object,
+            "collapsedReplies",
+            "ui.collapsedReplies",
+            COLLAPSED_REPLIES,
+        )?,
+        code_workspace: parse_bool_value(object, "codeWorkspace", "ui.codeWorkspace")?,
+        code_theme_light: parse_enum_value(
+            object,
+            "codeThemeLight",
+            "ui.codeThemeLight",
+            CODE_THEME_LIGHTS,
+        )?,
+        code_theme_dark: parse_enum_value(
+            object,
+            "codeThemeDark",
+            "ui.codeThemeDark",
+            CODE_THEME_DARKS,
+        )?,
+        code_line_numbers: parse_bool_value(object, "codeLineNumbers", "ui.codeLineNumbers")?,
+        code_wrap: parse_bool_value(object, "codeWrap", "ui.codeWrap")?,
+        code_font_size: parse_integer_value(
+            object,
+            "codeFontSize",
+            "ui.codeFontSize",
+            11,
+            Some(18),
+        )?,
     })
 }
 
@@ -491,6 +525,30 @@ pub(super) fn validate_settings_patch(patch: &SettingsPatch) -> Result<(), Strin
             "ui.workStepDetail",
             WORK_STEP_DETAILS,
         )?;
+        check_enum_set(
+            &section.collapse_timing,
+            "ui.collapseTiming",
+            COLLAPSE_TIMINGS,
+        )?;
+        check_enum_set(
+            &section.collapsed_replies,
+            "ui.collapsedReplies",
+            COLLAPSED_REPLIES,
+        )?;
+        check_bool(&section.code_workspace, "ui.codeWorkspace")?;
+        check_enum_set(
+            &section.code_theme_light,
+            "ui.codeThemeLight",
+            CODE_THEME_LIGHTS,
+        )?;
+        check_enum_set(
+            &section.code_theme_dark,
+            "ui.codeThemeDark",
+            CODE_THEME_DARKS,
+        )?;
+        check_bool(&section.code_line_numbers, "ui.codeLineNumbers")?;
+        check_bool(&section.code_wrap, "ui.codeWrap")?;
+        check_u64(&section.code_font_size, "ui.codeFontSize", 11, Some(18))?;
     }
     Ok(())
 }

@@ -205,14 +205,26 @@ export function App(): JSX.Element {
 		document.documentElement.style.setProperty("--ui-scale", String(state.uiFontSize / 14));
 	}, [state.uiFontSize]);
 
-	// 代码区样式固定：主题随当前生效的浅/深外观选择，字号/行号/换行以 CSS 变量与 data 属性下发。
+	// 代码区样式：外观主题决定浅/深代码主题，字号/行号/换行读取外观设置
+	const codeUi = state.settings?.config.ui;
 	useEffect(() => {
 		const root = document.documentElement;
-		root.style.setProperty("--code-font-size", "12px");
-		root.dataset.codeLineNumbers = "true";
-		root.dataset.codeWrap = "false";
-		root.dataset.codeTheme = state.resolvedTheme === "dark" ? "github-dark" : "github-light";
-	}, [state.resolvedTheme]);
+		root.style.setProperty("--code-font-size", `${codeUi?.codeFontSize ?? 12}px`);
+		root.dataset.codeLineNumbers = String(codeUi?.codeLineNumbers ?? true);
+		root.dataset.codeWrap = String(codeUi?.codeWrap ?? true);
+		const codeTheme =
+			state.resolvedTheme === "dark"
+				? (codeUi?.codeThemeDark ?? "github-dark")
+				: (codeUi?.codeThemeLight ?? "github-light");
+		root.dataset.codeTheme = codeTheme;
+	}, [
+		codeUi?.codeFontSize,
+		codeUi?.codeLineNumbers,
+		codeUi?.codeThemeDark,
+		codeUi?.codeThemeLight,
+		codeUi?.codeWrap,
+		state.resolvedTheme,
+	]);
 
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent): void => {

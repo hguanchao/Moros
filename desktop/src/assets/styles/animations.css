@@ -152,91 +152,12 @@
 	}
 }
 
-@keyframes slider-particles-in {
+@keyframes slider-flow {
 	from {
-		opacity: 0;
+		background-position: 0% 50%;
 	}
 	to {
-		opacity: 1;
-	}
-}
-
-@keyframes slider-particle-float {
-	0% {
-		transform: translate(-50%, -50%) translate(0, 0);
-		opacity: 0;
-	}
-
-	20% {
-		opacity: var(--particle-opacity);
-	}
-
-	50% {
-		transform: translate(-50%, -50%) translate(var(--particle-drift-x), var(--particle-drift-y));
-		opacity: calc(var(--particle-opacity) * 0.8);
-	}
-
-	80% {
-		opacity: var(--particle-opacity);
-	}
-
-	100% {
-		transform: translate(-50%, -50%) translate(0, 0);
-		opacity: 0;
-	}
-}
-
-@keyframes slider-burst-flash {
-	0% {
-		transform: translate(-50%, -50%) scale(0.4);
-		opacity: 1;
-	}
-
-	100% {
-		transform: translate(-50%, -50%) scale(2.2);
-		opacity: 0;
-	}
-}
-
-@keyframes slider-burst-ring {
-	0% {
-		transform: translate(-50%, -50%) scale(0.4);
-		opacity: 1;
-	}
-
-	100% {
-		transform: translate(-50%, -50%) scale(2.8);
-		opacity: 0;
-	}
-}
-
-@keyframes slider-burst {
-	0% {
-		transform: translate(-50%, -50%) scale(1.3);
-		opacity: 1;
-	}
-
-	40% {
-		opacity: 1;
-	}
-
-	100% {
-		transform: translate(calc(-50% + var(--burst-x)), calc(-50% + var(--burst-y))) scale(0.3);
-		opacity: 0;
-	}
-}
-
-@keyframes slider-thumb-pop {
-	0% {
-		transform: translate(-50%, -50%) scale(1);
-	}
-
-	45% {
-		transform: translate(-50%, -50%) scale(1.45);
-	}
-
-	100% {
-		transform: translate(-50%, -50%) scale(1);
+		background-position: 200% 50%;
 	}
 }
 

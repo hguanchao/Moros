@@ -12,6 +12,7 @@ import {
 
 import type { EventRecord } from "@moros/core";
 import type { PlanPreviewInput } from "../shared/contract.ts";
+import type { SummaryDetailRequest } from "../utils/summary.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { ConversationPanel, type ConversationPanelHandle } from "./ConversationPanel.tsx";
 import { PanelRightCloseIcon, PanelRightOpenIcon } from "./Icons.tsx";
@@ -35,6 +36,7 @@ interface WorkbenchContextValue {
 	readonly toggle: () => void;
 	readonly close: () => void;
 	readonly openPlanTab: (input: PlanPreviewInput) => void;
+	readonly openSummaryDetail: (input: Omit<SummaryDetailRequest, "nonce">) => void;
 	/** 页面内占用 Esc 的界面状态（审批卡、问卷、搜索、弹层等）打开时，Esc 不处理工作台。 */
 	readonly setEscBlocked: (blocked: boolean) => void;
 }
@@ -191,6 +193,10 @@ export function WorkbenchShell({ children }: { readonly children: ReactNode }): 
 		panelRef.current?.openPlanTab(input);
 	}, []);
 
+	const openSummaryDetail = useCallback((input: Omit<SummaryDetailRequest, "nonce">): void => {
+		panelRef.current?.openSummaryDetail(input);
+	}, []);
+
 	const events = current === undefined ? EMPTY_EVENTS : (state.events[current.meta.id] ?? EMPTY_EVENTS);
 
 	// 对话页会话态有顶栏开关；新建任务页与其它页面没有对话顶栏，在主区右上角常驻「收起/展开右侧面板」按钮。
@@ -198,8 +204,15 @@ export function WorkbenchShell({ children }: { readonly children: ReactNode }): 
 	const panelToggleLabel = panelOpen ? t("收起右侧面板") : t("展开右侧面板");
 
 	const contextValue = useMemo<WorkbenchContextValue>(
-		() => ({ open: panelOpen, toggle: toggleWorkbench, close: closeWorkbench, openPlanTab, setEscBlocked }),
-		[panelOpen, toggleWorkbench, closeWorkbench, openPlanTab],
+		() => ({
+			open: panelOpen,
+			toggle: toggleWorkbench,
+			close: closeWorkbench,
+			openPlanTab,
+			openSummaryDetail,
+			setEscBlocked,
+		}),
+		[panelOpen, toggleWorkbench, closeWorkbench, openPlanTab, openSummaryDetail],
 	);
 
 	return (

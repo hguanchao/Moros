@@ -688,7 +688,7 @@ export function isSpecStage(value: string | undefined): value is SpecStage {
 	return value === "requirements" || value === "design" || value === "tasks";
 }
 
-/** 工作步骤相关设置（来自 ui.workStepDetail；折叠时机、回复保留与代码工作视图固定为默认值）。 */
+/** 工作步骤相关设置（来自 ui.workStepDetail 等外观配置）。 */
 export interface WorkStepsConfig {
 	readonly detailLevel: WorkStepDetail;
 	readonly collapseTiming: CollapseTiming;

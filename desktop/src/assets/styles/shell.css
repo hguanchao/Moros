@@ -197,7 +197,7 @@
 	min-width: 0;
 	overflow: hidden;
 	white-space: nowrap;
-	font-size: var(--text-ui);
+	font-size: var(--text-small);
 	font-weight: var(--weight-regular);
 }
 
@@ -518,9 +518,9 @@ html.is-resizing-sidebar .sidebar > * {
 	height: 24px;
 	margin: 8px 0 0;
 	padding: 0 8px;
-	color: var(--text-dim);
-	font-size: var(--text-ui);
-	font-weight: var(--weight-semibold);
+	color: var(--text-faint);
+	font-size: var(--text-small);
+	font-weight: var(--weight-regular);
 }
 
 /* 任务组与项目组之间留出分组间距，避免末条任务紧贴上方的项目标题 */
@@ -559,6 +559,8 @@ html.is-resizing-sidebar .sidebar > * {
 	border-radius: var(--r-lg);
 	background: transparent;
 	color: var(--text-secondary);
+	font-size: var(--text-small);
+	font-weight: var(--weight-regular);
 	text-align: left;
 }
 
@@ -1012,6 +1014,8 @@ html.is-resizing-sidebar .sidebar > * {
 	border-radius: var(--r-lg);
 	background: transparent;
 	color: var(--text-secondary);
+	font-size: var(--text-small);
+	font-weight: var(--weight-regular);
 	text-align: left;
 }
 

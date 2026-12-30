@@ -15,9 +15,8 @@ import { createPortal } from "react-dom";
 import type { EventRecord } from "@moros/core";
 import type { PlanPreviewInput, SessionView } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
-import { displayPath } from "../utils/format.ts";
+import { displayPath, fileName } from "../utils/format.ts";
 import {
-	WORKBENCH_RESOURCE_KINDS,
 	activateTab,
 	closeAllTabs,
 	closeOtherTabs,
@@ -33,6 +32,7 @@ import { useT } from "../i18n/index.tsx";
 import { useApp } from "../store/state.tsx";
 import { Markdown } from "./Markdown.tsx";
 import {
+	ArrowLeftIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
 	CopyIcon,
@@ -52,10 +52,20 @@ import {
 import { TracePage } from "../views/TracePage.tsx";
 import { ChangesPage } from "../views/ChangesPage.tsx";
 import { FilesPage } from "../views/FilesPage.tsx";
+import { SourcesPage } from "../views/SourcesPage.tsx";
+import { PlanWorkbench } from "../views/PlanWorkbench.tsx";
+import {
+	SUMMARY_SECTION_TO_WORKBENCH,
+	deriveSummaryPlans,
+	latestPlanPreviewFromEvents,
+	type SummaryDetailRequest,
+	type SummarySectionKind,
+} from "../utils/summary.ts";
 
 /** 右侧面板对外暴露的命令式入口：计划卡点击虚线框时打开/更新计划预览标签。 */
 export interface ConversationPanelHandle {
 	openPlanTab(input: PlanPreviewInput): void;
+	openSummaryDetail(input: Omit<SummaryDetailRequest, "nonce">): void;
 }
 
 export interface ConversationPanelProps {
@@ -93,7 +103,11 @@ const TAB_META: Readonly<Record<WorkbenchResourceKind, TabMetaItem>> = {
 	artifacts: { label: "产物", description: "本会话创建的文件", icon: <FileTextIcon size={15} /> },
 	trace: { label: "轨迹", description: "按回合执行轨迹", icon: <ListTreeIcon size={15} /> },
 	plan: { label: "计划", description: "计划 Markdown 预览", icon: <ListChecksIcon size={15} /> },
+	sources: { label: "来源", description: "网页搜索与引用来源", icon: <GlobeIcon size={15} /> },
 };
+
+/** 工作台启动器只保留常驻的工作区文件入口；其余资源按需从摘要进入。 */
+const LAUNCHER_KINDS: readonly WorkbenchResourceKind[] = ["files"];
 
 const NEW_TAB_META: TabMetaItem = { label: "新标签页", description: "", icon: <FileIcon size={15} /> };
 
@@ -118,26 +132,7 @@ function fileTypeIcon(path: string): { icon: JSX.Element; colorClass: string } {
 
 /** 从事件流兜底找最近一次计划工具提交及对应批准路径；供从 `+` 菜单直接打开“计划”时使用。 */
 export function latestPlanFromEvents(events: readonly EventRecord[]): PlanPreviewInput | undefined {
-	for (let index = events.length - 1; index >= 0; index -= 1) {
-		const event = events[index];
-		if (event?.type !== "tool.call" || event.payload.tool !== "plan") continue;
-		const args =
-			typeof event.payload.args === "object" && event.payload.args !== null
-				? (event.payload.args as Record<string, unknown>)
-				: undefined;
-		const text = typeof args?.plan === "string" ? args.plan : undefined;
-		if (text === undefined) continue;
-		let path: string | undefined;
-		for (let j = events.length - 1; j >= index; j -= 1) {
-			const later = events[j];
-			if (later?.type === "plan.approved" && later.payload.toolCallId === event.payload.toolCallId) {
-				path = later.payload.path;
-				break;
-			}
-		}
-		return { text, ...(path === undefined ? {} : { path }) };
-	}
-	return undefined;
+	return latestPlanPreviewFromEvents(events);
 }
 
 /**
@@ -165,21 +160,28 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 		readonly rightDuration: number;
 	} | null>(null);
 	const lastMenuTriggerRef = useRef<HTMLElement | null>(null);
-	const fileFocusNonce = useRef(0);
+	const requestNonceRef = useRef(0);
 	const [tabMenu, setTabMenu] = useState<ContextMenuState | undefined>(undefined);
 	const [planPreview, setPlanPreview] = useState<PlanPreviewInput | undefined>(undefined);
-	const [fileFocus, setFileFocus] = useState<{ readonly path: string; readonly nonce: number } | undefined>(undefined);
+	const [detailRequests, setDetailRequests] = useState<Partial<Record<SummarySectionKind, SummaryDetailRequest>>>({});
+	const [filesTabLabel, setFilesTabLabel] = useState<string | undefined>(undefined);
+	const plans = useMemo(() => deriveSummaryPlans(events), [events]);
 
 	const tabs = workbench.tabs;
 	const activeKind = workbench.active !== undefined && tabs.includes(workbench.active) ? workbench.active : undefined;
 	activeKindRef.current = activeKind;
 
-	// 切换会话时清理会话内临时态（计划临时正文与产物焦点），持久化状态由宿主按 sessionId 恢复。
+	// 切换会话时清理会话内临时态（计划临时正文与摘要详情请求），持久化状态由宿主按 sessionId 恢复。
 	useEffect(() => {
 		setPlanPreview(undefined);
-		setFileFocus(undefined);
+		setDetailRequests({});
+		setFilesTabLabel(undefined);
 		setTabMenu(undefined);
 	}, [sessionId]);
+
+	const handleActiveFileChange = useCallback((name: string | undefined) => {
+		setFilesTabLabel(name);
+	}, []);
 
 	/** 按选中标签的实际边界量出左右两块背景宽度（保留小数）；切标签时按方向给宽度动画设置 240/420ms。 */
 	const measureTabBackground = useCallback((animate: boolean) => {
@@ -292,7 +294,19 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 		},
 		[onWorkbenchChange, workbench],
 	);
-	useImperativeHandle(ref, () => ({ openPlanTab }), [openPlanTab]);
+
+	const openSummaryDetail = useCallback(
+		(input: Omit<SummaryDetailRequest, "nonce">): void => {
+			requestNonceRef.current += 1;
+			const request: SummaryDetailRequest = { ...input, nonce: requestNonceRef.current };
+			setPlanPreview(undefined);
+			setDetailRequests((previous) => ({ ...previous, [request.section]: request }));
+			onWorkbenchChange(openResource(workbench, SUMMARY_SECTION_TO_WORKBENCH[request.section]));
+		},
+		[onWorkbenchChange, workbench],
+	);
+
+	useImperativeHandle(ref, () => ({ openPlanTab, openSummaryDetail }), [openPlanTab, openSummaryDetail]);
 
 	const artifacts = useMemo<readonly Artifact[]>(() => {
 		const seen = new Set<string>();
@@ -308,11 +322,12 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 		return result;
 	}, [events]);
 
-	const openArtifactFile = (path: string): void => {
-		fileFocusNonce.current += 1;
-		setFileFocus({ path, nonce: fileFocusNonce.current });
-		onWorkbenchChange(openResource(workbench, "files"));
-	};
+	const openFileInFiles = useCallback(
+		(path: string): void => {
+			openSummaryDetail({ section: "files", mode: "single", target: path });
+		},
+		[openSummaryDetail],
+	);
 
 	const closeMenus = (restoreFocus = false): void => {
 		setTabMenu(undefined);
@@ -333,11 +348,6 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 		setTabMenu(undefined);
 		onWorkbenchChange(closeAllTabs(workbench));
 	};
-
-	const derivedPlan = useMemo(() => latestPlanFromEvents(events), [events]);
-	const shownPlan: PlanPreviewInput | undefined = planPreview ?? derivedPlan;
-	// 启动器按统一资源注册表展示：基础资源常驻，计划仅当前有可预览内容时出现。
-	const launcherKinds = WORKBENCH_RESOURCE_KINDS.filter((kind) => kind !== "plan" || shownPlan !== undefined);
 
 	return (
 		<aside
@@ -378,7 +388,7 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 				<div className="conv-wb-tab-strip" ref={tabStripRef} role="tablist" aria-label={t("工作台标签")}>
 					{tabs.map((kind) => {
 						const meta = tabMeta(kind);
-						const label = t(meta.label);
+						const label = kind === "files" && filesTabLabel !== undefined ? filesTabLabel : t(meta.label);
 						const isActive = activeKind === kind;
 						return (
 							<div
@@ -449,21 +459,22 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 					<div className="conv-wb-launcher">
 						<div className="launcher-inner">
 							<div className="launcher-rows" role="group" aria-label={t("选择要打开的资源")}>
-								{launcherKinds.map((kind, index) => {
+								{LAUNCHER_KINDS.map((kind, index) => {
 									const item = TAB_META[kind];
+									const label = kind === "files" ? t("工作区文件") : t(item.label);
 									return (
 										<button
 											key={kind}
 											type="button"
 											className="launcher-row"
 											style={{ animationDelay: `${60 + index * 28}ms` }}
-											aria-label={t("打开{tab}", { tab: t(item.label) })}
+											aria-label={t("打开{tab}", { tab: label })}
 											onClick={() => onWorkbenchChange(openResource(workbench, kind))}
 										>
 											<span className="launcher-row-icon">{item.icon}</span>
 											<span className="launcher-row-copy">
-												<strong>{t(item.label)}</strong>
-												<small>{t(item.description)}</small>
+												<strong>{label}</strong>
+												<small>{t("工作区树与文件预览")}</small>
 											</span>
 											<span className="launcher-row-arrow" aria-hidden="true">
 												<ChevronRightIcon size={14} />
@@ -489,32 +500,48 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 								aria-label={t(tabMeta(kind).label)}
 								hidden={paneHidden}
 							>
-								{kind === "changes" ? <ChangesPage embedded active={paneActive} /> : null}
-								{kind === "files" ? <FilesPage embedded active={paneActive} focusRequest={fileFocus} /> : null}
+								{kind === "changes" ? (
+									<ChangesPage embedded active={paneActive} summaryRequest={detailRequests.changes} />
+								) : null}
+								{kind === "files" ? (
+									<FilesPage
+										embedded
+										active={paneActive}
+										summaryRequest={detailRequests.files}
+										onActiveFileChange={handleActiveFileChange}
+									/>
+								) : null}
 								{kind === "artifacts" ? (
-									<ArtifactsPanel artifacts={artifacts} root={root} onOpenFile={openArtifactFile} />
+									<ArtifactsPanel
+										artifacts={artifacts}
+										root={root}
+										onOpenFile={openFileInFiles}
+										summaryRequest={detailRequests.artifacts}
+									/>
 								) : null}
 								{kind === "trace" ? (
 									<TracePage
 										embedded
 										active={paneActive}
+										summaryRequest={detailRequests.trace}
 										onToggleFullscreen={onToggleFullscreen}
 										onLocateInConversation={onClose}
 									/>
 								) : null}
 								{kind === "plan" ? (
 									<div className="conv-wb-scroll-body">
-										{shownPlan === undefined ? (
-											<div className="page-empty conv-wb-plan-empty">
-												<ListChecksIcon size={20} />
-												<p>{t("暂无计划")}</p>
-												<span>{t("从对话中的计划卡打开预览，或在计划模式提交计划")}</span>
-											</div>
+										{planPreview !== undefined ? (
+											<PlanPreview text={planPreview.text} path={planPreview.path} />
 										) : (
-											<PlanPreview text={shownPlan.text} path={shownPlan.path} />
+											<PlanWorkbench
+												plans={plans}
+												summaryRequest={detailRequests.plan}
+												onOpenDocument={openFileInFiles}
+											/>
 										)}
 									</div>
 								) : null}
+								{kind === "sources" ? <SourcesPage events={events} summaryRequest={detailRequests.sources} /> : null}
 							</div>
 						);
 					})}
@@ -547,13 +574,25 @@ function ArtifactsPanel({
 	artifacts,
 	root,
 	onOpenFile,
+	summaryRequest,
 }: {
 	readonly artifacts: readonly Artifact[];
 	readonly root: string | undefined;
 	readonly onOpenFile: (path: string) => void;
+	readonly summaryRequest?: SummaryDetailRequest | undefined;
 }): JSX.Element {
 	const t = useT();
 	const report = (error: unknown): void => console.error(`[moros] ${errorMessage(error)}`);
+	const [singlePath, setSinglePath] = useState<string | undefined>(undefined);
+	const requestNonce = summaryRequest?.nonce;
+
+	useEffect(() => {
+		if (summaryRequest === undefined) {
+			setSinglePath(undefined);
+			return;
+		}
+		setSinglePath(summaryRequest.mode === "single" ? summaryRequest.target : undefined);
+	}, [requestNonce, summaryRequest]);
 
 	const copyPath = (path: string): void => {
 		void call(window.moros.copyText(path)).catch(report);
@@ -561,50 +600,85 @@ function ArtifactsPanel({
 	const revealFile = (path: string): void => {
 		void call(window.moros.revealWorkspaceFile(path)).catch(report);
 	};
+	const renderArtifactRow = (artifact: Artifact): JSX.Element => {
+		const { icon, colorClass } = fileTypeIcon(artifact.path);
+		return (
+			<div className={`conv-wb-artifact-row ${colorClass}`} key={artifact.path}>
+				<button
+					type="button"
+					className="conv-wb-artifact-open"
+					onClick={() => onOpenFile(artifact.path)}
+					data-tooltip={artifact.path}
+				>
+					{icon}
+					<span>{displayPath(artifact.path)}</span>
+				</button>
+				<button
+					type="button"
+					className="icon-button small"
+					aria-label={t("复制路径")}
+					data-tooltip={t("复制路径")}
+					onClick={() => copyPath(artifact.path)}
+				>
+					<CopyIcon size={12} />
+				</button>
+				<button
+					type="button"
+					className="icon-button small"
+					aria-label={t("在文件管理器中显示")}
+					data-tooltip={t("在文件管理器中显示")}
+					disabled={root === undefined}
+					onClick={() => revealFile(artifact.path)}
+				>
+					<FolderOpenIcon size={12} />
+				</button>
+			</div>
+		);
+	};
+
+	const singleArtifact =
+		singlePath === undefined ? undefined : (artifacts.find((artifact) => artifact.path === singlePath) ?? artifacts[0]);
+	if (singleArtifact !== undefined) {
+		return (
+			<div className="summary-workbench">
+				<div className="summary-workbench-title-row">
+					<div className="summary-workbench-title-wrap">
+						<div className="summary-workbench-eyebrow">
+							<FileTextIcon size={12} />
+							<span>{t("产物 · 单个产物")}</span>
+						</div>
+						<h2 className="summary-workbench-title">{fileName(singleArtifact.path)}</h2>
+						<p className="summary-workbench-subtitle">{displayPath(singleArtifact.path)}</p>
+					</div>
+					<button type="button" className="ghost-button small" onClick={() => setSinglePath(undefined)}>
+						<ArrowLeftIcon size={13} />
+						{t("查看全部")}
+					</button>
+				</div>
+				<div className="summary-artifact-card">{renderArtifactRow(singleArtifact)}</div>
+			</div>
+		);
+	}
 
 	return (
-		<div className="conv-wb-artifact-scroll">
-			{artifacts.length === 0 ? (
-				<div className="conv-wb-empty">{t("暂无产物")}</div>
-			) : (
-				<div className="conv-wb-artifact-list">
-					{artifacts.map((artifact) => {
-						const { icon, colorClass } = fileTypeIcon(artifact.path);
-						return (
-							<div className={`conv-wb-artifact-row ${colorClass}`} key={artifact.path}>
-								<button
-									type="button"
-									className="conv-wb-artifact-open"
-									onClick={() => onOpenFile(artifact.path)}
-									data-tooltip={artifact.path}
-								>
-									{icon}
-									<span>{displayPath(artifact.path)}</span>
-								</button>
-								<button
-									type="button"
-									className="icon-button small"
-									aria-label={t("复制路径")}
-									data-tooltip={t("复制路径")}
-									onClick={() => copyPath(artifact.path)}
-								>
-									<CopyIcon size={12} />
-								</button>
-								<button
-									type="button"
-									className="icon-button small"
-									aria-label={t("在文件管理器中显示")}
-									data-tooltip={t("在文件管理器中显示")}
-									disabled={root === undefined}
-									onClick={() => revealFile(artifact.path)}
-								>
-									<FolderOpenIcon size={12} />
-								</button>
-							</div>
-						);
-					})}
+		<div className="summary-workbench">
+			<div className="summary-workbench-head">
+				<div className="summary-workbench-eyebrow">
+					<FileTextIcon size={12} />
+					<span>{t("产物")}</span>
 				</div>
-			)}
+				<h2 className="summary-workbench-title">{t("本会话的产物")}</h2>
+				<p className="summary-workbench-subtitle">
+					{t("共 {count} 个产物；点击文件名打开对应文件。", { count: artifacts.length })}
+				</p>
+			</div>
+			<div className="conv-wb-artifact-scroll">
+				{artifacts.length === 0 ? (
+					<div className="conv-wb-empty">{t("暂无产物")}</div>
+				) : (
+					<div className="conv-wb-artifact-list">{artifacts.map(renderArtifactRow)}</div>
+				)}
+			</div>
 		</div>
 	);
 }

@@ -21,6 +21,7 @@ import {
 	SearchIcon,
 } from "../components/Icons.tsx";
 import { SessionInfoPopover } from "../components/SessionInfoPopover.tsx";
+import { SummaryCapsule } from "../components/SummaryCapsule.tsx";
 import { useWorkbench } from "../components/WorkbenchShell.tsx";
 import { ConversationSearch } from "../components/ConversationSearch.tsx";
 import {
@@ -120,7 +121,7 @@ export function ChatPage(): JSX.Element {
 	const [searchActiveIndex, setSearchActiveIndex] = useState(-1);
 	const [searchMatchTurnKeys, setSearchMatchTurnKeys] = useState<readonly string[]>([]);
 	const workbenchUi = useWorkbench();
-	const { close: closePanel, toggle: togglePanel, openPlanTab, setEscBlocked } = workbenchUi;
+	const { close: closePanel, toggle: togglePanel, openPlanTab, openSummaryDetail, setEscBlocked } = workbenchUi;
 	const panelOpen = workbenchUi.open;
 	const handleSearchActiveIndexChange = useCallback((index: number): void => setSearchActiveIndex(index), []);
 
@@ -204,17 +205,22 @@ export function ChatPage(): JSX.Element {
 		closeSearch();
 		openPlanTab(input);
 	});
+	const openSummaryPreview = useStableCallback((input: Parameters<typeof openSummaryDetail>[0]): void => {
+		closeSearch();
+		setInfoOpen(false);
+		openSummaryDetail(input);
+	});
 	const workSteps = useMemo<WorkStepsConfig | undefined>(
 		() =>
 			uiConfig === undefined
 				? undefined
 				: {
 						detailLevel: uiConfig.workStepDetail,
-						collapseTiming: "afterAnswer",
-						collapsedReplies: "all",
-						codeWorkspace: true,
+						collapseTiming: uiConfig.collapseTiming,
+						collapsedReplies: uiConfig.collapsedReplies,
+						codeWorkspace: uiConfig.codeWorkspace,
 					},
-		[uiConfig?.workStepDetail],
+		[uiConfig?.workStepDetail, uiConfig?.collapseTiming, uiConfig?.collapsedReplies, uiConfig?.codeWorkspace],
 	);
 	// 已完成回合只随事件流重建；流式增量只克隆受影响的最后一条回合与工具块。
 	const baseTurns = useMemo(() => buildTimelineBase(events, t), [events, t]);
@@ -814,12 +820,7 @@ export function ChatPage(): JSX.Element {
 							</button>
 						</div>
 					) : null}
-					<EmptyBrand
-						onExample={(text) => {
-							dispatch({ type: "draft-text", text });
-							document.querySelector<HTMLElement>(".composer .composer-input")?.focus();
-						}}
-					/>
+					<EmptyBrand />
 					{dock}
 				</div>
 			) : (
@@ -908,6 +909,7 @@ export function ChatPage(): JSX.Element {
 					) : null}
 					<div className="chat-column">
 						<div className="conversation-shell">
+							<SummaryCapsule sessionId={current.meta.id} events={events} onOpenDetail={openSummaryPreview} />
 							{searchMounted ? (
 								<div
 									className={`conversation-search-slot menu-surface ${searchClosing ? "is-closing" : ""}`}

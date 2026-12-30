@@ -108,6 +108,14 @@ async fn write_settings_parses_patch_and_round_trips_ui_and_top_level() {
             "notify": "off",
             "fontSize": 16,
             "workStepDetail": "full",
+            "collapseTiming": "never",
+            "collapsedReplies": "last",
+            "codeWorkspace": false,
+            "codeThemeLight": "one-light",
+            "codeThemeDark": "one-dark",
+            "codeLineNumbers": false,
+            "codeWrap": false,
+            "codeFontSize": 16,
             "bogus": "stripped"
         },
         "limits": { "maxTurns": 12, "streamIdleTimeoutSec": 1.5 }
@@ -125,6 +133,14 @@ async fn write_settings_parses_patch_and_round_trips_ui_and_top_level() {
     assert_eq!(config_json["ui"]["notify"], "off");
     assert_eq!(config_json["ui"]["fontSize"], 16);
     assert_eq!(config_json["ui"]["workStepDetail"], "full");
+    assert_eq!(config_json["ui"]["collapseTiming"], "never");
+    assert_eq!(config_json["ui"]["collapsedReplies"], "last");
+    assert_eq!(config_json["ui"]["codeWorkspace"], false);
+    assert_eq!(config_json["ui"]["codeThemeLight"], "one-light");
+    assert_eq!(config_json["ui"]["codeThemeDark"], "one-dark");
+    assert_eq!(config_json["ui"]["codeLineNumbers"], false);
+    assert_eq!(config_json["ui"]["codeWrap"], false);
+    assert_eq!(config_json["ui"]["codeFontSize"], 16);
     assert_eq!(config_json["limits"]["maxTurns"], 12);
     assert_eq!(config_json["limits"]["streamIdleTimeoutSec"], 1.5);
     assert_eq!(
@@ -147,6 +163,14 @@ async fn write_settings_parses_patch_and_round_trips_ui_and_top_level() {
     assert!(text.contains("reasoning_effort = \"high\""));
     assert!(text.contains("[ui]"));
     assert!(text.contains("work_step_detail = \"full\""));
+    assert!(text.contains("collapse_timing = \"never\""));
+    assert!(text.contains("collapsed_replies = \"last\""));
+    assert!(text.contains("code_workspace = false"));
+    assert!(text.contains("code_theme_light = \"one-light\""));
+    assert!(text.contains("code_theme_dark = \"one-dark\""));
+    assert!(text.contains("code_line_numbers = false"));
+    assert!(text.contains("code_wrap = false"));
+    assert!(text.contains("code_font_size = 16"));
     assert!(!text.contains("bogus"));
 }
 

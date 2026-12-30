@@ -35,12 +35,12 @@ pub use resolve_providers::{
     is_local_endpoint, resolve_active_provider,
 };
 pub use schema::{
-    AppConfig, ApprovalPolicy, ClientIdentity, CompactionConfig, LimitsConfig, LspConfig,
-    MemoryConfig, MemoryMode, ModelCapability, ModelConfig, ModelCost, ModelInputType,
-    ModelReasoningEffort, ParsedConfig, ParsedProvidersFile, ProviderApi, ProviderConfig,
-    ProvidersFile, ProxyMode, ReasoningEffort, RetryConfig, UiConfig, UiLanguage, UiNotify,
-    UiTheme, WorkStepDetail, parse_config, parse_config_with_mcp_servers, parse_model,
-    parse_provider, parse_providers_file,
+    AppConfig, ApprovalPolicy, ClientIdentity, CodeThemeDark, CodeThemeLight, CollapseTiming,
+    CollapsedReplies, CompactionConfig, LimitsConfig, LspConfig, MemoryConfig, MemoryMode,
+    ModelCapability, ModelConfig, ModelCost, ModelInputType, ModelReasoningEffort, ParsedConfig,
+    ParsedProvidersFile, ProviderApi, ProviderConfig, ProvidersFile, ProxyMode, ReasoningEffort,
+    RetryConfig, UiConfig, UiLanguage, UiNotify, UiTheme, WorkStepDetail, parse_config,
+    parse_config_with_mcp_servers, parse_model, parse_provider, parse_providers_file,
 };
 pub use secrets::{
     SecretCommandError, SecretError, SecretResolverOptions, redact_secrets, resolve_secret,

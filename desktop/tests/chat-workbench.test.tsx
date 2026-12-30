@@ -269,13 +269,12 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		const aside = container.querySelector("aside.conv-workbench") as HTMLElement;
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
 
-		// 从启动器打开文件，再通过 + 新建新标签页并打开变更（新标签页被变更替换）
-		fireEvent.click(screen.getByRole("button", { name: /打开文件/ }));
+		// 从启动器打开工作区文件；再点 + 新建空白标签，验证标签切换和全屏/Esc 行为
+		fireEvent.click(screen.getByRole("button", { name: /打开工作区文件/ }));
 		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
 		expect(screen.getByRole("tab", { name: "新标签页" }).getAttribute("aria-selected")).toBe("true");
-		fireEvent.click(screen.getByRole("button", { name: "打开变更" }));
-		expect(screen.getAllByRole("tab")).toHaveLength(2);
-		expect(screen.getByRole("tab", { name: "变更" }).getAttribute("aria-selected")).toBe("true");
+		fireEvent.click(screen.getByRole("tab", { name: "文件" }));
+		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 
 		fireEvent.click(screen.getByRole("button", { name: "全屏" }));
 		expect(aside.classList.contains("is-fullscreen")).toBe(true);
@@ -297,14 +296,14 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		expect(JSON.parse(window.localStorage.getItem(workbenchStorageKey("session-a")) ?? "{}")).toEqual({
 			version: 1,
 			open: false,
-			tabs: ["files", "changes"],
-			active: "changes",
+			tabs: ["files", "newtab:1"],
+			active: "files",
 		});
 
 		// 顶栏再展开恢复到上次激活标签
 		fireEvent.click(toggleButton);
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
-		expect(screen.getByRole("tab", { name: "变更" }).getAttribute("aria-selected")).toBe("true");
+		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 	});
 
 	it("按会话持久化并在卸载重挂（模拟刷新）后恢复，切会话互相隔离", () => {
@@ -325,7 +324,7 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		expect(traceTab.getAttribute("aria-selected")).toBe("true");
 		expect(screen.getAllByRole("tab")).toHaveLength(2);
 
-		// 切到会话 B 默认收起；在 B 打开标签不影响 A
+		// 切到会话 B 默认收起；在 B 打开文件标签不影响 A
 		act(() => {
 			second.dispatchRef.current?.({ type: "session", view: sessionB });
 			second.dispatchRef.current?.(eventsSeed(sessionB.meta.id));
@@ -333,11 +332,11 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		expect(container_isCollapsed(second)).toBe(true);
 		expect(screen.queryAllByRole("tab")).toHaveLength(0);
 		fireEvent.click(screen.getByRole("button", { name: "工作台" }));
-		fireEvent.click(screen.getByRole("button", { name: /打开变更/ }));
+		fireEvent.click(screen.getByRole("button", { name: /打开工作区文件/ }));
 		expect(JSON.parse(window.localStorage.getItem(workbenchStorageKey("session-b")) ?? "{}")).toMatchObject({
 			open: true,
-			tabs: ["changes"],
-			active: "changes",
+			tabs: ["files"],
+			active: "files",
 		});
 		expect(JSON.parse(window.localStorage.getItem(workbenchStorageKey("session-a")) ?? "{}")).toMatchObject({
 			open: true,
@@ -434,7 +433,7 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
 
 		// 3) 从新标签页打开文件（替换新标签页）；顶栏搜索打开时若工作台开着则收起并保留标签；再次点工作台会关闭搜索并恢复
-		fireEvent.click(screen.getByRole("button", { name: /打开文件/ }));
+		fireEvent.click(screen.getByRole("button", { name: /打开工作区文件/ }));
 		fireEvent.click(screen.getByRole("button", { name: "搜索对话" }));
 		expect(aside.classList.contains("is-collapsed")).toBe(true);
 		expect(screen.getByRole("button", { name: "工作台" }).getAttribute("aria-pressed")).toBe("false");
@@ -498,7 +497,8 @@ describe("全应用常驻右侧面板", () => {
 		fireEvent.click(screen.getByRole("button", { name: "展开右侧面板" }));
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
 		expect(container.querySelector(".launcher-rows")).not.toBeNull();
-		expect(container.querySelectorAll(".launcher-row")).toHaveLength(4);
+		expect(container.querySelectorAll(".launcher-row")).toHaveLength(1);
+		expect(screen.getByRole("button", { name: "打开工作区文件" })).toBeTruthy();
 		expect(container.querySelector(".launcher-head")).toBeNull();
 		expect(container.querySelector(".launcher-group-label")).toBeNull();
 		expect(container.querySelector(".launcher-tip")).toBeNull();
@@ -530,7 +530,7 @@ describe("全应用常驻右侧面板", () => {
 		);
 		// 对话页：顶栏开关打开并打开文件标签
 		fireEvent.click(screen.getByRole("button", { name: "工作台" }));
-		fireEvent.click(screen.getByRole("button", { name: /打开文件/ }));
+		fireEvent.click(screen.getByRole("button", { name: /打开工作区文件/ }));
 		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 
 		// 切到文件页：面板仍在，标签不丢
@@ -554,9 +554,10 @@ describe("嵌入页面按面板容器宽切单双栏（4.5 / 7.1）", () => {
 	it("FilesPage embedded：>=560 双栏并列，<560 单页切换与返回按钮", async () => {
 		const bridge = installBridge();
 		mockContainerWidth = 600;
+		const onActiveFileChange = vi.fn();
 		const { container } = render(
 			<Providers actions={[{ type: "init", app: { ...app, project } }]}>
-				<FilesPage embedded active />
+				<FilesPage embedded active onActiveFileChange={onActiveFileChange} />
 			</Providers>,
 		);
 		const tree = container.querySelector(".file-tree-pane") as HTMLElement;
@@ -583,9 +584,18 @@ describe("嵌入页面按面板容器宽切单双栏（4.5 / 7.1）", () => {
 		expect(preview.hasAttribute("hidden")).toBe(false);
 		await waitFor(() => expect(bridge.workspaceRead).toHaveBeenCalledWith("docs/a.md"));
 		expect(screen.getByRole("button", { name: "返回" })).toBeTruthy();
+		await waitFor(() => expect(onActiveFileChange).toHaveBeenLastCalledWith("a.md"));
+		const headInfo = container.querySelector(".file-preview-head-info") as HTMLElement;
+		expect([...(headInfo.children as HTMLCollectionOf<Element>)].map((child) => child.tagName)).toEqual([
+			"BUTTON",
+			"STRONG",
+			"SMALL",
+		]);
+		expect(container.querySelector(".file-preview-head > .icon-close")).not.toBeNull();
 
 		// 返回按钮回文件树（is-single 保持，树仍撑满容器）
 		fireEvent.click(screen.getByRole("button", { name: "返回" }));
+		expect(onActiveFileChange).toHaveBeenLastCalledWith(undefined);
 		expect(tree.hasAttribute("hidden")).toBe(false);
 		expect(preview.hasAttribute("hidden")).toBe(true);
 		expect(container.querySelector(".files-body")?.classList.contains("is-single")).toBe(true);
@@ -594,6 +604,40 @@ describe("嵌入页面按面板容器宽切单双栏（4.5 / 7.1）", () => {
 		setContainerWidth(600);
 		expect(tree.hasAttribute("hidden")).toBe(false);
 		expect(preview.hasAttribute("hidden")).toBe(false);
+	});
+
+	it("FilesPage 文件预览按扩展名渲染代码语法高亮", async () => {
+		const bridge = installBridge();
+		bridge.workspaceList.mockImplementation((path: string) =>
+			Promise.resolve({
+				ok: true,
+				value: path === "" ? [{ name: "package.json", path: "package.json", kind: "file", bytes: 24 }] : [],
+			}),
+		);
+		bridge.workspaceRead.mockResolvedValue({
+			ok: true,
+			value: {
+				path: "package.json",
+				bytes: 24,
+				mtimeMs: 0,
+				text: '{\n  "name": "moros"\n}',
+				binary: false,
+				truncated: false,
+			},
+		});
+		mockContainerWidth = 600;
+		const { container } = render(
+			<Providers actions={[{ type: "init", app: { ...app, project } }]}>
+				<FilesPage embedded active />
+			</Providers>,
+		);
+		fireEvent.click(await screen.findByText("package.json"));
+		await waitFor(() => expect(bridge.workspaceRead).toHaveBeenCalledWith("package.json"));
+		await waitFor(() => expect(container.querySelector(".code-view .hljs-attr")).not.toBeNull());
+		expect(container.querySelector(".code-view .hljs-string")).not.toBeNull();
+		expect((container.querySelector(".code-view") as HTMLElement).style.getPropertyValue("--line-number-digits")).toBe(
+			"2",
+		);
 	});
 
 	it("FilesPage embedded：新建任务未指定工作区时不展示默认任务根", () => {

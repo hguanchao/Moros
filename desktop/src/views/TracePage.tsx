@@ -5,6 +5,7 @@ import { call, errorMessage } from "../api/api.ts";
 import { firstLine, formatDuration, relativeTime } from "../utils/format.ts";
 import { riskText } from "../utils/labels.ts";
 import { summarizeTraceStep } from "../utils/trace-summary.ts";
+import { parseTraceTarget, type SummaryDetailRequest } from "../utils/summary.ts";
 import { ChevronLeftIcon, ListTreeIcon, MaximizeIcon, RefreshIcon, XIcon } from "../components/Icons.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { useApp } from "../store/state.tsx";
@@ -88,11 +89,13 @@ function highlight(text: string, query: string): JSX.Element {
 export function TracePage({
 	embedded = false,
 	active = true,
+	summaryRequest,
 	onToggleFullscreen,
 	onLocateInConversation,
 }: {
 	readonly embedded?: boolean;
 	readonly active?: boolean;
+	readonly summaryRequest?: SummaryDetailRequest | undefined;
 	/** 嵌入工作台时由宿主切换工作台全屏，而不是跳全页轨迹。 */
 	readonly onToggleFullscreen?: () => void;
 	/** 定位到对话后执行（如收起工作台以露出目标回合）。 */
@@ -110,8 +113,10 @@ export function TracePage({
 	const [query, setQuery] = useState("");
 	// 窄面板里列表与详情互斥：选中步骤后展示详情，返回再回到列表。全屏页保持左右分栏。
 	const [detailOpen, setDetailOpen] = useState(false);
+	const [summarySingle, setSummarySingle] = useState(false);
 	const [loading, setLoading] = useState(false);
 	const pendingSelection = useRef<{ readonly turnId: string; readonly stepId: string } | undefined>(undefined);
+	const lastSummaryNonce = useRef<number | undefined>(undefined);
 	const searchOpen = query.trim().length > 0;
 	const chooseStep = (turn: TraceTurn, step: TraceStep): void => {
 		setSelection({ turn, step });
@@ -126,7 +131,36 @@ export function TracePage({
 		setTurns([]);
 		setSelection(undefined);
 		setDetailOpen(false);
+		setSummarySingle(false);
 	}, [current?.meta.id]);
+
+	// 摘要请求：all 展示完整轨迹，single 直接定位到对应步骤。
+	useEffect(() => {
+		if (!embedded || summaryRequest === undefined) return;
+		if (lastSummaryNonce.current === summaryRequest.nonce) return;
+		lastSummaryNonce.current = summaryRequest.nonce;
+		if (summaryRequest.mode === "single") {
+			const target = parseTraceTarget(summaryRequest.target);
+			if (target !== undefined) pendingSelection.current = target;
+			setSummarySingle(true);
+			setDetailOpen(true);
+			setSelection(undefined);
+			return;
+		}
+		setSummarySingle(false);
+		setDetailOpen(false);
+	}, [embedded, summaryRequest]);
+
+	useEffect(() => {
+		if (!summarySingle) return;
+		const pending = pendingSelection.current;
+		if (pending === undefined) return;
+		const turn = turns.find((entry) => entry.id === pending.turnId);
+		const step = turn?.steps.find((entry) => entry.id === pending.stepId);
+		if (turn === undefined || step === undefined) return;
+		pendingSelection.current = undefined;
+		setSelection({ turn, step });
+	}, [summarySingle, turns]);
 
 	// 全页模式从嵌入面板进入全屏时恢复筛选等；嵌入工作台不消费全局 pendingFocus。
 	useEffect(() => {
@@ -347,9 +381,20 @@ export function TracePage({
 				<>
 					<div className="trace-detail-head">
 						{embedded ? (
-							<button type="button" className="ghost-button small trace-back" onClick={() => setDetailOpen(false)}>
+							<button
+								type="button"
+								className="ghost-button small trace-back"
+								onClick={() => {
+									if (summarySingle) {
+										setSummarySingle(false);
+										setDetailOpen(false);
+									} else {
+										setDetailOpen(false);
+									}
+								}}
+							>
 								<ChevronLeftIcon size={14} />
-								{t("返回列表")}
+								{summarySingle ? t("查看全部") : t("返回列表")}
 							</button>
 						) : null}
 						<span className={`trace-tag lane-${laneOf(selection.step.kind)}`}>{tagOf(selection.step.kind)}</span>
@@ -424,7 +469,7 @@ export function TracePage({
 					</span>
 				</div>
 				{notice}
-				{toolbar}
+				{summarySingle ? null : toolbar}
 				<div className="trace-body">{detailOpen ? detailBody : listBody}</div>
 			</div>
 		);

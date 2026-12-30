@@ -1,14 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type JSX } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type JSX } from "react";
 
 import type { WorkspaceEntry, ReadTextFileResult } from "@moros/core";
 import { useDesktopActions } from "../hooks/actions.ts";
 import { call, errorMessage } from "../api/api.ts";
-import { formatBytes } from "../utils/format.ts";
+import { fileName, formatBytes } from "../utils/format.ts";
+import { highlightLinesToHtml, languageForPath } from "../utils/code-highlight.ts";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { useT, t as tr } from "../i18n/index.tsx";
 import { SkeletonLine } from "../components/Skeleton.tsx";
 import { useContainerWidth } from "../hooks/use-container-width.ts";
 import { isWorkbenchSingleMode } from "../utils/workbench.ts";
+import type { SummaryDetailRequest } from "../utils/summary.ts";
 import { workspaceRootsMatch } from "../utils/workspace.ts";
 import {
 	ArrowLeftIcon,
@@ -37,11 +39,14 @@ type Preview =
 export function FilesPage({
 	embedded = false,
 	active = true,
-	focusRequest,
+	summaryRequest,
+	onActiveFileChange,
 }: {
 	readonly embedded?: boolean;
 	readonly active?: boolean;
-	readonly focusRequest?: { readonly path: string; readonly nonce: number } | undefined;
+	readonly summaryRequest?: SummaryDetailRequest | undefined;
+	/** 工作台文件标签标题：有文件正在预览时回传文件名，回到文件树时回传 undefined。 */
+	readonly onActiveFileChange?: ((name: string | undefined) => void) | undefined;
 } = {}): JSX.Element {
 	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
@@ -69,6 +74,7 @@ export function FilesPage({
 	const [matches, setMatches] = useState<readonly string[]>([]);
 	const [searching, setSearching] = useState(false);
 	const [fileDetailOpen, setFileDetailOpen] = useState(false);
+	const [summarySingle, setSummarySingle] = useState(false);
 	const { ref: containerRef, width: containerWidth } = useContainerWidth(560);
 	const singleMode = embedded && isWorkbenchSingleMode(containerWidth);
 	const lastFocusNonce = useRef<number | undefined>(undefined);
@@ -78,6 +84,19 @@ export function FilesPage({
 		setSelected(path);
 		if (singleMode) setFileDetailOpen(true);
 	};
+	const activeFileLabel =
+		selected !== undefined && (summarySingle || !singleMode || fileDetailOpen) ? fileName(selected) : undefined;
+
+	useEffect(() => {
+		onActiveFileChange?.(activeFileLabel);
+	}, [activeFileLabel, onActiveFileChange]);
+
+	useEffect(
+		() => () => {
+			onActiveFileChange?.(undefined);
+		},
+		[onActiveFileChange],
+	);
 
 	// 全页模式下右侧面板产物条目跳到文件页时定位；嵌入工作台不消费全局 pendingFocus。
 	useEffect(() => {
@@ -90,16 +109,28 @@ export function FilesPage({
 		dispatch({ type: "focus-consumed" });
 	}, [embedded, active, state.pendingFocus, dispatch]);
 
-	// 嵌入工作台本地焦点请求：不写全局 pendingFocus，不触发页面跳转。
+	// 嵌入工作台摘要请求：single 只展示目标文件，all 回到工作区文件树。
 	useEffect(() => {
-		if (!embedded || focusRequest === undefined) return;
-		if (lastFocusNonce.current === focusRequest.nonce) return;
-		lastFocusNonce.current = focusRequest.nonce;
-		setSelected(focusRequest.path);
-		setRevealPath(focusRequest.path);
+		if (!embedded) return;
+		if (summaryRequest === undefined) {
+			setSummarySingle(false);
+			return;
+		}
+		if (lastFocusNonce.current === summaryRequest.nonce) return;
+		lastFocusNonce.current = summaryRequest.nonce;
 		setQuery("");
-		setFileDetailOpen(true);
-	}, [embedded, focusRequest]);
+		if (summaryRequest.mode === "single" && summaryRequest.target !== undefined) {
+			setSelected(summaryRequest.target);
+			setRevealPath(summaryRequest.target);
+			setFileDetailOpen(true);
+			setSummarySingle(true);
+			return;
+		}
+		setSummarySingle(false);
+		setSelected(undefined);
+		setRevealPath(undefined);
+		setFileDetailOpen(false);
+	}, [embedded, summaryRequest]);
 
 	/** 文件名搜索：防抖后递归遍历工作区（忽略目录由 listDirectory 统一处理），大小写不敏感。 */
 	useEffect(() => {
@@ -213,8 +244,8 @@ export function FilesPage({
 					}
 				/>
 			)}
-			<div className={singleMode ? "files-body is-single" : "files-body"}>
-				<div className="file-tree-pane" hidden={singleMode && fileDetailOpen}>
+			<div className={singleMode || summarySingle ? "files-body is-single" : "files-body"}>
+				<div className="file-tree-pane" hidden={(singleMode || summarySingle) && (summarySingle || fileDetailOpen)}>
 					<div className="file-search">
 						<SearchIcon size={14} />
 						<input
@@ -282,14 +313,22 @@ export function FilesPage({
 						<>
 							<div className="file-preview-head">
 								<div className="file-preview-head-info">
-									{embedded && singleMode ? (
+									{embedded && (singleMode || summarySingle) ? (
 										<button
 											type="button"
 											className="ghost-button small wb-back-button"
-											onClick={() => setFileDetailOpen(false)}
+											onClick={() => {
+												if (summarySingle) {
+													setSummarySingle(false);
+													setSelected(undefined);
+													setFileDetailOpen(false);
+												} else {
+													setFileDetailOpen(false);
+												}
+											}}
 										>
 											<ArrowLeftIcon size={14} />
-											{t("返回")}
+											{summarySingle ? t("查看全部") : t("返回")}
 										</button>
 									) : null}
 									<strong data-tooltip={selected}>{selected}</strong>
@@ -316,8 +355,14 @@ export function FilesPage({
 									data-tooltip={t("关闭预览")}
 									aria-label={t("关闭预览")}
 									onClick={() => {
-										setSelected(undefined);
-										setFileDetailOpen(false);
+										if (summarySingle) {
+											setSummarySingle(false);
+											setSelected(undefined);
+											setFileDetailOpen(false);
+										} else {
+											setSelected(undefined);
+											setFileDetailOpen(false);
+										}
 									}}
 								>
 									<XIcon size={15} />
@@ -325,7 +370,7 @@ export function FilesPage({
 							</div>
 							<div className="file-preview-content">
 								{preview.kind === "loading" ? <div className="page-empty">{t("正在载入…")}</div> : null}
-								{preview.kind === "text" ? <TextPreview data={preview.data} /> : null}
+								{preview.kind === "text" ? <TextPreview data={preview.data} path={selected} /> : null}
 								{preview.kind === "image" ? <img src={preview.dataUrl} alt={selected} /> : null}
 								{preview.kind === "binary" ? <div className="page-empty">{t("二进制文件无法预览")}</div> : null}
 								{preview.kind === "error" ? <div className="inline-notice notice-error">{preview.message}</div> : null}
@@ -450,20 +495,32 @@ function DirectoryNode({
 	);
 }
 
-function TextPreview({ data }: { readonly data: ReadTextFileResult }): JSX.Element {
-	const lines = (data.text ?? "").split("\n");
+function TextPreview({ data, path }: { readonly data: ReadTextFileResult; readonly path: string }): JSX.Element {
+	const lines = useMemo(() => (data.text ?? "").split("\n"), [data.text]);
 	const max = 5_000;
-	const visible = lines.slice(0, max);
+	const visible = useMemo(() => lines.slice(0, max), [lines]);
+	const language = languageForPath(path);
+	const highlighted = useMemo(() => highlightLinesToHtml(visible.join("\n"), language), [visible, language]);
+	const lineNumberDigits = Math.max(2, String(visible.length).length);
+	const codeStyle = { "--line-number-digits": String(lineNumberDigits) } as CSSProperties;
 	return (
 		<>
 			{lines.length > max ? <div className="inline-notice notice-warn">{tr("仅显示前 {max} 行", { max })}</div> : null}
-			<pre className="code-view">
-				{visible.map((line, index) => (
-					<div className="code-line" key={index}>
-						<span className="line-number">{index + 1}</span>
-						<span className="line-text">{line.length > 0 ? line : " "}</span>
-					</div>
-				))}
+			<pre className="code-view" style={codeStyle}>
+				{visible.map((_line, index) => {
+					const html = highlighted[index] ?? "";
+					return (
+						<div className="code-line" key={index}>
+							<span className="line-number">{index + 1}</span>
+							<span
+								className="line-text"
+								dangerouslySetInnerHTML={{
+									__html: html.length > 0 ? html : " ",
+								}}
+							/>
+						</div>
+					);
+				})}
 			</pre>
 		</>
 	);

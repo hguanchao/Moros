@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 
 import type { ChangeStats, FileChangeDiff } from "@moros/core";
 import type { DiffHunk, DiffLine } from "@moros/core";
 import type { CheckpointView, FileChangeSummary, GitChangeDiff, GitWorkspaceStatus } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
-import { displayPath, relativeTime } from "../utils/format.ts";
+import { displayPath, fileName, relativeTime } from "../utils/format.ts";
 import { PageHeader } from "../components/PageHeader.tsx";
 import {
 	ArrowLeftIcon,
@@ -19,14 +19,17 @@ import { useApp, type PanelFocus } from "../store/state.tsx";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
 import { useContainerWidth } from "../hooks/use-container-width.ts";
 import { isWorkbenchSingleMode } from "../utils/workbench.ts";
+import type { SummaryDetailRequest } from "../utils/summary.ts";
 import { useT, t as tr } from "../i18n/index.tsx";
 
 export function ChangesPage({
 	embedded = false,
 	active = true,
+	summaryRequest,
 }: {
 	readonly embedded?: boolean;
 	readonly active?: boolean;
+	readonly summaryRequest?: SummaryDetailRequest | undefined;
 } = {}): JSX.Element {
 	const { state, dispatch } = useApp();
 	const { confirm } = useConfirm();
@@ -45,6 +48,10 @@ export function ChangesPage({
 	const [version, setVersion] = useState(0);
 	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
 	const [detailOpen, setDetailOpen] = useState(false);
+	const [summaryView, setSummaryView] = useState<
+		{ readonly mode: "all" | "single"; readonly path?: string } | undefined
+	>(undefined);
+	const lastSummaryNonce = useRef<number | undefined>(undefined);
 	const { ref: containerRef, width: containerWidth } = useContainerWidth(560);
 	const singleMode = embedded && isWorkbenchSingleMode(containerWidth);
 	const lastSeq = current === undefined ? 0 : (state.eventCursors[current.meta.id]?.lastSeq ?? 0);
@@ -65,6 +72,32 @@ export function ChangesPage({
 	useEffect(() => {
 		setDetailOpen(false);
 	}, [current?.meta.id]);
+
+	// 摘要请求：all 展示全部 diff 卡片，single 只定位到对应文件的 diff。
+	useEffect(() => {
+		if (!embedded) return;
+		if (summaryRequest === undefined) {
+			setSummaryView(undefined);
+			return;
+		}
+		if (lastSummaryNonce.current === summaryRequest.nonce) return;
+		lastSummaryNonce.current = summaryRequest.nonce;
+		setSource("snapshot");
+		setSelected(undefined);
+		setDetailOpen(false);
+		if (summaryRequest.mode === "single" && summaryRequest.target !== undefined) {
+			setSummaryView({ mode: "single", path: summaryRequest.target });
+			setDetailOpen(true);
+		} else {
+			setSummaryView({ mode: "all" });
+		}
+	}, [embedded, summaryRequest]);
+
+	useEffect(() => {
+		if (summaryView?.mode !== "single" || summaryView.path === undefined) return;
+		const matched = [...changes].reverse().find((change) => change.path === summaryView.path);
+		if (matched !== undefined && selected !== matched.seq) setSelected(matched.seq);
+	}, [summaryView, changes, selected]);
 
 	useEffect(() => {
 		if (!active) return;
@@ -230,6 +263,88 @@ export function ChangesPage({
 	}
 
 	const selectedPath = diff?.path ?? changes.find((change) => change.seq === selected)?.path;
+
+	if (embedded && summaryView?.mode === "single") {
+		const summaryPath = summaryView.path ?? "";
+		const matched = [...changes].reverse().find((change) => change.path === summaryPath);
+		const loadingDiff =
+			(matched !== undefined && (selected !== matched.seq || diffLoading)) ||
+			(changes.length === 0 && error === undefined);
+		return (
+			<div className="changes-page is-embedded summary-changes-page" ref={containerRef}>
+				{embeddedToolbar}
+				{error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null}
+				<div className="summary-workbench-title-row">
+					<div className="summary-workbench-title-wrap">
+						<div className="summary-workbench-eyebrow">
+							<DiffIcon size={12} />
+							<span>{t("变更 · 单个文件")}</span>
+						</div>
+						<h2 className="summary-workbench-title">{fileName(summaryPath)}</h2>
+						<p className="summary-workbench-subtitle">{displayPath(summaryPath)}</p>
+					</div>
+					<button type="button" className="ghost-button small" onClick={() => setSummaryView({ mode: "all" })}>
+						<ArrowLeftIcon size={13} />
+						{t("查看全部")}
+					</button>
+				</div>
+				{loadingDiff ? (
+					<div className="page-empty">
+						<span className="spinner" />
+						<p>{t("正在载入 Diff…")}</p>
+					</div>
+				) : matched === undefined ? (
+					<div className="page-empty">
+						<DiffIcon size={20} />
+						<p>{t("未找到该文件的变更")}</p>
+					</div>
+				) : diff === undefined ? (
+					<div className="page-empty">
+						<DiffIcon size={20} />
+						<p>{t("选择一条变更查看 Diff")}</p>
+					</div>
+				) : (
+					<div className="summary-change-card">
+						<DiffViewer diff={diff} viewMode={viewMode} onViewModeChange={setViewMode} />
+					</div>
+				)}
+			</div>
+		);
+	}
+
+	if (embedded && summaryView?.mode === "all") {
+		const ordered = [...changes].reverse();
+		return (
+			<div className="changes-page is-embedded summary-changes-page" ref={containerRef}>
+				{embeddedToolbar}
+				{error !== undefined ? <div className="inline-notice notice-error">{error}</div> : null}
+				<div className="summary-workbench-head">
+					<div className="summary-workbench-eyebrow">
+						<DiffIcon size={12} />
+						<span>{t("变更")}</span>
+					</div>
+					<h2 className="summary-workbench-title">{t("本次会话的变更")}</h2>
+					<p className="summary-workbench-subtitle">{t("快照与 Git 变更详情；每个文件单独展示完整差异。")}</p>
+				</div>
+				<div className="summary-chip-row">
+					<span className="summary-chip">{t("{count} 个文件", { count: changes.length })}</span>
+					{stats !== undefined && stats.added > 0 ? <span className="summary-chip added">+{stats.added}</span> : null}
+					{stats !== undefined && stats.removed > 0 ? (
+						<span className="summary-chip removed">-{stats.removed}</span>
+					) : null}
+				</div>
+				{ordered.length === 0 ? (
+					<div className="side-empty">{t("当前会话还没有文件变更")}</div>
+				) : (
+					<div className="summary-change-list">
+						{ordered.map((change) => (
+							<SummaryChangeDiffCard key={change.seq} change={change} active={active} version={version} />
+						))}
+					</div>
+				)}
+			</div>
+		);
+	}
 
 	return (
 		<div className={embedded ? "changes-page is-embedded" : "changes-page"} ref={embedded ? containerRef : undefined}>
@@ -417,6 +532,70 @@ interface DiffViewData {
 	readonly binary: boolean;
 	readonly degraded?: boolean;
 	readonly truncated?: boolean;
+}
+
+/** 摘要「查看全部」里的单个文件 diff 卡片：按需加载自己的 diff，互不阻塞。 */
+function SummaryChangeDiffCard({
+	change,
+	active,
+	version,
+}: {
+	readonly change: FileChangeSummary;
+	readonly active: boolean;
+	readonly version: number;
+}): JSX.Element {
+	const t = useT();
+	const [diff, setDiff] = useState<FileChangeDiff | undefined>(undefined);
+	const [loading, setLoading] = useState(false);
+	const [error, setError] = useState<string | undefined>(undefined);
+	const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
+
+	useEffect(() => {
+		if (!active) return;
+		setDiff(undefined);
+		setLoading(true);
+		setError(undefined);
+		let cancelled = false;
+		void call(window.moros.diffGet(change.seq))
+			.then((result) => {
+				if (!cancelled) setDiff(result);
+			})
+			.catch((loadError: unknown) => {
+				if (!cancelled) setError(errorMessage(loadError));
+			})
+			.finally(() => {
+				if (!cancelled) setLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [active, change.seq, version]);
+
+	return (
+		<div className="summary-change-card">
+			{loading ? (
+				<div className="page-empty">
+					<span className="spinner" />
+					<p>{t("正在载入 Diff…")}</p>
+				</div>
+			) : error !== undefined ? (
+				<div className="inline-notice notice-error">{error}</div>
+			) : diff === undefined ? (
+				<div className="page-empty">
+					<DiffIcon size={20} />
+					<p>{t("暂无 Diff")}</p>
+				</div>
+			) : (
+				<>
+					<div className="summary-change-card-meta">
+						<span className={`file-op op-${change.op}`}>{opLabel(change.op)}</span>
+						<small>{relativeTime(change.ts)}</small>
+					</div>
+					<DiffViewer diff={diff} viewMode={viewMode} onViewModeChange={setViewMode} />
+				</>
+			)}
+		</div>
+	);
 }
 
 function DiffViewer({

@@ -21,6 +21,10 @@ export type UiTheme = "auto" | "light" | "dark";
 export type UiLanguage = "auto" | "zh-CN" | "en";
 export type UiNotify = "auto" | "bell" | "desktop" | "off";
 export type WorkStepDetail = "minimal" | "standard" | "detailed" | "full";
+export type CollapseTiming = "never" | "immediately" | "afterToolCall" | "afterAnswer";
+export type CollapsedReplies = "all" | "last" | "key" | "none";
+export type CodeThemeLight = "github-light" | "one-light";
+export type CodeThemeDark = "github-dark" | "one-dark";
 export type RiskLevel = "low" | "medium" | "high";
 export type McpConnectionStatus = "connecting" | "connected" | "unreachable" | "disabled";
 export type SpecStage = "requirements" | "design" | "tasks";
@@ -348,6 +352,14 @@ export interface UiConfig {
 	notify: UiNotify;
 	fontSize: number;
 	workStepDetail: WorkStepDetail;
+	collapseTiming: CollapseTiming;
+	collapsedReplies: CollapsedReplies;
+	codeWorkspace: boolean;
+	codeThemeLight: CodeThemeLight;
+	codeThemeDark: CodeThemeDark;
+	codeLineNumbers: boolean;
+	codeWrap: boolean;
+	codeFontSize: number;
 }
 
 export interface AppConfig {
@@ -454,6 +466,14 @@ export interface SettingsPatch {
 				notify?: UiNotify | null | undefined;
 				fontSize?: number | null | undefined;
 				workStepDetail?: WorkStepDetail | null | undefined;
+				collapseTiming?: CollapseTiming | null | undefined;
+				collapsedReplies?: CollapsedReplies | null | undefined;
+				codeWorkspace?: boolean | null | undefined;
+				codeThemeLight?: CodeThemeLight | null | undefined;
+				codeThemeDark?: CodeThemeDark | null | undefined;
+				codeLineNumbers?: boolean | null | undefined;
+				codeWrap?: boolean | null | undefined;
+				codeFontSize?: number | null | undefined;
 		  }
 		| null
 		| undefined;

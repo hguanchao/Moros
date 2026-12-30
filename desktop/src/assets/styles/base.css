@@ -357,7 +357,7 @@ h6 {
 
 /* 侧栏项目名与任务名保持一致的字号和字重 */
 .project-row .project-name {
-	font-size: var(--text-ui);
+	font-size: var(--text-small);
 	font-weight: var(--weight-regular);
 }
 

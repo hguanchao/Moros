@@ -1,6 +1,6 @@
 /** 右侧资源工作台的标签模型与按会话持久化（desktop-ui-redesign 4.4）。 */
 
-export type WorkbenchResourceKind = "changes" | "files" | "artifacts" | "trace" | "plan";
+export type WorkbenchResourceKind = "changes" | "files" | "artifacts" | "trace" | "plan" | "sources";
 /** 新标签页按实例区分（newtab:1、newtab:2…）；保留旧版单例 "newtab" 以兼容已持久化状态。 */
 export type WorkbenchNewTabKind = "newtab" | `newtab:${number}`;
 /** 资源标签为同类型单例，新标签页可同时存在多个。 */
@@ -18,6 +18,7 @@ export const WORKBENCH_RESOURCE_KINDS: readonly WorkbenchResourceKind[] = [
 	"artifacts",
 	"trace",
 	"plan",
+	"sources",
 ];
 export const WORKBENCH_STORAGE_VERSION = 1;
 export const WORKBENCH_STORAGE_PREFIX = "moros.workbench.v1.";

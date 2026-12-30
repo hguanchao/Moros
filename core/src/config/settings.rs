@@ -48,6 +48,10 @@ const UI_THEMES: &[&str] = &["auto", "light", "dark"];
 const UI_LANGUAGES: &[&str] = &["auto", "zh-CN", "en"];
 const UI_NOTIFY_MODES: &[&str] = &["auto", "bell", "desktop", "off"];
 const WORK_STEP_DETAILS: &[&str] = &["minimal", "standard", "detailed", "full"];
+const COLLAPSE_TIMINGS: &[&str] = &["never", "immediately", "afterToolCall", "afterAnswer"];
+const COLLAPSED_REPLIES: &[&str] = &["all", "last", "key", "none"];
+const CODE_THEME_LIGHTS: &[&str] = &["github-light", "one-light"];
+const CODE_THEME_DARKS: &[&str] = &["github-dark", "one-dark"];
 
 const SETTINGS_PATCH_KEYS: &[&str] = &[
     "provider",

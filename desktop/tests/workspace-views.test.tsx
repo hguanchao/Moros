@@ -143,11 +143,11 @@ describe("代码工作视图", () => {
 		expect(screen.queryByRole("tab")).toBeNull();
 		expect(screen.queryByRole("button", { name: "打开概览" })).toBeNull();
 
-		// 启动器只有基础 4 项（变更/文件/产物/轨迹），无计划时不显示计划入口
-		expect(screen.getByRole("button", { name: /打开变更/ })).toBeTruthy();
-		expect(screen.getByRole("button", { name: /打开文件/ })).toBeTruthy();
-		expect(screen.getByRole("button", { name: /打开产物/ })).toBeTruthy();
-		expect(screen.getByRole("button", { name: /打开轨迹/ })).toBeTruthy();
+		// 启动器只保留常驻的「工作区文件」；其余资源统一从摘要进入
+		expect(screen.getByRole("button", { name: "打开工作区文件" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: /打开变更/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /打开产物/ })).toBeNull();
+		expect(screen.queryByRole("button", { name: /打开轨迹/ })).toBeNull();
 		expect(screen.queryByRole("button", { name: /打开计划/ })).toBeNull();
 		// + 号不再是菜单触发按钮，而是直接新建新标签页
 		expect(screen.queryByRole("button", { name: "打开资源" })).toBeNull();
@@ -156,22 +156,16 @@ describe("代码工作视图", () => {
 		expect(screen.queryByRole("button", { name: "关闭面板" })).toBeNull();
 	});
 
-	it("点击 + 新建标题为「新标签页」的标签，列表按可用资源展示并在打开后替换新标签页", () => {
-		const planEvents = [
-			...panelEvents,
-			{
-				seq: 6,
-				ts: "2026-12-09T00:00:06.000Z",
-				type: "tool.call",
-				payload: { tool: "plan", args: { plan: "# 计划标题\n\n1. 步骤一" }, toolCallId: "call-plan" },
-			},
-		] as unknown as readonly EventRecord[];
+	it("点击 + 新建标题为「新标签页」的标签，打开工作区文件后原地替换新标签页", () => {
+		vi.stubGlobal("moros", {
+			workspaceList: vi.fn().mockResolvedValue({ ok: true, value: [] }),
+		} as unknown as DesktopBridge);
 		function Harness(): JSX.Element {
 			const [workbench, setWorkbench] = useState<WorkbenchState>({ open: true, tabs: [], active: undefined });
 			return (
 				<ConversationPanel
 					current={panelCurrent}
-					events={planEvents}
+					events={panelEvents}
 					workbench={workbench}
 					onWorkbenchChange={setWorkbench}
 					isFullscreen={false}
@@ -189,20 +183,12 @@ describe("代码工作视图", () => {
 		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
 		expect(screen.queryByRole("menu")).toBeNull();
 		expect(screen.getByRole("tab", { name: "新标签页" }).getAttribute("aria-selected")).toBe("true");
-		// 存在可预览计划时，列表自动补出计划入口
-		expect(screen.getByRole("button", { name: "打开计划" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "打开计划" })).toBeNull();
 
-		// 从新标签页进入资源：原地替换新标签页，不留下空白标签
-		fireEvent.click(screen.getByRole("button", { name: "打开文件" }));
+		// 从新标签页进入文件：原地替换新标签页，不留下空白标签
+		fireEvent.click(screen.getByRole("button", { name: "打开工作区文件" }));
 		expect(screen.queryByRole("tab", { name: "新标签页" })).toBeNull();
 		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
-
-		// 再点 + 新建新标签页并打开计划
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		expect(screen.getAllByRole("tab")).toHaveLength(2);
-		fireEvent.click(screen.getByRole("button", { name: "打开计划" }));
-		expect(screen.queryByRole("tab", { name: "新标签页" })).toBeNull();
-		expect(screen.getByRole("tab", { name: "计划" }).getAttribute("aria-selected")).toBe("true");
 	});
 });
 describe("Git 工作区变更", () => {
@@ -598,7 +584,7 @@ describe("对话右侧审阅台", () => {
 		expect(newTabs[1]?.getAttribute("aria-selected")).toBe("false");
 
 		// 从第一个空白标签打开文件：只替换当前激活的新标签页，另一个空白标签保留
-		fireEvent.click(screen.getByRole("button", { name: "打开文件" }));
+		fireEvent.click(screen.getByRole("button", { name: "打开工作区文件" }));
 		expect(screen.getAllByRole("tab", { name: "新标签页" })).toHaveLength(1);
 		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 
@@ -608,13 +594,15 @@ describe("对话右侧审阅台", () => {
 		expect(newTabs[0]?.getAttribute("aria-selected")).toBe("true");
 	});
 
-	it("五类标签单例只激活不重复，切换标签不重建无关页面 DOM", async () => {
+	it("六类资源标签单例只激活不重复，切换标签不重建无关页面 DOM", async () => {
 		const bridge = defaultBridge();
 		vi.stubGlobal("moros", bridge as unknown as DesktopBridge);
+		const panelRef = createRef<ConversationPanelHandle>();
 		function Harness(): JSX.Element {
 			const [workbench, setWorkbench] = useState<WorkbenchState>({ open: true, tabs: ["changes"], active: "changes" });
 			return (
 				<ConversationPanel
+					ref={panelRef}
 					current={panelCurrent}
 					events={panelEvents}
 					workbench={workbench}
@@ -633,17 +621,15 @@ describe("对话右侧审阅台", () => {
 		const originalChangesDom = container.querySelector(".conv-wb-pane-changes .changes-page");
 		expect(originalChangesDom).not.toBeNull();
 
-		// 每次通过 + 新建新标签页再从列表打开其余 3 类，新标签页会被资源原地替换
-		for (const itemName of ["打开文件", "打开产物", "打开轨迹"]) {
-			fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-			expect(screen.getByRole("tab", { name: "新标签页" }).getAttribute("aria-selected")).toBe("true");
-			fireEvent.click(screen.getByRole("button", { name: itemName }));
+		for (const section of ["files", "artifacts", "trace", "plan", "sources"] as const) {
+			act(() => panelRef.current?.openSummaryDetail({ section, mode: "all" }));
 		}
-		expect(screen.getAllByRole("tab")).toHaveLength(4);
-		// 再次打开文件：新标签页被移除，已存在的文件标签被激活，不重复
-		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
-		fireEvent.click(screen.getByRole("button", { name: "打开文件" }));
-		expect(screen.getAllByRole("tab")).toHaveLength(4);
+		expect(screen.getAllByRole("tab")).toHaveLength(6);
+		expect(screen.getByRole("tab", { name: "来源" }).getAttribute("aria-selected")).toBe("true");
+
+		// 再次打开文件：已存在的文件标签被激活，不重复
+		act(() => panelRef.current?.openSummaryDetail({ section: "files", mode: "all" }));
+		expect(screen.getAllByRole("tab")).toHaveLength(6);
 		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 
 		// 切回变更：原来的 DOM 节点仍是同一个实例（未卸载重建）
@@ -707,10 +693,10 @@ describe("对话右侧审阅台", () => {
 		expect(screen.queryAllByRole("tab")).toHaveLength(0);
 		expect(container.querySelector(".conv-workbench")?.classList.contains("is-collapsed")).toBe(true);
 
-		// 再展开回启动器并打开变更
+		// 再展开回启动器并打开工作区文件
 		fireEvent.click(screen.getByTestId("reopen-wb"));
-		fireEvent.click(screen.getByRole("button", { name: "打开变更" }));
-		expect(screen.getByRole("tab", { name: "变更" }).getAttribute("aria-selected")).toBe("true");
+		fireEvent.click(screen.getByRole("button", { name: "打开工作区文件" }));
+		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 	});
 
 	it("产物点击在工作台文件标签内定位预览，不改全局 page/focus，也不增加历史记录", async () => {
@@ -751,7 +737,7 @@ describe("对话右侧审阅台", () => {
 		expect(screen.getByRole("tab", { name: "产物" }).getAttribute("aria-selected")).toBe("true");
 
 		fireEvent.click(screen.getByRole("button", { name: "docs/report.md" }));
-		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
+		expect(screen.getByRole("tab", { name: "report.md" }).getAttribute("aria-selected")).toBe("true");
 		expect(screen.getByRole("tab", { name: "产物" }).getAttribute("aria-selected")).toBe("false");
 		expect(screen.getAllByRole("tab")).toHaveLength(2);
 		await waitFor(() => expect(bridge.workspaceRead).toHaveBeenCalledWith("docs/report.md"));
@@ -773,7 +759,11 @@ describe("对话右侧审阅台", () => {
 		vi.stubGlobal("moros", bridge as unknown as DesktopBridge);
 		const onToggleFullscreen = vi.fn();
 		function Harness(): JSX.Element {
-			const [workbench, setWorkbench] = useState<WorkbenchState>({ open: true, tabs: [], active: undefined });
+			const [workbench, setWorkbench] = useState<WorkbenchState>({
+				open: true,
+				tabs: ["trace"],
+				active: "trace",
+			});
 			return (
 				<ConversationPanel
 					current={panelCurrent}
@@ -792,7 +782,6 @@ describe("对话右侧审阅台", () => {
 				<WorkbenchProbe />
 			</Providers>,
 		);
-		fireEvent.click(screen.getByRole("button", { name: /打开轨迹/ }));
 		await waitFor(() => expect(bridge.traceGet).toHaveBeenCalledWith("session-1"));
 		expect(screen.getByRole("button", { name: "全屏查看" })).toBeTruthy();
 		expect(screen.getByRole("searchbox", { name: "搜索轨迹" })).toBeTruthy();
@@ -939,12 +928,16 @@ describe("模型下拉菜单", () => {
 		fireEvent.click(screen.getByRole("button"));
 		const slider = screen.getByRole("slider");
 		expect(slider.getAttribute("value")).toBe("1");
+		expect(container.querySelector(".dropdown-slider-label")?.textContent).toBe("推理强度");
 		expect(container.querySelector(".dropdown-slider-value")?.textContent).toBe("低");
 		expect(container.querySelector(".dropdown-slider-description")?.textContent).toBe("较少推理，节省额度");
 		expect(container.querySelectorAll(".dropdown-slider-tick")).toHaveLength(3);
 		expect(container.querySelector(".dropdown-slider-rail-fill")?.getAttribute("style")).toContain(
 			"width: calc(50% + 0px)",
 		);
+		expect(
+			(container.querySelector(".dropdown-slider") as HTMLElement).style.getPropertyValue("--slider-flow-duration"),
+		).toBe("5.5s");
 		expect(container.querySelectorAll(".dropdown-slider-particle")).toHaveLength(0);
 		expect(container.querySelectorAll(".dropdown-slider-burst")).toHaveLength(0);
 
@@ -960,7 +953,7 @@ describe("模型下拉菜单", () => {
 		expect(container.querySelector(".model-picker .dropdown-menu")).not.toBeNull();
 	});
 
-	it("切换到最大档位才显示星尘粒子和炸开效果", () => {
+	it("档位越高银灰流光越快，不渲染粒子与扩散效果", () => {
 		const { container, rerender } = render(
 			<Dropdown
 				className="model-picker"
@@ -974,6 +967,8 @@ describe("模型下拉菜单", () => {
 		);
 
 		fireEvent.click(screen.getByRole("button"));
+		const sliderRoot = container.querySelector(".dropdown-slider") as HTMLElement;
+		expect(sliderRoot.style.getPropertyValue("--slider-flow-duration")).toBe("12s");
 		expect(container.querySelectorAll(".dropdown-slider-particle")).toHaveLength(0);
 		expect(container.querySelectorAll(".dropdown-slider-burst")).toHaveLength(0);
 
@@ -989,13 +984,11 @@ describe("模型下拉菜单", () => {
 			/>,
 		);
 
-		const particleCount = container.querySelectorAll(".dropdown-slider-particle").length;
-		expect(particleCount).toBeGreaterThanOrEqual(10);
-		expect(particleCount).toBeLessThanOrEqual(18);
-		expect(container.querySelectorAll(".dropdown-slider-burst")).toHaveLength(1);
-		expect(container.querySelectorAll(".dropdown-slider-burst-flash")).toHaveLength(1);
-		expect(container.querySelectorAll(".dropdown-slider-burst-ring")).toHaveLength(1);
-		expect(container.querySelectorAll(".dropdown-slider-burst-spark")).toHaveLength(12);
-		expect(container.querySelector(".dropdown-slider-thumb")?.classList.contains("is-max")).toBe(true);
+		expect(
+			container.querySelector<HTMLElement>(".dropdown-slider")?.style.getPropertyValue("--slider-flow-duration"),
+		).toBe("1.4s");
+		expect(container.querySelectorAll(".dropdown-slider-particle")).toHaveLength(0);
+		expect(container.querySelectorAll(".dropdown-slider-burst")).toHaveLength(0);
+		expect(container.querySelector(".dropdown-slider-thumb")?.classList.contains("is-max")).toBe(false);
 	});
 });

@@ -168,6 +168,42 @@ pub enum WorkStepDetail {
     Full,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CollapseTiming {
+    Never,
+    Immediately,
+    AfterToolCall,
+    #[default]
+    AfterAnswer,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CollapsedReplies {
+    #[default]
+    All,
+    Last,
+    Key,
+    None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CodeThemeLight {
+    #[default]
+    GithubLight,
+    OneLight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CodeThemeDark {
+    #[default]
+    GithubDark,
+    OneDark,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelCost {
@@ -400,6 +436,14 @@ pub struct UiConfig {
     pub notify: UiNotify,
     pub font_size: u64,
     pub work_step_detail: WorkStepDetail,
+    pub collapse_timing: CollapseTiming,
+    pub collapsed_replies: CollapsedReplies,
+    pub code_workspace: bool,
+    pub code_theme_light: CodeThemeLight,
+    pub code_theme_dark: CodeThemeDark,
+    pub code_line_numbers: bool,
+    pub code_wrap: bool,
+    pub code_font_size: u64,
 }
 
 impl Default for UiConfig {
@@ -410,6 +454,14 @@ impl Default for UiConfig {
             notify: UiNotify::Auto,
             font_size: 14,
             work_step_detail: WorkStepDetail::Standard,
+            collapse_timing: CollapseTiming::AfterAnswer,
+            collapsed_replies: CollapsedReplies::All,
+            code_workspace: true,
+            code_theme_light: CodeThemeLight::GithubLight,
+            code_theme_dark: CodeThemeDark::GithubDark,
+            code_line_numbers: true,
+            code_wrap: true,
+            code_font_size: 12,
         }
     }
 }
@@ -741,6 +793,9 @@ fn validate_raw_config(config: &RawConfig) -> Result<(), String> {
     if !(12..=20).contains(&config.ui.font_size) {
         return Err("ui.fontSize must be between 12 and 20".to_string());
     }
+    if !(11..=18).contains(&config.ui.code_font_size) {
+        return Err("ui.codeFontSize must be between 11 and 18".to_string());
+    }
     Ok(())
 }
 
@@ -788,7 +843,21 @@ const CONFIG_GROUPS: &[(&str, &[&str])] = &[
     ),
     (
         "ui",
-        &["theme", "language", "notify", "fontSize", "workStepDetail"],
+        &[
+            "theme",
+            "language",
+            "notify",
+            "fontSize",
+            "workStepDetail",
+            "collapseTiming",
+            "collapsedReplies",
+            "codeWorkspace",
+            "codeThemeLight",
+            "codeThemeDark",
+            "codeLineNumbers",
+            "codeWrap",
+            "codeFontSize",
+        ],
     ),
 ];
 

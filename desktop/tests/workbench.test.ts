@@ -28,7 +28,7 @@ const DEFAULT = { open: false, tabs: [], active: undefined } as WorkbenchState;
 
 describe("workbench 标签枚举与单双栏阈值（7.1 / 4.5）", () => {
 	it("资源标签枚举固定，新标签页支持按实例编号，无 overview", () => {
-		expect(WORKBENCH_RESOURCE_KINDS).toEqual(["changes", "files", "artifacts", "trace", "plan"]);
+		expect(WORKBENCH_RESOURCE_KINDS).toEqual(["changes", "files", "artifacts", "trace", "plan", "sources"]);
 		expect(isWorkbenchTabKind("overview")).toBe(false);
 		expect(isWorkbenchTabKind("new")).toBe(false);
 		expect(isWorkbenchTabKind("newtab:x")).toBe(false);

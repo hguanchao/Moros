@@ -1,0 +1,1789 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moros · 摘要浮层交互演示</title>
+<style>
+	:root {
+		--font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+		--font-mono: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+		--ease: cubic-bezier(0.16, 1, 0.3, 1);
+		--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+	}
+	html[data-theme="light"] {
+		color-scheme: light;
+		--n-1: #fbfbfb;
+		--n-2: #f5f6f7;
+		--n-3: #f0f1f2;
+		--n-4: #ebebed;
+		--n-5: #e5e6e8;
+		--n-6: #dddee1;
+		--n-7: #cfd1d5;
+		--n-8: #8b909b;
+		--n-9: #656b75;
+		--n-10: #575b64;
+		--n-11: #3f4349;
+		--n-12: #282a2d;
+		--line: color-mix(in srgb, var(--n-12) 8%, transparent);
+		--line-strong: color-mix(in srgb, var(--n-12) 14%, transparent);
+		--fill-soft: color-mix(in srgb, var(--n-12) 5%, transparent);
+		--fill-hover: color-mix(in srgb, var(--n-12) 6%, transparent);
+		--fill-strong: color-mix(in srgb, var(--n-12) 11%, transparent);
+		--page-bg: #e9ebee;
+		--frame-border: #d7d9dd;
+		--pop-shadow: 0 20px 50px rgba(24, 27, 32, 0.16), 0 2px 8px rgba(24, 27, 32, 0.07);
+		--frame-shadow: 0 18px 54px rgba(24, 27, 32, 0.1);
+		--diff-add: #2f8a5e;
+		--diff-del: #c4564d;
+		--diff-add-bg: rgba(47, 138, 94, 0.1);
+		--diff-del-bg: rgba(196, 86, 77, 0.1);
+		--code-bg: #f3f4f5;
+		--capsule-bg: rgba(251, 251, 251, 0.88);
+	}
+	html[data-theme="dark"] {
+		color-scheme: dark;
+		--n-1: #151619;
+		--n-2: #1b1c20;
+		--n-3: #202327;
+		--n-4: #272a2f;
+		--n-5: #2e3138;
+		--n-6: #383b43;
+		--n-7: #464a53;
+		--n-8: #656b79;
+		--n-9: #969ba7;
+		--n-10: #a8adb6;
+		--n-11: #cdd0d5;
+		--n-12: #f0f0f2;
+		--line: color-mix(in srgb, var(--n-12) 10%, transparent);
+		--line-strong: color-mix(in srgb, var(--n-12) 16%, transparent);
+		--fill-soft: color-mix(in srgb, var(--n-12) 7%, transparent);
+		--fill-hover: color-mix(in srgb, var(--n-12) 8%, transparent);
+		--fill-strong: color-mix(in srgb, var(--n-12) 14%, transparent);
+		--page-bg: #0d0e10;
+		--frame-border: #25272d;
+		--pop-shadow: 0 22px 56px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.32);
+		--frame-shadow: 0 20px 60px rgba(0, 0, 0, 0.32);
+		--diff-add: #67c08d;
+		--diff-del: #e07b72;
+		--diff-add-bg: rgba(103, 192, 141, 0.12);
+		--diff-del-bg: rgba(224, 123, 114, 0.12);
+		--code-bg: #1f2227;
+		--capsule-bg: rgba(27, 28, 32, 0.86);
+	}
+	* { box-sizing: border-box; }
+	html, body { margin: 0; padding: 0; height: 100%; }
+	body {
+		display: flex;
+		flex-direction: column;
+		height: 100vh;
+		overflow: hidden;
+		background: var(--page-bg);
+		color: var(--n-12);
+		font-family: var(--font-ui);
+		-webkit-font-smoothing: antialiased;
+		transition: background-color 0.25s ease, color 0.25s ease;
+	}
+	button { font-family: var(--font-ui); }
+	[hidden] { display: none !important; }
+	.ic { width: 15px; height: 15px; display: block; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+	/* ---------- 演示控制条 ---------- */
+	.demo-bar {
+		flex: none;
+		height: 48px;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 16px;
+		padding: 0 20px;
+		background: var(--n-1);
+		border-bottom: 1px solid var(--line);
+	}
+	.demo-brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+	.demo-brand strong { font-size: 14px; letter-spacing: -0.01em; }
+	.demo-brand span { font-size: 12px; color: var(--n-9); white-space: nowrap; }
+	.demo-controls { display: flex; align-items: center; gap: 10px; }
+	.demo-tip { margin-right: 6px; font-size: 11.5px; color: var(--n-8); white-space: nowrap; }
+	.seg {
+		display: inline-flex;
+		gap: 2px;
+		padding: 3px;
+		border-radius: 8px;
+		background: var(--fill-soft);
+	}
+	.seg button {
+		border: 0;
+		border-radius: 6px;
+		background: transparent;
+		color: var(--n-9);
+		font-size: 11.5px;
+		padding: 4px 10px;
+		cursor: pointer;
+		transition: background 0.15s ease, color 0.15s ease;
+	}
+	.seg button:hover { color: var(--n-12); }
+	.seg button.is-on { background: var(--n-1); color: var(--n-12); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--line); }
+
+	.demo-stage {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		justify-content: center;
+		padding: 14px 18px 18px;
+	}
+
+	/* ---------- 应用外框 ---------- */
+	.app-frame {
+		width: min(1440px, 100%);
+		height: 100%;
+		min-height: 620px;
+		display: grid;
+		grid-template-columns: 220px minmax(0, 1fr) 0px;
+		overflow: hidden;
+		border: 1px solid var(--frame-border);
+		border-radius: 12px;
+		background: var(--n-1);
+		box-shadow: var(--frame-shadow);
+		transition: grid-template-columns 0.32s var(--ease), background-color 0.25s ease;
+	}
+	.app-frame.wb-open { grid-template-columns: 220px minmax(0, 1fr) 430px; }
+
+	/* ---------- 侧栏 ---------- */
+	.sidebar {
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		padding: 14px 10px 10px;
+		background: var(--n-2);
+		border-right: 1px solid var(--line);
+		overflow: hidden;
+	}
+	.side-brand {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		padding: 2px 8px 15px;
+	}
+	.side-brand strong { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; }
+	.side-brand span {
+		font-size: 10px;
+		color: var(--n-9);
+		border: 1px solid var(--line-strong);
+		border-radius: 5px;
+		padding: 1px 5px;
+		line-height: 1.35;
+	}
+	.side-item {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		height: 34px;
+		padding: 0 9px;
+		border-radius: 8px;
+		color: var(--n-11);
+		font-size: 13px;
+		text-decoration: none;
+		cursor: default;
+	}
+	.side-item + .side-item { margin-top: 1px; }
+	.side-item.is-hover { background: var(--fill-hover); }
+	.side-item .ic { width: 15px; height: 15px; color: var(--n-9); }
+	.side-group { margin-top: 17px; }
+	.side-group-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 0 8px 7px;
+		font-size: 13px;
+		font-weight: 400;
+		color: var(--n-9);
+	}
+	.side-group-head .mini-actions { display: flex; gap: 2px; color: var(--n-8); }
+	.side-group-head .mini-actions .ic { width: 14px; height: 14px; }
+	.side-row {
+		display: flex;
+		align-items: center;
+		height: 33px;
+		padding: 0 9px;
+		border-radius: 8px;
+		font-size: 13px;
+		color: var(--n-11);
+		gap: 8px;
+	}
+	.side-row .ic { width: 14px; height: 14px; color: var(--n-9); }
+	.side-row.is-selected { background: var(--fill-strong); color: var(--n-12); }
+	.side-row .row-right { margin-left: auto; font-size: 11px; color: var(--n-8); white-space: nowrap; }
+	.side-empty { padding: 4px 9px; font-size: 12.5px; color: var(--n-8); }
+	.side-footer { margin-top: auto; padding-top: 12px; }
+
+	/* ---------- 主区 ---------- */
+	.main-area { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--n-1); }
+	.main-header {
+		flex: none;
+		height: 43px;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 0 10px 0 17px;
+		border-bottom: 1px solid var(--line);
+	}
+	.main-title { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13px; font-weight: 500; color: var(--n-12); }
+	.main-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.main-title .ic { width: 13px; height: 13px; color: var(--n-8); }
+	.header-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+	.icon-btn {
+		width: 29px;
+		height: 29px;
+		border: 0;
+		border-radius: 7px;
+		background: transparent;
+		color: var(--n-9);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		transition: background 0.15s ease, color 0.15s ease;
+	}
+	.icon-btn:hover, .icon-btn.is-active { background: var(--fill-hover); color: var(--n-12); }
+	.thinking-dot {
+		width: 15px; height: 15px; border-radius: 50%;
+		border: 1.5px solid var(--n-8);
+		border-top-color: transparent;
+		transform: rotate(24deg);
+	}
+	.main-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+
+	/* ---------- 摘要胶囊 ---------- */
+	.summary-entry {
+		position: absolute;
+		top: 12px;
+		right: 16px;
+		z-index: 35;
+	}
+	.summary-capsule {
+		height: 28px;
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 0 11px 0 9px;
+		border: 1px solid var(--line-strong);
+		border-radius: 999px;
+		background: var(--capsule-bg);
+		backdrop-filter: blur(10px);
+		color: var(--n-11);
+		font-size: 12px;
+		line-height: 1;
+		cursor: pointer;
+		box-shadow: 0 1px 3px rgba(20, 24, 32, 0.06);
+		transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+	}
+	.summary-capsule .ic { width: 14px; height: 14px; color: var(--n-9); }
+	.summary-capsule:hover { background: var(--n-1); color: var(--n-12); border-color: var(--n-7); }
+	.summary-capsule:active { transform: scale(0.97); }
+	.summary-capsule[aria-expanded="true"] { background: var(--n-3); color: var(--n-12); border-color: var(--n-7); }
+	.summary-capsule[aria-expanded="true"] .ic { color: var(--n-12); }
+
+	/* ---------- 摘要浮层 ---------- */
+	.summary-popover {
+		position: absolute;
+		top: 49px;
+		right: 16px;
+		z-index: 40;
+		width: min(380px, calc(100% - 32px));
+		max-height: min(560px, calc(100% - 64px));
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 5px 0;
+		background: var(--n-1);
+		border: 1px solid var(--line-strong);
+		border-radius: 12px;
+		box-shadow: var(--pop-shadow);
+		animation: summary-in 0.16s var(--ease) both;
+		scrollbar-width: thin;
+		scrollbar-color: var(--n-6) transparent;
+	}
+	.summary-popover::-webkit-scrollbar { width: 6px; }
+	.summary-popover::-webkit-scrollbar-thumb { background: var(--n-6); border-radius: 999px; }
+	@keyframes summary-in {
+		from { opacity: 0; transform: translateY(-5px) scale(0.985); }
+		to { opacity: 1; transform: translateY(0) scale(1); }
+	}
+	.summary-section { padding: 10px 12px 9px; border-bottom: 1px solid var(--line); }
+	.summary-section:last-child { border-bottom: 0; }
+	.summary-head {
+		width: 100%;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		text-align: left;
+		cursor: pointer;
+		color: var(--n-12);
+	}
+	.summary-head:hover .sec-title { color: var(--n-12); }
+	.summary-head:hover .sec-chev { color: var(--n-9); transform: translateX(1px); }
+	.sec-icon {
+		width: 26px;
+		height: 26px;
+		border-radius: 8px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		background: var(--n-3);
+		color: var(--n-10);
+		flex: none;
+	}
+	.sec-icon .ic { width: 14px; height: 14px; }
+	.sec-title { font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em; }
+	.sec-meta { margin-left: auto; font-size: 11.5px; color: var(--n-8); white-space: nowrap; }
+	.sec-chev { width: 13px; height: 13px; color: var(--n-8); transition: transform 0.15s ease, color 0.15s ease; }
+	.summary-list { margin-top: 6px; display: flex; flex-direction: column; gap: 1px; }
+	.summary-item {
+		width: 100%;
+		display: flex;
+		align-items: center;
+		gap: 7px;
+		min-height: 27px;
+		padding: 4px 6px;
+		border: 0;
+		border-radius: 6px;
+		background: transparent;
+		color: var(--n-11);
+		font-size: 12px;
+		text-align: left;
+		cursor: pointer;
+		transition: background 0.12s ease, color 0.12s ease;
+	}
+	.summary-item:hover { background: var(--fill-hover); color: var(--n-12); }
+	.summary-item .ic { width: 13px; height: 13px; color: var(--n-8); }
+	.item-text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.item-right { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--n-8); white-space: nowrap; }
+	.add { color: var(--diff-add); font-variant-numeric: tabular-nums; }
+	.del { color: var(--diff-del); font-variant-numeric: tabular-nums; }
+	.step-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--n-7); display: inline-flex; align-items: center; justify-content: center; flex: none; color: transparent; }
+	.step-dot.is-done { background: var(--n-12); border-color: var(--n-12); color: var(--n-1); }
+	.step-dot.is-done .ic { width: 9px; height: 9px; }
+	.status-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--n-8); flex: none; }
+	.status-dot.is-ok { background: var(--diff-add); }
+	.status-dot.is-run { background: var(--n-9); }
+	.tag { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 4px; font-size: 10px; color: var(--n-9); background: var(--n-3); }
+
+	/* ---------- 对话内容 ---------- */
+	.chat-page { position: absolute; inset: 0; display: flex; flex-direction: column; }
+	.chat-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 58px 30px 138px; scrollbar-width: thin; scrollbar-color: var(--n-6) transparent; }
+	.chat-scroll::-webkit-scrollbar { width: 7px; }
+	.chat-scroll::-webkit-scrollbar-thumb { background: var(--n-6); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+	.chat-content { width: min(650px, 100%); margin: 0 auto; font-size: 13.5px; line-height: 1.72; color: var(--n-12); }
+	.user-row { display: flex; justify-content: flex-end; margin: 0 0 22px; }
+	.user-bubble {
+		max-width: 82%;
+		padding: 9px 14px;
+		border-radius: 16px 16px 4px 16px;
+		background: var(--n-3);
+		color: var(--n-12);
+		font-size: 13.5px;
+		line-height: 1.55;
+	}
+	.assistant-meta { display: inline-flex; align-items: center; gap: 6px; height: 27px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--n-1); font-size: 11.5px; color: var(--n-9); margin-bottom: 12px; }
+	.assistant-meta .ic { width: 13px; height: 13px; }
+	.assistant-copy p { margin: 0 0 10px; }
+	.assistant-copy ul { margin: 2px 0 12px; padding-left: 18px; color: var(--n-11); }
+	.assistant-copy li { margin: 4px 0; }
+	.assistant-copy strong { font-weight: 600; color: var(--n-12); }
+	.inline-code { font-family: var(--font-mono); font-size: 11.5px; padding: 1px 4px; border-radius: 4px; background: var(--n-3); }
+	.result-cards { display: flex; flex-direction: column; gap: 8px; margin-top: 13px; }
+	.result-card { border: 1px solid var(--line); border-radius: 10px; background: var(--n-1); overflow: hidden; }
+	.result-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; }
+	.result-ic { width: 28px; height: 28px; border-radius: 7px; background: var(--n-3); display: inline-flex; align-items: center; justify-content: center; color: var(--n-10); flex: none; }
+	.result-title { font-size: 12.5px; font-weight: 500; color: var(--n-12); }
+	.result-sub { font-size: 11px; color: var(--n-8); margin-top: 1px; }
+	.result-row .spacer { flex: 1; }
+	.pill-btn { height: 25px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--n-10); font-size: 11px; cursor: default; display: inline-flex; align-items: center; gap: 4px; }
+	.pill-btn .ic { width: 12px; height: 12px; }
+	.changed-files { border-top: 1px solid var(--line); padding: 4px 11px 6px; }
+	.changed-row { display: flex; align-items: center; gap: 8px; height: 25px; font-size: 11.5px; color: var(--n-10); font-family: var(--font-mono); }
+	.changed-row .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+	.changed-row .add, .changed-row .del { font-size: 11px; }
+	.fake-copy {
+		margin-top: 12px;
+		font-size: 12px;
+		color: var(--n-9);
+		border-left: 2px solid var(--n-4);
+		padding-left: 10px;
+	}
+
+	/* 输入框 */
+	.composer-wrap {
+		position: absolute;
+		left: 50%;
+		bottom: 14px;
+		transform: translateX(-50%);
+		width: min(650px, calc(100% - 36px));
+		z-index: 5;
+	}
+	.composer {
+		background: var(--n-1);
+		border: 1px solid var(--line-strong);
+		border-radius: 16px;
+		padding: 12px 13px 10px;
+		box-shadow: 0 8px 24px rgba(20, 24, 32, 0.08), 0 1px 2px rgba(20, 24, 32, 0.04);
+	}
+	html[data-theme="dark"] .composer { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25); }
+	.composer-placeholder { min-height: 22px; font-size: 13px; color: var(--n-8); padding: 0 3px 9px; }
+	.composer-bottom { display: flex; align-items: center; gap: 8px; }
+	.composer-bottom .plus { width: 27px; height: 27px; border: 0; border-radius: 50%; background: var(--n-3); color: var(--n-10); display: inline-flex; align-items: center; justify-content: center; }
+	.composer-bottom .plus .ic { width: 14px; height: 14px; }
+	.composer-mode { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--n-9); }
+	.composer-mode .ic { width: 13px; height: 13px; }
+	.composer-spacer { flex: 1; }
+	.composer-model { font-size: 11.5px; color: var(--n-9); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+	.send-btn { width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--n-12); color: var(--n-1); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+	.send-btn .ic { width: 14px; height: 14px; }
+
+	/* ---------- 新任务页 ---------- */
+	.new-task-page { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 44px 32px; background: var(--n-1); }
+	.app-frame[data-page="new"] .new-task-page { display: flex; }
+	.app-frame[data-page="new"] .chat-page { display: none; }
+	.app-frame[data-page="new"] .summary-entry,
+	.app-frame[data-page="new"] .summary-popover { display: none !important; }
+	.new-task-inner { width: min(650px, 100%); text-align: center; margin-top: -28px; }
+	.new-task-mark { width: 38px; height: 38px; border-radius: 11px; margin: 0 auto 18px; display: inline-flex; align-items: center; justify-content: center; background: var(--n-3); color: var(--n-11); }
+	.new-task-mark .ic { width: 21px; height: 21px; }
+	.new-task-title { font-size: 22px; font-weight: 650; letter-spacing: -0.03em; margin: 0 0 8px; }
+	.new-task-sub { margin: 0 0 26px; font-size: 13.5px; color: var(--n-9); }
+	.new-task-page .composer-wrap { position: static; transform: none; width: 100%; }
+	.new-task-page .composer { text-align: left; }
+
+	/* ---------- 右侧工作台 ---------- */
+	.workbench {
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		background: var(--n-1);
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 0.16s ease;
+	}
+	.app-frame.wb-open .workbench { border-left: 1px solid var(--line); opacity: 1; pointer-events: auto; transition: opacity 0.25s ease 0.1s; }
+	.wb-inner { min-width: 430px; height: 100%; display: flex; flex-direction: column; }
+	.wb-tabbar {
+		flex: none;
+		height: 41px;
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 0 6px;
+		border-bottom: 1px solid var(--line);
+		background: var(--n-1);
+	}
+	.wb-tabs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+	.wb-tabs::-webkit-scrollbar { display: none; }
+	.wb-tab {
+		position: relative;
+		flex: none;
+		height: 29px;
+		max-width: 158px;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0 8px;
+		border: 0;
+		border-radius: 7px;
+		background: transparent;
+		color: var(--n-9);
+		font-size: 12px;
+		cursor: pointer;
+		transition: background 0.13s ease, color 0.13s ease;
+	}
+	.wb-tab:hover { background: var(--fill-hover); color: var(--n-12); }
+	.wb-tab.is-active { background: var(--n-3); color: var(--n-12); }
+	.wb-tab .wb-tab-icon { width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+	.wb-tab .wb-tab-icon .ic { width: 13px; height: 13px; }
+	.wb-tab .wb-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.wb-tab .wb-tab-close {
+		width: 15px;
+		height: 15px;
+		border: 0;
+		border-radius: 4px;
+		background: transparent;
+		color: var(--n-9);
+		display: none;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+		cursor: pointer;
+		flex: none;
+	}
+	.wb-tab .wb-tab-close:hover { background: var(--fill-strong); color: var(--n-12); }
+	.wb-tab .wb-tab-close .ic { width: 11px; height: 11px; }
+	.wb-tab:hover .wb-tab-icon { display: none; }
+	.wb-tab:hover .wb-tab-close { display: inline-flex; }
+	.wb-controls { display: flex; align-items: center; gap: 1px; flex: none; }
+	.wb-controls .icon-btn { width: 27px; height: 27px; }
+	.wb-controls .icon-btn .ic { width: 14px; height: 14px; }
+	.wb-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 18px 30px; scrollbar-width: thin; scrollbar-color: var(--n-6) transparent; }
+	.wb-body::-webkit-scrollbar { width: 7px; }
+	.wb-body::-webkit-scrollbar-thumb { background: var(--n-6); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+
+	.wb-title-row { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 14px; }
+	.wb-title-wrap { min-width: 0; flex: 1; }
+	.wb-eyebrow { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--n-8); margin-bottom: 4px; }
+	.wb-eyebrow .ic { width: 12px; height: 12px; }
+	.wb-title { margin: 0; font-size: 16px; line-height: 1.3; font-weight: 650; letter-spacing: -0.015em; color: var(--n-12); }
+	.wb-subtitle { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--n-9); }
+	.wb-close { width: 27px; height: 27px; border: 0; border-radius: 7px; background: transparent; color: var(--n-9); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
+	.wb-close:hover { background: var(--fill-hover); color: var(--n-12); }
+	.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+	.chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; color: var(--n-9); background: var(--n-1); }
+	.chip strong { color: var(--n-12); font-weight: 600; }
+	.chip .ic { width: 12px; height: 12px; }
+	.wb-section-label { margin: 18px 0 8px; font-size: 12px; font-weight: 600; color: var(--n-11); }
+	.wb-card { border: 1px solid var(--line); border-radius: 10px; background: var(--n-1); overflow: hidden; }
+	.wb-list-row { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--n-11); }
+	.wb-list-row:last-child { border-bottom: 0; }
+	.wb-list-row.is-selected { background: var(--fill-soft); }
+	.wb-list-row .ic { width: 14px; height: 14px; color: var(--n-8); }
+	.wb-list-row .row-main { min-width: 0; flex: 1; }
+	.wb-list-row .row-title { color: var(--n-12); }
+	.wb-list-row .row-sub { margin-top: 1px; font-size: 11px; color: var(--n-8); }
+	.wb-list-row .row-num { font-family: var(--font-mono); font-size: 11px; color: var(--n-8); white-space: nowrap; }
+	.wb-list-row .path { min-width: 0; flex: 1; font-family: var(--font-mono); font-size: 11.5px; color: var(--n-11); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.plan-step { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+	.plan-step:last-child { border-bottom: 0; }
+	.plan-step .num { width: 21px; height: 21px; border-radius: 50%; border: 1px solid var(--line-strong); display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; color: var(--n-9); flex: none; margin-top: 1px; }
+	.plan-step.is-done .num { border-color: var(--n-11); background: var(--n-11); color: var(--n-1); }
+	.plan-step.is-focused { background: var(--fill-soft); }
+	.plan-step .step-copy { min-width: 0; }
+	.plan-step .step-name { font-size: 12.5px; color: var(--n-12); }
+	.plan-step .step-desc { margin-top: 2px; font-size: 11.5px; line-height: 1.5; color: var(--n-8); }
+	.plan-history { border: 1px solid var(--line); border-radius: 10px; background: var(--n-1); overflow: hidden; }
+	.plan-history-row {
+		width: 100%;
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		padding: 10px 11px;
+		border: 0;
+		border-bottom: 1px solid var(--line);
+		background: transparent;
+		text-align: left;
+		cursor: pointer;
+		color: var(--n-11);
+	}
+	.plan-history-row:last-child { border-bottom: 0; }
+	.plan-history-row:hover { background: var(--fill-hover); }
+	.plan-history-row.is-selected { background: var(--fill-soft); }
+	.plan-index { width: 24px; height: 24px; border-radius: 7px; background: var(--n-3); color: var(--n-9); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+	.plan-index .ic { width: 13px; height: 13px; }
+	.plan-history-row .row-main { min-width: 0; flex: 1; }
+	.plan-history-row .row-title { display: block; font-size: 12px; color: var(--n-12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.plan-history-row .row-sub { display: block; margin-top: 2px; font-size: 10.5px; color: var(--n-8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.plan-badges { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+	.plan-badge { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 10px; line-height: 1; color: var(--n-9); background: var(--n-1); white-space: nowrap; }
+	.plan-badge.is-latest { border-color: var(--n-12); background: var(--n-12); color: var(--n-1); }
+	.plan-badge.is-approved { border-color: var(--line-strong); color: var(--n-11); }
+	.plan-badge.is-pending { border-color: var(--n-7); color: var(--n-10); background: var(--n-2); }
+	.plan-detail-head { margin: 0 0 9px; }
+	.plan-detail-title { margin: 0; font-size: 13.5px; line-height: 1.45; font-weight: 600; color: var(--n-12); }
+	.plan-detail-sub { margin-top: 2px; font-size: 11.5px; color: var(--n-8); }
+	.plan-doc { display: flex; align-items: center; gap: 9px; margin-bottom: 10px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--n-1); }
+	.plan-doc.is-pending { border-style: dashed; background: var(--n-2); }
+	.plan-doc-icon { width: 28px; height: 28px; border-radius: 7px; background: var(--n-3); color: var(--n-9); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+	.plan-doc-icon .ic { width: 14px; height: 14px; }
+	.plan-doc .row-main { min-width: 0; flex: 1; }
+	.plan-doc .row-title { font-size: 12px; color: var(--n-12); }
+	.plan-doc .row-sub { margin-top: 2px; font-size: 11px; line-height: 1.45; color: var(--n-8); }
+	.plan-doc .row-sub.path { font-family: var(--font-mono); font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.plan-doc-open { height: 25px; padding: 0 8px; font-size: 11px; flex: none; }
+	.diff-toolbar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--n-2); font-family: var(--font-mono); font-size: 11px; color: var(--n-9); }
+	.diff-toolbar .path { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--n-11); }
+	.diff-code { margin: 0; padding: 8px 0; font-family: var(--font-mono); font-size: 11px; line-height: 1.65; color: var(--n-11); overflow-x: auto; }
+	.diff-line { display: flex; gap: 8px; padding: 0 10px; white-space: pre; }
+	.diff-line .ln { width: 20px; color: var(--n-8); text-align: right; flex: none; user-select: none; }
+	.diff-line .sign { width: 9px; flex: none; color: var(--n-8); }
+	.diff-line.add { background: var(--diff-add-bg); }
+	.diff-line.add .sign { color: var(--diff-add); }
+	.diff-line.del { background: var(--diff-del-bg); }
+	.diff-line.del .sign { color: var(--diff-del); }
+
+	.preview-card { border: 1px solid var(--line); border-radius: 11px; overflow: hidden; background: var(--n-2); }
+	.preview-top { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--n-1); }
+	.preview-top .dot-row { display: flex; gap: 4px; }
+	.preview-top .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--n-6); }
+	.preview-top .preview-url { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 10.5px; color: var(--n-8); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.preview-canvas { position: relative; height: 226px; overflow: hidden; background: linear-gradient(180deg, #cfd9df 0%, #dbe7e4 48%, #8daf7b 48%, #6f9560 100%); }
+	html[data-theme="dark"] .preview-canvas { filter: brightness(0.82) saturate(0.86); }
+	.preview-canvas .sun { position: absolute; right: 32px; top: 28px; width: 34px; height: 34px; border-radius: 50%; background: #f6f0d7; box-shadow: 0 0 0 12px rgba(246, 240, 215, 0.16); }
+	.preview-canvas .hill { position: absolute; left: -12%; right: -12%; top: 31%; height: 38%; border-radius: 50% 50% 0 0 / 100% 100% 0 0; background: #a8bca1; opacity: 0.82; transform: rotate(-3deg); }
+	.preview-canvas .hill.two { left: 16%; right: -20%; top: 38%; height: 30%; background: #91ab8d; transform: rotate(4deg); opacity: 0.68; }
+	.farm-grid { position: absolute; left: 50%; bottom: 28px; width: 250px; transform: translateX(-50%) rotateX(55deg) rotateZ(-12deg); display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; transform-origin: center bottom; }
+	.farm-plot { height: 32px; border-radius: 3px; background: #8b684e; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), 0 2px 0 rgba(0, 0, 0, 0.08); position: relative; }
+	.farm-plot::before { content: ""; position: absolute; left: 20%; right: 20%; top: 35%; height: 1px; background: rgba(255, 255, 255, 0.1); box-shadow: 0 5px 0 rgba(255, 255, 255, 0.08); }
+	.farm-plot.planted::after { content: ""; position: absolute; left: 50%; top: 30%; width: 7px; height: 10px; transform: translate(-50%, -50%); border-radius: 50% 50% 40% 40%; background: #668f52; box-shadow: 0 4px 0 -1px #557748; }
+	.preview-caption { display: flex; align-items: center; gap: 8px; padding: 10px 11px; background: var(--n-1); border-top: 1px solid var(--line); font-size: 11.5px; color: var(--n-9); }
+	.preview-caption .tag { margin-left: auto; }
+	.wb-actions { display: flex; gap: 7px; margin-top: 12px; }
+	.btn { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line-strong); border-radius: 7px; background: var(--n-1); color: var(--n-11); font-size: 11.5px; cursor: pointer; }
+	.btn:hover { background: var(--fill-hover); color: var(--n-12); }
+	.btn .ic { width: 13px; height: 13px; }
+	.btn.primary { background: var(--n-12); color: var(--n-1); border-color: var(--n-12); }
+	.btn.primary:hover { opacity: 0.88; }
+
+	.file-browser { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--n-1); }
+	.file-browser-head { display: flex; align-items: center; gap: 7px; padding: 9px 11px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--n-11); }
+	.file-browser-head .ic { width: 14px; height: 14px; color: var(--n-8); }
+	.file-browser-head span:last-child { margin-left: auto; font-size: 10.5px; color: var(--n-8); }
+	.file-tree { padding: 4px 5px 6px; border-bottom: 1px solid var(--line); }
+	.file-row { display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: transparent; border-radius: 6px; padding: 5px 7px; font-size: 12px; color: var(--n-11); text-align: left; cursor: pointer; }
+	.file-row:hover { background: var(--fill-hover); }
+	.file-row.is-selected { background: var(--fill-soft); color: var(--n-12); }
+	.file-row .ic { width: 13px; height: 13px; color: var(--n-8); }
+	.file-row.folder { color: var(--n-9); cursor: default; }
+	.file-row.indent { padding-left: 24px; }
+	.code-preview { margin: 0; padding: 10px 12px; background: var(--code-bg); font-family: var(--font-mono); font-size: 11px; line-height: 1.65; color: var(--n-11); overflow: auto; max-height: 220px; white-space: pre; }
+	.code-preview .kw { color: var(--n-12); font-weight: 600; }
+	.code-preview .str { color: var(--diff-add); }
+	.code-preview .cm { color: var(--n-8); }
+
+	.source-view { border: 1px solid var(--line); border-radius: 10px; background: var(--n-1); overflow: hidden; }
+	.source-head { display: flex; align-items: flex-start; gap: 9px; padding: 11px 12px; border-bottom: 1px solid var(--line); }
+	.source-ic { width: 28px; height: 28px; border-radius: 7px; background: var(--n-3); color: var(--n-10); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+	.source-ic .ic { width: 14px; height: 14px; }
+	.source-head .source-title { font-size: 12.5px; color: var(--n-12); font-weight: 500; }
+	.source-head .source-url { margin-top: 2px; font-family: var(--font-mono); font-size: 10.5px; color: var(--n-8); word-break: break-all; }
+	.source-body { padding: 12px; font-size: 12.5px; line-height: 1.7; color: var(--n-10); }
+	.source-body p { margin: 0 0 9px; }
+	.source-body .quote { border-left: 2px solid var(--n-5); padding-left: 10px; color: var(--n-9); }
+	.source-list { display: flex; flex-direction: column; gap: 6px; }
+	.source-list-btn { display: flex; align-items: center; gap: 9px; width: 100%; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--n-1); color: var(--n-11); cursor: pointer; font-size: 12px; }
+	.source-list-btn:hover { background: var(--fill-hover); }
+	.source-list-btn.is-selected { border-color: var(--n-7); background: var(--fill-soft); color: var(--n-12); }
+	.source-list-btn .ic { width: 14px; height: 14px; color: var(--n-8); }
+
+	.trace-summary-row { display: flex; gap: 8px; margin-bottom: 14px; }
+	.trace-stat { flex: 1; border: 1px solid var(--line); border-radius: 9px; padding: 9px 10px; background: var(--n-1); }
+	.trace-stat .stat-val { font-size: 15px; font-weight: 650; color: var(--n-12); letter-spacing: -0.02em; }
+	.trace-stat .stat-label { margin-top: 2px; font-size: 10.5px; color: var(--n-8); }
+	.turn-group { border-left: 1px solid var(--line-strong); margin-left: 6px; padding-left: 16px; }
+	.turn-head { display: flex; align-items: center; gap: 7px; margin: 0 0 7px -22px; font-size: 11.5px; color: var(--n-9); }
+	.turn-head::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--n-1); border: 2px solid var(--n-7); }
+	.turn-head strong { color: var(--n-11); font-weight: 600; }
+	.trace-step { display: flex; align-items: center; gap: 8px; min-height: 29px; font-size: 11.5px; color: var(--n-10); }
+	.trace-step.is-focused { margin: 0 -6px; padding: 0 6px; border-radius: 6px; background: var(--fill-soft); color: var(--n-12); }
+	.trace-step .ic { width: 13px; height: 13px; color: var(--n-8); }
+	.trace-step .trace-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.trace-step .trace-time { margin-left: auto; font-family: var(--font-mono); font-size: 10.5px; color: var(--n-8); white-space: nowrap; }
+	.turn-group + .turn-group { margin-top: 15px; }
+
+	.launcher { display: flex; flex-direction: column; justify-content: center; min-height: 100%; padding: 20px 0 46px; }
+	.launcher-inner { width: 100%; max-width: 330px; margin: 0 auto; }
+	.launcher-title { font-size: 12.5px; font-weight: 600; color: var(--n-11); margin: 0 0 9px; }
+	.launcher-list { display: flex; flex-direction: column; gap: 2px; }
+	.launcher-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--n-11); text-align: left; cursor: pointer; }
+	.launcher-row:hover { background: var(--fill-hover); }
+	.launcher-row .ic { width: 15px; height: 15px; color: var(--n-9); }
+	.launcher-row strong { display: block; font-size: 12.5px; font-weight: 500; color: var(--n-12); }
+	.launcher-row small { display: block; margin-top: 2px; font-size: 11px; color: var(--n-8); }
+	.launcher-row .chev { margin-left: auto; width: 14px; height: 14px; color: var(--n-8); }
+	.launcher-note { margin: 16px 2px 0; padding-top: 13px; border-top: 1px solid var(--line); font-size: 11px; line-height: 1.6; color: var(--n-8); }
+
+	@media (max-width: 1180px) {
+		.app-frame { grid-template-columns: 204px minmax(0, 1fr) 0px; }
+		.app-frame.wb-open { grid-template-columns: 204px minmax(0, 1fr) 390px; }
+		.wb-inner { min-width: 390px; }
+		.demo-tip { display: none; }
+	}
+	@media (max-width: 920px) {
+		.demo-brand span { display: none; }
+		.app-frame { grid-template-columns: 190px minmax(0, 1fr) 0px; }
+		.app-frame.wb-open { grid-template-columns: 190px minmax(0, 1fr) 360px; }
+		.wb-inner { min-width: 360px; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		* { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+	}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+	<defs>
+		<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+		<symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M15 4.5v15"/></symbol>
+		<symbol id="i-summary" viewBox="0 0 24 24"><path d="M5 7h14M5 12h9M5 17h7"/><path d="m17.5 13.5.8 1.8 1.8.8-1.8.8-.8 1.8-.8-1.8-1.8-.8 1.8-.8z"/></symbol>
+		<symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+		<symbol id="i-chev-small" viewBox="0 0 24 24"><path d="m8 10 4 4 4-4"/></symbol>
+		<symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="m4 6 1.2 1.2L7 5.2M4 12l1.2 1.2L7 11.2M4 18l1.2 1.2L7 17.2"/></symbol>
+		<symbol id="i-diff" viewBox="0 0 24 24"><path d="M7 4v16M17 4v16M4 8h6M14 16h6M7 10l-3 3 3 3M17 8l3 3-3 3"/></symbol>
+		<symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h7l5 5V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M13 3.5v5h5"/></symbol>
+		<symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></symbol>
+		<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l2.4-2.4a4 4 0 0 0-5.7-5.7L11 7.3"/><path d="M14 10a4 4 0 0 0-5.7 0l-2.4 2.4a4 4 0 0 0 5.7 5.7l1.4-1.4"/></symbol>
+		<symbol id="i-trace" viewBox="0 0 24 24"><path d="M6 5v14M12 5v6a2 2 0 0 0 2 2h4M6 9h3M6 19h3"/><circle cx="18" cy="6" r="1.5"/><circle cx="18" cy="17" r="1.5"/></symbol>
+		<symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+		<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+		<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.2 2.3 3.3 5.1 3.3 8.5s-1.1 6.2-3.3 8.5c-2.2-2.3-3.3-5.1-3.3-8.5S9.8 5.8 12 3.5Z"/></symbol>
+		<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+		<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></symbol>
+		<symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+		<symbol id="i-external" viewBox="0 0 24 24"><path d="M14 5h5v5M19 5l-8 8M10 6H6.5A1.5 1.5 0 0 0 5 7.5v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.5V14"/></symbol>
+		<symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14"/></symbol>
+		<symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5 19 6v5.4c0 4.3-2.8 7.4-7 9.1-4.2-1.7-7-4.8-7-9.1V6z"/></symbol>
+		<symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+		<symbol id="i-max" viewBox="0 0 24 24"><path d="M8 4H4v4M16 4h4v4M8 20H4v-4M16 20h4v-4"/></symbol>
+		<symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+	</defs>
+</svg>
+
+<header class="demo-bar">
+	<div class="demo-brand">
+		<strong>Moros</strong>
+		<span>摘要浮层 · 交互演示</span>
+	</div>
+	<div class="demo-controls">
+		<span class="demo-tip">点击摘要条目，在右侧工作台查看详情</span>
+		<div class="seg" id="pageSwitch" role="group" aria-label="演示页面">
+			<button type="button" data-page="chat" class="is-on">对话页</button>
+			<button type="button" data-page="new">新任务页</button>
+		</div>
+		<div class="seg" id="themeSwitch" role="group" aria-label="主题">
+			<button type="button" data-theme="light" class="is-on">浅色</button>
+			<button type="button" data-theme="dark">深色</button>
+		</div>
+	</div>
+</header>
+
+<main class="demo-stage">
+	<div class="app-frame" id="appFrame" data-page="chat">
+		<aside class="sidebar">
+			<div class="side-brand"><strong>Moros</strong><span>Harness</span></div>
+			<div class="side-item"><svg class="ic"><use href="#i-plus"/></svg><span>新建任务</span></div>
+			<div class="side-item"><svg class="ic"><use href="#i-shield"/></svg><span>技能 · 连接器</span></div>
+			<div class="side-group">
+				<div class="side-group-head"><span>任务</span><span class="mini-actions"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+				<div class="side-empty">暂无任务</div>
+			</div>
+			<div class="side-group">
+				<div class="side-group-head"><span>工作区</span><span class="mini-actions"><svg class="ic"><use href="#i-list"/></svg><svg class="ic"><use href="#i-folder"/></svg></span></div>
+				<div class="side-row"><svg class="ic"><use href="#i-folder"/></svg><span>AntX</span></div>
+				<div class="side-row is-selected" style="margin-top:3px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">搭建星露谷农场网页</span><span class="row-right">刚刚</span></div>
+				<div class="side-row"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">整理发布说明</span><span class="row-right">1 小时前</span></div>
+			</div>
+			<div class="side-footer">
+				<div class="side-item"><svg class="ic"><use href="#i-shield"/></svg><span>设置</span></div>
+			</div>
+		</aside>
+
+		<section class="main-area">
+			<header class="main-header">
+				<div class="main-title"><span id="mainTitle">搭建星露谷农场网页</span><svg class="ic"><use href="#i-chev-small"/></svg></div>
+				<div class="header-actions">
+					<button type="button" class="icon-btn" aria-label="搜索"><svg class="ic"><use href="#i-search"/></svg></button>
+					<button type="button" class="icon-btn" aria-label="思考"><span class="thinking-dot" aria-hidden="true"></span></button>
+					<button type="button" class="icon-btn" id="panelToggle" aria-label="展开右侧面板" data-tooltip="展开右侧面板"><svg class="ic"><use href="#i-panel"/></svg></button>
+				</div>
+			</header>
+
+			<div class="main-body">
+				<!-- 对话页 -->
+				<div class="chat-page" id="chatPage">
+					<div class="chat-scroll" id="chatScroll">
+						<div class="chat-content">
+							<div class="user-row">
+								<div class="user-bubble">用 Three.js 复刻一个《星露谷物语》农场场景，可以耕种、浇水和收获。</div>
+							</div>
+							<div class="assistant-meta"><svg class="ic"><use href="#i-list"/></svg><span>已工作 2 分钟 48 秒 · 已完成</span></div>
+							<div class="assistant-copy">
+								<p>已经完成，一个可直接在浏览器里玩的农场场景已写到工作区。场景支持拖拽旋转视角、点击地块耕种、浇水与收获，并带有简单的天气和昼夜切换。</p>
+								<ul>
+									<li><strong>场景</strong>：Three.js 地形、农田网格、作物与树木，支持镜头旋转和缩放</li>
+									<li><strong>交互</strong>：工具栏切换锄地、播种、浇水、收获；作物按生长阶段改变外观</li>
+									<li><strong>验证</strong>：运行构建并检查了控制台，没有报错；已在本地预览中走通耕种与收获流程</li>
+								</ul>
+								<p>当前版本聚焦种植循环，NPC 关系、剧情、钓鱼和矿洞等内容暂未加入。页面从 CDN 加载 Three.js，运行时需要联网。</p>
+							</div>
+							<div class="result-cards">
+								<div class="result-card">
+									<div class="result-row">
+										<div class="result-ic"><svg class="ic"><use href="#i-globe"/></svg></div>
+										<div><div class="result-title">网页预览</div><div class="result-sub">localhost:5173/starlight-farm</div></div>
+										<div class="spacer"></div>
+										<span class="pill-btn">打开 <svg class="ic"><use href="#i-chev-small"/></svg></span>
+									</div>
+								</div>
+								<div class="result-card">
+									<div class="result-row">
+										<div class="result-ic"><svg class="ic"><use href="#i-diff"/></svg></div>
+										<div><div class="result-title">已编辑 3 个文件</div><div class="result-sub"><span class="add">+248</span> <span class="del">-6</span></div></div>
+										<div class="spacer"></div>
+										<span class="pill-btn">查看变更</span>
+									</div>
+									<div class="changed-files">
+										<div class="changed-row" style="cursor:pointer" data-summary-open="changes"><span class="path">src/game/GameScene.ts</span><span class="add">+124</span><span class="del">-3</span></div>
+										<div class="changed-row" style="cursor:pointer" data-summary-open="artifact"><span class="path">outputs/starlight-farm/index.html</span><span class="add">+96</span><span class="del">-2</span></div>
+										<div class="changed-row" style="cursor:pointer" data-summary-open="files"><span class="path">src/game/farm.ts</span><span class="add">+28</span><span class="del">-1</span></div>
+									</div>
+								</div>
+							</div>
+							<div class="fake-copy">点击右上角「摘要」，查看这次任务产生的计划、变更、产物、文件、来源与轨迹。</div>
+						</div>
+					</div>
+
+					<!-- 摘要胶囊 + 浮层 -->
+					<div class="summary-entry">
+						<button type="button" class="summary-capsule" id="summaryCapsule" aria-expanded="false" aria-controls="summaryPopover">
+							<svg class="ic"><use href="#i-summary"/></svg>
+							<span>摘要</span>
+						</button>
+					</div>
+					<div class="summary-popover" id="summaryPopover" role="dialog" aria-label="摘要" hidden>
+						<section class="summary-section">
+							<button type="button" class="summary-head" data-detail="plan" data-focus="3">
+								<span class="sec-icon"><svg class="ic"><use href="#i-list"/></svg></span>
+								<span class="sec-title">计划</span>
+								<span class="sec-meta">共 3 次计划 · 第 3 次 · 待批准</span>
+								<svg class="ic sec-chev"><use href="#i-chev"/></svg>
+							</button>
+							<div class="summary-list">
+								<button type="button" class="summary-item" data-detail="plan" data-focus="3:0">
+									<span class="step-dot"></span>
+									<span class="item-text">接入昼夜时间段状态</span>
+								</button>
+								<button type="button" class="summary-item" data-detail="plan" data-focus="3:1">
+									<span class="step-dot"></span>
+									<span class="item-text">增加天气切换与光照过渡</span>
+								</button>
+								<button type="button" class="summary-item" data-detail="plan" data-focus="3:2">
+									<span class="step-dot"></span>
+									<span class="item-text">补充环境音与界面提示</span>
+								</button>
+							</div>
+						</section>
+
+						<section class="summary-section">
+							<button type="button" class="summary-head" data-detail="changes">
+								<span class="sec-icon"><svg class="ic"><use href="#i-diff"/></svg></span>
+								<span class="sec-title">变更</span>
+								<span class="sec-meta">3 个文件 · <span class="add">+248</span> <span class="del">-6</span></span>
+								<svg class="ic sec-chev"><use href="#i-chev"/></svg>
+							</button>
+							<div class="summary-list">
+								<button type="button" class="summary-item" data-detail="changes" data-focus="src/game/GameScene.ts">									<svg class="ic"><use href="#i-file"/></svg>
+									<span class="item-text">src/game/GameScene.ts</span>
+									<span class="item-right"><span class="add">+124</span><span class="del">-3</span></span>
+								</button>
+								<button type="button" class="summary-item" data-detail="changes" data-focus="outputs/starlight-farm/index.html">
+									<svg class="ic"><use href="#i-file"/></svg>
+									<span class="item-text">outputs/starlight-farm/index.html</span>
+									<span class="item-right"><span class="add">+96</span><span class="del">-2</span></span>
+								</button>
+								<button type="button" class="summary-item" data-detail="changes" data-focus="src/game/farm.ts">
+									<svg class="ic"><use href="#i-file"/></svg>
+									<span class="item-text">src/game/farm.ts</span>
+									<span class="item-right"><span class="add">+28</span><span class="del">-1</span></span>
+								</button>
+							</div>
+						</section>
+
+						<section class="summary-section">
+							<button type="button" class="summary-head" data-detail="artifact">
+								<span class="sec-icon"><svg class="ic"><use href="#i-globe"/></svg></span>
+								<span class="sec-title">产物</span>
+								<span class="sec-meta">1 个网页</span>
+								<svg class="ic sec-chev"><use href="#i-chev"/></svg>
+							</button>
+							<div class="summary-list">
+								<button type="button" class="summary-item" data-detail="artifact" data-focus="outputs/starlight-farm/index.html">
+									<svg class="ic"><use href="#i-globe"/></svg>
+									<span class="item-text">星露谷农场 · 可交互网页</span>
+									<span class="item-right"><span class="tag">预览</span></span>
+								</button>
+							</div>
+						</section>
+
+						<section class="summary-section">
+							<button type="button" class="summary-head" data-detail="files">
+								<span class="sec-icon"><svg class="ic"><use href="#i-folder"/></svg></span>
+								<span class="sec-title">文件</span>
+								<span class="sec-meta">7 个相关文件</span>
+								<svg class="ic sec-chev"><use href="#i-chev"/></svg>
+							</button>
+							<div class="summary-list">
+								<button type="button" class="summary-item" data-detail="files" data-focus="src/game/GameScene.ts">
+									<svg class="ic"><use href="#i-file"/></svg>
+									<span class="item-text">src/game/GameScene.ts</span>
+								</button>
+								<button type="button" class="summary-item" data-detail="files" data-focus="outputs/starlight-farm/index.html">
+									<svg class="ic"><use href="#i-file"/></svg>
+									<span class="item-text">outputs/starlight-farm/index.html</span>
+								</button>
+								<button type="button" class="summary-item" data-detail="files" data-focus="src/styles.css">
+									<svg class="ic"><use href="#i-file"/></svg>
+									<span class="item-text">src/styles.css</span>
+								</button>
+							</div>
+						</section>
+
+						<section class="summary-section">
+							<button type="button" class="summary-head" data-detail="source">
+								<span class="sec-icon"><svg class="ic"><use href="#i-link"/></svg></span>
+								<span class="sec-title">来源</span>
+								<span class="sec-meta">3 条来源</span>
+								<svg class="ic sec-chev"><use href="#i-chev"/></svg>
+							</button>
+							<div class="summary-list">
+								<button type="button" class="summary-item" data-detail="source" data-focus="docs">
+									<svg class="ic"><use href="#i-globe"/></svg>
+									<span class="item-text">Three.js 文档 · threejs.org</span>
+								</button>
+								<button type="button" class="summary-item" data-detail="source" data-focus="wiki">
+									<svg class="ic"><use href="#i-globe"/></svg>
+									<span class="item-text">Stardew Valley Wiki · 作物生长</span>
+								</button>
+								<button type="button" class="summary-item" data-detail="source" data-focus="texture">
+									<svg class="ic"><use href="#i-file"/></svg>
+									<span class="item-text">assets/terrain.png · 工作区文件</span>
+								</button>
+							</div>
+						</section>
+
+						<section class="summary-section">
+							<button type="button" class="summary-head" data-detail="trace">
+								<span class="sec-icon"><svg class="ic"><use href="#i-trace"/></svg></span>
+								<span class="sec-title">轨迹</span>
+								<span class="sec-meta">3 回合 · 14 步 · 2 分 48 秒</span>
+								<svg class="ic sec-chev"><use href="#i-chev"/></svg>
+							</button>
+							<div class="summary-list">
+								<button type="button" class="summary-item" data-detail="trace" data-focus="build">
+									<span class="status-dot is-ok"></span>
+									<span class="item-text">运行 npm run build</span>
+									<span class="item-right">完成</span>
+								</button>
+								<button type="button" class="summary-item" data-detail="trace" data-focus="write">
+									<span class="status-dot is-ok"></span>
+									<span class="item-text">写入 outputs/starlight-farm/index.html</span>
+									<span class="item-right">完成</span>
+								</button>
+								<button type="button" class="summary-item" data-detail="trace" data-focus="verify">
+									<span class="status-dot is-run"></span>
+									<span class="item-text">检查交互与控制台</span>
+									<span class="item-right">进行中</span>
+								</button>
+							</div>
+						</section>
+					</div>
+
+					<div class="composer-wrap">
+						<div class="composer">
+							<div class="composer-placeholder">描述你的任务，/ 调用指令，@ 文件，$ 技能</div>
+							<div class="composer-bottom">
+								<span class="plus"><svg class="ic"><use href="#i-plus"/></svg></span>
+								<span class="composer-mode"><svg class="ic"><use href="#i-shield"/></svg>完全访问</span>
+								<span class="composer-spacer"></span>
+								<span class="composer-model">DeepSeek V4.1 Flash · 最高</span>
+								<span class="send-btn"><svg class="ic"><use href="#i-arrow-up"/></svg></span>
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- 新任务页 -->
+				<div class="new-task-page" id="newTaskPage">
+					<div class="new-task-inner">
+						<div class="new-task-mark"><svg class="ic"><use href="#i-summary"/></svg></div>
+						<h1 class="new-task-title">本地优先的办公与编程 Agent</h1>
+						<p class="new-task-sub">自主规划、执行并交付结果</p>
+						<div class="composer">
+							<div class="composer-placeholder">描述你的任务，/ 调用指令，@ 文件，$ 技能</div>
+							<div class="composer-bottom">
+								<span class="plus"><svg class="ic"><use href="#i-plus"/></svg></span>
+								<span class="composer-mode"><svg class="ic"><use href="#i-shield"/></svg>完全访问</span>
+								<span class="composer-spacer"></span>
+								<span class="composer-model">DeepSeek V4.1 Flash · 最高</span>
+								<span class="send-btn"><svg class="ic"><use href="#i-arrow-up"/></svg></span>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</section>
+
+		<aside class="workbench" id="workbench" aria-label="工作台" aria-hidden="true">
+			<div class="wb-inner">
+				<div class="wb-tabbar">
+					<div class="wb-tabs" id="wbTabs"></div>
+					<div class="wb-controls">
+						<button type="button" class="icon-btn" aria-label="全屏"><svg class="ic"><use href="#i-max"/></svg></button>
+						<button type="button" class="icon-btn" id="wbClose" aria-label="关闭右侧面板"><svg class="ic"><use href="#i-x"/></svg></button>
+					</div>
+				</div>
+				<div class="wb-body" id="wbBody"></div>
+			</div>
+		</aside>
+	</div>
+</main>
+
+<script>
+(function () {
+	const $ = (selector, root = document) => root.querySelector(selector);
+	const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+	const appFrame = $("#appFrame");
+	const capsule = $("#summaryCapsule");
+	const popover = $("#summaryPopover");
+	const workbench = $("#workbench");
+	const wbTabs = $("#wbTabs");
+	const wbBody = $("#wbBody");
+	const panelToggle = $("#panelToggle");
+	const mainTitle = $("#mainTitle");
+
+	const TAB_META = {
+		plan: { label: "计划", icon: "i-list" },
+		changes: { label: "变更", icon: "i-diff" },
+		artifact: { label: "产物", icon: "i-globe" },
+		files: { label: "文件", icon: "i-folder" },
+		source: { label: "来源", icon: "i-link" },
+		trace: { label: "轨迹", icon: "i-trace" },
+		newtab: { label: "新标签页", icon: "i-file" }
+	};
+
+	let state = {
+		popoverOpen: false,
+		wbOpen: false,
+		tabs: [],
+		activeTab: null,
+		focus: {},
+		mode: {},
+		newTabSeq: 0
+	};
+
+	function icon(name, cls = "ic") {
+		return `<svg class="${cls}"><use href="#${name}"/></svg>`;
+	}
+
+	function openPopover() {
+		state.popoverOpen = true;
+		popover.hidden = false;
+		capsule.setAttribute("aria-expanded", "true");
+		popover.style.animation = "none";
+		requestAnimationFrame(() => { popover.style.animation = ""; });
+	}
+
+	function closePopover() {
+		if (!state.popoverOpen) return;
+		state.popoverOpen = false;
+		popover.hidden = true;
+		capsule.setAttribute("aria-expanded", "false");
+	}
+
+	function syncWorkbench() {
+		appFrame.classList.toggle("wb-open", state.wbOpen);
+		workbench.setAttribute("aria-hidden", String(!state.wbOpen));
+		panelToggle.classList.toggle("is-active", state.wbOpen);
+		panelToggle.setAttribute("aria-label", state.wbOpen ? "收起右侧面板" : "展开右侧面板");
+	}
+
+	function openWorkbench() {
+		state.wbOpen = true;
+		syncWorkbench();
+	}
+
+	function closeWorkbench() {
+		state.wbOpen = false;
+		syncWorkbench();
+	}
+
+	function activateTab(id) {
+		state.activeTab = id;
+		renderTabs();
+		renderWorkbenchBody();
+	}
+
+	function addNewTab(activate = true) {
+		state.newTabSeq += 1;
+		const id = `newtab:${state.newTabSeq}`;
+		state.tabs.push({ id, kind: "newtab", focus: null });
+		if (activate) {
+			state.activeTab = id;
+			renderTabs();
+			renderWorkbenchBody();
+		}
+		return id;
+	}
+
+	function openDetail(kind, focus = null, single = false) {
+		closePopover();
+		openWorkbench();
+		let tab = state.tabs.find(item => item.kind === kind);
+		if (!tab) {
+			tab = { id: kind, kind, focus: null };
+			state.tabs.push(tab);
+		}
+		if (focus !== null) tab.focus = focus;
+		if (["plan", "files", "changes", "source", "trace", "artifact"].includes(kind)) {
+			state.focus[kind] = focus;
+			state.mode[kind] = single ? "single" : "all";
+		}
+		state.activeTab = tab.id;
+		renderTabs();
+		renderWorkbenchBody();
+	}
+
+	function closeTab(id) {
+		const index = state.tabs.findIndex(tab => tab.id === id);
+		if (index < 0) return;
+		state.tabs.splice(index, 1);
+		if (state.tabs.length === 0) {
+			state.activeTab = addNewTab(false);
+		} else if (state.activeTab === id) {
+			state.activeTab = state.tabs[Math.min(index, state.tabs.length - 1)].id;
+		}
+		renderTabs();
+		renderWorkbenchBody();
+	}
+
+	function renderTabs() {
+		wbTabs.innerHTML = state.tabs.map(tab => {
+			const meta = TAB_META[tab.kind] || TAB_META.newtab;
+			const active = state.activeTab === tab.id;
+			return `<div class="wb-tab ${active ? "is-active" : ""}" data-tab="${tab.id}" role="tab" aria-selected="${active}" tabindex="0">
+				<span class="wb-tab-icon">${icon(meta.icon)}</span>
+				<span class="wb-tab-label">${meta.label}</span>
+				<button type="button" class="wb-tab-close" data-close="${tab.id}" aria-label="关闭${meta.label}">${icon("i-x")}</button>
+			</div>`;
+		}).join("");
+	}
+
+	const SESSION_PLANS = [
+		{
+			id: "3",
+			ordinal: 3,
+			title: "星露谷农场场景 · 昼夜与天气扩展计划",
+			status: "pending",
+			statusLabel: "待批准",
+			versionLabel: "最新",
+			submittedLabel: "刚刚提交",
+			approvedLabel: null,
+			documentPath: null,
+			plannedDocumentPath: ".moros/plans/plan-26.md",
+			steps: [
+				["next", "接入昼夜时间段状态", "定义清晨、白天、黄昏与夜晚四段时间，并接入场景光照参数。"],
+				["next", "增加天气切换与光照过渡", "支持晴、阴、雨三种天气，在切换时平滑过渡天空色与阴影强度。"],
+				["next", "补充环境音与界面提示", "增加昼夜与天气的 HUD 提示，并根据时间段切换环境音。"],
+				["next", "完成构建与交互验证", "运行构建并验证不同时间段、天气状态下的种植交互。"]
+			]
+		},
+		{
+			id: "2",
+			ordinal: 2,
+			title: "星露谷农场场景 · 种植循环与工具栏计划",
+			status: "approved",
+			statusLabel: "已批准",
+			versionLabel: "旧版本",
+			submittedLabel: "今天 14:12",
+			approvedLabel: "今天 14:18",
+			documentPath: ".moros/plans/plan-18.md",
+			plannedDocumentPath: null,
+			steps: [
+				["done", "实现农田网格与作物状态", "生成 4×4 地块，定义空地、已锄地、已播种、已浇水与成熟状态。"],
+				["done", "接入工具栏与交互反馈", "增加锄地、播种、浇水、收获按钮，显示选中地块与操作提示。"],
+				["done", "完成构建与浏览器验证", "运行构建，检查控制台并验证完整种植循环。"]
+			]
+		},
+		{
+			id: "1",
+			ordinal: 1,
+			title: "星露谷农场场景 · Three.js 场景与地形计划",
+			status: "approved",
+			statusLabel: "已批准",
+			versionLabel: "旧版本",
+			submittedLabel: "今天 13:36",
+			approvedLabel: "今天 13:41",
+			documentPath: ".moros/plans/plan-9.md",
+			plannedDocumentPath: null,
+			steps: [
+				["done", "创建 Three.js 场景与相机", "初始化 WebGLRenderer、透视相机和轨道控制。"],
+				["done", "搭建地形与远景", "生成基础地面、远处山丘与天空背景。"],
+				["done", "接入渲染循环", "在动画循环中更新场景并渲染画面。"]
+			]
+		}
+	];
+
+	function detailContext() {
+		return {
+			plan: state.focus.plan || SESSION_PLANS[0].id,
+			planSingle: state.mode.plan === "single",
+			files: state.focus.files || null,
+			filesSingle: state.mode.files === "single",
+			changes: state.focus.changes || null,
+			changesSingle: state.mode.changes === "single",
+			source: state.focus.source || null,
+			sourceSingle: state.mode.source === "single",
+			trace: state.focus.trace || null,
+			traceSingle: state.mode.trace === "single",
+			artifactSingle: state.mode.artifact === "single"
+		};
+	}
+
+	const DETAIL_RENDERERS = {
+		plan() {
+			const ctx = detailContext();
+			const [planId, stepFocus] = String(ctx.plan).split(":");
+			const active = SESSION_PLANS.find(plan => plan.id === planId) || SESSION_PLANS[0];
+			const focusedStep = stepFocus !== undefined && active.steps[Number(stepFocus)] ? Number(stepFocus) : null;
+			const pendingCount = SESSION_PLANS.filter(plan => plan.status === "pending").length;
+			const approvedCount = SESSION_PLANS.length - pendingCount;
+			const documentBlock = active.documentPath
+				? `<div class="plan-doc">
+					<span class="plan-doc-icon">${icon("i-file")}</span>
+					<div class="row-main">
+						<div class="row-title">已保存为计划文档</div>
+						<div class="row-sub path">${active.documentPath}</div>
+					</div>
+					<button type="button" class="btn plan-doc-open" data-wb-open-plan-doc="${active.documentPath}">打开文档</button>
+				</div>`
+				: `<div class="plan-doc is-pending">
+					<span class="plan-doc-icon">${icon("i-file")}</span>
+					<div class="row-main">
+						<div class="row-title">尚未生成计划文档</div>
+						<div class="row-sub">待批准计划仅保存在会话事件中；批准后保存为 <span class="inline-code">${active.plannedDocumentPath}</span></div>
+					</div>
+					<span class="plan-badge is-pending">待批准</span>
+				</div>`;
+			const focusedStepData = focusedStep !== null ? active.steps[focusedStep] : null;
+			if (ctx.planSingle && focusedStepData) {
+				const [status, name, desc] = focusedStepData;
+				return `<div class="wb-title-row">
+					<div class="wb-title-wrap">
+						<div class="wb-eyebrow">${icon("i-list")}计划 · 单个步骤</div>
+						<h2 class="wb-title">${name}</h2>
+						<p class="wb-subtitle">${active.title}</p>
+					</div>
+					<button type="button" class="btn" data-wb-show-all="plan">查看全部</button>
+				</div>
+				<div class="chip-row"><span class="chip">第 ${active.ordinal} 次计划</span><span class="chip">步骤 ${focusedStep + 1} / ${active.steps.length}</span><span class="chip"><strong>${status === "done" ? "已完成" : "未开始"}</strong></span></div>
+				${documentBlock}
+				<div class="wb-card">
+					<div class="plan-step ${status === "done" ? "is-done" : ""} is-focused">
+						<span class="num">${status === "done" ? icon("i-check") : focusedStep + 1}</span>
+						<div class="step-copy"><div class="step-name">${name}</div><div class="step-desc">${desc}</div></div>
+					</div>
+				</div>`;
+			}
+			return `<div class="wb-title-row">
+				<div class="wb-title-wrap">
+					<div class="wb-eyebrow">${icon("i-list")}计划</div>
+					<h2 class="wb-title">本会话的计划</h2>
+					<p class="wb-subtitle">按提交时间倒序展示；已批准计划会保存为工作区 Markdown 文档。</p>
+				</div>
+			</div>
+			<div class="chip-row"><span class="chip">共 ${SESSION_PLANS.length} 次计划</span><span class="chip">${approvedCount} 份已批准</span><span class="chip">${pendingCount} 份待批准</span></div>
+			<div class="wb-section-label">全部计划</div>
+			<div class="plan-history" style="margin-bottom:16px">
+				${SESSION_PLANS.map(plan => `<button type="button" class="plan-history-row ${plan.id === active.id ? "is-selected" : ""}" data-wb-plan="${plan.id}">
+					<span class="plan-index">${icon("i-list")}</span>
+					<span class="row-main">
+						<span class="row-title">第 ${plan.ordinal} 次 · ${plan.title}</span>
+						<span class="row-sub">${plan.submittedLabel}${plan.approvedLabel ? ` · 批准于 ${plan.approvedLabel}` : ""} · ${plan.steps.length} 个步骤</span>
+					</span>
+					<span class="plan-badges">
+						<span class="plan-badge ${plan.versionLabel === "最新" ? "is-latest" : ""}">${plan.versionLabel}</span>
+						<span class="plan-badge ${plan.status === "approved" ? "is-approved" : "is-pending"}">${plan.statusLabel}</span>
+					</span>
+				</button>`).join("")}
+			</div>
+			<div class="wb-section-label">第 ${active.ordinal} 次计划</div>
+			<div class="plan-detail-head">
+				<h3 class="plan-detail-title">${active.title}</h3>
+				<div class="plan-detail-sub">${active.submittedLabel}${active.approvedLabel ? ` · 批准于 ${active.approvedLabel}` : ""} · ${active.steps.length} 个步骤</div>
+			</div>
+			${documentBlock}
+			<div class="wb-card">
+				${active.steps.map(([status, name, desc], idx) => `<div class="plan-step ${status === "done" ? "is-done" : ""} ${idx === focusedStep ? "is-focused" : ""}">
+					<span class="num">${status === "done" ? icon("i-check") : idx + 1}</span>
+					<div class="step-copy"><div class="step-name">${name}</div><div class="step-desc">${desc}</div></div>
+				</div>`).join("")}
+			</div>`;
+		},
+		changes() {
+			const ctx = detailContext();
+			const files = [
+				["src/game/GameScene.ts", 124, 3],
+				["outputs/starlight-farm/index.html", 96, 2],
+				["src/game/farm.ts", 28, 1]
+			];
+			const diffs = {
+				"src/game/GameScene.ts": { old: 42, lines: [
+					[" ", "const renderer = new THREE.WebGLRenderer({ antialias: true })"],
+					[" ", "renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))"],
+					["-", "renderer.setSize(window.innerWidth, window.innerHeight)"],
+					["+", "renderer.setSize(window.innerWidth, window.innerHeight)"],
+					["+", "renderer.shadowMap.enabled = true"],
+					["+", "renderer.shadowMap.type = THREE.PCFSoftShadowMap"],
+					["+", "scene.add(new FarmGrid({ rows: 4, cols: 4 }))"]
+				] },
+				"outputs/starlight-farm/index.html": { old: 18, lines: [
+					[" ", "<div id=\"app\"></div>"],
+					["+", "<div class=\"hud\">"],
+					["+", "  <button data-tool=\"hoe\">锄地</button>"],
+					["+", "  <button data-tool=\"plant\">播种</button>"],
+					["+", "  <button data-tool=\"water\">浇水</button>"],
+					["+", "  <button data-tool=\"harvest\">收获</button>"],
+					["+", "</div>"]
+				] },
+				"src/game/farm.ts": { old: 61, lines: [
+					[" ", "export type PlotState = \"empty\" | \"tilled\" | \"planted\""],
+					["+", "export type CropStage = \"seed\" | \"sprout\" | \"grown\" | \"ripe\""],
+					["+", "const GROW_MS = [0, 5000, 12000, 20000]"],
+					["+", "export function tickPlot(plot: Plot, now: number) { ... }"],
+					[" ", "export class FarmGrid { ... }"]
+				] }
+			};
+			const singlePath = ctx.changesSingle && diffs[ctx.changes] ? ctx.changes : null;
+			if (singlePath) {
+				const singleFile = files.find(item => item[0] === singlePath);
+				const active = diffs[singlePath];
+				return `<div class="wb-title-row">
+					<div class="wb-title-wrap">
+						<div class="wb-eyebrow">${icon("i-diff")}变更 · 单个文件</div>
+						<h2 class="wb-title">${singlePath.split("/").pop()}</h2>
+						<p class="wb-subtitle">${singlePath}</p>
+					</div>
+					<button type="button" class="btn" data-wb-show-all="changes">查看全部</button>
+				</div>
+				<div class="chip-row"><span class="chip"><span class="add">+${singleFile[1]}</span></span><span class="chip"><span class="del">-${singleFile[2]}</span></span></div>
+				<div class="wb-card">
+					<div class="diff-toolbar"><span class="path">${singlePath}</span><span><span class="add">+${singleFile[1]}</span> <span class="del">-${singleFile[2]}</span> · unified</span></div>
+					<div class="diff-code">${active.lines.map((line, idx) => `<div class="diff-line ${line[0] === "+" ? "add" : line[0] === "-" ? "del" : ""}"><span class="ln">${active.old + idx}</span><span class="sign">${line[0]}</span><span>${line[1].replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span></div>`).join("")}</div>
+				</div>`;
+			}
+			return `<div class="wb-title-row">
+				<div class="wb-title-wrap">
+					<div class="wb-eyebrow">${icon("i-diff")}变更</div>
+					<h2 class="wb-title">本次会话的变更</h2>
+					<p class="wb-subtitle">快照与 Git 变更详情；每个文件单独展示完整差异。</p>
+				</div>
+			</div>
+			<div class="chip-row"><span class="chip">3 个文件</span><span class="chip"><span class="add">+248</span></span><span class="chip"><span class="del">-6</span></span></div>
+			${files.map(([path, add, del]) => {
+				const item = diffs[path];
+				return `<div class="wb-card" style="margin-bottom:12px">
+					<div class="diff-toolbar"><span class="path">${path}</span><span><span class="add">+${add}</span> <span class="del">-${del}</span> · unified</span></div>
+					<div class="diff-code">${item.lines.map((line, idx) => `<div class="diff-line ${line[0] === "+" ? "add" : line[0] === "-" ? "del" : ""}"><span class="ln">${item.old + idx}</span><span class="sign">${line[0]}</span><span>${line[1].replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span></div>`).join("")}</div>
+				</div>`;
+			}).join("")}`;
+		},
+		artifact() {
+			const ctx = detailContext();
+			const previewBlock = `<div class="preview-card">
+				<div class="preview-top"><div class="dot-row"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div><div class="preview-url">localhost:5173/starlight-farm</div></div>
+				<div class="preview-canvas" aria-label="农场网页预览">
+					<span class="sun"></span><span class="hill"></span><span class="hill two"></span>
+					<div class="farm-grid">
+						<div class="farm-plot planted"></div><div class="farm-plot"></div><div class="farm-plot planted"></div><div class="farm-plot"></div>
+						<div class="farm-plot"></div><div class="farm-plot planted"></div><div class="farm-plot"></div><div class="farm-plot planted"></div>
+						<div class="farm-plot planted"></div><div class="farm-plot"></div><div class="farm-plot planted"></div><div class="farm-plot"></div>
+					</div>
+				</div>
+				<div class="preview-caption">${icon("i-globe")}网页预览 · 支持耕种类交互<span class="tag">本地预览</span></div>
+			</div>`;
+			if (!ctx.artifactSingle) {
+				return `<div class="wb-title-row">
+					<div class="wb-title-wrap">
+						<div class="wb-eyebrow">${icon("i-globe")}产物</div>
+						<h2 class="wb-title">本会话的产物</h2>
+						<p class="wb-subtitle">共 1 个产物；每个产物单独展示完整预览。</p>
+					</div>
+				</div>
+				<div class="chip-row"><span class="chip">1 个网页</span></div>
+				${previewBlock}`;
+			}
+			return `<div class="wb-title-row">
+				<div class="wb-title-wrap">
+					<div class="wb-eyebrow">${icon("i-globe")}产物 · 单个产物</div>
+					<h2 class="wb-title">星露谷农场 · 可交互网页</h2>
+					<p class="wb-subtitle">outputs/starlight-farm/index.html · 12.4 KB</p>
+				</div>
+				<button type="button" class="btn" data-wb-show-all="artifact">查看全部</button>
+			</div>
+			${previewBlock}
+			<div class="wb-actions">
+				<button type="button" class="btn primary" data-wb-open-files="outputs/starlight-farm/index.html">${icon("i-file")}打开文件</button>
+				<button type="button" class="btn" data-wb-copy-path>${icon("i-link")}复制路径</button>
+			</div>
+			<div class="wb-section-label">产物信息</div>
+			<div class="wb-card">
+				<div class="wb-list-row">${icon("i-file")}<span class="row-main"><span class="row-title">index.html</span><div class="row-sub">outputs/starlight-farm</div></span><span class="row-num">12.4 KB</span></div>
+				<div class="wb-list-row">${icon("i-clock")}<span class="row-main"><span class="row-title">生成时间</span></span><span class="row-num">刚刚</span></div>
+			</div>`;
+		},
+		files() {
+			const ctx = detailContext();
+			const files = [
+				["outputs/starlight-farm/index.html", "网页入口与界面结构", "artifact"],
+				["src/game/GameScene.ts", "场景、相机与渲染循环", "code"],
+				["src/game/farm.ts", "农田状态与作物生长", "code"],
+				["src/styles.css", "工具栏与页面样式", "code"],
+				["README.md", "运行说明", "text"],
+				[".moros/plans/plan-18.md", "已批准计划 · 第 2 次", "plan"],
+				[".moros/plans/plan-9.md", "已批准计划 · 第 1 次", "plan"]
+			];
+			const singlePath = ctx.filesSingle && files.some(f => f[0] === ctx.files) ? ctx.files : null;
+			const activePath = singlePath || files.find(f => f[0] === "src/game/GameScene.ts")[0];
+			const active = files.find(f => f[0] === activePath);
+			const snippets = {
+				"outputs/starlight-farm/index.html": `<span class="cm">&lt;!-- 农场网页入口 --&gt;</span>
+&lt;div id=<span class="str">"app"</span>&gt;&lt;/div&gt;
+&lt;div class=<span class="str">"hud"</span>&gt;
+  &lt;button data-tool=<span class="str">"hoe"</span>&gt;锄地&lt;/button&gt;
+  &lt;button data-tool=<span class="str">"plant"</span>&gt;播种&lt;/button&gt;
+  &lt;button data-tool=<span class="str">"water"</span>&gt;浇水&lt;/button&gt;
+  &lt;button data-tool=<span class="str">"harvest"</span>&gt;收获&lt;/button&gt;
+&lt;/div&gt;`,
+				"src/game/GameScene.ts": `<span class="kw">export class</span> GameScene {
+  <span class="kw">private</span> farm = <span class="kw">new</span> FarmGrid({ rows: 4, cols: 4 });
+
+  <span class="kw">render</span>(time: number) {
+    this.farm.tick(time);
+    this.renderer.render(this.scene, this.camera);
+  }
+}`,
+				"src/game/farm.ts": `<span class="kw">export type</span> CropStage = <span class="str">"seed"</span> | <span class="str">"sprout"</span> | <span class="str">"grown"</span> | <span class="str">"ripe"</span>;
+
+<span class="kw">export class</span> FarmGrid {
+  <span class="kw">tick</span>(now: number) {
+    <span class="kw">for</span> (<span class="kw">const</span> plot <span class="kw">of</span> this.plots) tickPlot(plot, now);
+  }
+}`,
+				"src/styles.css": `:root {
+  <span class="kw">--sky</span>: #cfd9df;
+  <span class="kw">--soil</span>: #8b684e;
+  <span class="kw">--crop</span>: #668f52;
+}
+
+.hud { display: flex; gap: 8px; }`,
+				"README.md": `<span class="kw"># Starlight Farm</span>
+
+运行：
+npm install
+npm run dev
+
+画面类型：Three.js 农场场景`,
+				".moros/plans/plan-18.md": `<span class="kw"># 星露谷农场场景 · 种植循环与工具栏计划</span>
+
+1. 实现农田网格与作物状态
+2. 接入工具栏与交互反馈
+3. 完成构建与浏览器验证
+
+状态：已批准
+批准时间：今天 14:18`,
+				".moros/plans/plan-9.md": `<span class="kw"># 星露谷农场场景 · Three.js 场景与地形计划</span>
+
+1. 创建 Three.js 场景与相机
+2. 搭建地形与远景
+3. 接入渲染循环
+
+状态：已批准
+批准时间：今天 13:41`
+			};
+			if (singlePath) {
+				return `<div class="wb-title-row">
+					<div class="wb-title-wrap">
+						<div class="wb-eyebrow">${icon("i-folder")}文件 · 单个文件</div>
+						<h2 class="wb-title">${singlePath.split("/").pop()}</h2>
+						<p class="wb-subtitle">${singlePath} · ${active[1]}</p>
+					</div>
+					<button type="button" class="btn" data-wb-show-all="files">查看全部</button>
+				</div>
+				<div class="file-browser">
+					<div class="diff-toolbar"><span class="path">${singlePath}</span><span>${active[1]}</span></div>
+					<pre class="code-preview">${snippets[singlePath]}</pre>
+				</div>`;
+			}
+			return `<div class="wb-title-row">
+				<div class="wb-title-wrap">
+					<div class="wb-eyebrow">${icon("i-folder")}文件</div>
+					<h2 class="wb-title">全部文件</h2>
+					<p class="wb-subtitle">任务相关工作区文件；点击列表项查看单个文件。</p>
+				</div>
+			</div>
+			<div class="file-browser">
+				<div class="file-browser-head">${icon("i-folder")}<span>AntX</span><span>${files.length} 个相关文件</span></div>
+				<div class="file-tree">
+					<div class="file-row folder">${icon("i-folder")}<span>outputs</span></div>
+					<div class="file-row folder indent">${icon("i-folder")}<span>starlight-farm</span></div>
+					${files.map(f => `<button type="button" class="file-row indent ${f[0] === activePath ? "is-selected" : ""}" data-wb-file="${f[0]}" style="padding-left:38px">${icon("i-file")}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${f[0].split("/").pop()}</span></button>`).join("")}
+				</div>
+				<div class="diff-toolbar"><span class="path">${activePath}</span><span>${active[1]}</span></div>
+				<pre class="code-preview">${snippets[activePath]}</pre>
+			</div>`;
+		},
+		source() {
+			const ctx = detailContext();
+			const sources = {
+				docs: {
+					icon: "i-globe",
+					title: "Three.js 文档 · 场景与渲染器",
+					url: "https://threejs.org/docs/",
+					body: `<p>创建场景时，先初始化 <span class="inline-code">WebGLRenderer</span>、相机与光源，并在动画循环中调用 <span class="inline-code">renderer.render(scene, camera)</span>。</p><p class="quote">“场景包含所有物体、光源和相机；渲染器负责把场景绘制到 canvas。”</p>`
+				},
+				wiki: {
+					icon: "i-globe",
+					title: "Stardew Valley Wiki · 作物生长",
+					url: "https://stardewvalleywiki.com/Crops",
+					body: `<p>作物需要经过不同的生长阶段，每天浇水可以推进生长；成熟后可以收获并重新播种。</p><p class="quote">“每种作物都有固定的生长周期，收获后地块回到已耕地状态。”</p>`
+				},
+				texture: {
+					icon: "i-file",
+					title: "assets/terrain.png · 工作区文件",
+					url: "AntX/assets/terrain.png",
+					body: `<p>本地地形贴图，用于给农场地面和远处山丘提供基础颜色。</p><p class="quote">尺寸 512 × 512 · PNG · 工作区文件</p>`
+				}
+			};
+			const isSingle = Boolean(ctx.sourceSingle && sources[ctx.source]);
+			const active = sources[ctx.source] || sources.docs;
+			if (isSingle) {
+				return `<div class="wb-title-row">
+					<div class="wb-title-wrap">
+						<div class="wb-eyebrow">${icon("i-link")}来源 · 单个来源</div>
+						<h2 class="wb-title">${active.title}</h2>
+						<p class="wb-subtitle">${active.url}</p>
+					</div>
+					<button type="button" class="btn" data-wb-show-all="source">查看全部</button>
+				</div>
+				<div class="source-view">
+					<div class="source-body">${active.body}</div>
+				</div>
+				<div class="wb-actions">
+					<button type="button" class="btn">${icon("i-external")}打开来源</button>
+					<button type="button" class="btn">${icon("i-link")}复制链接</button>
+				</div>`;
+			}
+			return `<div class="wb-title-row">
+				<div class="wb-title-wrap">
+					<div class="wb-eyebrow">${icon("i-link")}来源</div>
+					<h2 class="wb-title">本次会话引用的来源</h2>
+					<p class="wb-subtitle">网页搜索、抓取与工作区引用都会汇总到这里；每个来源单独展示。</p>
+				</div>
+			</div>
+			${Object.values(sources).map(source => `<div class="source-view" style="margin-bottom:12px">
+				<div class="source-head">
+					<span class="source-ic">${icon(source.icon)}</span>
+					<div><div class="source-title">${source.title}</div><div class="source-url">${source.url}</div></div>
+				</div>
+				<div class="source-body">${source.body}</div>
+			</div>`).join("")}`;
+		},
+		trace() {
+			const ctx = detailContext();
+			const focusNames = {
+				build: "运行 npm run build",
+				write: "生成 outputs/starlight-farm/index.html",
+				verify: "检查交互与控制台"
+			};
+			const focusedName = ctx.trace ? focusNames[ctx.trace] : null;
+			const turns = [
+				["第 1 回合", "需求理解与项目检查", [
+					["check", "读取工作区结构与 package.json", "0.8s"],
+					["check", "确认 Three.js 版本与构建脚本", "1.2s"],
+					["check", "查看现有页面入口 src/main.ts", "0.4s"]
+				]],
+				["第 2 回合", "实现农场场景", [
+					["check", "写入 src/game/GameScene.ts", "3.1s"],
+					["check", "写入 src/game/farm.ts 与样式", "1.9s"],
+					["check", "生成 outputs/starlight-farm/index.html", "0.7s"]
+				]],
+				["第 3 回合", "构建与验证", [
+					["check", "运行 npm run build", "5.6s"],
+					["check", "检查本地预览与控制台", "2.4s"],
+					["run", "检查交互与控制台", "进行中"]
+				]]
+			];
+			const flatSteps = turns.flatMap(([turn, subtitle, steps]) => steps.map(([status, name, time]) => ({ turn, subtitle, status, name, time })));
+			const focusedStep = ctx.traceSingle ? flatSteps.find(step => step.name === focusedName) : null;
+			if (focusedStep) {
+				return `<div class="wb-title-row">
+					<div class="wb-title-wrap">
+						<div class="wb-eyebrow">${icon("i-trace")}轨迹 · 单个步骤</div>
+						<h2 class="wb-title">${focusedStep.name}</h2>
+						<p class="wb-subtitle">${focusedStep.turn} · ${focusedStep.subtitle}</p>
+					</div>
+					<button type="button" class="btn" data-wb-show-all="trace">查看全部</button>
+				</div>
+				<div class="chip-row"><span class="chip">${focusedStep.status === "check" ? "已完成" : "进行中"}</span><span class="chip">${focusedStep.time}</span></div>
+				<div class="wb-card">
+					<div class="wb-list-row">${icon("i-trace")}<span class="row-main"><span class="row-title">${focusedStep.name}</span><div class="row-sub">所属回合</div></span><span class="row-num">${focusedStep.turn}</span></div>
+					<div class="wb-list-row">${icon("i-clock")}<span class="row-main"><span class="row-title">执行耗时</span></span><span class="row-num">${focusedStep.time}</span></div>
+					<div class="wb-list-row">${icon("i-check")}<span class="row-main"><span class="row-title">执行状态</span></span><span class="row-num">${focusedStep.status === "check" ? "完成" : "进行中"}</span></div>
+				</div>`;
+			}
+			return `<div class="wb-title-row">
+				<div class="wb-title-wrap">
+					<div class="wb-eyebrow">${icon("i-trace")}轨迹</div>
+					<h2 class="wb-title">执行轨迹</h2>
+					<p class="wb-subtitle">按回合汇总工具调用与执行步骤；点击列表项查看单个步骤。</p>
+				</div>
+			</div>
+			<div class="trace-summary-row">
+				<div class="trace-stat"><div class="stat-val">3</div><div class="stat-label">回合</div></div>
+				<div class="trace-stat"><div class="stat-val">14</div><div class="stat-label">步骤</div></div>
+				<div class="trace-stat"><div class="stat-val">2:48</div><div class="stat-label">总耗时</div></div>
+			</div>
+			${turns.map(([title, subtitle, steps]) => `<div class="turn-group">
+				<div class="turn-head"><strong>${title}</strong><span>${subtitle}</span></div>
+				${steps.map(([status, name, time]) => `<div class="trace-step ${name === focusedName ? "is-focused" : ""}">
+					${icon(status === "check" ? "i-check" : "i-clock")}
+					<span class="trace-name">${name}</span><span class="trace-time">${time}</span>
+				</div>`).join("")}
+			</div>`).join("")}`;
+		},
+		newtab() {
+			return `<div class="launcher">
+				<div class="launcher-inner">
+					<div class="launcher-title">打开资源</div>
+					<div class="launcher-list">
+						<button type="button" class="launcher-row" data-wb-open-files="tree">
+							${icon("i-folder")}
+							<span><strong>工作区文件</strong><small>工作区树与文件预览</small></span>
+							${icon("i-chev", "ic chev")}
+						</button>
+					</div>
+					<p class="launcher-note">会话产生的计划、变更、产物、文件、来源与轨迹不再放进启动器，统一从对话右上角「摘要」进入。</p>
+				</div>
+			</div>`;
+		}
+	};
+
+	function renderWorkbenchBody() {
+		const active = state.tabs.find(tab => tab.id === state.activeTab);
+		if (!active) {
+			wbBody.innerHTML = DETAIL_RENDERERS.newtab();
+			return;
+		}
+		const renderer = DETAIL_RENDERERS[active.kind] || DETAIL_RENDERERS.newtab;
+		wbBody.innerHTML = renderer();
+		wbBody.scrollTop = 0;
+	}
+
+	/* 交互绑定 */
+	capsule.addEventListener("click", event => {
+		event.stopPropagation();
+		if (state.popoverOpen) closePopover(); else openPopover();
+	});
+
+	popover.addEventListener("click", event => {
+		const target = event.target.closest("[data-detail]");
+		if (!target) return;
+		openDetail(target.dataset.detail, target.dataset.focus || null, target.classList.contains("summary-item"));
+	});
+
+	document.addEventListener("click", event => {
+		if (!state.popoverOpen) return;
+		if (event.target.closest("#summaryPopover") || event.target.closest("#summaryCapsule")) return;
+		closePopover();
+	});
+
+	document.addEventListener("keydown", event => {
+		if (event.key === "Escape") closePopover();
+	});
+
+	panelToggle.addEventListener("click", () => {
+		if (state.wbOpen) {
+			closeWorkbench();
+			return;
+		}
+		openWorkbench();
+		if (state.tabs.length === 0) {
+			addNewTab(true);
+		} else {
+			renderTabs();
+			renderWorkbenchBody();
+		}
+	});
+
+	$("#wbClose").addEventListener("click", closeWorkbench);
+
+	wbTabs.addEventListener("click", event => {
+		const close = event.target.closest("[data-close]");
+		if (close) {
+			event.stopPropagation();
+			closeTab(close.dataset.close);
+			return;
+		}
+		const tab = event.target.closest("[data-tab]");
+		if (tab) {
+			activateTab(tab.dataset.tab);
+		}
+	});
+
+	wbBody.addEventListener("click", event => {
+		const showAll = event.target.closest("[data-wb-show-all]");
+		if (showAll) {
+			openDetail(showAll.dataset.wbShowAll, null, false);
+			return;
+		}
+		const file = event.target.closest("[data-wb-file]");
+		if (file) {
+			state.focus.files = file.dataset.wbFile;
+			state.mode.files = "single";
+			renderWorkbenchBody();
+			return;
+		}
+		const planRow = event.target.closest("[data-wb-plan]");
+		if (planRow) {
+			state.focus.plan = planRow.dataset.wbPlan;
+			state.mode.plan = "all";
+			renderWorkbenchBody();
+			return;
+		}
+		const planDoc = event.target.closest("[data-wb-open-plan-doc]");
+		if (planDoc) {
+			openDetail("files", planDoc.dataset.wbOpenPlanDoc, true);
+			return;
+		}
+		const openFiles = event.target.closest("[data-wb-open-files]");
+		if (openFiles) {
+			const path = openFiles.dataset.wbOpenFiles || "tree";
+			openDetail("files", path, path !== "tree");
+		}
+	});
+
+	/* 对话卡片里的快捷入口，模拟从会话内容打开摘要分区 */
+	$$("[data-summary-open]").forEach(button => {
+		button.addEventListener("click", () => openDetail(button.dataset.summaryOpen, null));
+	});
+
+	/* 页面与主题切换 */
+	const pageSwitch = $("#pageSwitch");
+	pageSwitch.addEventListener("click", event => {
+		const button = event.target.closest("button[data-page]");
+		if (!button) return;
+		const page = button.dataset.page;
+		$$("#pageSwitch button").forEach(item => item.classList.toggle("is-on", item === button));
+		appFrame.dataset.page = page;
+		mainTitle.textContent = page === "new" ? "Moros" : "搭建星露谷农场网页";
+		closePopover();
+		if (page === "new") {
+			state.tabs = [];
+			state.activeTab = null;
+			closeWorkbench();
+			renderTabs();
+			renderWorkbenchBody();
+		}
+	});
+
+	$("#themeSwitch").addEventListener("click", event => {
+		const button = event.target.closest("button[data-theme]");
+		if (!button) return;
+		document.documentElement.dataset.theme = button.dataset.theme;
+		$$("#themeSwitch button").forEach(item => item.classList.toggle("is-on", item === button));
+	});
+
+	renderTabs();
+	renderWorkbenchBody();
+})();
+</script>
+</body>
+</html>

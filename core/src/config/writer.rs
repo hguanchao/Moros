@@ -147,6 +147,14 @@ pub struct UiSettingsPatch {
     pub notify: Option<SettingEdit<String>>,
     pub font_size: Option<SettingEdit<u64>>,
     pub work_step_detail: Option<SettingEdit<String>>,
+    pub collapse_timing: Option<SettingEdit<String>>,
+    pub collapsed_replies: Option<SettingEdit<String>>,
+    pub code_workspace: Option<SettingEdit<bool>>,
+    pub code_theme_light: Option<SettingEdit<String>>,
+    pub code_theme_dark: Option<SettingEdit<String>>,
+    pub code_line_numbers: Option<SettingEdit<bool>>,
+    pub code_wrap: Option<SettingEdit<bool>>,
+    pub code_font_size: Option<SettingEdit<u64>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -529,6 +537,78 @@ pub async fn update_global_settings(
                 "ui",
                 &["workStepDetail", "work_step_detail"],
                 "work_step_detail",
+                edit,
+            );
+        }
+        if let Some(edit) = &section.collapse_timing {
+            changed |= apply_section_value(
+                &mut lines,
+                "ui",
+                &["collapseTiming", "collapse_timing"],
+                "collapse_timing",
+                edit,
+            );
+        }
+        if let Some(edit) = &section.collapsed_replies {
+            changed |= apply_section_value(
+                &mut lines,
+                "ui",
+                &["collapsedReplies", "collapsed_replies"],
+                "collapsed_replies",
+                edit,
+            );
+        }
+        if let Some(edit) = &section.code_workspace {
+            changed |= apply_section_value(
+                &mut lines,
+                "ui",
+                &["codeWorkspace", "code_workspace"],
+                "code_workspace",
+                edit,
+            );
+        }
+        if let Some(edit) = &section.code_theme_light {
+            changed |= apply_section_value(
+                &mut lines,
+                "ui",
+                &["codeThemeLight", "code_theme_light"],
+                "code_theme_light",
+                edit,
+            );
+        }
+        if let Some(edit) = &section.code_theme_dark {
+            changed |= apply_section_value(
+                &mut lines,
+                "ui",
+                &["codeThemeDark", "code_theme_dark"],
+                "code_theme_dark",
+                edit,
+            );
+        }
+        if let Some(edit) = &section.code_line_numbers {
+            changed |= apply_section_value(
+                &mut lines,
+                "ui",
+                &["codeLineNumbers", "code_line_numbers"],
+                "code_line_numbers",
+                edit,
+            );
+        }
+        if let Some(edit) = &section.code_wrap {
+            changed |= apply_section_value(
+                &mut lines,
+                "ui",
+                &["codeWrap", "code_wrap"],
+                "code_wrap",
+                edit,
+            );
+        }
+        if let Some(edit) = &section.code_font_size {
+            changed |= apply_section_value(
+                &mut lines,
+                "ui",
+                &["codeFontSize", "code_font_size"],
+                "code_font_size",
                 edit,
             );
         }

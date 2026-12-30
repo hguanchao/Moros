@@ -3,7 +3,6 @@ import {
 	useEffect,
 	useId,
 	useLayoutEffect,
-	useMemo,
 	useRef,
 	useState,
 	type CSSProperties,
@@ -53,8 +52,10 @@ type DropdownVariant = "box" | "inline";
 
 const SLIDER_THUMB_SIZE = 24;
 const SLIDER_THUMB_RADIUS = SLIDER_THUMB_SIZE / 2;
+/** 档位由低到高对应的银灰流光周期（秒），档位越高流光越快。 */
+const SLIDER_FLOW_DURATIONS = [12, 9.5, 7.5, 5.5, 3.8, 2.4, 1.4] as const;
 
-/** 把滑块比例换算为 left/width；与 CSS 中 24px 滑块、20px 轨道保持一致。 */
+/** 把滑块比例换算为 left/width；与 CSS 中 24px 滑块、22px 轨道保持一致。 */
 function sliderPosition(ratio: number): string {
 	return `calc(${SLIDER_THUMB_RADIUS}px + (100% - ${SLIDER_THUMB_SIZE}px) * ${ratio})`;
 }
@@ -161,10 +162,18 @@ export function Dropdown({
 			const triggerRect = trigger.getBoundingClientRect();
 			// 先临时撤掉 maxHeight 量菜单完整内容高度：内层模型分组会滚动并收缩，带着旧 maxHeight 时
 			// scrollHeight 只等于被压扁后的高度，会导致从短供应商列表切到长模型列表后菜单一直很矮。
+			// 展开测量会让内层滚动容器临时失去高度并被浏览器把 scrollTop 归零，量完必须还原滚动位置。
+			const scrollOffsets: Array<[HTMLElement, number]> = [];
+			for (const child of menu.querySelectorAll<HTMLElement>("*")) {
+				if (child.scrollTop > 0) scrollOffsets.push([child, child.scrollTop]);
+			}
 			const previousMaxHeight = menu.style.maxHeight;
 			menu.style.maxHeight = "none";
 			const menuHeight = Math.max(menu.getBoundingClientRect().height, menu.scrollHeight);
 			menu.style.maxHeight = previousMaxHeight;
+			for (const [child, scrollTop] of scrollOffsets) {
+				if (child.scrollTop !== scrollTop) child.scrollTop = scrollTop;
+			}
 			const menuWidth = menu.getBoundingClientRect().width;
 			const gap = 6;
 			const edge = 8;
@@ -213,13 +222,18 @@ export function Dropdown({
 		update();
 		const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(update);
 		observer?.observe(menu);
+		const onScroll = (event: Event): void => {
+			// 菜单内部滚动（模型列表）不触发重测，避免测量过程干扰滚动。
+			if (event.target instanceof Node && menu.contains(event.target)) return;
+			update();
+		};
 		window.addEventListener("resize", update);
-		window.addEventListener("scroll", update, true);
+		window.addEventListener("scroll", onScroll, true);
 		return () => {
 			updatePositionRef.current = () => undefined;
 			observer?.disconnect();
 			window.removeEventListener("resize", update);
-			window.removeEventListener("scroll", update, true);
+			window.removeEventListener("scroll", onScroll, true);
 		};
 	}, [menuMounted, disabled, variant, menuAlign, scrollableGroup]);
 
@@ -334,10 +348,13 @@ export function Dropdown({
 									className={`dropdown-group ${group.name === scrollableGroup ? "is-scrollable" : ""}`}
 									key={group.name ?? groupIndex}
 								>
-									{group.name !== undefined ? <div className="dropdown-group-label">{group.name}</div> : null}
+									{group.name !== undefined && group.items[0]?.layout !== "slider" ? (
+										<div className="dropdown-group-label">{group.name}</div>
+									) : null}
 									{group.items[0]?.layout === "slider" ? (
 										<DropdownSlider
 											items={group.items}
+											label={group.name}
 											value={value}
 											onSelect={(option, keepMenuOpen) => selectOption(option, keepMenuOpen)}
 										/>
@@ -426,10 +443,12 @@ function DropdownItem({
 
 function DropdownSlider({
 	items,
+	label,
 	value,
 	onSelect,
 }: {
 	readonly items: readonly DropdownOption[];
+	readonly label?: string | undefined;
 	readonly value: string;
 	readonly onSelect: (option: DropdownOption, keepMenuOpen: boolean) => void;
 }): JSX.Element | null {
@@ -444,45 +463,6 @@ function DropdownSlider({
 	const pointerRef = useRef<{ readonly rect: DOMRect; readonly startX: number; moved: boolean } | null>(null);
 	const lastCommittedIndex = useRef(selectedIndex);
 	const isDragging = dragRatio !== null;
-	const atMax = selectedIndex === lastIndex;
-	// 拖动中只有真正到轨道末端才算到达最大档；松手后按吸附结果判断。
-	const maxReached = atMax && (!isDragging || (dragRatio ?? 0) >= 0.98);
-
-	const particles = useMemo(() => {
-		const seed = Math.random() * 1000;
-		const count = 10 + Math.floor(Math.random() * 9);
-		return Array.from({ length: count }, (_, index) => {
-			const random = (offset: number): number => {
-				const value = Math.sin((index + 1) * 12.9898 + offset * 78.233 + seed) * 43758.5453;
-				return value - Math.floor(value);
-			};
-			return {
-				id: index,
-				left: random(1) * 100,
-				top: 10 + random(2) * 80,
-				size: 1.5 + random(3) * 2.5,
-				opacity: 0.25 + random(4) * 0.45,
-				duration: 2.4 + random(5) * 3.2,
-				delay: -random(6) * 5,
-				driftX: (random(7) - 0.5) * 12,
-				driftY: (random(8) - 0.5) * 10,
-			};
-		});
-	}, []);
-	const burstSparks = useMemo(
-		() =>
-			Array.from({ length: 12 }, (_, index) => {
-				const angle = (index / 12) * Math.PI * 2;
-				const distance = 22 + (index % 3) * 6;
-				return {
-					id: index,
-					x: Math.cos(angle) * distance,
-					y: Math.sin(angle) * distance,
-					size: 5 + (index % 2),
-				};
-			}),
-		[],
-	);
 
 	const commitRatio = useCallback(
 		(nextRatio: number): void => {
@@ -538,13 +518,18 @@ function DropdownSlider({
 	const current = items[selectedIndex] ?? first;
 	const selectedRatio = lastIndex === 0 ? 0 : selectedIndex / lastIndex;
 	const positionRatio = dragRatio ?? selectedRatio;
+	const flowStage = Math.round(selectedRatio * (SLIDER_FLOW_DURATIONS.length - 1));
+	const flowDuration = SLIDER_FLOW_DURATIONS[flowStage] ?? SLIDER_FLOW_DURATIONS[0];
 	return (
-		<div className="dropdown-slider">
-			<div className="dropdown-slider-readout" key={current.value} aria-live="polite">
-				<div className="dropdown-slider-value">{current.label}</div>
-				{current.description === undefined ? null : (
-					<div className="dropdown-slider-description">{current.description}</div>
-				)}
+		<div className="dropdown-slider" style={{ "--slider-flow-duration": `${flowDuration}s` } as CSSProperties}>
+			<div className="dropdown-slider-head">
+				{label === undefined ? null : <span className="dropdown-slider-label">{label}</span>}
+				<div className="dropdown-slider-readout" key={current.value} aria-live="polite">
+					<span className="dropdown-slider-value">{current.label}</span>
+					{current.description === undefined ? null : (
+						<span className="dropdown-slider-description">{current.description}</span>
+					)}
+				</div>
 			</div>
 			<div className="dropdown-slider-track">
 				<div className="dropdown-slider-rail-wrap">
@@ -552,31 +537,7 @@ function DropdownSlider({
 						<div
 							className={`dropdown-slider-rail-fill ${isDragging ? "is-dragging" : ""}`}
 							style={{ width: sliderPosition(positionRatio) }}
-						>
-							{maxReached ? (
-								<div className="dropdown-slider-particles">
-									{particles.map((particle) => (
-										<span
-											key={particle.id}
-											className="dropdown-slider-particle"
-											style={
-												{
-													left: `${particle.left}%`,
-													top: `${particle.top}%`,
-													width: `${particle.size}px`,
-													height: `${particle.size}px`,
-													animationDuration: `${particle.duration}s`,
-													animationDelay: `${particle.delay}s`,
-													"--particle-opacity": particle.opacity,
-													"--particle-drift-x": `${particle.driftX}px`,
-													"--particle-drift-y": `${particle.driftY}px`,
-												} as CSSProperties
-											}
-										/>
-									))}
-								</div>
-							) : null}
-						</div>
+						/>
 					</div>
 					<div className="dropdown-slider-ticks" aria-hidden="true">
 						{items.map((option, index) => (
@@ -590,34 +551,9 @@ function DropdownSlider({
 						))}
 					</div>
 					<div
-						className={`dropdown-slider-thumb ${isDragging ? "is-dragging" : ""} ${maxReached ? "is-max" : ""}`}
+						className={`dropdown-slider-thumb ${isDragging ? "is-dragging" : ""}`}
 						style={{ left: sliderPosition(positionRatio) }}
 					/>
-					{maxReached ? (
-						<div
-							key={current.value}
-							className="dropdown-slider-burst"
-							aria-hidden="true"
-							style={{ left: sliderPosition(positionRatio) }}
-						>
-							<span className="dropdown-slider-burst-flash" />
-							<span className="dropdown-slider-burst-ring" />
-							{burstSparks.map((spark) => (
-								<span
-									key={spark.id}
-									className="dropdown-slider-burst-spark"
-									style={
-										{
-											width: `${spark.size}px`,
-											height: `${spark.size}px`,
-											"--burst-x": `${spark.x}px`,
-											"--burst-y": `${spark.y}px`,
-										} as CSSProperties
-									}
-								/>
-							))}
-						</div>
-					) : null}
 					<input
 						className="dropdown-slider-input"
 						type="range"
@@ -625,7 +561,10 @@ function DropdownSlider({
 						max={lastIndex}
 						step={1}
 						value={selectedIndex}
-						aria-label={current.label}
+						aria-label={label ?? current.label}
+						aria-valuetext={
+							current.description === undefined ? current.label : `${current.label}，${current.description}`
+						}
 						onPointerDown={(event) => {
 							// 原生 range 的点击跳转与自定义滑块会重复一次；这里完全接管指针交互。
 							event.preventDefault();
