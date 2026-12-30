@@ -286,7 +286,7 @@
 
 .project-clear:hover:not(:disabled) {
 	background: var(--fill-hover);
-	color: var(--text-primary);
+	color: var(--danger);
 }
 
 /* 工作区选择菜单：搜索 + 已添加列表 + 新建/选择入口，参考 Qoder 的信息密度。 */
@@ -556,7 +556,7 @@
 	color: var(--text-primary);
 }
 
-/* 行尾的展开箭头（添加文件、工作区文件）。 */
+/* 行尾的展开箭头（本地文件、工作区文件）。 */
 .attach-row-arrow {
 	display: inline-flex;
 	margin-left: auto;
@@ -564,39 +564,90 @@
 	color: var(--text-faint);
 }
 
-/* 一级项里挂着二级飞出层；悬停或点击展开都保持可见（飞出层是其子元素）。 */
-.attach-file-group {
+/* 一级项里的二级选择浮层：本地文件（文件/文件夹）与连接器列表，悬停或点击展开保持可见。 */
+.attach-local-group,
+.attach-connector-group,
+.attach-skill-group,
+.attach-command-group {
 	position: relative;
 }
 
-.attach-submenu {
+.attach-local-submenu,
+.attach-connector-submenu,
+.attach-skill-submenu,
+.attach-command-submenu {
 	position: absolute;
 	left: 100%;
 	bottom: 0;
 	display: none;
 	flex-direction: column;
 	gap: 1px;
-	min-width: 150px;
+	min-width: 140px;
+	max-width: 240px;
 	padding: 5px;
 }
 
-.attach-file-group:hover .attach-submenu,
-.attach-file-group.is-open .attach-submenu {
+.attach-local-group.is-open .attach-local-submenu,
+.attach-connector-group.is-open .attach-connector-submenu,
+.attach-skill-group.is-open .attach-skill-submenu,
+.attach-command-group.is-open .attach-command-submenu {
 	display: flex;
 }
 
-/* 二级项挂着三级面板；同样以子元素承载 hover 连续区。 */
+.attach-connector-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* 命令二级菜单：命令名做成浅底圆角标签，右侧显示命令说明。 */
+.attach-command-submenu {
+	width: 420px;
+	max-width: calc(100vw - 24px);
+	padding: 5px;
+}
+
+.attach-command-submenu .attach-row {
+	gap: 10px;
+	padding: 0 8px;
+}
+
+.attach-command-name {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	height: 22px;
+	padding: 0 7px;
+	border-radius: var(--r-sm);
+	background: var(--fill-soft);
+	color: var(--text-primary);
+	font-size: var(--text-small);
+}
+
+.attach-command-desc {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-secondary);
+	font-size: var(--text-small);
+}
+
+/* 一级「工作区文件」项挂着文件浏览面板；悬停或点击展开都保持可见（面板是其子元素）。 */
 .attach-sub-item {
 	position: relative;
 }
 
+/* 文件浏览面板脱离主区滚动容器（fixed + 视口内定位）：不撑宽 new-task-stage 产生横向滚动条，也不被右侧面板裁切。
+   宽高随内容自适应，超出视口上限时再限宽/滚动。 */
 .attach-workspace-panel {
-	position: absolute;
-	left: 100%;
-	bottom: 0;
+	position: fixed;
+	z-index: var(--z-popover);
 	display: none;
 	flex-direction: column;
-	width: 340px;
+	width: fit-content;
+	min-width: 220px;
+	max-width: min(340px, calc(100vw - 16px));
 	max-height: 380px;
 	overflow: hidden;
 }
@@ -606,10 +657,11 @@
 	display: flex;
 }
 
-/* 三级面板顶部的搜索框：非空时列表切换为平铺结果。 */
+/* 文件浏览面板顶部的搜索框：非空时列表切换为平铺结果。 */
 .attach-search {
 	display: flex;
 	align-items: center;
+	flex: none;
 	gap: 6px;
 	padding: 8px 10px;
 	border-bottom: 1px solid var(--line);
@@ -628,12 +680,13 @@
 
 .attach-file-list {
 	display: flex;
+	flex: 1 1 auto;
 	flex-direction: column;
 	gap: 1px;
+	min-height: 0;
 	overflow-y: auto;
 	scrollbar-gutter: stable;
 	padding: 5px 0 5px 9px;
-	min-height: 120px;
 }
 
 .attach-file-row {
@@ -925,13 +978,18 @@
 	place-items: center;
 	border: none;
 	border-radius: 50%;
-	background: rgba(0, 0, 0, 0.62);
-	color: var(--on-overlay);
-	transition: background-color var(--duration-fast) var(--ease-standard);
+	background-color: color-mix(in srgb, var(--surface-chrome) 88%, transparent);
+	-webkit-backdrop-filter: blur(4px);
+	backdrop-filter: blur(4px);
+	color: var(--text-secondary);
+	transition:
+		background-color var(--duration-fast) var(--ease-standard),
+		color var(--duration-fast) var(--ease-standard);
 }
 
 .attachment-remove:hover:not(:disabled) {
-	background: rgba(0, 0, 0, 0.82);
+	background-color: color-mix(in srgb, var(--surface-chrome) 95%, var(--n-12));
+	color: var(--danger);
 }
 
 .queue-panel {

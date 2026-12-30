@@ -338,7 +338,7 @@ export function QueuePanel({
 											{image.preview.width} × {image.preview.height}
 										</span>
 										<button
-											className="icon-button danger"
+											className="icon-button icon-close"
 											aria-label={t("移除图片")}
 											disabled={busyId !== undefined}
 											onClick={() =>

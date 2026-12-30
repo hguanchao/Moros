@@ -204,6 +204,7 @@ const implemented = {
 		);
 	},
 	filesPick: () => invokeCommand<PickedAttachment | null>("files_pick"),
+	filesPickFolder: () => invokeCommand<PickedAttachment | null>("files_pick_folder"),
 	fileReadPicked: (path: string) => invokeCommand<ReadTextFileResult>("file_read_picked", { path }),
 	sessionsList: (query: SessionListQuery) => invokeCommand("sessions_list", { query }),
 	sessionsCreate: (input: SessionCreateInput) => invokeCommand<SessionContext>("sessions_create", { input }),

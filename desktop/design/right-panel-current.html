@@ -1,0 +1,2124 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moros · 右侧面板现状复刻</title>
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap">
+<style>
+/* ============================================================
+   1. 设计 token（复刻 desktop/src/assets/styles/base.css）
+   ============================================================ */
+:root {
+	color-scheme: dark;
+	--n-1: #151619; --n-2: #1b1c20; --n-3: #202327; --n-4: #272a2f; --n-5: #2e3138; --n-6: #383b43;
+	--n-7: #464a53; --n-8: #656b79; --n-9: #969ba7; --n-10: #a8adb6; --n-11: #cdd0d5; --n-12: #f0f0f2;
+	--surface-sidebar: var(--n-1);
+	--surface-main: var(--n-2);
+	--surface-chrome: var(--n-3);
+	--surface-raised: var(--n-5);
+	--surface-sunken: var(--n-1);
+	--control-bg: var(--n-2);
+	--text-primary: var(--n-12);
+	--text-secondary: var(--n-11);
+	--text-muted: var(--n-10);
+	--text-help: var(--text-muted);
+	--text-dim: var(--n-9);
+	--text-faint: var(--n-9);
+	--line: color-mix(in srgb, var(--n-12) 10%, transparent);
+	--line-strong: color-mix(in srgb, var(--n-12) 16%, transparent);
+	--fill-soft: color-mix(in srgb, var(--n-12) 7%, transparent);
+	--fill-hover: color-mix(in srgb, var(--n-12) 6%, transparent);
+	--fill-strong: color-mix(in srgb, var(--n-12) 14%, transparent);
+	--row-selected: color-mix(in srgb, var(--n-12) 16%, transparent);
+	--accent: var(--n-12);
+	--accent-soft: color-mix(in srgb, var(--n-12) 18%, transparent);
+	--accent-contrast: var(--n-1);
+	--on-accent: var(--n-1);
+	--accent-ring: color-mix(in srgb, var(--n-12) 60%, transparent);
+	--close-hover: #e81123;
+	--brand: #3b8cff;
+	--danger: #ff7b72;
+	--danger-solid: #c93c37;
+	--danger-soft: rgba(255, 123, 114, 0.12);
+	--ok: #72d69e;
+	--warn: #e6c07b;
+	--bubble: var(--n-4);
+	--shadow: 0 24px 72px rgba(0, 0, 0, 0.32);
+	--shadow-soft: rgba(0, 0, 0, 0.1);
+	--code-bg: var(--n-1);
+	--code-font-size: 12px;
+	--diff-add: rgba(63, 185, 80, 0.18);
+	--diff-remove: rgba(248, 81, 73, 0.17);
+	--diff-add-text: #7ee787;
+	--diff-remove-text: #ffa198;
+	--scrollbar: color-mix(in srgb, var(--n-12) 16%, transparent);
+	--scrollbar-width: 9px;
+	--lane-model: #8fb8ff;
+	--lane-tools: #e0a96d;
+	--lane-input: #7fd1a7;
+	--r-surface: 22px;
+	--r-sm: 4px; --r-md: 6px; --r-lg: 8px; --r-xl: 10px; --r-pill: 999px; --r-2xl: 14px;
+	--sidebar-width: 280px;
+	--titlebar-height: 40px;
+	--panel-width: 420px;
+	--content-max: clamp(700px, calc((100vw - var(--sidebar-width)) * 0.28 + 510px), 920px);
+	--duration-sidebar: 220ms;
+	--ease-sidebar: cubic-bezier(0.4, 0, 0.2, 1);
+	--duration-fast: 120ms;
+	--duration-normal: 180ms;
+	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+	--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+	--ease-emphasized: cubic-bezier(0.2, 0.9, 0.25, 1);
+	--elevation-2: 0 4px 16px var(--shadow-soft);
+	--z-popover: 60;
+	--z-menu-portal: 120;
+	--font-ui: "Roboto", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+		"Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+	--font-code: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+	--text-ui: 14px; --text-title: 16px; --text-small: 13px; --text-caption: 12px; --text-micro: 12px;
+	--text-brand: 18px; --text-h2: 20px; --text-h5: 16px;
+}
+:root[data-theme="light"] {
+	color-scheme: light;
+	--n-1: #fbfbfb; --n-2: #f5f6f7; --n-3: #f0f1f2; --n-4: #ebebed; --n-5: #e5e6e8; --n-6: #dddee1;
+	--n-7: #cfd1d5; --n-8: #8b909b; --n-9: #656b75; --n-10: #575b64; --n-11: #3f4349; --n-12: #282a2d;
+	--surface-sidebar: var(--n-3);
+	--surface-main: var(--n-2);
+	--surface-chrome: var(--n-1);
+	--surface-raised: var(--n-1);
+	--surface-sunken: var(--n-4);
+	--control-bg: var(--n-1);
+	--text-primary: var(--n-12);
+	--text-secondary: var(--n-11);
+	--text-muted: var(--n-10);
+	--text-dim: var(--n-9);
+	--text-faint: var(--n-9);
+	--line: color-mix(in srgb, var(--n-12) 8%, transparent);
+	--line-strong: color-mix(in srgb, var(--n-12) 14%, transparent);
+	--fill-soft: color-mix(in srgb, var(--n-12) 5%, transparent);
+	--fill-hover: color-mix(in srgb, var(--n-12) 4%, transparent);
+	--fill-strong: color-mix(in srgb, var(--n-12) 9%, transparent);
+	--row-selected: color-mix(in srgb, var(--n-12) 10%, transparent);
+	--accent: var(--n-12);
+	--accent-soft: color-mix(in srgb, var(--n-12) 14%, transparent);
+	--accent-contrast: var(--n-1);
+	--accent-ring: color-mix(in srgb, var(--n-12) 50%, transparent);
+	--brand: #086fe3;
+	--danger: #c93c37;
+	--danger-soft: rgba(201, 60, 55, 0.1);
+	--ok: #18773f;
+	--warn: #8a5f00;
+	--bubble: var(--n-3);
+	--shadow: 0 24px 72px rgba(0, 0, 0, 0.14);
+	--shadow-soft: rgba(0, 0, 0, 0.08);
+	--code-bg: var(--n-3);
+	--diff-add: rgba(31, 138, 76, 0.16);
+	--diff-remove: rgba(201, 60, 55, 0.14);
+	--diff-add-text: #176b3b;
+	--diff-remove-text: #a02a25;
+	--scrollbar: color-mix(in srgb, var(--n-12) 15%, transparent);
+	--lane-model: #2f6fd0;
+	--lane-tools: #a15c16;
+	--lane-input: #1f7a4c;
+}
+
+/* ============================================================
+   2. 基础
+   ============================================================ */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+html { font-size: 16px; }
+html, body, button, input, select, textarea { font-family: var(--font-ui); }
+body {
+	background: var(--surface-sidebar);
+	color: var(--text-primary);
+	overflow: hidden;
+	font-size: 14px;
+	line-height: 1.6;
+	-webkit-font-smoothing: antialiased;
+}
+button { cursor: pointer; border: 0; padding: 0; background: none; color: inherit; font: inherit; }
+button:disabled { cursor: not-allowed; opacity: 0.5; }
+code, kbd, samp, pre, tt { font-family: var(--font-code); }
+p { margin: 0; }
+ul, ol { margin: 0; padding-left: 20px; }
+::-webkit-scrollbar { width: var(--scrollbar-width); height: var(--scrollbar-width); }
+::-webkit-scrollbar-thumb {
+	background: var(--scrollbar);
+	background-clip: padding-box;
+	border: 2px solid transparent;
+	border-radius: var(--r-pill);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--text-faint); background-clip: padding-box; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+
+/* ============================================================
+   3. 演示控制条（不属于应用 UI）
+   ============================================================ */
+.demo-bar {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	height: 46px;
+	padding: 0 16px;
+	background: var(--surface-sidebar);
+	box-shadow: inset 0 -1px var(--line-strong);
+	color: var(--text-secondary);
+	font-size: 12px;
+	white-space: nowrap;
+	overflow-x: auto;
+}
+.demo-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.demo-label { color: var(--text-faint); }
+.demo-group { display: flex; align-items: center; gap: 4px; }
+.demo-chip {
+	height: 26px;
+	padding: 0 10px;
+	border: 1px solid var(--line);
+	border-radius: var(--r-pill);
+	color: var(--text-secondary);
+	font-size: 12px;
+	transition: border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.demo-chip:hover { border-color: var(--line-strong); color: var(--text-primary); }
+.demo-chip.is-on { background: var(--accent); border-color: transparent; color: var(--accent-contrast); font-weight: 500; }
+.demo-width { display: flex; align-items: center; gap: 6px; }
+.demo-width input { width: 110px; accent-color: var(--text-primary); }
+.demo-width span { min-width: 40px; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.demo-hint { margin-left: auto; color: var(--text-faint); }
+
+/* ============================================================
+   4. 窗口外壳（shell.css 节选）
+   ============================================================ */
+.viewport { height: 100vh; display: flex; flex-direction: column; overflow: auto; }
+.app-window {
+	flex: 1 0 auto;
+	min-width: 960px;
+	min-height: 620px;
+	display: flex;
+	flex-direction: column;
+	background: var(--surface-sidebar);
+	overflow: hidden;
+}
+.titlebar {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	height: var(--titlebar-height);
+	padding: 0 0 0 10px;
+	background: var(--surface-sidebar);
+	user-select: none;
+}
+.titlebar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.titlebar-toggle {
+	width: 26px; height: 26px; display: grid; place-items: center;
+	border-radius: var(--r-md); color: var(--text-muted);
+}
+.titlebar-toggle:hover { background: var(--fill-soft); color: var(--text-primary); }
+.titlebar-nav { display: flex; align-items: center; gap: 2px; margin-left: 4px; }
+.titlebar-action {
+	width: 26px; height: 26px; display: grid; place-items: center;
+	border-radius: var(--r-md); color: var(--text-muted);
+}
+.titlebar-action:hover:not(:disabled) { background: var(--fill-soft); color: var(--text-primary); }
+.caption-group { display: flex; align-items: center; flex: none; align-self: stretch; }
+.caption {
+	display: flex; align-items: center; justify-content: center;
+	width: 46px; height: 100%;
+	color: var(--text-secondary); font-size: 13px; cursor: default;
+}
+.caption-close:hover { background: var(--close-hover); color: #fff; }
+.app-body { flex: 1; min-height: 0; display: flex; }
+
+/* ---------- 侧栏 ---------- */
+.sidebar {
+	width: var(--sidebar-width);
+	flex: none;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--surface-sidebar);
+	font-size: var(--text-ui);
+	overflow: hidden;
+}
+.sidebar .brand {
+	display: flex; align-items: center; gap: 8px;
+	height: 38px; padding: 0 9px 0 17px; margin: 10px 0 12px; flex: none;
+}
+.brand-name { font-size: var(--text-brand); font-weight: 700; letter-spacing: -0.02em; line-height: 1; color: var(--text-primary); }
+.brand-tag {
+	padding: 2px 5px; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+	font-size: var(--text-small); font-weight: 600; letter-spacing: 0.08em; color: var(--text-dim); line-height: 1.2;
+}
+.side-menu { display: flex; flex-direction: column; gap: 2px; padding: 6px 9px 10px; border-bottom: 1px solid var(--line); }
+.sidebar-body {
+	flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 0 0 16px 9px;
+}
+.workspace-head {
+	display: flex; align-items: center; justify-content: space-between;
+	height: 24px; margin: 8px 0 0; padding: 0 8px; color: var(--text-dim);
+	font-size: var(--text-ui); font-weight: 600;
+}
+.workspace-head + .workspace-head, .task-list + .workspace-head { margin-top: 16px; }
+.task-list { display: flex; flex-direction: column; gap: 2px; }
+.session-row {
+	display: flex; align-items: center; gap: 8px;
+	width: 100%; min-height: 30px; padding: 4px 8px;
+	border-radius: var(--r-sm); color: var(--text-secondary); font-size: var(--text-ui);
+	text-align: left;
+}
+.session-row:hover { background: var(--fill-hover); }
+.session-row.is-selected { background: var(--row-selected); color: var(--text-primary); }
+.session-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-line { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 4px 8px; color: var(--text-secondary); font-size: var(--text-ui); }
+.project-line .project-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-group { display: flex; flex-direction: column; gap: 2px; }
+.project-group .session-row { padding-left: 29px; }
+.sidebar-footer { flex: none; padding: 8px 9px 10px; border-top: 1px solid var(--line); }
+.sidebar-footer .row-menu-item { width: 100%; }
+
+/* ============================================================
+   5. 通用按钮 / 主区（shell.css、chat.css 节选）
+   ============================================================ */
+.icon-button {
+	width: 28px; height: 28px;
+	display: inline-flex; align-items: center; justify-content: center;
+	border-radius: var(--r-sm); background: transparent; color: var(--text-secondary); flex: none;
+	transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.icon-button:hover:not(:disabled) { background: var(--fill-hover); color: var(--text-primary); }
+.icon-button.small { width: 24px; height: 24px; }
+.icon-button.icon-close { border-radius: var(--r-pill); }
+.icon-button.icon-close:hover:not(:disabled) { color: var(--danger); }
+
+.primary-button, .ghost-button, .danger-button {
+	height: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+	padding: 0 12px; border-radius: var(--r-lg); border: 1px solid transparent;
+	font-size: var(--text-ui); white-space: nowrap;
+	transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+}
+.primary-button { background: var(--accent); color: var(--accent-contrast); font-weight: 500; }
+.ghost-button { background: transparent; border-color: var(--line); color: var(--text-secondary); }
+.ghost-button:hover:not(:disabled) { background: var(--fill-soft); color: var(--text-primary); }
+.ghost-button.small, .primary-button.small, .danger-button.small { height: 26px; padding: 0 8px; font-size: var(--text-small); }
+
+.main {
+	flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+	border-top-left-radius: var(--r-surface); background: var(--surface-main);
+}
+/* 全局面板布局：.main = 左侧页面列 + 拖拽条 + 右侧面板；面板从标题栏下方贯穿到底 */
+.main-body { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
+.main-content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.page-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.page-view[hidden] { display: none !important; }
+.main-bar {
+	display: flex; justify-content: center; flex: none; height: 45px; padding: 0;
+	box-shadow: inset 0 -1px var(--line); color: var(--text-muted);
+}
+.main-bar-inner { width: 100%; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; height: 100%; }
+.main-bar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.conversation-title {
+	flex: 0 1 auto; min-width: 0; max-width: min(420px, 45vw);
+	font-size: var(--text-title); font-weight: 500; color: var(--text-primary);
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.main-bar-right { position: relative; display: flex; align-items: center; gap: 4px; flex: none; }
+.main-bar-right .icon-button.is-active { background: var(--fill-strong); color: var(--text-primary); }
+.context-ring-trigger { width: 28px; height: 28px; padding: 0; border-radius: var(--r-pill); color: var(--text-secondary); }
+.context-ring { display: block; width: 20px; height: 20px; }
+.context-ring-track { stroke: var(--line-strong); }
+.context-ring-fill { stroke: var(--brand); }
+
+/* 无对话顶栏页面（新建任务 / 文件 / 设置）主区右上角的常驻「收起/展开右侧面板」按钮：
+   收起时是展开入口，展开后切换为激活态并继续显示，用于收起面板 */
+.panel-reopen-button {
+	position: absolute;
+	top: 10px;
+	right: 12px;
+	z-index: 40;
+	width: 26px;
+	height: 26px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--r-sm);
+	color: var(--text-secondary);
+	background: transparent;
+}
+.panel-reopen-button:hover,
+.panel-reopen-button.is-active { background: var(--fill-hover); color: var(--text-primary); }
+.panel-reopen-button.is-active { background: var(--fill-strong); }
+.main-body.has-panel-toggle .conv-wb-controls { margin-right: 37px; }
+
+/* 左侧页面头（文件 / 设置等）：45px 与对话顶栏、面板顶栏齐平 */
+.page-head {
+	display: flex; align-items: center; justify-content: space-between; gap: 4px; flex: none;
+	height: 45px; min-height: 45px; padding: 0 16px; box-shadow: inset 0 -1px var(--line);
+}
+.page-head-title { flex: 1; min-width: 0; }
+.page-head h2 { margin: 0; color: var(--text-primary); font-size: 16px; font-weight: 500; }
+.page-subtitle { margin: 1px 0 0; font-size: var(--text-caption); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+
+/* 新建任务页（示意）：无对话顶栏，与 Qoder 新任务页一致，整块内容区由全局壳层的面板开关控制右侧面板 */
+.new-task-stage {
+	flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center;
+	gap: 36px; overflow-y: auto; padding: 32px 24px;
+}
+.new-task-hero { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.new-task-hero .brand-name { font-size: 28px; letter-spacing: -0.03em; }
+.new-task-hero p { color: var(--text-dim); font-size: 15px; }
+.new-task-stage .composer-dock { width: min(100%, 720px); margin: 0; padding: 0; }
+
+.chat-column { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.conversation-shell { position: relative; flex: 1; min-height: 0; display: flex; }
+.conversation-shell::after {
+	content: ""; position: absolute; inset: auto 0 0; height: 24px; pointer-events: none;
+	background: linear-gradient(to top, var(--surface-main), transparent);
+}
+.conversation {
+	flex: 1; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges;
+	display: flex; flex-direction: column;
+}
+.transcript {
+	width: calc(100% - 48px); max-width: var(--content-max); margin: 0 auto; padding: 20px 0 28px;
+	font-size: 14px; flex: 1; display: flex; flex-direction: column;
+}
+.user-message { position: relative; display: flex; justify-content: flex-end; margin-bottom: 18px; }
+.user-bubble { max-width: 82%; padding: 9px 13px; border-radius: 14px; background: var(--bubble); color: var(--text-primary); }
+.assistant-column { min-width: 0; }
+.prose p { margin: 0 0 10px; }
+.prose p:last-child { margin-bottom: 0; }
+.prose ul { margin: 0 0 10px; padding-left: 20px; }
+.prose li { margin: 2px 0; }
+.prose code { padding: 1px 5px; border-radius: var(--r-sm); background: var(--fill-soft); font-size: 13px; }
+.turn-footer { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.turn-footer-divider { height: 1px; background: var(--line); }
+.turn-changes-card { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill-soft); padding: 3px 8px; }
+.turn-changes-head { width: 100%; display: flex; align-items: center; gap: 7px; padding: 2px 0; color: var(--text-secondary); text-align: left; }
+.turn-changes-count { font-size: var(--text-caption); }
+.turn-changes-head .diff-stats { margin-left: auto; }
+.message-actions { display: flex; align-items: center; gap: 2px; min-height: 24px; opacity: 0.65; }
+.message-actions .icon-button { width: 24px; height: 24px; }
+.message-time { display: inline-flex; align-items: center; gap: 3px; margin-left: 4px; color: var(--text-faint); font-size: var(--text-micro); font-variant-numeric: tabular-nums; }
+
+/* ---------- 输入框 ---------- */
+.composer-dock { flex: none; width: calc(100% - 32px); max-width: var(--content-max); margin: 0 auto; padding: 28px 0 20px; }
+.composer {
+	padding: 8px; border: 1px solid var(--line); border-radius: var(--r-surface);
+	background: var(--surface-chrome); box-shadow: 0 4px 16px var(--shadow-soft);
+}
+.composer:focus-within { border-color: var(--line-strong); }
+.composer-input { padding: 4px 6px 18px; color: var(--text-help); font-size: 14px; }
+.composer-bar { display: flex; align-items: center; justify-content: space-between; }
+.composer-pills { display: flex; align-items: center; gap: 2px; }
+.composer-pill {
+	height: 26px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px;
+	border-radius: var(--r-md); color: var(--text-secondary); font-size: 12px;
+}
+.composer-pill:hover { background: var(--fill-hover); color: var(--text-primary); }
+.send-button {
+	width: 28px; height: 28px; border-radius: var(--r-pill); background: var(--accent); color: var(--accent-contrast);
+	display: grid; place-items: center;
+}
+
+/* ============================================================
+   6. 右侧面板：多标签资源工作台（chat.css 4.2 / 4.3 / 4.6 原样复刻）
+   ============================================================ */
+.conversation-panel.conv-workbench {
+	display: flex;
+	flex-direction: column;
+	flex: none;
+	width: var(--panel-width);
+	min-height: 0;
+	overflow: hidden;
+	padding: 0;
+	border-left: 1px solid var(--line-strong);
+	border-radius: 0;
+	background: var(--surface-main);
+	transition: width var(--duration-sidebar) var(--ease-sidebar);
+}
+.conversation-panel.conv-workbench > * {
+	width: calc(var(--panel-width) - 1px);
+	flex-shrink: 0;
+	transition: opacity var(--duration-sidebar) var(--ease-sidebar);
+}
+.conversation-panel.conv-workbench.is-collapsed {
+	position: absolute;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 31;
+	width: 0;
+	border-left: 0;
+	pointer-events: none;
+	box-shadow: none;
+}
+.conversation-panel.conv-workbench.is-collapsed > * { opacity: 0; }
+.conversation-panel.conv-workbench.is-fullscreen {
+	position: absolute;
+	inset: 0;
+	z-index: 30;
+	width: 100%;
+	border-left: 0;
+	border-radius: 0;
+	background: var(--surface-main);
+	box-shadow: none;
+	transition: none;
+}
+.conversation-panel.conv-workbench.is-fullscreen > *,
+.conversation-panel.conv-workbench.is-fullscreen > .conv-workbench-tabbar,
+.conversation-panel.conv-workbench.is-fullscreen > .conv-wb-body {
+	width: 100%;
+	opacity: 1;
+	transition: none;
+}
+
+.panel-resize-handle {
+	flex: none;
+	position: relative;
+	width: 12px;
+	margin-left: 0;
+	margin-right: -12px;
+	z-index: 5;
+	cursor: col-resize;
+	touch-action: none;
+	background: transparent;
+}
+.panel-resize-handle::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 2px;
+	background: transparent;
+	transition: background var(--duration-fast) var(--ease-standard);
+}
+.panel-resize-handle:hover::after,
+.panel-resize-handle.is-dragging::after { background: var(--accent-ring); }
+
+/* ---------- 标签栏（45px，与左侧 main-bar / page-head 齐平） ---------- */
+.conv-workbench-tabbar {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	flex: none;
+	height: 45px;
+	min-height: 45px;
+	padding: 0 7px;
+	background: var(--surface-main);
+	box-shadow: inset 0 -1px var(--line);
+}
+.conversation-panel.conv-workbench > .conv-workbench-tabbar { width: calc(var(--panel-width) - 1px); }
+.conv-wb-back-chat {
+	display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+	flex: none; height: 24px; padding: 0 5px 0 4px;
+	border: none; border-radius: var(--r-sm); background: transparent;
+	color: var(--text-secondary); font-size: 13px; white-space: nowrap;
+}
+.conv-wb-back-chat:hover { background: var(--fill-hover); color: var(--text-primary); }
+.conv-wb-tab-strip {
+	display: flex; align-items: stretch; flex: 1; min-width: 0; height: 45px; gap: 1px;
+	overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+}
+.conv-wb-tab-strip::-webkit-scrollbar { display: none; }
+.conv-wb-tab-item {
+	position: relative; display: flex; align-items: center; flex: none;
+	min-width: 0; height: 45px; padding: 0 2px 0 0; background: transparent; border-radius: 0; cursor: pointer;
+}
+.conv-wb-tab-item.is-active::after {
+	content: ""; position: absolute; left: 7px; right: 7px; bottom: 0; height: 2px;
+	background: var(--accent); pointer-events: none;
+}
+.conv-wb-tab-button {
+	flex: 0 1 auto; min-width: 0; max-width: 140px; height: 40px; padding: 0 3px 0 9px;
+	border: none; background: transparent; color: var(--text-secondary); font-size: 13px; line-height: 1.2;
+	overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
+}
+.conv-wb-tab-button:hover { color: var(--text-primary); }
+.conv-wb-tab-item.is-active .conv-wb-tab-button { color: var(--text-primary); }
+.conv-wb-tab-close {
+	display: inline-flex; align-items: center; justify-content: center; flex: none;
+	width: 18px; height: 18px; padding: 0; border: none; border-radius: var(--r-sm);
+	background: transparent; color: var(--text-dim); cursor: pointer;
+}
+.conv-wb-tab-close:hover { background: var(--fill-hover); color: var(--text-primary); }
+.conv-wb-scroll {
+	display: inline-flex; align-items: center; justify-content: center; flex: none;
+	width: 18px; height: 22px; padding: 0; border: none; border-radius: var(--r-sm);
+	background: transparent; color: var(--text-secondary); cursor: pointer;
+}
+.conv-wb-scroll:hover { background: var(--fill-hover); color: var(--text-primary); }
+.conv-wb-controls { display: flex; align-items: center; gap: 1px; flex: none; margin-left: auto; }
+.conv-wb-control-button {
+	display: inline-flex; align-items: center; justify-content: center; flex: none;
+	width: 24px; height: 24px; padding: 0; border: none; border-radius: var(--r-sm);
+	background: transparent; color: var(--text-secondary); cursor: pointer;
+}
+.conv-wb-control-button:hover, .conv-wb-control-button.is-active { background: var(--fill-hover); color: var(--text-primary); }
+
+/* ---------- 面板主体 ---------- */
+.conv-wb-body {
+	display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;
+	padding: 0; background: var(--surface-main);
+}
+.conversation-panel.conv-workbench > .conv-wb-body { width: calc(var(--panel-width) - 1px); }
+.conv-wb-pane {
+	display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0;
+	overflow: hidden; background: var(--surface-main);
+}
+.conv-wb-pane[hidden] { display: none !important; }
+.conv-wb-scroll-body {
+	flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable;
+	padding: 12px calc(14px - var(--scrollbar-width)) 16px 14px;
+}
+
+/* ---------- 启动器 ---------- */
+.conv-wb-launcher {
+	display: flex; align-items: flex-start; justify-content: center; flex: 1; min-height: 0;
+	overflow-y: auto; scrollbar-gutter: stable;
+	padding: 18px calc(12px - var(--scrollbar-width)) 18px 12px;
+}
+.launcher-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 440px; }
+.launcher-card {
+	display: flex; flex-direction: row; align-items: flex-start; justify-content: flex-start; gap: 8px;
+	min-width: 0; min-height: 62px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md);
+	background: transparent; box-shadow: none; color: var(--text-primary); text-align: left; cursor: pointer;
+}
+.launcher-card:hover { border-color: var(--line-strong); background: var(--fill-hover); }
+.launcher-card-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 20px; color: var(--text-secondary); }
+.launcher-card-copy { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; flex: 1; min-width: 0; }
+.launcher-card-copy strong { font-size: 13px; font-weight: 500; line-height: 1.3; white-space: nowrap; }
+.launcher-card-copy small {
+	display: block; width: 100%; min-width: 0; overflow: hidden; color: var(--text-faint);
+	font-size: 12px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ---------- 产物 ---------- */
+.conv-wb-artifact-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 8px 0 14px 9px; }
+.conv-wb-artifact-list { display: flex; flex-direction: column; gap: 2px; }
+.conv-wb-artifact-row {
+	display: flex; align-items: center; gap: 4px; width: 100%; padding: 3px 4px 3px 8px;
+	border-radius: var(--r-sm); color: var(--text-secondary); font-size: 13px; text-align: left;
+}
+.conv-wb-artifact-row:hover { background: var(--fill-hover); color: var(--text-primary); }
+.conv-wb-artifact-open {
+	display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0;
+	padding: 4px 0 4px 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.conv-wb-artifact-open > svg { flex: none; }
+.conv-wb-artifact-open > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-wb-artifact-row.ft-doc .conv-wb-artifact-open > svg { color: var(--lane-model); }
+.conv-wb-artifact-row.ft-web .conv-wb-artifact-open > svg { color: var(--warn); }
+.conv-wb-artifact-row.ft-data .conv-wb-artifact-open > svg { color: var(--lane-input); }
+.conv-wb-artifact-row.ft-other .conv-wb-artifact-open > svg { color: var(--text-dim); }
+.conv-wb-artifact-row > .icon-button { flex: none; }
+.conv-wb-empty { padding: 14px 8px; color: var(--text-faint); font-size: 13px; text-align: center; }
+
+/* ---------- 计划预览 ---------- */
+.plan-preview { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.plan-preview-file {
+	display: flex; align-items: center; gap: 6px; min-width: 0;
+	color: var(--text-faint); font-family: var(--font-code); font-size: var(--text-micro);
+}
+.plan-preview-file > svg { flex: none; }
+.plan-preview-file > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.plan-preview-md { min-width: 0; }
+.plan-preview-md h1 { margin: 0 0 10px; font-size: var(--text-h2); font-weight: 600; line-height: 1.3; }
+.plan-preview-md h2 { margin: 18px 0 8px; font-size: var(--text-h5); font-weight: 600; line-height: 1.35; }
+.plan-preview-md p { margin: 0 0 10px; color: var(--text-secondary); }
+.plan-preview-md ul, .plan-preview-md ol { margin: 0 0 10px; padding-left: 20px; color: var(--text-secondary); }
+.plan-preview-md li { margin: 3px 0; }
+.plan-preview-md code { padding: 1px 5px; border-radius: var(--r-sm); background: var(--fill-soft); font-size: 12px; }
+.plan-preview-md pre { margin: 0 0 10px; padding: 9px 11px; border-radius: var(--r-lg); background: var(--code-bg); overflow-x: auto; }
+.plan-preview-md pre code { padding: 0; background: transparent; }
+.conv-wb-plan-empty span { font-size: 12px; color: var(--text-faint); }
+
+/* ============================================================
+   7. 浮层菜单
+   ============================================================ */
+.row-menu {
+	position: fixed;
+	z-index: var(--z-menu-portal);
+	display: flex; flex-direction: column; gap: 2px; min-width: 136px; padding: 5px;
+	border: 1px solid var(--line-strong); border-radius: var(--r-xl);
+	background: var(--surface-chrome); box-shadow: var(--shadow);
+}
+.row-menu-item {
+	display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px;
+	border: none; border-radius: var(--r-md); background: transparent; color: var(--text-secondary);
+	font-size: var(--text-small); white-space: nowrap; text-align: left; cursor: pointer;
+}
+.row-menu-item:hover { background: var(--fill-hover); color: var(--text-primary); }
+
+/* ============================================================
+   8. 通用视图元素（pages.css / agent.css / feedback.css 节选）
+   ============================================================ */
+.page-empty {
+	flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+	gap: 10px; color: var(--text-faint); font-size: var(--text-ui); text-align: center;
+}
+.page-empty p { margin: 0; color: var(--text-help); }
+
+.view-toggle { display: flex; align-items: center; padding: 2px; border-radius: var(--r-sm); background: var(--fill-soft); }
+.view-toggle button {
+	height: 23px; padding: 0 8px; border: none; border-radius: var(--r-sm);
+	background: transparent; color: var(--text-faint); font-size: var(--text-micro); cursor: pointer;
+}
+.view-toggle button.is-active { background: var(--surface-raised); color: var(--text-primary); }
+
+.diff-head-right { display: flex; align-items: center; gap: 10px; flex: none; }
+.diff-stats { display: flex; gap: 8px; font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
+.diff-stats .added { color: var(--ok); }
+.diff-stats .removed { color: var(--danger); }
+.file-op { font-size: var(--text-micro); padding: 0 4px; border-radius: var(--r-sm); background: var(--fill-hover); flex: none; }
+.op-create { color: var(--ok); }
+.op-modify { color: var(--warn); }
+.op-delete { color: var(--danger); }
+
+/* ---------- 嵌入工作台：变更与文件 ---------- */
+.files-page.is-embedded, .changes-page.is-embedded {
+	animation: none; width: 100%; min-width: 0; flex: 1; min-height: 0;
+	display: flex; flex-direction: column; background: var(--surface-main);
+}
+.wb-embedded-toolbar {
+	display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none;
+	min-height: 40px; padding: 4px 10px; box-shadow: inset 0 -1px var(--line);
+}
+.files-body, .changes-body, .trace-body { flex: 1; min-height: 0; display: flex; }
+.changes-page.is-embedded .change-list { width: 260px; flex: none; }
+.changes-body.is-single .change-list, .changes-body.is-single .diff-pane { width: 100%; border-right: none; }
+.change-list {
+	width: 320px; flex: none; overflow: auto; scrollbar-gutter: stable; border-right: 1px solid var(--line);
+	padding: 8px 0 8px 10px;
+}
+.change-summary {
+	display: flex; align-items: center; gap: 10px; padding: 6px 8px 10px; margin-bottom: 4px;
+	border-bottom: 1px solid var(--line); font-size: var(--text-caption); font-variant-numeric: tabular-nums;
+}
+.change-summary-files { color: var(--text-secondary); }
+.change-summary .added { color: var(--ok); }
+.change-summary .removed { color: var(--danger); }
+.change-row {
+	width: 100%; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
+	border: none; border-radius: var(--r-sm); background: transparent; color: var(--text-secondary);
+	font-size: var(--text-small); text-align: left;
+}
+.change-row:hover { background: var(--fill-hover); }
+.change-row.is-selected { background: var(--row-selected); color: var(--text-primary); }
+.change-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-caption); }
+.change-row small { color: var(--text-faint); font-size: var(--text-micro); flex: none; }
+.diff-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.diff-head {
+	flex: none; height: 46px; display: flex; align-items: center; justify-content: space-between;
+	gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--line);
+}
+.diff-head strong {
+	flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+	font-size: var(--text-small); font-weight: 500;
+}
+.diff-content { flex: 1; min-height: 0; overflow: auto; padding-bottom: 20px; }
+.diff-hunk { margin: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
+.diff-hunk-head { padding: 4px 10px; background: var(--fill-soft); color: var(--text-faint); font-size: var(--text-micro); line-height: 1.5; }
+.diff-line { display: grid; grid-template-columns: 44px 44px 18px 1fr; min-height: 19px; font-size: var(--code-font-size); line-height: 1.55; }
+.diff-line.add { background: var(--diff-add); }
+.diff-line.remove { background: var(--diff-remove); }
+.diff-number { padding-right: 8px; text-align: right; color: var(--text-faint); user-select: none; font-variant-numeric: tabular-nums; }
+.diff-marker { text-align: center; color: var(--text-faint); user-select: none; }
+.diff-line.add .diff-marker, .diff-line.add .diff-text { color: var(--diff-add-text); }
+.diff-line.remove .diff-marker, .diff-line.remove .diff-text { color: var(--diff-remove-text); }
+.diff-text { white-space: pre; }
+
+.wb-detail-back-bar {
+	display: flex; align-items: center; gap: 8px; flex: none; min-height: 38px; padding: 4px 10px;
+	border-bottom: 1px solid var(--line); background: var(--surface-main); min-width: 0;
+}
+.wb-detail-path {
+	flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+	color: var(--text-secondary); font-size: 12px;
+}
+
+.files-page.is-embedded .file-tree-pane { width: 240px; flex: none; }
+.files-page.is-embedded .files-body.is-single .file-tree-pane,
+.files-page.is-embedded .files-body.is-single .file-preview-pane { width: 100%; flex: 1 1 auto; border-right: 0; }
+.file-tree-pane {
+	width: 300px; flex: none; overflow: auto; scrollbar-gutter: stable; border-right: 1px solid var(--line);
+	padding: 8px 0 12px 10px;
+}
+.file-tree-pane[hidden], .file-preview-pane[hidden], .change-list[hidden], .diff-pane[hidden] { display: none !important; }
+.file-search {
+	display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 6px; margin-bottom: 6px;
+	border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--control-bg); color: var(--text-faint);
+}
+.file-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text-primary); font-size: var(--text-small); }
+.tree-row {
+	width: 100%; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px;
+	border: none; border-radius: var(--r-md); background: transparent; color: var(--text-secondary);
+	font-size: var(--text-small); text-align: left;
+}
+.tree-row:hover { background: var(--fill-hover); color: var(--text-primary); }
+.tree-row.file { padding-left: 37px; }
+.tree-row.is-selected { background: var(--row-selected); color: var(--text-primary); }
+.tree-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-row > svg { flex: none; }
+.tree-row.folder > svg:first-child { color: var(--text-faint); }
+.file-preview-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.file-preview-head {
+	flex: none; min-height: 46px; display: flex; align-items: center; justify-content: space-between;
+	gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line);
+}
+.files-page.is-embedded .file-preview-head { padding: 6px 12px; gap: 8px; }
+.file-preview-head-info { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; flex: 1; min-width: 0; }
+.file-preview-head-info .wb-back-button { margin-left: -6px; }
+.file-preview-head strong { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-small); font-weight: 500; }
+.file-preview-head small { display: block; color: var(--text-faint); font-size: var(--text-micro); margin-top: 1px; font-variant-numeric: tabular-nums; }
+.file-preview-content {
+	flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable;
+	padding: 14px calc(16px - var(--scrollbar-width)) 14px 16px;
+}
+.code-view { margin: 0; font-size: var(--code-font-size); line-height: 1.58; }
+.code-line { display: flex; min-height: 19px; }
+.code-line:hover { background: var(--fill-soft); }
+.line-number {
+	width: 44px; flex: none; padding-right: 6px; text-align: right; color: var(--text-faint);
+	user-select: none; font-variant-numeric: tabular-nums; box-shadow: inset -1px 0 var(--line);
+}
+.line-text { white-space: pre; }
+
+/* ---------- 嵌入工作台：轨迹 ---------- */
+.trace-page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.trace-page.is-embedded { width: 100%; height: 100%; min-height: 0; animation: none; }
+.trace-embedded-head {
+	display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none;
+	height: 38px; padding: 0 10px; box-shadow: inset 0 -1px var(--line);
+}
+.trace-embedded-head .view-toggle { flex: none; }
+.trace-embedded-head .trace-stats { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-embedded-title { font-size: var(--text-small); font-weight: 600; color: var(--text-primary); }
+.trace-embedded-tools { display: flex; align-items: center; gap: 2px; flex: none; }
+.trace-page.is-embedded .trace-toolbar { flex-direction: column; align-items: stretch; gap: 7px; padding: 9px 10px; }
+.trace-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.trace-filters { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.filter-chip {
+	height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-lg);
+	background: var(--control-bg); color: var(--text-secondary); font-size: var(--text-small); cursor: pointer;
+}
+.filter-chip:hover { border-color: var(--line-strong); }
+.filter-chip.is-active { border-color: var(--line-strong); background: var(--row-selected); color: var(--text-primary); }
+.trace-search {
+	display: flex; align-items: center; gap: 4px; min-width: 200px; height: 28px; padding: 0 8px;
+	border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--control-bg);
+}
+.trace-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text-primary); font-size: var(--text-small); }
+.trace-search input::placeholder { color: var(--text-faint); }
+.trace-page.is-embedded .trace-search { width: 100%; min-width: 0; }
+.trace-stats { color: var(--text-faint); font-size: var(--text-caption); }
+.trace-page.is-embedded .trace-body { display: block; overflow: auto; }
+.trace-list {
+	width: 56%; flex: none; overflow: auto; scrollbar-gutter: stable;
+	padding: 14px 6px 14px 16px; border-right: 1px solid var(--line);
+}
+.trace-page.is-embedded .trace-list { width: 100%; border-right: none; padding: 10px calc(10px - var(--scrollbar-width)) 10px 10px; }
+.trace-turn { margin-bottom: 18px; }
+.trace-turn-head { display: flex; align-items: center; gap: 9px; margin-bottom: 5px; }
+.turn-index { font-size: var(--text-micro); font-weight: 600; letter-spacing: 0.06em; color: var(--text-faint); flex: none; }
+.turn-prompt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-small); color: var(--text-secondary); }
+.trace-turn-head small { font-size: var(--text-micro); color: var(--text-faint); }
+.trace-steps { border-left: 1px solid var(--line); margin-left: 7px; padding-left: 10px; display: flex; flex-direction: column; gap: 1px; }
+.trace-step {
+	width: 100%; min-height: 30px; display: flex; align-items: center; gap: 7px; padding: 3px 7px;
+	border: none; border-radius: var(--r-md); background: transparent; color: var(--text-secondary);
+	text-align: left; font-size: var(--text-small); position: relative;
+}
+.trace-step:hover { background: var(--fill-hover); }
+.trace-step.is-selected { background: var(--row-selected); color: var(--text-primary); }
+.trace-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-faint); flex: none; margin-left: -16px; box-shadow: 0 0 0 3px var(--surface-main); }
+.trace-dot.status-ok { background: var(--ok); }
+.trace-dot.status-error, .trace-dot.status-blocked { background: var(--danger); }
+.trace-dot.status-running, .trace-dot.status-pending { background: var(--warn); }
+.trace-dot.status-running { animation: pulse 1.6s var(--ease-standard) infinite; }
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.trace-tag { font-size: var(--text-micro); letter-spacing: 0.05em; padding: 0 5px; border-radius: var(--r-sm); background: var(--fill-soft); color: var(--text-faint); flex: none; }
+.trace-tag.lane-model { color: var(--lane-model); }
+.trace-tag.lane-tools { color: var(--lane-tools); }
+.trace-tag.lane-input { color: var(--lane-input); }
+.trace-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trace-step small { font-size: var(--text-micro); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+.trace-graph { display: flex; flex-direction: column; padding-left: 4px; }
+.graph-row { display: flex; align-items: stretch; gap: 6px; min-height: 46px; }
+.graph-lane { width: 60px; flex: none; display: flex; align-items: center; justify-content: flex-end; padding-top: 10px; font-size: var(--text-micro); letter-spacing: 0.04em; font-weight: 600; }
+.graph-lane.lane-model { color: var(--lane-model); }
+.graph-lane.lane-tools { color: var(--lane-tools); }
+.graph-lane.lane-input { color: var(--lane-input); }
+.graph-connector { position: relative; width: 16px; flex: none; display: flex; align-items: flex-start; justify-content: center; padding-top: 13px; }
+.graph-connector .trace-dot { position: relative; z-index: 1; margin-left: 0; }
+.graph-line { position: absolute; top: 20px; bottom: -4px; left: 50%; width: 1px; background: var(--line-strong); transform: translateX(-50%); }
+.graph-node {
+	flex: 1; min-width: 0; margin: 2px 0; display: flex; flex-direction: column; justify-content: center; gap: 3px;
+	padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--fill-soft);
+	color: var(--text-secondary); text-align: left; font-size: var(--text-small);
+}
+.graph-node:hover { background: var(--fill-hover); }
+.graph-node.is-selected { border-color: var(--accent); background: var(--row-selected); color: var(--text-primary); }
+.graph-node-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-node-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.graph-tool { font-size: var(--text-micro); color: var(--lane-tools); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-node-meta small { font-size: var(--text-micro); color: var(--text-faint); font-variant-numeric: tabular-nums; flex: none; }
+.trace-page.is-embedded .graph-lane { width: 42px; }
+
+.trace-detail { flex: 1; min-width: 0; overflow: auto; scrollbar-gutter: stable; padding: 18px calc(20px - var(--scrollbar-width)) 18px 20px; }
+.trace-page.is-embedded .trace-detail { padding: 12px; }
+.trace-detail-head { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.trace-page.is-embedded .trace-detail-head { align-items: flex-start; }
+.trace-detail-head h3 { margin: 0; font-size: var(--text-h3); font-weight: 600; }
+.trace-page.is-embedded .trace-detail-head h3 { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-body); }
+.trace-page.is-embedded .trace-detail-head .status-pill,
+.trace-page.is-embedded .trace-detail-head .ghost-button { margin-left: 0; }
+.trace-page.is-embedded .trace-detail-head .trace-back { flex: 1 1 100%; justify-content: flex-start; }
+.status-pill { margin-left: auto; font-size: var(--text-micro); padding: 1px 7px; border-radius: var(--r-pill); background: var(--fill-soft); color: var(--text-secondary); }
+.status-pill.status-ok { color: var(--ok); }
+.status-pill.status-running, .status-pill.status-pending { color: var(--warn); }
+.status-pill.status-error, .status-pill.status-blocked { color: var(--danger); }
+.trace-meta {
+	display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0 16px; padding-bottom: 12px;
+	border-bottom: 1px solid var(--line); color: var(--text-faint); font-size: var(--text-caption); font-variant-numeric: tabular-nums;
+}
+.detail-block { margin: 12px 0; }
+.detail-label { font-size: var(--text-micro); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-faint); }
+.detail-block pre {
+	margin: 3px 0 8px; max-height: 300px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+	font-size: var(--code-font-size); line-height: 1.55; color: var(--text-secondary);
+}
+.detail-block pre:last-child { margin-bottom: 0; }
+</style>
+</head>
+<body>
+<div class="viewport">
+	<!-- ===== 演示控制条（非应用 UI） ===== -->
+	<div class="demo-bar">
+		<span class="demo-title">Moros · 右侧面板全局布局（待确认）</span>
+		<div class="demo-group" role="group" aria-label="快速切换工作台状态">
+			<button type="button" class="demo-chip" data-preset="launcher">启动器</button>
+			<button type="button" class="demo-chip" data-preset="changes">变更</button>
+			<button type="button" class="demo-chip" data-preset="files">文件</button>
+			<button type="button" class="demo-chip" data-preset="artifacts">产物</button>
+			<button type="button" class="demo-chip" data-preset="trace">轨迹</button>
+			<button type="button" class="demo-chip" data-preset="plan">计划</button>
+			<button type="button" class="demo-chip" data-preset="fullscreen">全屏</button>
+			<button type="button" class="demo-chip" data-preset="collapsed">收起</button>
+		</div>
+		<span class="demo-label">左侧页面</span>
+		<div class="demo-group" role="group" aria-label="切换左侧页面">
+			<button type="button" class="demo-chip" data-page-preset="chat">对话</button>
+			<button type="button" class="demo-chip" data-page-preset="new-task">新建任务</button>
+			<button type="button" class="demo-chip" data-page-preset="files">文件</button>
+			<button type="button" class="demo-chip" data-page-preset="settings">设置</button>
+		</div>
+		<label class="demo-width">面板宽度
+			<input type="range" id="widthRange" min="320" max="720" step="1" value="420" aria-label="面板宽度">
+			<span id="widthLabel">420px</span>
+		</label>
+		<button type="button" class="demo-chip" id="themeToggle">浅色主题</button>
+		<span class="demo-hint">标签可点击 / 右键 / 关闭，左缘手柄可拖拽调宽</span>
+	</div>
+
+	<!-- ===== 应用窗口 ===== -->
+	<div class="app-window" id="appWindow">
+		<header class="titlebar">
+			<div class="titlebar-left">
+				<button type="button" class="titlebar-toggle" aria-label="侧栏" data-tooltip="侧栏"></button>
+				<div class="titlebar-nav">
+					<button type="button" class="titlebar-action" aria-label="后退" data-tooltip="后退"></button>
+					<button type="button" class="titlebar-action" aria-label="前进" data-tooltip="前进"></button>
+				</div>
+			</div>
+			<div class="caption-group">
+				<button type="button" class="caption" aria-hidden="true">—</button>
+				<button type="button" class="caption" aria-hidden="true">▢</button>
+				<button type="button" class="caption caption-close" aria-hidden="true">✕</button>
+			</div>
+		</header>
+
+		<div class="app-body">
+			<!-- 侧栏（示意，非本次重点） -->
+			<aside class="sidebar">
+				<div class="brand"><span class="brand-name">Moros</span><span class="brand-tag">DEV</span></div>
+				<div class="side-menu">
+					<button type="button" class="row-menu-item" data-side="new"><span>新建任务</span></button>
+					<button type="button" class="row-menu-item" data-side="skills"><span>技能·连接器</span></button>
+				</div>
+				<div class="sidebar-body">
+					<div class="workspace-head"><span>任务</span></div>
+					<div class="task-list">
+						<button type="button" class="session-row"><span>整理发布说明</span></button>
+						<button type="button" class="session-row is-selected"><span>重构右侧面板为多标签资源工作台</span></button>
+						<button type="button" class="session-row"><span>修复无边框窗口投影</span></button>
+					</div>
+					<div class="workspace-head"><span>工作区</span></div>
+					<div class="project-group">
+						<div class="project-line"><span class="project-name">Moros</span></div>
+						<button type="button" class="session-row"><span>统一侧栏左右间距</span></button>
+						<button type="button" class="session-row"><span>右侧面板标签持久化</span></button>
+					</div>
+				</div>
+				<div class="sidebar-footer">
+					<button type="button" class="row-menu-item" data-side="settings"><span>设置</span></button>
+				</div>
+			</aside>
+
+			<!-- 主区：全局面板 = 左侧页面列 + 拖拽条 + 右侧面板（面板从标题栏下方贯穿到底） -->
+			<main class="main">
+				<div class="main-body" id="mainBody">
+					<div class="main-content" id="mainContent">
+						<!-- 页面：对话 -->
+						<div class="page-view page-chat" data-page="chat">
+							<header class="main-bar">
+								<div class="main-bar-inner">
+									<div class="main-bar-left">
+										<div class="conversation-title" title="重构右侧面板为多标签资源工作台">重构右侧面板为多标签资源工作台</div>
+									</div>
+									<div class="main-bar-right">
+										<button type="button" class="icon-button" aria-label="搜索对话" data-tooltip="搜索对话" data-static-icon="search"></button>
+										<button type="button" class="icon-button context-ring-trigger" aria-label="上下文用量 62%" data-tooltip="上下文用量 62%">
+											<svg class="context-ring" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+												<circle class="context-ring-track" cx="10" cy="10" r="8" fill="none" stroke-width="2"></circle>
+												<circle class="context-ring-fill" cx="10" cy="10" r="8" fill="none" stroke-width="2" pathLength="100" stroke-dasharray="100" stroke-dashoffset="38" transform="rotate(-90 10 10)"></circle>
+											</svg>
+										</button>
+										<button type="button" class="icon-button is-active" id="panelToggle" aria-label="工作台" data-tooltip="工作台" aria-pressed="true"></button>
+									</div>
+								</div>
+							</header>
+
+							<!-- 对话列（示意） -->
+							<div class="chat-column">
+								<div class="conversation-shell">
+									<div class="conversation">
+										<div class="transcript">
+											<div class="user-message">
+												<div class="user-bubble">帮我把右侧面板改成多标签工作台，按会话记住打开的标签。</div>
+											</div>
+											<div class="turn">
+												<div class="assistant-column">
+													<div class="prose">
+														<p>已把右侧面板改造成多标签资源工作台：</p>
+														<ul>
+															<li>变更、文件、产物、轨迹、计划 5 类单例标签，四卡启动器 + 加号菜单；</li>
+															<li>标签、激活项与展开状态按会话写入 <code>localStorage</code>；</li>
+															<li>面板宽度默认 420、范围 320–720，小于 560 时内嵌视图切换单栏；窄窗自动全屏覆盖。</li>
+														</ul>
+														<p>还需要我把面板的视觉样式再调整一下吗？</p>
+													</div>
+													<div class="turn-footer">
+														<div class="turn-footer-divider"></div>
+														<div class="turn-changes-card">
+															<button type="button" class="turn-changes-head">
+																<span class="turn-changes-count">本轮改动 5 个文件</span>
+																<span class="diff-stats"><span class="added">+186</span><span class="removed">−42</span></span>
+																<span data-static-icon="chevron-right" data-size="15"></span>
+															</button>
+														</div>
+														<div class="message-actions">
+															<button type="button" class="icon-button" aria-label="复制" data-static-icon="copy" data-size="14"></button>
+															<button type="button" class="icon-button" aria-label="赞" data-static-icon="thumbs-up" data-size="14"></button>
+															<button type="button" class="icon-button" aria-label="踩" data-static-icon="thumbs-down" data-size="14"></button>
+															<span class="message-time">15:42</span>
+														</div>
+													</div>
+												</div>
+											</div>
+										</div>
+									</div>
+								</div>
+								<div class="composer-dock">
+									<div class="composer">
+										<div class="composer-input">继续输入，Enter 发送，Shift + Enter 换行</div>
+										<div class="composer-bar">
+											<div class="composer-pills">
+												<button type="button" class="composer-pill"><span data-static-icon="plus" data-size="13"></span> 添加上下文</button>
+												<button type="button" class="composer-pill">完全访问</button>
+											</div>
+											<button type="button" class="send-button" aria-label="发送"><span data-static-icon="arrow-up" data-size="14"></span></button>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- 页面：新建任务（无对话顶栏；面板收起时主区右上角显示展开按钮，面板展开时由其顶栏的收起按钮控制） -->
+						<div class="page-view page-newtask" data-page="new-task" hidden>
+							<div class="new-task-stage">
+								<div class="new-task-hero">
+									<span class="brand-name">Moros</span>
+									<p>今天想让 Moros 帮你做什么？</p>
+								</div>
+								<div class="composer-dock">
+									<div class="composer">
+										<div class="composer-input">描述你的任务，Enter 发送，Shift + Enter 换行</div>
+										<div class="composer-bar">
+											<div class="composer-pills">
+												<button type="button" class="composer-pill"><span data-static-icon="plus" data-size="13"></span> 添加上下文</button>
+												<button type="button" class="composer-pill">选择工作区</button>
+											</div>
+											<button type="button" class="send-button" aria-label="发送"><span data-static-icon="arrow-up" data-size="14"></span></button>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- 页面：文件（示意全局面板切页后仍常驻） -->
+						<div class="page-view page-files" data-page="files" hidden>
+							<header class="page-head">
+								<div class="page-head-title">
+									<h2>文件</h2>
+									<p class="page-subtitle">E:\Projects\Moros</p>
+								</div>
+								<div class="page-actions">
+									<button type="button" class="icon-button" aria-label="刷新" data-tooltip="刷新" data-static-icon="refresh-cw"></button>
+								</div>
+							</header>
+							<div class="files-body">
+								<div class="file-tree-pane">
+									<div class="file-search">
+										<span data-static-icon="search" data-size="14"></span>
+										<input type="text" placeholder="搜索文件名" aria-label="搜索文件名" readonly>
+									</div>
+									<button type="button" class="tree-row folder" style="padding-left:8px"><span data-static-icon="chevron-down" data-size="14"></span><span data-static-icon="folder-open" data-size="14"></span><span>src</span></button>
+									<button type="button" class="tree-row folder" style="padding-left:24px"><span data-static-icon="chevron-down" data-size="14"></span><span data-static-icon="folder-open" data-size="14"></span><span>components</span></button>
+									<button type="button" class="tree-row file is-selected" style="padding-left:61px"><span data-static-icon="file" data-size="14"></span><span>ConversationPanel.tsx</span></button>
+									<button type="button" class="tree-row file" style="padding-left:61px"><span data-static-icon="file" data-size="14"></span><span>ChatPage.tsx</span></button>
+									<button type="button" class="tree-row folder" style="padding-left:8px"><span data-static-icon="chevron-right" data-size="14"></span><span data-static-icon="folder" data-size="14"></span><span>assets</span></button>
+									<button type="button" class="tree-row file" style="padding-left:37px"><span data-static-icon="file" data-size="14"></span><span>README.md</span></button>
+								</div>
+								<div class="file-preview-pane">
+									<div class="file-preview-head">
+										<div class="file-preview-head-info">
+											<strong>desktop/src/components/ConversationPanel.tsx</strong>
+											<small>18.4 KB</small>
+										</div>
+									</div>
+									<div class="file-preview-content">
+										<div class="code-view">
+											<div class="code-line"><span class="line-number">1</span><span class="line-text">import { forwardRef, useCallback, useEffect } from "react";</span></div>
+											<div class="code-line"><span class="line-number">2</span><span class="line-text">import { openResource } from "../utils/workbench.ts";</span></div>
+											<div class="code-line"><span class="line-number">3</span><span class="line-text"></span></div>
+											<div class="code-line"><span class="line-number">4</span><span class="line-text">export const ConversationPanel = forwardRef(function ConversationPanel(props, ref) {</span></div>
+											<div class="code-line"><span class="line-number">5</span><span class="line-text">  const { workbench, onWorkbenchChange } = props;</span></div>
+											<div class="code-line"><span class="line-number">6</span><span class="line-text">  return &lt;aside className="conversation-panel conv-workbench"&gt;…&lt;/aside&gt;;</span></div>
+											<div class="code-line"><span class="line-number">7</span><span class="line-text">});</span></div>
+										</div>
+									</div>
+								</div>
+							</div>
+						</div>
+
+						<!-- 页面：设置（示意） -->
+						<div class="page-view page-settings" data-page="settings" hidden>
+							<header class="page-head">
+								<div class="page-head-title">
+									<h2>设置</h2>
+									<p class="page-subtitle">外观与通用</p>
+								</div>
+							</header>
+							<div class="page-empty" style="gap:6px">
+								<p>设置页（示意）</p>
+								<span style="font-size:12px;color:var(--text-faint)">切到任意页面，右侧面板都常驻</span>
+							</div>
+						</div>
+					</div>
+
+					<!-- 右侧面板拖拽手柄 -->
+					<div class="panel-resize-handle" id="resizeHandle" aria-hidden="true"></div>
+
+					<!-- 右侧面板（全应用常驻，由 JS 渲染内部结构） -->
+					<aside class="conversation-panel conv-workbench" id="workbench" aria-label="工作台"></aside>
+
+					<!-- 面板收起时，左上页面右上角常驻的展开按钮（新建任务 / 文件 / 设置等页面同样显示） -->
+					<button type="button" class="panel-reopen-button" id="reopenButton" aria-label="展开右侧面板" title="展开右侧面板" style="display:none"></button>
+				</div>
+			</main>
+		</div>
+	</div>
+</div>
+
+<script>
+(() => {
+	"use strict";
+
+	/* ============================================================
+	   图标（lucide 1.76，与 desktop Icons.tsx 同源）
+	   ============================================================ */
+	const ICONS = {
+		"diff": '<path d="M12 3v14"/><path d="M5 10h14"/><path d="M5 21h14"/>',
+		"folder-open": '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+		"file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+		"list-tree": '<path d="M8 5h13"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="M3 10a2 2 0 0 0 2 2h3"/><path d="M3 5v12a2 2 0 0 0 2 2h3"/>',
+		"list-checks": '<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/>',
+		"plus": '<path d="M5 12h14"/><path d="M12 5v14"/>',
+		"maximize-2": '<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>',
+		"minimize-2": '<path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/>',
+		"panel-right-close": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/>',
+		"panel-right-open": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m10 15-3-3 3-3"/>',
+		"panel-left": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+		"x": '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+		"chevron-left": '<path d="m15 18-6-6 6-6"/>',
+		"chevron-right": '<path d="m9 18 6-6-6-6"/>',
+		"chevron-down": '<path d="m6 9 6 6 6-6"/>',
+		"copy": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+		"file": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/>',
+		"globe": '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+		"database": '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
+		"search": '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+		"refresh-cw": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+		"arrow-left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+		"arrow-up": '<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+		"folder": '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+		"square": '<rect width="18" height="18" x="3" y="3" rx="2"/>',
+		"thumbs-up": '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
+		"thumbs-down": '<path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>'
+	};
+	function icon(name, size = 16) {
+		return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ""}</svg>`;
+	}
+	/* 静态骨架里的占位图标 */
+	document.querySelectorAll("[data-static-icon]").forEach((node) => {
+		node.innerHTML = icon(node.dataset.staticIcon, Number(node.dataset.size || 16));
+		if (node.tagName === "SPAN" && !node.className) node.style.display = "inline-flex";
+	});
+
+	/* ============================================================
+	   数据（示意内容）
+	   ============================================================ */
+	const TAB_META = {
+		changes: { label: "变更", description: "快照与 Git 变更", icon: "diff" },
+		files: { label: "文件", description: "工作区树与预览", icon: "folder-open" },
+		artifacts: { label: "产物", description: "本会话创建的文件", icon: "file-text" },
+		trace: { label: "轨迹", description: "按回合执行轨迹", icon: "list-tree" },
+		plan: { label: "计划", description: "计划 Markdown 预览", icon: "list-checks" }
+	};
+	const ALL_TAB_KINDS = ["changes", "files", "artifacts", "trace", "plan"];
+	const LAUNCHER_KINDS = ["changes", "files", "artifacts", "trace"];
+
+	const CHANGES = [
+		{ id: 1, op: "修改", opClass: "op-modify", path: "desktop/src/components/ConversationPanel.tsx", time: "刚刚", added: 18, removed: 4 },
+		{ id: 2, op: "创建", opClass: "op-create", path: "desktop/src/utils/workbench.ts", time: "2 分钟前", added: 41, removed: 0 },
+		{ id: 3, op: "修改", opClass: "op-modify", path: "desktop/src/views/ChatPage.tsx", time: "2 分钟前", added: 26, removed: 10 },
+		{ id: 4, op: "创建", opClass: "op-create", path: "desktop/design/right-panel-current.html", time: "1 分钟前", added: 12, removed: 0 }
+	];
+	const DIFF_LINES = [
+		{ cls: "ctx", old: "252", nu: "252", text: '  {tabs.map((kind) => {' },
+		{ cls: "ctx", old: "253", nu: "253", text: '    const isActive = activeKind === kind;' },
+		{ cls: "remove", old: "254", nu: "", text: '    <button className="side-panel-tab" onClick={...}>' },
+		{ cls: "remove", old: "255", nu: "", text: '      {TAB_META[kind].label}' },
+		{ cls: "remove", old: "256", nu: "", text: '    </button>' },
+		{ cls: "add", old: "", nu: "254", text: '    return (' },
+		{ cls: "add", old: "", nu: "255", text: '      <div className={`conv-wb-tab-item ${isActive ? "is-active" : ""}`}>' },
+		{ cls: "add", old: "", nu: "256", text: '        <button role="tab" className="conv-wb-tab-button">' },
+		{ cls: "add", old: "", nu: "257", text: '          {TAB_META[kind].label}' },
+		{ cls: "add", old: "", nu: "258", text: '        </button>' },
+		{ cls: "ctx", old: "259", nu: "259", text: '        <button className="conv-wb-tab-close" aria-label={t("关闭")}>' },
+		{ cls: "ctx", old: "260", nu: "260", text: '          <XIcon size={12} />' },
+		{ cls: "ctx", old: "261", nu: "261", text: '        </button>' },
+		{ cls: "add", old: "", nu: "262", text: '      </div>' },
+		{ cls: "add", old: "", nu: "263", text: '    );' }
+	];
+
+	const FILES_TREE = [
+		{ kind: "folder", label: "src", depth: 0, open: true },
+		{ kind: "folder", label: "components", depth: 1, open: true },
+		{ kind: "file", label: "ConversationPanel.tsx", path: "src/components/ConversationPanel.tsx", depth: 2 },
+		{ kind: "file", label: "Transcript.tsx", path: "src/components/Transcript.tsx", depth: 2 },
+		{ kind: "file", label: "Sidebar.tsx", path: "src/components/Sidebar.tsx", depth: 2 },
+		{ kind: "folder", label: "utils", depth: 1, open: false },
+		{ kind: "file", label: "ChatPage.tsx", path: "src/views/ChatPage.tsx", depth: 1 },
+		{ kind: "file", label: "workbench.ts", path: "src/utils/workbench.ts", depth: 2 },
+		{ kind: "folder", label: "assets", depth: 0, open: false },
+		{ kind: "file", label: "README.md", path: "README.md", depth: 0 },
+		{ kind: "file", label: "package.json", path: "package.json", depth: 0 }
+	];
+	const FILE_PREVIEWS = {
+		"src/components/ConversationPanel.tsx": {
+			size: "18.4 KB",
+			lines: [
+				"import { forwardRef, useCallback, useEffect, useImperativeHandle } from \"react\";",
+				"import { closeAllTabs, closeOtherTabs, closeTab, openResource } from \"../utils/workbench.ts\";",
+				"",
+				"export const ConversationPanel = forwardRef(function ConversationPanel(props, ref) {",
+				"  const { current, events, workbench, onWorkbenchChange } = props;",
+				"  const open = workbench.open;",
+				"  const tabs = workbench.tabs;",
+				"  const activeKind = workbench.active;",
+				"",
+				"  useImperativeHandle(ref, () => ({ openPlanTab }), [openPlanTab]);",
+				"",
+				"  return (",
+				"    <aside className={`conversation-panel conv-workbench ${open ? \"\" : \"is-collapsed\"}`}>",
+				"      <div className=\"conv-workbench-tabbar\">…</div>",
+				"      <div className=\"conv-wb-body\">…</div>",
+				"    </aside>",
+				"  );",
+				"});"
+			]
+		},
+		"src/utils/workbench.ts": {
+			size: "4.6 KB",
+			lines: [
+				"export type WorkbenchTabKind = \"changes\" | \"files\" | \"artifacts\" | \"trace\" | \"plan\";",
+				"",
+				"export interface WorkbenchState {",
+				"  readonly open: boolean;",
+				"  readonly tabs: readonly WorkbenchTabKind[];",
+				"  readonly active: WorkbenchTabKind | undefined;",
+				"}",
+				"",
+				"export const INITIAL_WORKBENCH_STATE: WorkbenchState = {",
+				"  open: false,",
+				"  tabs: [],",
+				"  active: undefined,",
+				"};",
+				"",
+				"export function openResource(state, kind) {",
+				"  const next = addTab(state, kind);",
+				"  return { open: true, tabs: next.tabs, active: kind };",
+				"}"
+			]
+		},
+		"src/views/ChatPage.tsx": {
+			size: "31.2 KB",
+			lines: [
+				"const canSplit = canSplitWorkbench({",
+				"  viewportWidth,",
+				"  sidebarWidth: state.sidebarWidth,",
+				"  sidebarOpen: state.sidebarOpen,",
+				"});",
+				"const panelOpen = workbench.open;",
+				"const isWorkbenchFullscreen = panelOpen && (fullscreenLock || !canSplit);",
+				"",
+				"const toggleWorkbench = (): void => {",
+				"  setInfoOpen(false);",
+				"  closeSearch();",
+				"  if (panelOpen) setFullscreenLock(false);",
+				"  updateWorkbench((prev) => toggleOpen(prev));",
+				"};"
+			]
+		},
+		"src/components/Transcript.tsx": {
+			size: "22.8 KB",
+			lines: [
+				"export function Transcript({ turns, notices, running }) {",
+				"  return (",
+				"    <div className=\"transcript-turns\">",
+				"      {turns.map((turn) => <TurnView key={turn.key} turn={turn} />)}",
+				"    </div>",
+				"  );",
+				"}"
+			]
+		},
+		"src/components/Sidebar.tsx": {
+			size: "24.1 KB",
+			lines: [
+				"export function Sidebar() {",
+				"  return (",
+				"    <aside className=\"sidebar\">",
+				"      <div className=\"brand\"><span className=\"brand-name\">Moros</span></div>",
+				"      <div className=\"side-menu\">…</div>",
+				"      <div className=\"sidebar-body\">…</div>",
+				"      <div className=\"sidebar-footer\">…</div>",
+				"    </aside>",
+				"  );",
+				"}"
+			]
+		},
+		"README.md": { size: "3.1 KB", lines: ["# Moros", "", "本地优先的编码 Agent 工作台。", "", "- core/    唯一业务逻辑", "- cli/     CLI 入口", "- tui/     终端界面", "- desktop/ Tauri 桌面端"] },
+		"package.json": { size: "1.2 KB", lines: ["{", "  \"name\": \"moros\",", "  \"private\": true,", "  \"packageManager\": \"pnpm@12\",", "  \"scripts\": {", "    \"check\": \"pnpm -r check\"", "  }", "}"] }
+	};
+	function filePreview(path) {
+		if (FILE_PREVIEWS[path]) return FILE_PREVIEWS[path];
+		return { size: "—", lines: ["// " + path, "", "（示意文件，未内置内容）"] };
+	}
+
+	const ARTIFACTS = [
+		{ path: "docs/plan.md", cls: "ft-doc", icon: "file-text" },
+		{ path: "desktop/design/right-panel-current.html", cls: "ft-web", icon: "globe" },
+		{ path: "reports/layout-metrics.json", cls: "ft-data", icon: "database" },
+		{ path: "notes/impl-summary.txt", cls: "ft-doc", icon: "file-text" },
+		{ path: "desktop/src/utils/workbench.ts", cls: "ft-other", icon: "file" },
+		{ path: "scripts/verify.sh", cls: "ft-other", icon: "file" }
+	];
+
+	const TRACE_TURNS = [
+		{
+			index: 1,
+			prompt: "帮我把右侧面板改成多标签工作台，按会话记住打开的标签。",
+			time: "4 分钟前",
+			steps: [
+				{ id: "t1s1", lane: "model", laneLabel: "模型", tag: "思考", status: "ok", title: "分析右侧面板现有结构", tool: "deepseek-v4", duration: "2.4s", args: "{\n  \"path\": \"desktop/src/components/ConversationPanel.tsx\"\n}", result: "右侧面板目前由 ConversationPanel 承载，包含标签栏、内嵌页面与状态持久化。" },
+				{ id: "t1s2", lane: "tools", laneLabel: "工具", tag: "文件", status: "ok", title: "读取 ConversationPanel.tsx", tool: "read_file", duration: "320ms", args: "{\n  \"path\": \"desktop/src/components/ConversationPanel.tsx\"\n}", result: "已读取 1101 行。" },
+				{ id: "t1s3", lane: "tools", laneLabel: "工具", tag: "文件", status: "ok", title: "新建 utils/workbench.ts", tool: "write_file", duration: "180ms", args: "{\n  \"path\": \"desktop/src/utils/workbench.ts\"\n}", result: "已写入 162 行。" },
+				{ id: "t1s4", lane: "tools", laneLabel: "工具", tag: "命令", status: "running", title: "运行 pnpm check", tool: "shell", duration: "6.2s", args: "{\n  \"command\": \"pnpm check\"\n}", result: "运行中…" },
+				{ id: "t1s5", lane: "input", laneLabel: "输入", tag: "输入", status: "pending", title: "等待用户确认", tool: "—", duration: "—", args: "{\n  \"prompt\": \"是否继续调整面板视觉？\"\n}", result: "" }
+			]
+		},
+		{
+			index: 2,
+			prompt: "把面板宽度默认值改成 420。",
+			time: "2 分钟前",
+			steps: [
+				{ id: "t2s1", lane: "model", laneLabel: "模型", tag: "思考", status: "ok", title: "定位面板宽度默认值", tool: "deepseek-v4", duration: "1.1s", args: "{\n  \"query\": \"DEFAULT_PANEL_WIDTH\"\n}", result: "找到 contract.ts 与 host/store.rs 两处默认值。" },
+				{ id: "t2s2", lane: "tools", laneLabel: "工具", tag: "文件", status: "ok", title: "修改 ChatPage.tsx", tool: "edit_file", duration: "210ms", args: "{\n  \"path\": \"desktop/src/views/ChatPage.tsx\"\n}", result: "已更新 2 处。" },
+				{ id: "t2s3", lane: "tools", laneLabel: "工具", tag: "命令", status: "ok", title: "运行 pnpm typecheck", tool: "shell", duration: "4.8s", args: "{\n  \"command\": \"pnpm typecheck\"\n}", result: "typecheck 通过。" }
+			]
+		}
+	];
+	const TRACE_FILTERS = [
+		{ key: "all", label: "全部" }, { key: "command", label: "命令" }, { key: "file", label: "文件" },
+		{ key: "search", label: "搜索" }, { key: "orchestration", label: "编排" }, { key: "failed", label: "失败" },
+		{ key: "thinking", label: "思考" }
+	];
+	const STATUS_LABEL = { ok: "完成", error: "失败", blocked: "已拦截", running: "运行中", pending: "等待" };
+
+	const PLAN_MD = `
+		<h1>右侧面板多标签工作台</h1>
+		<p>把右侧面板改为按会话持久化的资源工作台，保留对话上下文，支持在对话旁查看变更、文件、产物、轨迹和计划。</p>
+		<h2>目标</h2>
+		<ul>
+			<li>5 类单例标签，重复打开只激活已有标签；</li>
+			<li>标签、激活项与展开状态按会话写入 <code>localStorage</code>；</li>
+			<li>窄窗口自动切换为全屏覆盖，不挤压对话列。</li>
+		</ul>
+		<h2>交互约定</h2>
+		<ol>
+			<li>没有激活标签时展示 2×2 启动器；</li>
+			<li>标签右键支持关闭、关闭其他、关闭全部；</li>
+			<li>Esc 优先退出全屏，其次收起工作台。</li>
+		</ol>
+		<h2>验收</h2>
+		<p>面板宽度默认 420，范围 320–720，对话区保底 480；面板容器宽度小于 560 时内嵌视图切换单栏。</p>
+		<pre><code>cargo test --workspace
+pnpm check
+pnpm typecheck</code></pre>
+	`;
+
+	/* ============================================================
+	   状态（对齐 utils/workbench.ts + ChatPage 宿主）
+	   ============================================================ */
+	const state = {
+		open: true,
+		tabs: ["changes", "files", "artifacts", "trace"],
+		active: "changes",
+		fullscreen: false,
+		width: 420,
+		theme: "dark",
+		page: "chat",
+		menu: null,
+		pane: {
+			changes: { source: "snapshot", view: "unified", selected: 1, detailOpen: false },
+			files: { selected: "src/components/ConversationPanel.tsx", detailOpen: false },
+			trace: { viewMode: "graph", filter: "all", detailOpen: false, selectedStep: "t1s2" }
+		}
+	};
+
+	function updateWorkbench(updater) {
+		const next = updater({ open: state.open, tabs: state.tabs, active: state.active });
+		state.open = next.open;
+		state.tabs = next.tabs;
+		state.active = next.active;
+	}
+
+	/* ---------- 纯函数操作（workbench.ts 同语义） ---------- */
+	function addTab(s, kind) {
+		const tabs = s.tabs.includes(kind) ? s.tabs : [...s.tabs, kind];
+		return { open: s.open, tabs, active: kind };
+	}
+	function openResource(s, kind) {
+		const next = addTab(s, kind);
+		return { open: true, tabs: next.tabs, active: kind };
+	}
+	function closeTabOp(s, kind) {
+		const index = s.tabs.indexOf(kind);
+		if (index < 0) return s;
+		const tabs = s.tabs.filter((t) => t !== kind);
+		if (tabs.length === 0) return { open: false, tabs: [], active: undefined };
+		if (s.active !== kind) return { open: s.open, tabs, active: tabs.includes(s.active) ? s.active : tabs[0] };
+		return { open: s.open, tabs, active: tabs[Math.min(index, tabs.length - 1)] };
+	}
+	function closeOtherTabsOp(s, kind) {
+		if (!s.tabs.includes(kind)) return s;
+		return { open: s.open, tabs: [kind], active: kind };
+	}
+	function closeAllTabsOp() {
+		return { open: false, tabs: [], active: undefined };
+	}
+	function toggleOpenOp(s) {
+		if (!s.open) return { open: true, tabs: s.tabs, active: s.tabs.includes(s.active) ? s.active : s.tabs[0] };
+		return { ...s, open: false };
+	}
+
+	/* ============================================================
+	   渲染：面板内部结构
+	   ============================================================ */
+	function renderTabbar() {
+		const tabsHTML = state.tabs.map((kind) => {
+			const isActive = state.active === kind;
+			const label = TAB_META[kind].label;
+			return `<div class="conv-wb-tab-item ${isActive ? "is-active" : ""}" data-tab="${kind}" data-act="activate" role="presentation">
+				<button type="button" role="tab" aria-selected="${isActive}" class="conv-wb-tab-button">${label}</button>
+				<button type="button" class="conv-wb-tab-close" data-act="close-tab" data-kind="${kind}" aria-label="关闭${label}" data-tooltip="关闭">${icon("x", 11)}</button>
+			</div>`;
+		}).join("");
+		return `<div class="conv-workbench-tabbar">
+			${state.fullscreen ? `<button type="button" class="conv-wb-back-chat" data-act="back-chat" aria-label="返回对话" data-tooltip="返回对话">${icon("chevron-left", 13)}<span>返回对话</span></button>` : ""}
+			<button type="button" class="conv-wb-scroll" data-act="scroll-left" aria-label="向左滚动标签" data-tooltip="向左滚动标签" style="display:none">${icon("chevron-left", 12)}</button>
+			<div class="conv-wb-tab-strip" role="tablist" aria-label="工作台标签">${tabsHTML}</div>
+			<button type="button" class="conv-wb-scroll" data-act="scroll-right" aria-label="向右滚动标签" data-tooltip="向右滚动标签" style="display:none">${icon("chevron-right", 12)}</button>
+			<div class="conv-wb-controls">
+				<button type="button" class="conv-wb-control-button ${state.menu && state.menu.type === "resource" ? "is-active" : ""}" data-act="resource-menu" aria-label="打开资源" data-tooltip="打开资源" aria-haspopup="menu" aria-expanded="${Boolean(state.menu && state.menu.type === "resource")}">${icon("plus", 13)}</button>
+				<button type="button" class="conv-wb-control-button" data-act="fullscreen" aria-label="${state.fullscreen ? "还原" : "全屏"}" data-tooltip="${state.fullscreen ? "还原" : "全屏"}">${state.fullscreen ? icon("minimize-2", 13) : icon("maximize-2", 13)}</button>
+			</div>
+		</div>`;
+	}
+
+	function renderLauncher() {
+		return `<div class="conv-wb-launcher">
+			<div class="launcher-grid" role="group" aria-label="选择要打开的资源">
+				${LAUNCHER_KINDS.map((kind) => {
+					const meta = TAB_META[kind];
+					return `<button type="button" class="launcher-card" data-act="open" data-kind="${kind}" aria-label="打开${meta.label}">
+						<span class="launcher-card-icon">${icon(meta.icon, 15)}</span>
+						<span class="launcher-card-copy"><strong>${meta.label}</strong><small>${meta.description}</small></span>
+					</button>`;
+				}).join("")}
+			</div>
+		</div>`;
+	}
+
+	function renderBody() {
+		let inner = "";
+		if (state.active === undefined) inner += renderLauncher();
+		inner += state.tabs.map((kind) => {
+			const hidden = state.active !== kind ? " hidden" : "";
+			return `<div class="conv-wb-pane conv-wb-pane-${kind}" role="tabpanel" aria-label="${TAB_META[kind].label}"${hidden}>${renderPane(kind)}</div>`;
+		}).join("");
+		return `<div class="conv-wb-body">${inner}</div>`;
+	}
+
+	function renderPane(kind) {
+		if (kind === "changes") return renderChangesPane();
+		if (kind === "files") return renderFilesPane();
+		if (kind === "artifacts") return renderArtifactsPane();
+		if (kind === "trace") return renderTracePane();
+		return renderPlanPane();
+	}
+
+	/* ---------- 变更（ChangesPage embedded） ---------- */
+	function renderChangesPane() {
+		const p = state.pane.changes;
+		const single = state.width < 560;
+		const cur = CHANGES.find((c) => c.id === p.selected) || CHANGES[0];
+		const totalAdded = CHANGES.reduce((sum, c) => sum + c.added, 0);
+		const totalRemoved = CHANGES.reduce((sum, c) => sum + c.removed, 0);
+		const list = `<div class="change-list"${single && p.detailOpen ? " hidden" : ""}>
+			<div class="change-summary">
+				<span class="change-summary-files">${CHANGES.length} 个文件</span>
+				<span class="added">+${totalAdded}</span>
+				<span class="removed">−${totalRemoved}</span>
+			</div>
+			${CHANGES.map((c) => `<button type="button" class="change-row ${p.selected === c.id ? "is-selected" : ""}" data-act="changes-row" data-id="${c.id}" data-tooltip="${c.path}">
+				<span class="file-op ${c.opClass}">${c.op}</span>
+				<span class="change-path">${c.path}</span>
+				<small>${c.time}</small>
+			</button>`).join("")}
+		</div>`;
+		const linesHTML = DIFF_LINES.map((line) => `<div class="diff-line ${line.cls}">
+			<span class="diff-number">${line.old}</span><span class="diff-number">${line.nu}</span>
+			<span class="diff-marker">${line.cls === "add" ? "+" : line.cls === "remove" ? "−" : " "}</span>
+			<span class="diff-text">${escapeHTML(line.text)}</span>
+		</div>`).join("");
+		const diff = `<div class="diff-pane"${single && !p.detailOpen ? " hidden" : ""}>
+			${single ? `<div class="wb-detail-back-bar">
+				<button type="button" class="ghost-button small" data-act="changes-back">${icon("arrow-left", 14)}返回列表</button>
+				<span class="wb-detail-path" data-tooltip="${cur.path}">${cur.path}</span>
+			</div>` : ""}
+			<div class="diff-head">
+				<strong>${cur.path}</strong>
+				<div class="diff-head-right">
+					<div class="view-toggle">
+						<button type="button" class="${p.view === "unified" ? "is-active" : ""}" data-act="diff-view" data-view="unified">统一</button>
+						<button type="button" class="${p.view === "split" ? "is-active" : ""}" data-act="diff-view" data-view="split">并排</button>
+					</div>
+					<span class="diff-stats"><span class="added">+${cur.added}</span>${cur.removed > 0 ? `<span class="removed">−${cur.removed}</span>` : ""}</span>
+				</div>
+			</div>
+			<div class="diff-content">
+				<div class="diff-hunk">
+					<div class="diff-hunk-head">@@ -252,8 +252,12 @@ export const ConversationPanel</div>
+					${linesHTML}
+				</div>
+			</div>
+		</div>`;
+		return `<div class="changes-page is-embedded">
+			<div class="wb-embedded-toolbar">
+				<div class="view-toggle">
+					<button type="button" class="${p.source === "snapshot" ? "is-active" : ""}" data-act="changes-source" data-source="snapshot">Moros 快照</button>
+					<button type="button" class="${p.source === "git" ? "is-active" : ""}" data-act="changes-source" data-source="git">Git 工作区</button>
+				</div>
+				<button type="button" class="icon-button small" data-tooltip="刷新" aria-label="刷新" data-act="noop">${icon("refresh-cw", 15)}</button>
+			</div>
+			<div class="changes-body ${single ? "is-single" : ""}">${list}${diff}</div>
+		</div>`;
+	}
+
+	/* ---------- 文件（FilesPage embedded） ---------- */
+	function renderFilesPane() {
+		const p = state.pane.files;
+		const single = state.width < 560;
+		const treeRows = FILES_TREE.map((node) => {
+			if (node.kind === "folder") {
+				return `<button type="button" class="tree-row folder" style="padding-left:${8 + node.depth * 16}px">
+					${node.open ? icon("chevron-down", 14) : icon("chevron-right", 14)}
+					${node.open ? icon("folder-open", 14) : icon("folder", 14)}
+					<span>${node.label}</span>
+				</button>`;
+			}
+			const selected = p.selected === node.path;
+			return `<button type="button" class="tree-row file ${selected ? "is-selected" : ""}" style="padding-left:${8 + node.depth * 16 + 21}px" data-act="file-row" data-path="${node.path}" data-tooltip="${node.path}">
+				${icon("file", 14)}<span>${node.label}</span>
+			</button>`;
+		}).join("");
+		const tree = `<div class="file-tree-pane"${single && p.detailOpen ? " hidden" : ""}>
+			<div class="file-search">
+				${icon("search", 14)}
+				<input type="text" placeholder="搜索文件名" aria-label="搜索文件名" readonly>
+				<button type="button" class="icon-button icon-close small" aria-label="刷新" data-tooltip="刷新" data-act="noop">${icon("refresh-cw", 13)}</button>
+			</div>
+			${treeRows}
+		</div>`;
+		let preview;
+		if (p.selected === undefined) {
+			preview = `<div class="file-preview-pane"${single && !p.detailOpen ? " hidden" : ""}>
+				<div class="page-empty">${icon("file", 22)}<p>从左侧选择文件查看内容</p></div>
+			</div>`;
+		} else {
+			const data = filePreview(p.selected);
+			const codeLines = data.lines.map((line, i) => `<div class="code-line"><span class="line-number">${i + 1}</span><span class="line-text">${escapeHTML(line)}</span></div>`).join("");
+			preview = `<div class="file-preview-pane"${single && !p.detailOpen ? " hidden" : ""}>
+				<div class="file-preview-head">
+					<div class="file-preview-head-info">
+						${single ? `<button type="button" class="ghost-button small wb-back-button" data-act="file-back">${icon("arrow-left", 14)}返回</button>` : ""}
+						<strong data-tooltip="${p.selected}">${p.selected}</strong>
+						<small>${data.size}</small>
+					</div>
+					<button type="button" class="icon-button icon-close" data-act="file-close" aria-label="关闭预览" data-tooltip="关闭预览">${icon("x", 15)}</button>
+				</div>
+				<div class="file-preview-content"><div class="code-view">${codeLines}</div></div>
+			</div>`;
+		}
+		return `<div class="files-page is-embedded"><div class="files-body ${single ? "is-single" : ""}">${tree}${preview}</div></div>`;
+	}
+
+	/* ---------- 产物（ArtifactsPanel） ---------- */
+	function renderArtifactsPane() {
+		const rows = ARTIFACTS.map((a) => `<div class="conv-wb-artifact-row ${a.cls}">
+			<button type="button" class="conv-wb-artifact-open" data-act="artifact-open" data-path="${a.path}" data-tooltip="${a.path}">
+				${icon(a.icon, 14)}<span>${a.path}</span>
+			</button>
+			<button type="button" class="icon-button small" data-tooltip="复制路径" aria-label="复制路径" data-act="noop">${icon("copy", 12)}</button>
+			<button type="button" class="icon-button small" data-tooltip="在文件管理器中显示" aria-label="在文件管理器中显示" data-act="noop">${icon("folder-open", 12)}</button>
+		</div>`).join("");
+		return `<div class="conv-wb-artifact-scroll"><div class="conv-wb-artifact-list">${rows}</div></div>`;
+	}
+
+	/* ---------- 轨迹（TracePage embedded） ---------- */
+	function findStep(id) {
+		for (const turn of TRACE_TURNS) {
+			const step = turn.steps.find((s) => s.id === id);
+			if (step) return { turn, step };
+		}
+		return { turn: TRACE_TURNS[0], step: TRACE_TURNS[0].steps[0] };
+	}
+	function renderTracePane() {
+		const p = state.pane.trace;
+		const totalSteps = TRACE_TURNS.reduce((sum, t) => sum + t.steps.length, 0);
+		const head = `<div class="trace-embedded-head">
+			${p.detailOpen
+				? `<span class="trace-embedded-title">步骤详情</span>`
+				: `<div class="view-toggle">
+						<button type="button" class="${p.viewMode === "graph" ? "is-active" : ""}" data-act="trace-view" data-view="graph">图谱</button>
+						<button type="button" class="${p.viewMode === "list" ? "is-active" : ""}" data-act="trace-view" data-view="list">列表</button>
+					</div>
+					<span class="trace-stats">${TRACE_TURNS.length} 轮 · ${totalSteps} 步</span>`}
+			<span class="trace-embedded-tools">
+				<button type="button" class="icon-button" aria-label="刷新" data-tooltip="刷新" data-act="noop">${icon("refresh-cw", 16)}</button>
+				<button type="button" class="icon-button" aria-label="全屏查看" data-tooltip="全屏查看" data-act="fullscreen">${icon("square", 15)}</button>
+			</span>
+		</div>`;
+		const toolbar = `<div class="trace-toolbar">
+			<div class="trace-filters">
+				${TRACE_FILTERS.map((f) => `<button type="button" class="filter-chip ${p.filter === f.key ? "is-active" : ""}" data-act="trace-filter" data-filter="${f.key}">${f.label}</button>`).join("")}
+			</div>
+			<div class="trace-search">
+				<input type="search" placeholder="搜索步骤、参数或结果" aria-label="搜索轨迹">
+			</div>
+		</div>`;
+		let body;
+		if (p.detailOpen) {
+			const { turn, step } = findStep(p.selectedStep);
+			body = `<div class="trace-detail">
+				<div class="trace-detail-head">
+					<button type="button" class="ghost-button small trace-back" data-act="trace-back">${icon("chevron-left", 14)}返回列表</button>
+					<span class="trace-tag lane-${step.lane}">${step.tag}</span>
+					<h3>${step.title}</h3>
+					<span class="status-pill status-${step.status}">${STATUS_LABEL[step.status]}</span>
+					<button type="button" class="ghost-button small" data-act="noop">定位到对话</button>
+				</div>
+				<div class="trace-meta">
+					<span>第 ${turn.index} 轮</span>
+					${step.tool !== "—" ? `<span>${step.tool}</span>` : ""}
+					<span>只读</span>
+					<span>2026/12/30 15:42:08</span>
+					${step.duration !== "—" ? `<span>${step.duration}</span>` : ""}
+				</div>
+				<div class="detail-block"><div class="detail-label">输入</div><pre>${escapeHTML(step.args)}</pre></div>
+				${step.result ? `<div class="detail-block"><div class="detail-label">输出</div><pre class="${step.status === "error" ? "is-error" : ""}">${escapeHTML(step.result)}</pre></div>` : ""}
+			</div>`;
+		} else {
+			body = `<div class="trace-list">${TRACE_TURNS.map((turn) => {
+				const stepsHTML = p.viewMode === "graph"
+					? `<div class="trace-graph">${turn.steps.map((step, i) => `<div class="graph-row">
+							<div class="graph-lane lane-${step.lane}">${step.laneLabel}</div>
+							<div class="graph-connector">
+								<span class="trace-dot status-${step.status}"></span>
+								${i < turn.steps.length - 1 ? '<span class="graph-line"></span>' : ""}
+							</div>
+							<button type="button" class="graph-node ${p.selectedStep === step.id ? "is-selected" : ""}" data-act="trace-step" data-step="${step.id}">
+								<span class="graph-node-title">${step.title}</span>
+								<span class="graph-node-meta"><span class="graph-tool">${step.tool}</span><small>${step.duration}</small></span>
+							</button>
+						</div>`).join("")}</div>`
+					: `<div class="trace-steps">${turn.steps.map((step) => `<button type="button" class="trace-step ${p.selectedStep === step.id ? "is-selected" : ""}" data-act="trace-step" data-step="${step.id}">
+							<span class="trace-dot status-${step.status}"></span>
+							<span class="trace-tag lane-${step.lane}">${step.tag}</span>
+							<span class="trace-title">${step.title}</span>
+							<small>${step.duration}</small>
+						</button>`).join("")}</div>`;
+				return `<div class="trace-turn">
+					<div class="trace-turn-head">
+						<span class="turn-index">第 ${turn.index} 轮</span>
+						<span class="turn-prompt">${turn.prompt}</span>
+						<small>${turn.time}</small>
+					</div>
+					${stepsHTML}
+				</div>`;
+			}).join("")}</div>`;
+		}
+		return `<div class="trace-page is-embedded">${head}${toolbar}<div class="trace-body">${body}</div></div>`;
+	}
+
+	/* ---------- 计划（PlanPreview） ---------- */
+	function renderPlanPane() {
+		return `<div class="conv-wb-scroll-body">
+			<div class="plan-preview">
+				<div class="plan-preview-file">${icon("file-text", 13)}<span>docs/plan.md</span></div>
+				<div class="plan-preview-md">${PLAN_MD}</div>
+			</div>
+		</div>`;
+	}
+
+	/* ---------- 菜单 ---------- */
+	function renderMenu() {
+		const m = state.menu;
+		if (!m) return "";
+		if (m.type === "resource") {
+			return `<div class="row-menu menu-portal menu-surface" role="menu" aria-label="打开资源" data-menu-direction="down" style="top:${m.y}px;left:${m.x}px">
+				${ALL_TAB_KINDS.map((kind) => `<button type="button" class="row-menu-item" role="menuitem" data-act="menu-open" data-kind="${kind}" aria-label="打开${TAB_META[kind].label}">${icon(TAB_META[kind].icon, 15)}<span>${TAB_META[kind].label}</span></button>`).join("")}
+			</div>`;
+		}
+		return `<div class="row-menu menu-portal menu-surface" role="menu" aria-label="标签操作" data-menu-direction="down" style="top:${m.y}px;left:${m.x}px">
+			<button type="button" class="row-menu-item" role="menuitem" data-act="menu-close">${icon("x", 13)}<span>关闭</span></button>
+			<button type="button" class="row-menu-item" role="menuitem" data-act="menu-close-other"${state.tabs.length <= 1 ? " disabled" : ""}>${icon("x", 13)}<span>关闭其他</span></button>
+			<button type="button" class="row-menu-item" role="menuitem" data-act="menu-close-all">${icon("x", 13)}<span>关闭全部</span></button>
+		</div>`;
+	}
+
+	function escapeHTML(text) {
+		return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+	}
+
+	/* ============================================================
+	   渲染入口 + 宿主同步
+	   ============================================================ */
+	const workbenchEl = document.getElementById("workbench");
+	const mainBodyEl = document.getElementById("mainBody");
+	const panelToggleEl = document.getElementById("panelToggle");
+	const resizeHandleEl = document.getElementById("resizeHandle");
+	const reopenButtonEl = document.getElementById("reopenButton");
+
+	function syncChrome() {
+		document.documentElement.dataset.theme = state.theme;
+		mainBodyEl.style.setProperty("--panel-width", state.width + "px");
+		workbenchEl.className = `conversation-panel conv-workbench ${state.open ? "" : "is-collapsed"} ${state.open && state.fullscreen ? "is-fullscreen" : ""}`;
+		workbenchEl.setAttribute("aria-hidden", String(!state.open));
+		if (state.open) workbenchEl.removeAttribute("inert"); else workbenchEl.setAttribute("inert", "");
+		resizeHandleEl.style.display = state.open && !state.fullscreen ? "" : "none";
+
+		/* 全应用常驻：切换左侧页面时面板保持不动 */
+		document.querySelectorAll(".page-view").forEach((view) => {
+			view.hidden = view.dataset.page !== state.page;
+		});
+		document.querySelectorAll("[data-page-preset]").forEach((btn) => {
+			btn.classList.toggle("is-on", btn.dataset.pagePreset === state.page);
+		});
+
+		/* 无对话顶栏页面（新建任务 / 文件 / 设置）右上角常驻「收起/展开右侧面板」按钮；对话页沿用顶栏里的开关 */
+		const showPanelToggle = state.page !== "chat";
+		mainBodyEl.classList.toggle("has-panel-toggle", showPanelToggle);
+		reopenButtonEl.style.display = showPanelToggle ? "inline-flex" : "none";
+		if (showPanelToggle) {
+			const label = state.open ? "收起右侧面板" : "展开右侧面板";
+			reopenButtonEl.classList.toggle("is-active", state.open);
+			reopenButtonEl.setAttribute("aria-label", label);
+			reopenButtonEl.setAttribute("title", label);
+			reopenButtonEl.innerHTML = icon(state.open ? "panel-right-close" : "panel-right-open", 15);
+		}
+
+		panelToggleEl.classList.toggle("is-active", state.open);
+		panelToggleEl.setAttribute("aria-pressed", String(state.open));
+		panelToggleEl.innerHTML = state.open ? icon("panel-right-close", 16) : icon("panel-right-open", 16);
+
+		document.getElementById("widthLabel").textContent = state.width + "px";
+		document.getElementById("widthRange").value = String(state.width);
+		document.getElementById("themeToggle").textContent = state.theme === "dark" ? "浅色主题" : "深色主题";
+
+		document.querySelectorAll("[data-preset]").forEach((btn) => {
+			const preset = btn.dataset.preset;
+			let on = false;
+			if (preset === "launcher") on = state.open && !state.fullscreen && state.active === undefined;
+			else if (preset === "fullscreen") on = state.open && state.fullscreen;
+			else if (preset === "collapsed") on = !state.open;
+			else on = state.open && !state.fullscreen && state.active === preset;
+			btn.classList.toggle("is-on", on);
+		});
+	}
+
+	function positionMenu() {
+		const menu = workbenchEl.querySelector(".row-menu");
+		const m = state.menu;
+		if (!menu || !m) return;
+		const left = Math.max(8, Math.min(m.x, window.innerWidth - menu.offsetWidth - 8));
+		const top = Math.max(8, Math.min(m.y, window.innerHeight - menu.offsetHeight - 8));
+		menu.style.top = top + "px";
+		menu.style.left = left + "px";
+	}
+
+	function afterRender() {
+		const strip = workbenchEl.querySelector(".conv-wb-tab-strip");
+		if (!strip) return;
+		const left = workbenchEl.querySelector('[data-act="scroll-left"]');
+		const right = workbenchEl.querySelector('[data-act="scroll-right"]');
+		const apply = () => {
+			if (left) left.style.display = strip.scrollLeft > 1 ? "" : "none";
+			if (right) right.style.display = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1 ? "" : "none";
+		};
+		apply();
+		strip.addEventListener("scroll", apply);
+		const active = strip.querySelector(".conv-wb-tab-item.is-active");
+		if (active) {
+			const stripRect = strip.getBoundingClientRect();
+			const activeRect = active.getBoundingClientRect();
+			if (activeRect.left < stripRect.left) strip.scrollLeft -= stripRect.left - activeRect.left + 8;
+			else if (activeRect.right > stripRect.right) strip.scrollLeft += activeRect.right - stripRect.right + 8;
+			apply();
+		}
+	}
+
+	function render() {
+		syncChrome();
+		workbenchEl.innerHTML = renderTabbar() + renderBody() + renderMenu();
+		if (state.open) positionMenu();
+		afterRender();
+	}
+
+	/* ============================================================
+	   行为：对齐 ChatPage / ConversationPanel
+	   ============================================================ */
+	function openResourceAction(kind) {
+		updateWorkbench((prev) => openResource(prev, kind));
+		state.fullscreen = state.fullscreen && false;
+		state.menu = null;
+		render();
+	}
+	function closeWorkbench() {
+		state.fullscreen = false;
+		updateWorkbench((prev) => ({ ...prev, open: false }));
+		state.menu = null;
+		render();
+	}
+	function toggleWorkbench() {
+		if (state.open && state.fullscreen) state.fullscreen = false;
+		updateWorkbench((prev) => (prev.open ? { ...prev, open: false } : toggleOpenOp(prev)));
+		if (!state.open) state.fullscreen = false;
+		state.menu = null;
+		render();
+	}
+
+	function handleAct(act, node, event) {
+		const p = state.pane;
+		switch (act) {
+			case "activate":
+				openResourceAction(node.dataset.tab);
+				break;
+			case "close-tab":
+				updateWorkbench((prev) => closeTabOp(prev, node.dataset.kind));
+				if (!state.open) state.fullscreen = false;
+				state.menu = null;
+				render();
+				break;
+			case "resource-menu": {
+				if (state.menu && state.menu.type === "resource") {
+					state.menu = null;
+					render();
+					break;
+				}
+				const rect = node.getBoundingClientRect();
+				state.menu = { type: "resource", x: rect.right - 188, y: rect.bottom + 4 };
+				render();
+				break;
+			}
+			case "menu-open":
+				openResourceAction(node.dataset.kind);
+				break;
+			case "menu-close": {
+				const kind = state.menu && state.menu.kind;
+				state.menu = null;
+				if (kind) updateWorkbench((prev) => closeTabOp(prev, kind));
+				if (!state.open) state.fullscreen = false;
+				render();
+				break;
+			}
+			case "menu-close-other": {
+				const kind = state.menu && state.menu.kind;
+				state.menu = null;
+				if (kind) updateWorkbench((prev) => closeOtherTabsOp(prev, kind));
+				render();
+				break;
+			}
+			case "menu-close-all":
+				state.menu = null;
+				updateWorkbench(() => closeAllTabsOp());
+				state.fullscreen = false;
+				render();
+				break;
+			case "fullscreen":
+				state.menu = null;
+				state.fullscreen = !state.fullscreen;
+				if (state.fullscreen && !state.open) state.open = true;
+				render();
+				break;
+			case "close-panel":
+				closeWorkbench();
+				break;
+			case "back-chat":
+				closeWorkbench();
+				break;
+			case "scroll-left":
+			case "scroll-right": {
+				const strip = workbenchEl.querySelector(".conv-wb-tab-strip");
+				if (strip) strip.scrollBy({ left: (act === "scroll-left" ? -1 : 1) * Math.max(120, strip.clientWidth * 0.7), behavior: "smooth" });
+				break;
+			}
+			case "open":
+				openResourceAction(node.dataset.kind);
+				break;
+			case "changes-source":
+				p.changes.source = node.dataset.source;
+				render();
+				break;
+			case "changes-row":
+				p.changes.selected = Number(node.dataset.id);
+				p.changes.detailOpen = true;
+				render();
+				break;
+			case "changes-back":
+				p.changes.detailOpen = false;
+				render();
+				break;
+			case "diff-view":
+				p.changes.view = node.dataset.view;
+				render();
+				break;
+			case "file-row":
+				p.files.selected = node.dataset.path;
+				p.files.detailOpen = true;
+				render();
+				break;
+			case "file-back":
+				p.files.detailOpen = false;
+				render();
+				break;
+			case "file-close":
+				p.files.selected = undefined;
+				p.files.detailOpen = false;
+				render();
+				break;
+			case "artifact-open":
+				p.files.selected = node.dataset.path;
+				p.files.detailOpen = true;
+				openResourceAction("files");
+				break;
+			case "trace-view":
+				p.trace.viewMode = node.dataset.view;
+				render();
+				break;
+			case "trace-filter":
+				p.trace.filter = node.dataset.filter;
+				render();
+				break;
+			case "trace-step":
+				p.trace.selectedStep = node.dataset.step;
+				p.trace.detailOpen = true;
+				render();
+				break;
+			case "trace-back":
+				p.trace.detailOpen = false;
+				render();
+				break;
+			case "noop":
+				break;
+			default:
+				break;
+		}
+	}
+
+	/* 点击委托：面板内动作 + 菜单外部点击关闭 + 演示条 */
+	document.addEventListener("click", (event) => {
+		const presetBtn = event.target.closest("[data-preset]");
+		if (presetBtn) {
+			applyPreset(presetBtn.dataset.preset);
+			return;
+		}
+		const pageBtn = event.target.closest("[data-page-preset]");
+		if (pageBtn) {
+			state.page = pageBtn.dataset.pagePreset;
+			state.menu = null;
+			render();
+			return;
+		}
+		if (event.target.closest("#themeToggle")) {
+			state.theme = state.theme === "dark" ? "light" : "dark";
+			state.menu = null;
+			render();
+			return;
+		}
+		const actNode = event.target.closest("[data-act]");
+		if (actNode && workbenchEl.contains(actNode)) {
+			handleAct(actNode.dataset.act, actNode, event);
+			return;
+		}
+		if (state.menu) {
+			state.menu = null;
+			render();
+		}
+	});
+
+	/* 标签右键菜单 */
+	workbenchEl.addEventListener("contextmenu", (event) => {
+		const item = event.target.closest(".conv-wb-tab-item");
+		if (!item) return;
+		event.preventDefault();
+		state.menu = { type: "tab", kind: item.dataset.tab, x: event.clientX, y: event.clientY };
+		render();
+	});
+
+	/* 顶栏工作台开关（对话页）+ 非对话页右上角的全局展开按钮 */
+	panelToggleEl.addEventListener("click", toggleWorkbench);
+	reopenButtonEl.addEventListener("click", toggleWorkbench);
+
+	/* 宽度滑杆 */
+	document.getElementById("widthRange").addEventListener("input", (event) => {
+		state.width = Number(event.target.value);
+		render();
+	});
+
+	/* 拖拽左缘手柄调宽（上限 720，对话区保底 480） */
+	let dragging = false;
+	resizeHandleEl.addEventListener("pointerdown", (event) => {
+		if (!state.open || state.fullscreen) return;
+		dragging = true;
+		resizeHandleEl.classList.add("is-dragging");
+		resizeHandleEl.setPointerCapture && resizeHandleEl.setPointerCapture(event.pointerId);
+		event.preventDefault();
+	});
+	window.addEventListener("pointermove", (event) => {
+		if (!dragging) return;
+		const rect = mainBodyEl.getBoundingClientRect();
+		const max = Math.max(320, Math.min(720, rect.width - 480));
+		const next = Math.max(320, Math.min(max, Math.round(rect.right - event.clientX)));
+		if (next !== state.width) {
+			state.width = next;
+			mainBodyEl.style.setProperty("--panel-width", next + "px");
+			document.getElementById("widthLabel").textContent = next + "px";
+			document.getElementById("widthRange").value = String(next);
+		}
+	});
+	window.addEventListener("pointerup", () => {
+		if (!dragging) return;
+		dragging = false;
+		resizeHandleEl.classList.remove("is-dragging");
+		render();
+	});
+
+	/* Esc：先关菜单 → 退出全屏 → 收起工作台（与 ChatPage 的避让逻辑同序） */
+	window.addEventListener("keydown", (event) => {
+		if (event.key !== "Escape") return;
+		if (state.menu) {
+			state.menu = null;
+			render();
+			return;
+		}
+		if (!state.open) return;
+		if (state.fullscreen) {
+			state.fullscreen = false;
+			render();
+			return;
+		}
+		closeWorkbench();
+	});
+
+	function applyPreset(preset) {
+		state.menu = null;
+		if (preset === "launcher") {
+			state.open = true;
+			state.fullscreen = false;
+			state.tabs = [];
+			state.active = undefined;
+		} else if (preset === "fullscreen") {
+			state.open = true;
+			state.fullscreen = true;
+			if (state.tabs.length === 0) { state.tabs = ["changes", "files", "artifacts", "trace", "plan"]; }
+			if (state.active === undefined) state.active = state.tabs[0];
+		} else if (preset === "collapsed") {
+			state.open = false;
+			state.fullscreen = false;
+		} else {
+			state.open = true;
+			state.fullscreen = false;
+			if (!state.tabs.includes(preset)) state.tabs = [...state.tabs, preset];
+			state.active = preset;
+		}
+		render();
+	}
+
+	/* 首次渲染 */
+	render();
+})();
+</script>
+</body>
+</html>

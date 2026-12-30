@@ -10,6 +10,7 @@ import { AppProvider, useApp, type Action } from "../src/store/state.tsx";
 import { ConfirmProvider } from "../src/components/ConfirmDialog.tsx";
 import { I18nProvider } from "../src/i18n/index.tsx";
 import { ChatPage } from "../src/views/ChatPage.tsx";
+import { WorkbenchShell } from "../src/components/WorkbenchShell.tsx";
 
 afterEach(() => {
 	cleanup();
@@ -165,7 +166,9 @@ function renderChat(options: {
 	];
 	render(
 		<Providers actions={actions}>
-			<ChatPage />
+			<WorkbenchShell>
+				<ChatPage />
+			</WorkbenchShell>
 		</Providers>,
 	);
 }

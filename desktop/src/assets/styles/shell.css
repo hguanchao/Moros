@@ -930,6 +930,10 @@ html.is-resizing-sidebar .sidebar > * {
 	color: var(--text-primary);
 }
 
+.batch-action.is-close:hover:not(:disabled) {
+	color: var(--danger);
+}
+
 .batch-action:disabled {
 	opacity: 0.4;
 	cursor: default;
@@ -1044,7 +1048,7 @@ html.is-resizing-sidebar .sidebar > * {
 	display: flex;
 	justify-content: center;
 	flex: none;
-	height: 50px;
+	height: 41px;
 	padding: 0;
 	box-shadow: inset 0 -1px var(--line);
 	color: var(--text-muted);

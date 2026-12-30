@@ -16,12 +16,13 @@ pub const MAX_PICKED_PATH_UTF16_UNITS: usize = 4096;
 pub const NOT_PICKED_FILE_MESSAGE: &str =
     "File was not picked in this session; pick it again to attach it";
 
-/// 「上传文件」的挑选结果：图片已预处理成附件，其余文件返回路径供引用内联。
+/// 「本地文件 / 本地文件夹」的挑选结果：图片已预处理成附件，其余文件/文件夹返回路径供引用。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum PickedAttachment {
     Image { image: PreparedImage },
     File { path: String, name: String },
+    Directory { path: String, name: String },
 }
 
 /// 本次运行内通过系统对话框挑过的外部文件（归一化绝对路径）；读取白名单的唯一来源。
@@ -129,6 +130,18 @@ mod tests {
             path: "C:/tmp/notes.txt".to_owned(),
             name: "notes.txt".to_owned(),
         };
+        let directory = PickedAttachment::Directory {
+            path: "C:/tmp/docs".to_owned(),
+            name: "docs".to_owned(),
+        };
+        assert_eq!(
+            serde_json::to_value(directory).unwrap(),
+            serde_json::json!({
+                "kind": "directory",
+                "path": "C:/tmp/docs",
+                "name": "docs"
+            })
+        );
         assert_eq!(
             serde_json::to_value(file).unwrap(),
             serde_json::json!({

@@ -1,0 +1,1069 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thinking Orbs · Canvas 复刻 Demo</title>
+<style>
+	:root {
+		--ease: cubic-bezier(0.22, 1, 0.36, 1);
+		--r-sm: 8px;
+		--r-md: 12px;
+		--r-lg: 18px;
+		--font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+		--font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+	}
+	html[data-theme="dark"] {
+		color-scheme: dark;
+		--bg: #080808;
+		--glow: rgba(255, 255, 255, 0.055);
+		--card: #101010;
+		--card-hover: #131313;
+		--card-border: #1b1b1b;
+		--card-border-hover: #2c2c2c;
+		--pill-bg: #181818;
+		--pill-border: #242424;
+		--pill-text: #a6a6a6;
+		--text: #f2f2f2;
+		--muted: #9a9a9a;
+		--dim: #636363;
+		--line: #222222;
+		--control-bg: #121212;
+		--control-bg-hover: #1b1b1b;
+		--control-on: #232323;
+		--control-border: #242424;
+		--tag-bg: #161616;
+	}
+	html[data-theme="light"] {
+		color-scheme: light;
+		--bg: #f5f5f6;
+		--glow: rgba(0, 0, 0, 0.035);
+		--card: #ffffff;
+		--card-hover: #ffffff;
+		--card-border: #e7e7ea;
+		--card-border-hover: #d2d2d7;
+		--pill-bg: #f3f3f5;
+		--pill-border: #e4e4e8;
+		--pill-text: #555555;
+		--text: #17171a;
+		--muted: #5c5c63;
+		--dim: #9a9aa2;
+		--line: #e6e6ea;
+		--control-bg: #ffffff;
+		--control-bg-hover: #f2f2f4;
+		--control-on: #ececef;
+		--control-border: #e0e0e4;
+		--tag-bg: #f2f2f4;
+	}
+	* { box-sizing: border-box; }
+	html, body { margin: 0; padding: 0; }
+	body {
+		min-height: 100vh;
+		background: var(--bg);
+		color: var(--text);
+		font-family: var(--font-sans);
+		-webkit-font-smoothing: antialiased;
+		text-rendering: optimizeLegibility;
+		transition: background-color 0.35s var(--ease), color 0.35s var(--ease);
+	}
+	body::before {
+		content: "";
+		position: fixed;
+		inset: 0;
+		z-index: 0;
+		pointer-events: none;
+		background: radial-gradient(1000px 520px at 50% -12%, var(--glow), transparent 68%);
+	}
+	.page {
+		position: relative;
+		z-index: 1;
+		max-width: 1180px;
+		margin: 0 auto;
+		padding: 40px 24px 56px;
+	}
+
+	/* ---------- Hero ---------- */
+	.hero {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 36px;
+		margin-bottom: 26px;
+	}
+	.hero-copy { min-width: 0; max-width: 620px; }
+	.eyebrow {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 14px;
+		font-family: var(--font-mono);
+		font-size: 11px;
+		letter-spacing: 0.16em;
+		color: var(--dim);
+	}
+	.eyebrow i {
+		width: 5px;
+		height: 5px;
+		border-radius: 50%;
+		background: var(--muted);
+		animation: eyebrow-pulse 2.4s ease-in-out infinite;
+	}
+	@keyframes eyebrow-pulse {
+		0%, 100% { opacity: 0.35; transform: scale(0.85); }
+		50% { opacity: 1; transform: scale(1.15); }
+	}
+	h1 {
+		margin: 0 0 12px;
+		font-size: clamp(28px, 4vw, 40px);
+		font-weight: 600;
+		letter-spacing: -0.02em;
+		line-height: 1.12;
+	}
+	.lede {
+		margin: 0 0 10px;
+		font-size: 15px;
+		line-height: 1.65;
+		color: var(--muted);
+	}
+	.hint {
+		margin: 0;
+		font-size: 13px;
+		line-height: 1.65;
+		color: var(--dim);
+	}
+	.hero-stage {
+		flex: none;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 12px;
+		padding: 26px 30px 20px;
+		border-radius: var(--r-lg);
+		background: var(--card);
+		border: 1px solid var(--card-border);
+		background-image: radial-gradient(240px 180px at 50% 46%, var(--glow), transparent 72%);
+	}
+	.hero-caption {
+		font-family: var(--font-mono);
+		font-size: 10px;
+		letter-spacing: 0.08em;
+		color: var(--dim);
+	}
+
+	/* ---------- Pills ---------- */
+	.pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 20px 6px 6px;
+		border-radius: 999px;
+		background: var(--pill-bg);
+		border: 1px solid var(--pill-border);
+		transition: background-color 0.35s var(--ease), border-color 0.35s var(--ease);
+	}
+	.pill canvas { display: block; flex: none; }
+	.pill-label {
+		font-size: 15px;
+		font-weight: 500;
+		letter-spacing: 0.005em;
+		color: var(--pill-text);
+		white-space: nowrap;
+	}
+	.pill-xl { padding: 8px 24px 8px 8px; gap: 10px; }
+	.pill-xl .pill-label { font-size: 17px; }
+	body[data-orb-size="32"] .card .pill { padding: 4px 16px 4px 4px; gap: 7px; }
+	body[data-orb-size="32"] .card .pill-label { font-size: 14px; }
+	body[data-orb-size="20"] .card .pill { padding: 2px 13px 2px 2px; gap: 4px; }
+	body[data-orb-size="20"] .card .pill-label { font-size: 13px; }
+
+	/* ---------- Toolbar ---------- */
+	.toolbar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 22px;
+		padding: 12px 16px;
+		margin-bottom: 18px;
+		border-radius: var(--r-md);
+		background: var(--card);
+		border: 1px solid var(--card-border);
+	}
+	.ctrl {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 28px;
+	}
+	.ctrl-label {
+		font-size: 12px;
+		color: var(--dim);
+		white-space: nowrap;
+	}
+	.ctrl-label output {
+		margin-left: 4px;
+		font-family: var(--font-mono);
+		font-size: 11px;
+		color: var(--muted);
+	}
+	.seg {
+		display: inline-flex;
+		padding: 2px;
+		gap: 2px;
+		border-radius: var(--r-sm);
+		background: var(--tag-bg);
+		border: 1px solid var(--control-border);
+	}
+	.seg button {
+		height: 24px;
+		padding: 0 10px;
+		border: 0;
+		border-radius: 6px;
+		background: transparent;
+		color: var(--muted);
+		font-family: var(--font-mono);
+		font-size: 11px;
+		cursor: pointer;
+		transition: background-color 0.18s, color 0.18s;
+	}
+	.seg button:hover { color: var(--text); }
+	.seg button.is-on {
+		background: var(--control-on);
+		color: var(--text);
+	}
+	input[type="range"] {
+		width: 132px;
+		height: 18px;
+		accent-color: var(--text);
+		cursor: pointer;
+	}
+	.swatches { display: inline-flex; align-items: center; gap: 7px; }
+	.swatch {
+		width: 17px;
+		height: 17px;
+		padding: 0;
+		border-radius: 50%;
+		border: 2px solid transparent;
+		background: var(--sw);
+		box-shadow: 0 0 0 1px var(--control-border);
+		cursor: pointer;
+		transition: transform 0.18s var(--ease), box-shadow 0.18s;
+	}
+	.swatch:hover { transform: scale(1.1); }
+	.swatch.is-on {
+		box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--text);
+	}
+	.toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 28px;
+		padding: 0 10px;
+		border: 1px solid var(--control-border);
+		border-radius: var(--r-sm);
+		background: var(--control-bg);
+		color: var(--muted);
+		font-size: 12px;
+		font-family: var(--font-sans);
+		cursor: pointer;
+		white-space: nowrap;
+		transition: background-color 0.18s, color 0.18s, border-color 0.18s;
+	}
+	.toggle:hover { background: var(--control-bg-hover); color: var(--text); }
+	.toggle.is-on {
+		background: var(--control-on);
+		color: var(--text);
+		border-color: var(--card-border-hover);
+	}
+	.toggle b {
+		font-family: var(--font-mono);
+		font-size: 10px;
+		font-weight: 400;
+		color: var(--dim);
+	}
+	.toggle.is-on b { color: var(--muted); }
+	.toolbar-spacer { flex: 1 1 auto; }
+
+	/* ---------- Grid cards ---------- */
+	.grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 14px;
+	}
+	.card {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 16px;
+		min-height: 168px;
+		padding: 24px 16px 18px;
+		border-radius: var(--r-lg);
+		background: var(--card);
+		border: 1px solid var(--card-border);
+		transition: background-color 0.25s var(--ease), border-color 0.25s var(--ease), transform 0.25s var(--ease);
+	}
+	.card:hover {
+		background: var(--card-hover);
+		border-color: var(--card-border-hover);
+		transform: translateY(-1px);
+	}
+	.meta {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		font-size: 11px;
+		color: var(--dim);
+		white-space: nowrap;
+	}
+	.meta code {
+		font-family: var(--font-mono);
+		font-size: 10px;
+		padding: 2px 6px;
+		border-radius: 5px;
+		background: var(--tag-bg);
+		border: 1px solid var(--line);
+		color: var(--muted);
+	}
+	.meta .sep {
+		width: 2px;
+		height: 2px;
+		border-radius: 50%;
+		background: var(--dim);
+	}
+
+	/* ---------- Inline preview ---------- */
+	.inline-demo {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 18px 28px;
+		margin-top: 16px;
+		padding: 18px 22px;
+		border-radius: var(--r-md);
+		background: var(--card);
+		border: 1px solid var(--card-border);
+	}
+	.inline-copy h3 {
+		margin: 0 0 4px;
+		font-size: 13px;
+		font-weight: 500;
+		color: var(--text);
+	}
+	.inline-copy p {
+		margin: 0;
+		font-size: 12px;
+		color: var(--dim);
+	}
+	.inline-pills {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px;
+	}
+	.pill-sm { padding: 2px 12px 2px 2px; gap: 5px; }
+	.pill-sm .pill-label { font-size: 12.5px; }
+
+	footer {
+		margin-top: 26px;
+		font-size: 11px;
+		line-height: 1.7;
+		color: var(--dim);
+		text-align: center;
+	}
+
+	@media (max-width: 900px) {
+		.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		.hero { flex-direction: column; align-items: flex-start; }
+		.hero-stage { align-self: center; }
+	}
+	@media (max-width: 620px) {
+		.page { padding: 28px 16px 44px; }
+		.grid { grid-template-columns: 1fr; }
+		.card { min-height: 150px; }
+	}
+</style>
+</head>
+<body data-orb-size="64">
+<div class="page">
+	<header class="hero">
+		<div class="hero-copy">
+			<div class="eyebrow"><i></i>THINKING ORBS · CANVAS REPLICA</div>
+			<h1>点阵思考指示器</h1>
+			<p class="lede">九种状态的 AI 思考 / 加载指示器，纯 Canvas 2D 手写复刻，单文件、零依赖。</p>
+			<p class="hint">每颗小点都是粒子：3D 球面投影 + 按深度衰减亮度，再叠加每个状态各自的运动函数。</p>
+		</div>
+		<div class="hero-stage">
+			<div class="pill pill-xl">
+				<canvas id="heroOrb" aria-hidden="true"></canvas>
+				<span class="pill-label" id="heroLabel">Working…</span>
+			</div>
+			<div class="hero-caption">大尺寸预览 · 自动轮播 9 种状态</div>
+		</div>
+	</header>
+
+	<section class="toolbar" aria-label="演示控制">
+		<div class="ctrl">
+			<span class="ctrl-label">卡片尺寸</span>
+			<div class="seg" id="sizeSeg" role="group" aria-label="卡片尺寸">
+				<button type="button" data-size="64" class="is-on">64</button>
+				<button type="button" data-size="32">32</button>
+				<button type="button" data-size="20">20</button>
+			</div>
+		</div>
+		<div class="ctrl">
+			<span class="ctrl-label">速度 <output id="speedOut">1.00×</output></span>
+			<input type="range" id="speed" min="0.25" max="2.5" step="0.05" value="1" aria-label="动画速度">
+		</div>
+		<div class="ctrl">
+			<span class="ctrl-label">颜色</span>
+			<div class="swatches" id="swatches" role="group" aria-label="粒子颜色">
+				<button type="button" class="swatch is-on" data-color="silver" style="--sw:#e6e7ea" aria-label="银白"></button>
+				<button type="button" class="swatch" data-color="amber" style="--sw:#ffc780" aria-label="琥珀"></button>
+				<button type="button" class="swatch" data-color="ice" style="--sw:#8ec4ff" aria-label="冰蓝"></button>
+				<button type="button" class="swatch" data-color="mint" style="--sw:#8cebc6" aria-label="薄荷"></button>
+			</div>
+		</div>
+		<div class="toolbar-spacer"></div>
+		<button type="button" class="toggle" id="gravityBtn" aria-pressed="false">Cursor gravity <b>OFF</b></button>
+		<button type="button" class="toggle" id="pauseBtn" aria-pressed="false">暂停 <b>PAUSE</b></button>
+		<button type="button" class="toggle" id="themeBtn">切换到浅色</button>
+	</section>
+
+	<main>
+		<section class="grid" id="grid" aria-label="九种状态"></section>
+
+		<section class="inline-demo">
+			<div class="inline-copy">
+				<h3>行内 20px 预览</h3>
+				<p>缩小后自动降低粒子密度，嵌在文案旁边当状态提示。</p>
+			</div>
+			<div class="inline-pills">
+				<div class="pill pill-sm">
+					<canvas data-state="working" data-size="20" aria-hidden="true"></canvas>
+					<span class="pill-label">Working…</span>
+				</div>
+				<div class="pill pill-sm">
+					<canvas data-state="searching" data-size="20" aria-hidden="true"></canvas>
+					<span class="pill-label">Searching…</span>
+				</div>
+				<div class="pill pill-sm">
+					<canvas data-state="listening" data-size="20" aria-hidden="true"></canvas>
+					<span class="pill-label">Agent listening…</span>
+				</div>
+			</div>
+		</section>
+	</main>
+
+	<footer>纯 Canvas 2D 手写复刻 · 无第三方依赖 · 参考 libraries.dev/orbs 的 Thinking Orbs 效果，动画算法为独立实现</footer>
+</div>
+
+<script>
+(() => {
+	"use strict";
+
+	const TAU = Math.PI * 2;
+	const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+	const CAM_D = 3.6;
+
+	/* ============================== 基础工具 ============================== */
+
+	function fibSphere(n) {
+		const pts = [];
+		for (let i = 0; i < n; i++) {
+			const y = 1 - ((i + 0.5) / n) * 2;
+			const r = Math.sqrt(Math.max(0, 1 - y * y));
+			const th = i * GOLDEN;
+			pts.push([Math.cos(th) * r, y, Math.sin(th) * r]);
+		}
+		return pts;
+	}
+
+	function rotX(x, y, z, a) {
+		const c = Math.cos(a), s = Math.sin(a);
+		return [x, y * c - z * s, y * s + z * c];
+	}
+	function rotY(x, y, z, a) {
+		const c = Math.cos(a), s = Math.sin(a);
+		return [x * c + z * s, y, -x * s + z * c];
+	}
+	function rotZ(x, y, z, a) {
+		const c = Math.cos(a), s = Math.sin(a);
+		return [x * c - y * s, x * s + y * c, z];
+	}
+	function clamp01(v) {
+		return v < 0 ? 0 : v > 1 ? 1 : v;
+	}
+	function easeInOutCubic(x) {
+		return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+	}
+	function polyPoint(m, u, rot) {
+		if (m === 0) {
+			const a = rot + u * TAU;
+			return [Math.cos(a) * 0.9, Math.sin(a) * 0.9];
+		}
+		const side = u * m;
+		const idx = Math.floor(side);
+		const f = side - idx;
+		const a0 = rot + (idx / m) * TAU;
+		const a1 = rot + ((idx + 1) / m) * TAU;
+		const r = 0.94;
+		const x0 = Math.cos(a0) * r, y0 = Math.sin(a0) * r;
+		const x1 = Math.cos(a1) * r, y1 = Math.sin(a1) * r;
+		return [x0 + (x1 - x0) * f, y0 + (y1 - y0) * f];
+	}
+
+	/* ============================== 九种状态 ============================== */
+	/* 每个 builder 返回 [x, y, z, alphaMul, sizeMul] 数组（归一化半径约 1），
+	   或 { pts, flat: true } 表示平面点阵（不做透视/深度衰减）。 */
+
+	const STATE_BUILDERS = {
+		// Working：旋转点阵球 + 扫过的亮子午线
+		working(t) {
+			const N = 210;
+			const base = fibSphere(N);
+			const out = [];
+			const ay = t * 0.55;
+			const ax = -0.36 + 0.07 * Math.sin(t * 0.6);
+			const cy = Math.cos(ay), sy = Math.sin(ay);
+			const cx = Math.cos(ax), sx = Math.sin(ax);
+			for (let i = 0; i < N; i++) {
+				const p = base[i];
+				const wob = 1 + 0.028 * Math.sin(t * 1.7 + p[1] * 2.6);
+				const x = p[0] * wob, y = p[1] * wob, z = p[2] * wob;
+				const x1 = x * cy + z * sy;
+				const z1 = -x * sy + z * cy;
+				const y2 = y * cx - z1 * sx;
+				const z2 = y * sx + z1 * cx;
+				const lon = Math.atan2(z2, x1);
+				const band = Math.pow(0.5 + 0.5 * Math.cos(lon - t * 1.8), 6);
+				out.push([x1, y2, z2, 0.62 + 1.75 * band, 1]);
+			}
+			return out;
+		},
+
+		// Searching：倾斜的螺旋星系盘 + 雷达扫掠高亮 + 扩散波纹
+		searching(t) {
+			const arms = 3, per = 74;
+			const out = [];
+			const ax = 1.02;
+			const ay = 0.22 * Math.sin(t * 0.6);
+			const cx = Math.cos(ax), sx = Math.sin(ax);
+			const cy = Math.cos(ay), sy = Math.sin(ay);
+			for (let a = 0; a < arms; a++) {
+				for (let k = 0; k < per; k++) {
+					const r = (k + 0.7) / per;
+					const th = (a * TAU) / arms + r * 4.2 + t * 0.4;
+					const sweep = Math.pow(0.5 + 0.5 * Math.cos(th - t * 2.2 - r * 1.6), 4);
+					const ripple = 0.05 * Math.sin(r * 11 - t * 2.8) * r;
+					const x = Math.cos(th) * r * 1.04;
+					const y0 = ripple;
+					const z0 = Math.sin(th) * r * 1.04;
+					const y1 = y0 * cx - z0 * sx;
+					const z1 = y0 * sx + z0 * cx;
+					const x2 = x * cy + z1 * sy;
+					const z2 = -x * sy + z1 * cy;
+					out.push([x2, y1, z2, 0.28 + 1.45 * sweep + 0.15 * (1 - r), 0.82 + 0.38 * sweep]);
+				}
+			}
+			return out;
+		},
+
+		// Solving：双螺旋绕组球（像线团一样旋转收紧）
+		solving(t) {
+			const strands = 2, per = 116;
+			const out = [];
+			const turns = 6.4 + 0.75 * Math.sin(t * 0.75);
+			const ax = -0.3;
+			const ay = t * 0.5;
+			const cx = Math.cos(ax), sx = Math.sin(ax);
+			const cy = Math.cos(ay), sy = Math.sin(ay);
+			for (let s = 0; s < strands; s++) {
+				for (let k = 0; k < per; k++) {
+					const u = (k + 0.5) / per;
+					const lat = (u - 0.5) * Math.PI * 0.94;
+					const rad = Math.cos(lat);
+					const y = Math.sin(lat);
+					const ang = u * Math.PI * turns + s * Math.PI + t * 0.95;
+					const x = Math.cos(ang) * rad;
+					const z = Math.sin(ang) * rad;
+					const y1 = y * cx - z * sx;
+					const z1 = y * sx + z * cx;
+					const x2 = x * cy + z1 * sy;
+					const z2 = -x * sy + z1 * cy;
+					const pulse = 0.82 + 0.38 * Math.sin(u * 12 - t * 2.4 + s * Math.PI);
+					out.push([x2, y1, z2, pulse, 1]);
+				}
+			}
+			return out;
+		},
+
+		// Listening：球面纬度环上的同心波纹脉动
+		listening(t) {
+			const N = 200;
+			const base = fibSphere(N);
+			const out = [];
+			const ax = -0.26;
+			const ay = t * 0.16 + 0.2 * Math.sin(t * 0.3);
+			const cx = Math.cos(ax), sx = Math.sin(ax);
+			const cy = Math.cos(ay), sy = Math.sin(ay);
+			const breath = 1 + 0.035 * Math.sin(t * 1.1);
+			for (let i = 0; i < N; i++) {
+				const u = (i + 0.5) / N;
+				const wave = Math.sin(u * 17 - t * 2.9);
+				const ripple = 1 + 0.055 * wave * (0.35 + 0.65 * Math.sin(u * Math.PI));
+				const p = base[i];
+				const x = p[0] * ripple * breath;
+				const y = p[1] * ripple * breath;
+				const z = p[2] * ripple * breath;
+				const x1 = x * cy + z * sy;
+				const z1 = -x * sy + z * cy;
+				const y2 = y * cx - z1 * sx;
+				const z2 = y * sx + z1 * cx;
+				out.push([x1, y2, z2, 0.86 + 0.42 * wave, 0.97 + 0.06 * wave]);
+			}
+			return out;
+		},
+
+		// Connecting：左右两个点阵团 + 中间流动的弧形粒子桥
+		connecting(t) {
+			const clusterN = 80, bridgeN = 64;
+			const out = [];
+			const spread = 0.55 + 0.055 * Math.sin(t * 1.35);
+			const rc = 0.4;
+			const ax = -0.14;
+			const cx = Math.cos(ax), sx = Math.sin(ax);
+			const bases = [fibSphere(clusterN), fibSphere(clusterN)];
+			const centers = [
+				[-spread, 0.04 * Math.sin(t * 1.2), 0.06 * Math.cos(t * 1.1)],
+				[spread, -0.04 * Math.sin(t * 1.2), -0.06 * Math.cos(t * 1.1)],
+			];
+			for (let c = 0; c < 2; c++) {
+				const spin = t * (c === 0 ? 0.55 : -0.55);
+				for (let i = 0; i < clusterN; i++) {
+					const p = bases[c][i];
+					const r = rotY(p[0] * rc, p[1] * rc, p[2] * rc, spin);
+					const x = r[0] + centers[c][0];
+					const y = r[1] + centers[c][1];
+					const z = r[2] + centers[c][2];
+					const y1 = y * cx - z * sx;
+					const z1 = y * sx + z * cx;
+					out.push([x, y1, z1, 0.95, 1]);
+				}
+			}
+			for (let k = 0; k < bridgeN; k++) {
+				const u = ((k + 0.5) / bridgeN + t * 0.15) % 1;
+				const x = (u - 0.5) * 2 * spread;
+				const arch = Math.sin(Math.PI * u);
+				const y = arch * 0.27 * (1 + 0.18 * Math.sin(t * 2.2 + u * 8));
+				const z = Math.sin(TAU * u) * 0.13;
+				const y1 = y * cx - z * sx;
+				const z1 = y * sx + z * cx;
+				out.push([x, y1, z1, 0.45 + 1.05 * Math.pow(arch, 1.4), 0.88]);
+			}
+			return out;
+		},
+
+		// Weaving：三股螺旋绞合的编织球，粒子沿纬向成束缠绕
+		weaving(t) {
+			const strands = 3, per = 80;
+			const out = [];
+			const ax = -0.32;
+			const ay = 0.18 * Math.sin(t * 0.5);
+			const cx = Math.cos(ax), sx = Math.sin(ax);
+			const cy = Math.cos(ay), sy = Math.sin(ay);
+			const twistTurns = 1.9;
+			const twist = t * 1.0;
+			for (let s = 0; s < strands; s++) {
+				const ph = (s * TAU) / strands;
+				for (let k = 0; k < per; k++) {
+					const u = (k + 0.5) / per;
+					const y0 = (1 - 2 * u) * 0.94;
+					const rad = Math.sqrt(Math.max(0, 1 - y0 * y0)) * 0.96;
+					const a = (y0 * Math.PI * twistTurns) / 2 + ph + twist;
+					const x = Math.cos(a) * rad;
+					const z = Math.sin(a) * rad;
+					const y1 = y0 * cx - z * sx;
+					const z1 = y0 * sx + z * cx;
+					const x2 = x * cy + z1 * sy;
+					const z2 = -x * sy + z1 * cy;
+					out.push([x2, y1, z2, 0.84 + 0.32 * Math.sin(u * 9 - t * 1.8 + s * 1.3), 1]);
+				}
+			}
+			return out;
+		},
+
+		// Composing：三圈不同倾角的轨道环套叠旋转
+		composing(t) {
+			const rings = [
+				{ R: 0.96, n: 82, sp: 0.55, tx: 0.25, tz: 0.12 },
+				{ R: 0.7, n: 58, sp: -0.8, tx: 1.05, tz: -0.35 },
+				{ R: 0.44, n: 38, sp: 1.15, tx: -0.55, tz: 0.8 },
+			];
+			const out = [];
+			const gy = t * 0.25;
+			const cgy = Math.cos(gy), sgy = Math.sin(gy);
+			for (let ri = 0; ri < rings.length; ri++) {
+				const ring = rings[ri];
+				const cx = Math.cos(ring.tx), sx = Math.sin(ring.tx);
+				const cz = Math.cos(ring.tz), sz = Math.sin(ring.tz);
+				for (let k = 0; k < ring.n; k++) {
+					const a = (k / ring.n) * TAU + t * ring.sp;
+					const x0 = Math.cos(a) * ring.R;
+					const y0 = Math.sin(a) * ring.R;
+					const y1 = y0 * cx;
+					const z1 = y0 * sx;
+					const xr = x0 * cz - y1 * sz;
+					const yr = x0 * sz + y1 * cz;
+					const x2 = xr * cgy + z1 * sgy;
+					const z2 = -xr * sgy + z1 * cgy;
+					const wave = 0.78 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(a * 3 + t * 2 + ri * 1.7), 2);
+					out.push([x2, yr, z2, wave, 0.92 + 0.12 * (1 - ring.R)]);
+				}
+			}
+			return out;
+		},
+
+		// Breathing：整体缓慢膨胀 / 收缩的球体，粒子大小与亮度同步呼吸
+		breathing(t) {
+			const N = 200;
+			const base = fibSphere(N);
+			const out = [];
+			const breath = 0.5 - 0.5 * Math.cos(t * 1.25);
+			const sc = 0.84 + 0.16 * breath;
+			const ax = -0.2;
+			const ay = t * 0.12;
+			const cx = Math.cos(ax), sx = Math.sin(ax);
+			const cy = Math.cos(ay), sy = Math.sin(ay);
+			for (let i = 0; i < N; i++) {
+				const p = base[i];
+				const x = p[0] * sc, y = p[1] * sc, z = p[2] * sc;
+				const x1 = x * cy + z * sy;
+				const z1 = -x * sy + z * cy;
+				const y2 = y * cx - z1 * sx;
+				const z2 = y * sx + z1 * cx;
+				out.push([x1, y2, z2, 0.62 + 0.55 * breath, 0.88 + 0.26 * breath]);
+			}
+			return out;
+		},
+
+		// Shaping：点阵多边形在 三角形 → 圆 → 方形 → 六边形 之间连续变形
+		shaping(t) {
+			const N = 144;
+			const shapes = [3, 0, 4, 6];
+			const per = 2.4;
+			const total = shapes.length * per;
+			const tt = ((t % total) + total) % total;
+			const idx = Math.floor(tt / per);
+			const k = easeInOutCubic((tt - idx * per) / per);
+			const m0 = shapes[idx];
+			const m1 = shapes[(idx + 1) % shapes.length];
+			const rot = -Math.PI / 2 + 0.06 * Math.sin(t * 0.6);
+			const out = [];
+			for (let j = 0; j < N; j++) {
+				const u = j / N;
+				const p0 = polyPoint(m0, u, rot);
+				const p1 = polyPoint(m1, u, rot);
+				const x = p0[0] + (p1[0] - p0[0]) * k;
+				const y = p0[1] + (p1[1] - p0[1]) * k;
+				const a = 0.88 + 0.14 * Math.sin(u * TAU * 3 - t * 2.2);
+				out.push([x, y, 0, a, 1]);
+			}
+			return { pts: out, flat: true };
+		},
+	};
+
+	/* ============================== 渲染器 ============================== */
+
+	const STATES = [
+		{ key: "working", label: "Working…", zh: "执行 / 处理中" },
+		{ key: "searching", label: "Searching…", zh: "搜索 / 检索中" },
+		{ key: "solving", label: "Solving…", zh: "推理 / 求解中" },
+		{ key: "listening", label: "Agent listening…", zh: "聆听 / 等待输入" },
+		{ key: "connecting", label: "Connecting…", zh: "连接 / 建立协作" },
+		{ key: "weaving", label: "Weaving…", zh: "织合 / 组织上下文" },
+		{ key: "composing", label: "Composing…", zh: "组织 / 生成内容" },
+		{ key: "breathing", label: "Breathing…", zh: "待机 / 呼吸" },
+		{ key: "shaping", label: "Agent shaping…", zh: "塑形 / 生成结构" },
+	];
+
+	const COLORS = {
+		silver: { dark: [235, 237, 240], light: [26, 28, 32] },
+		amber: { dark: [255, 199, 128], light: [172, 94, 12] },
+		ice: { dark: [142, 196, 255], light: [26, 102, 212] },
+		mint: { dark: [140, 235, 198], light: [8, 138, 96] },
+	};
+
+	const ui = {
+		size: 64,
+		speed: 1,
+		paused: false,
+		gravity: false,
+		theme: "dark",
+		color: "silver",
+	};
+
+	const pointer = { x: 0, y: 0, active: false };
+	let dirty = true;
+
+	function resolveRgb() {
+		const c = COLORS[ui.color] || COLORS.silver;
+		return ui.theme === "dark" ? c.dark : c.light;
+	}
+
+	class Orb {
+		constructor(canvas, state, size) {
+			this.canvas = canvas;
+			this.ctx = canvas.getContext("2d");
+			this.state = state;
+			this.size = 0;
+			this.dpr = 1;
+			this.resize(size);
+		}
+		resize(size) {
+			const dpr = Math.min(2, window.devicePixelRatio || 1);
+			this.size = size;
+			this.dpr = dpr;
+			this.canvas.width = Math.round(size * dpr);
+			this.canvas.height = Math.round(size * dpr);
+			this.canvas.style.width = size + "px";
+			this.canvas.style.height = size + "px";
+		}
+		draw(time) {
+			const s = this.size;
+			const ctx = this.ctx;
+			const dpr = this.dpr;
+			ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+			ctx.clearRect(0, 0, s, s);
+
+			const builder = STATE_BUILDERS[this.state];
+			const built = builder(time, this);
+			const pts = Array.isArray(built) ? built : built.pts;
+			const flat = !Array.isArray(built) && built.flat === true;
+			const rgb = resolveRgb();
+			const cx = s / 2;
+			const cy = s / 2;
+			const R = s * (flat ? 0.36 : 0.335);
+			const radBase = Math.max(0.6, s * 0.0165);
+
+			let grav = null;
+			if (ui.gravity && pointer.active) {
+				const rect = this.canvas.getBoundingClientRect();
+				const px = pointer.x - (rect.left + rect.width / 2);
+				const py = pointer.y - (rect.top + rect.height / 2);
+				const dist = Math.hypot(px, py);
+				const reach = Math.max(120, s * 2.4);
+				if (dist < reach && dist > 0.001) {
+					grav = { dx: px / dist, dy: py / dist, strength: (1 - dist / reach) * Math.min(1, s / 40) };
+				}
+			}
+
+			const nB = 10;
+			const buckets = Array.from({ length: nB }, () => []);
+			const step = s <= 22 && pts.length > 72 ? 2 : 1;
+
+			for (let i = 0; i < pts.length; i += step) {
+				const p = pts[i];
+				const x = p[0], y = p[1], z = p[2];
+				const aMul = p[3] === undefined ? 1 : p[3];
+				const rMul = p[4] === undefined ? 1 : p[4];
+				let sx, sy, depth, rScale;
+				if (flat) {
+					sx = cx + x * R;
+					sy = cy - y * R;
+					depth = 1;
+					rScale = 1;
+				} else {
+					const persp = CAM_D / (CAM_D - z);
+					sx = cx + x * R * persp;
+					sy = cy - y * R * persp;
+					const front = clamp01((z + 1) / 2);
+					depth = 0.2 + 0.8 * Math.pow(front, 1.15);
+					rScale = 0.72 + 0.42 * persp;
+				}
+				if (grav) {
+					const pull = grav.strength * s * 0.14 * (flat ? 1 : 0.45 + 0.55 * depth) * (0.7 + 0.3 * Math.sin(i * 1.7 + time * 2));
+					sx += grav.dx * pull;
+					sy += grav.dy * pull;
+				}
+				const alpha = clamp01(aMul * depth * 0.95);
+				if (alpha < 0.025) continue;
+				const rad = radBase * rMul * rScale;
+				const b = Math.min(nB - 1, (alpha * nB) | 0);
+				const arr = buckets[b];
+				arr.push(sx, sy, rad);
+			}
+
+			for (let b = 0; b < nB; b++) {
+				const arr = buckets[b];
+				if (arr.length === 0) continue;
+				const alpha = (b + 0.7) / nB;
+				ctx.fillStyle = "rgba(" + rgb[0] + "," + rgb[1] + "," + rgb[2] + "," + alpha.toFixed(3) + ")";
+				ctx.beginPath();
+				for (let k = 0; k < arr.length; k += 3) {
+					const x = arr[k], y = arr[k + 1], r = arr[k + 2];
+					ctx.moveTo(x + r, y);
+					ctx.arc(x, y, r, 0, TAU);
+				}
+				ctx.fill();
+			}
+		}
+	}
+
+	/* ============================== DOM 搭建 ============================== */
+
+	const grid = document.getElementById("grid");
+	const cardOrbs = [];
+	for (const st of STATES) {
+		const card = document.createElement("article");
+		card.className = "card";
+
+		const pill = document.createElement("div");
+		pill.className = "pill";
+
+		const canvas = document.createElement("canvas");
+		canvas.setAttribute("aria-hidden", "true");
+
+		const label = document.createElement("span");
+		label.className = "pill-label";
+		label.textContent = st.label;
+
+		pill.append(canvas, label);
+
+		const meta = document.createElement("div");
+		meta.className = "meta";
+		const code = document.createElement("code");
+		code.textContent = st.key;
+		const sep = document.createElement("span");
+		sep.className = "sep";
+		const zh = document.createElement("span");
+		zh.textContent = st.zh;
+		meta.append(code, sep, zh);
+
+		card.append(pill, meta);
+		grid.append(card);
+		cardOrbs.push(new Orb(canvas, st.key, ui.size));
+	}
+
+	const inlineOrbs = [];
+	document.querySelectorAll(".inline-pills canvas").forEach((canvas) => {
+		const state = canvas.dataset.state || "working";
+		const size = Number(canvas.dataset.size) || 20;
+		inlineOrbs.push(new Orb(canvas, state, size));
+	});
+
+	const heroCanvas = document.getElementById("heroOrb");
+	const heroLabel = document.getElementById("heroLabel");
+	const heroOrb = new Orb(heroCanvas, "working", 132);
+	let heroIdx = 0;
+
+	/* ============================== 交互控制 ============================== */
+
+	const sizeSeg = document.getElementById("sizeSeg");
+	sizeSeg.addEventListener("click", (e) => {
+		const btn = e.target.closest("button[data-size]");
+		if (!btn) return;
+		const size = Number(btn.dataset.size);
+		ui.size = size;
+		document.body.dataset.orbSize = String(size);
+		sizeSeg.querySelectorAll("button").forEach((b) => b.classList.toggle("is-on", b === btn));
+		for (const orb of cardOrbs) orb.resize(size);
+		dirty = true;
+	});
+
+	const speedInput = document.getElementById("speed");
+	const speedOut = document.getElementById("speedOut");
+	speedInput.addEventListener("input", () => {
+		ui.speed = Number(speedInput.value);
+		speedOut.textContent = ui.speed.toFixed(2) + "×";
+	});
+
+	const swatches = document.getElementById("swatches");
+	swatches.addEventListener("click", (e) => {
+		const btn = e.target.closest("button[data-color]");
+		if (!btn) return;
+		ui.color = btn.dataset.color;
+		swatches.querySelectorAll("button").forEach((b) => b.classList.toggle("is-on", b === btn));
+		dirty = true;
+	});
+
+	const gravityBtn = document.getElementById("gravityBtn");
+	gravityBtn.addEventListener("click", () => {
+		ui.gravity = !ui.gravity;
+		gravityBtn.classList.toggle("is-on", ui.gravity);
+		gravityBtn.setAttribute("aria-pressed", String(ui.gravity));
+		gravityBtn.querySelector("b").textContent = ui.gravity ? "ON" : "OFF";
+		dirty = true;
+	});
+
+	const pauseBtn = document.getElementById("pauseBtn");
+	const pauseLabel = pauseBtn.firstChild;
+	pauseBtn.addEventListener("click", () => {
+		ui.paused = !ui.paused;
+		pauseBtn.classList.toggle("is-on", ui.paused);
+		pauseBtn.setAttribute("aria-pressed", String(ui.paused));
+		pauseLabel.textContent = ui.paused ? "继续 " : "暂停 ";
+		pauseBtn.querySelector("b").textContent = ui.paused ? "PLAY" : "PAUSE";
+		last = performance.now();
+		dirty = true;
+	});
+
+	const themeBtn = document.getElementById("themeBtn");
+	themeBtn.addEventListener("click", () => {
+		ui.theme = ui.theme === "dark" ? "light" : "dark";
+		document.documentElement.dataset.theme = ui.theme;
+		themeBtn.textContent = ui.theme === "dark" ? "切换到浅色" : "切换到深色";
+		dirty = true;
+	});
+
+	window.addEventListener("pointermove", (e) => {
+		pointer.x = e.clientX;
+		pointer.y = e.clientY;
+		pointer.active = true;
+	});
+	document.documentElement.addEventListener("mouseleave", () => {
+		pointer.active = false;
+	});
+	window.addEventListener("resize", () => {
+		dirty = true;
+	});
+
+	/* ============================== 动画循环 ============================== */
+
+	let last = performance.now();
+	let simTime = 0;
+
+	function frame(now) {
+		const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+		last = now;
+
+		if (!ui.paused) {
+			simTime += dt * ui.speed;
+			dirty = true;
+		}
+
+		if (dirty) {
+			dirty = false;
+
+			// Hero 轮播：每 3.6 秒切一个状态
+			const nextIdx = Math.floor(simTime / 3.6) % STATES.length;
+			if (nextIdx !== heroIdx) {
+				heroIdx = nextIdx;
+				const st = STATES[heroIdx];
+				heroOrb.state = st.key;
+				heroLabel.textContent = st.label;
+			}
+
+			heroOrb.draw(simTime);
+			for (const orb of cardOrbs) orb.draw(simTime);
+			for (const orb of inlineOrbs) orb.draw(simTime);
+		}
+
+		requestAnimationFrame(frame);
+	}
+
+	requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

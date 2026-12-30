@@ -8,10 +8,10 @@ import {
 } from "lexical";
 import type { JSX } from "react";
 
-import { FileIcon, PlugIcon, QuoteIcon, SlidersIcon, SparklesIcon } from "../Icons.tsx";
+import { FileIcon, FolderIcon, PlugIcon, QuoteIcon, SlidersIcon, SparklesIcon } from "../Icons.tsx";
 
-/** chip 种类：划词引用 / @文件 / $技能 / /命令 / MCP 连接器。 */
-export type ChipKind = "quote" | "file" | "skill" | "command" | "mcp";
+/** chip 种类：划词引用 / @文件 / @文件夹 / $技能 / /命令 / MCP 连接器。 */
+export type ChipKind = "quote" | "file" | "directory" | "skill" | "command" | "mcp";
 
 /** 序列化后的 chip 数据（落 draft.quotes/mentions 用）。 */
 export interface ChipData {
@@ -29,6 +29,7 @@ export type SerializedChipNode = Spread<
 const CHIP_ICONS = {
 	quote: QuoteIcon,
 	file: FileIcon,
+	directory: FolderIcon,
 	skill: SparklesIcon,
 	command: SlidersIcon,
 	mcp: PlugIcon,

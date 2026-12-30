@@ -613,9 +613,21 @@ impl AppHost {
         store.remember(image)
     }
 
-    /// 「上传文件」选中的路径：图片复用附件预处理与缓存，其余文件登记白名单并返回引用信息。
+    /// 「本地文件 / 本地文件夹」选中的路径：目录登记后作为目录引用返回，图片复用附件预处理与缓存，
+    /// 其余文件登记白名单并返回引用信息。
     pub async fn prepare_picked_file(&self, path: &Path) -> Result<PickedAttachment, RpcError> {
         let display_path = path.to_string_lossy().into_owned();
+        if path.is_dir() {
+            self.picked_files
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .remember(path)
+                .map_err(|error| RpcError::new(error.to_string()))?;
+            return Ok(PickedAttachment::Directory {
+                name: file_name(&display_path),
+                path: display_path,
+            });
+        }
         if is_image_path(&display_path) {
             let image = self.prepare_image_path(path).await?;
             return Ok(PickedAttachment::Image { image });

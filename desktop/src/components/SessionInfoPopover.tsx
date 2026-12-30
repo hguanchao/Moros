@@ -191,7 +191,7 @@ export function SessionInfoPopover({
 					{readOnly ? <span className="pill session-info-readonly">{t("只读会话")}</span> : null}
 					<button
 						type="button"
-						className="icon-button session-info-close"
+						className="icon-button icon-close session-info-close"
 						aria-label={t("关闭")}
 						data-tooltip={t("关闭")}
 						onClick={dismissToTrigger}

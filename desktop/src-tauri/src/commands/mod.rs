@@ -24,6 +24,7 @@ pub fn register_commands<R: tauri::Runtime>(builder: Builder<R>) -> Builder<R> {
         images::images_from_workspace,
         images::images_from_bytes,
         files::files_pick,
+        files::files_pick_folder,
         files::file_read_picked,
         sessions::sessions_list,
         sessions::archived_sessions_list,

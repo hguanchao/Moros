@@ -17,10 +17,15 @@ import type { PlanPreviewInput, SessionView } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { displayPath } from "../utils/format.ts";
 import {
+	WORKBENCH_RESOURCE_KINDS,
+	activateTab,
 	closeAllTabs,
 	closeOtherTabs,
 	closeTab,
+	isNewTabKind,
+	openNewTab,
 	openResource,
+	type WorkbenchResourceKind,
 	type WorkbenchState,
 	type WorkbenchTabKind,
 } from "../utils/workbench.ts";
@@ -41,7 +46,6 @@ import {
 	ListTreeIcon,
 	Maximize2Icon,
 	Minimize2Icon,
-	PanelRightCloseIcon,
 	PlusIcon,
 	XIcon,
 } from "./Icons.tsx";
@@ -55,7 +59,7 @@ export interface ConversationPanelHandle {
 }
 
 export interface ConversationPanelProps {
-	readonly current: SessionView;
+	readonly current: SessionView | undefined;
 	readonly events: readonly EventRecord[];
 	readonly workbench: WorkbenchState;
 	readonly onWorkbenchChange: (next: WorkbenchState) => void;
@@ -67,11 +71,6 @@ export interface ConversationPanelProps {
 
 interface ContextMenuState {
 	readonly kind: WorkbenchTabKind;
-	readonly x: number;
-	readonly y: number;
-}
-
-interface ResourceMenuState {
 	readonly x: number;
 	readonly y: number;
 }
@@ -88,7 +87,7 @@ interface TabMetaItem {
 	readonly icon: JSX.Element;
 }
 
-const TAB_META: Readonly<Record<WorkbenchTabKind, TabMetaItem>> = {
+const TAB_META: Readonly<Record<WorkbenchResourceKind, TabMetaItem>> = {
 	changes: { label: "变更", description: "快照与 Git 变更", icon: <DiffIcon size={15} /> },
 	files: { label: "文件", description: "工作区树与预览", icon: <FolderOpenIcon size={15} /> },
 	artifacts: { label: "产物", description: "本会话创建的文件", icon: <FileTextIcon size={15} /> },
@@ -96,9 +95,11 @@ const TAB_META: Readonly<Record<WorkbenchTabKind, TabMetaItem>> = {
 	plan: { label: "计划", description: "计划 Markdown 预览", icon: <ListChecksIcon size={15} /> },
 };
 
-const ALL_TAB_KINDS: readonly WorkbenchTabKind[] = ["changes", "files", "artifacts", "trace", "plan"];
-/** 启动器只放 4 个 2×2 卡片；计划从计划卡或 `+` 菜单打开。 */
-const LAUNCHER_KINDS: readonly WorkbenchTabKind[] = ["changes", "files", "artifacts", "trace"];
+const NEW_TAB_META: TabMetaItem = { label: "新标签页", description: "", icon: <FileIcon size={15} /> };
+
+function tabMeta(kind: WorkbenchTabKind): TabMetaItem {
+	return isNewTabKind(kind) ? NEW_TAB_META : TAB_META[kind];
+}
 
 /** 按扩展名映射文件类型图标与颜色类。 */
 function fileTypeIcon(path: string): { icon: JSX.Element; colorClass: string } {
@@ -150,17 +151,22 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 	const t = useT();
 	const { state: appState } = useApp();
 	const open = workbench.open;
+	const sessionId = current?.meta.id ?? "";
 	const root = appState.project?.root;
 	const tabStripRef = useRef<HTMLDivElement | null>(null);
+	const tabbarRef = useRef<HTMLDivElement | null>(null);
 	const activeTabRef = useRef<HTMLDivElement | null>(null);
 	const activeKindRef = useRef<WorkbenchTabKind | undefined>(undefined);
-	const resourceButtonRef = useRef<HTMLButtonElement | null>(null);
+	const tabBgLastRef = useRef<{ readonly kind: WorkbenchTabKind | undefined; readonly left: number } | null>(null);
+	const [tabBg, setTabBg] = useState<{
+		readonly left: number;
+		readonly right: number;
+		readonly leftDuration: number;
+		readonly rightDuration: number;
+	} | null>(null);
 	const lastMenuTriggerRef = useRef<HTMLElement | null>(null);
 	const fileFocusNonce = useRef(0);
-	const [canScrollLeft, setCanScrollLeft] = useState(false);
-	const [canScrollRight, setCanScrollRight] = useState(false);
 	const [tabMenu, setTabMenu] = useState<ContextMenuState | undefined>(undefined);
-	const [resourceMenu, setResourceMenu] = useState<ResourceMenuState | undefined>(undefined);
 	const [planPreview, setPlanPreview] = useState<PlanPreviewInput | undefined>(undefined);
 	const [fileFocus, setFileFocus] = useState<{ readonly path: string; readonly nonce: number } | undefined>(undefined);
 
@@ -173,27 +179,92 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 		setPlanPreview(undefined);
 		setFileFocus(undefined);
 		setTabMenu(undefined);
-		setResourceMenu(undefined);
-	}, [current.meta.id]);
+	}, [sessionId]);
 
-	const updateScrollButtons = useCallback(() => {
+	/** 按选中标签的实际边界量出左右两块背景宽度（保留小数）；切标签时按方向给宽度动画设置 240/420ms。 */
+	const measureTabBackground = useCallback((animate: boolean) => {
+		const bar = tabbarRef.current;
 		const strip = tabStripRef.current;
-		if (strip === null) return;
-		setCanScrollLeft(strip.scrollLeft > 1);
-		setCanScrollRight(strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1);
+		const active = activeTabRef.current;
+		if (bar === null || strip === null || active === null) {
+			tabBgLastRef.current = null;
+			setTabBg(null);
+			return;
+		}
+		const barRect = bar.getBoundingClientRect();
+		const stripRect = strip.getBoundingClientRect();
+		const activeRect = active.getBoundingClientRect();
+		if (barRect.width === 0 || stripRect.width === 0 || activeRect.width === 0) return;
+		const clippedLeft = Math.max(activeRect.left, stripRect.left);
+		const clippedRight = Math.min(activeRect.right, stripRect.right);
+		const left = Math.max(0, clippedLeft - barRect.left);
+		const right = Math.max(0, barRect.right - clippedRight);
+		let leftDuration = 0;
+		let rightDuration = 0;
+		const prev = tabBgLastRef.current;
+		if (animate && prev !== null && prev.kind !== activeKindRef.current) {
+			const delta = left - prev.left;
+			if (delta > 0.5) {
+				// 向右切：右块 240ms，左块 420ms
+				leftDuration = 420;
+				rightDuration = 240;
+			} else if (delta < -0.5) {
+				// 向左切：左块 240ms，右块 420ms
+				leftDuration = 240;
+				rightDuration = 420;
+			}
+		}
+		tabBgLastRef.current = { kind: activeKindRef.current, left };
+		setTabBg((old) => {
+			// 宽度未变时保留现有 transition，避免 ResizeObserver 首次回调打断正在进行的切换动画
+			if (old !== null && Math.abs(old.left - left) < 0.01 && Math.abs(old.right - right) < 0.01) return old;
+			return { left, right, leftDuration, rightDuration };
+		});
 	}, []);
 
+	useLayoutEffect(() => {
+		measureTabBackground(true);
+	}, [activeKind, tabs, measureTabBackground]);
+
+	useEffect(() => {
+		const bar = tabbarRef.current;
+		const strip = tabStripRef.current;
+		if (bar === null || strip === null) return;
+		const sync = (): void => measureTabBackground(false);
+		strip.addEventListener("scroll", sync, { passive: true });
+		let observer: ResizeObserver | undefined;
+		if (typeof ResizeObserver !== "undefined") {
+			observer = new ResizeObserver(sync);
+			observer.observe(bar);
+			observer.observe(strip);
+			const active = activeTabRef.current;
+			if (active !== null) observer.observe(active);
+		}
+		return () => {
+			strip.removeEventListener("scroll", sync);
+			observer?.disconnect();
+		};
+	}, [activeKind, tabs, open, isFullscreen, measureTabBackground]);
+
+	// 浏览器式标签条：标签优先收缩适配面板宽度，触底后支持滚轮横向滚动（不提供左右箭头，也不占用首尾空间）。
 	useEffect(() => {
 		const strip = tabStripRef.current;
 		if (strip === null) return;
-		updateScrollButtons();
-		if (typeof ResizeObserver === "undefined") return;
-		const observer = new ResizeObserver(updateScrollButtons);
-		observer.observe(strip);
-		return () => observer.disconnect();
-	}, [tabs.length, open, updateScrollButtons]);
+		const onWheel = (event: WheelEvent): void => {
+			const maxScroll = strip.scrollWidth - strip.clientWidth;
+			if (maxScroll <= 1) return;
+			const delta = Math.abs(event.deltaY) > Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+			if (delta === 0) return;
+			const next = Math.max(0, Math.min(maxScroll, strip.scrollLeft + delta));
+			if (next === strip.scrollLeft) return;
+			strip.scrollLeft = next;
+			event.preventDefault();
+		};
+		strip.addEventListener("wheel", onWheel, { passive: false });
+		return () => strip.removeEventListener("wheel", onWheel);
+	}, []);
 
-	// 标签数量超出面板宽度时，把当前标签滚入可视区，避免关闭按钮被裁切。
+	// 标签超出可视宽度时，把当前激活标签滚入可视区。
 	useEffect(() => {
 		const strip = tabStripRef.current;
 		const active = activeTabRef.current;
@@ -201,11 +272,17 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 		const stripRect = strip.getBoundingClientRect();
 		const activeRect = active.getBoundingClientRect();
 		if (stripRect.width === 0 || activeRect.width === 0) return;
+		let delta = 0;
 		if (activeRect.left < stripRect.left) {
-			strip.scrollBy({ left: activeRect.left - stripRect.left - 8, behavior: "smooth" });
+			delta = activeRect.left - stripRect.left - 8;
 		} else if (activeRect.right > stripRect.right) {
-			strip.scrollBy({ left: activeRect.right - stripRect.right + 8, behavior: "smooth" });
+			delta = activeRect.right - stripRect.right + 8;
 		}
+		if (delta === 0) return;
+		const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+		const target = Math.min(maxScroll, Math.max(0, strip.scrollLeft + delta));
+		if (Math.abs(target - strip.scrollLeft) < 0.5) return;
+		strip.scrollTo({ left: target, behavior: "smooth" });
 	}, [activeKind, tabs]);
 
 	const openPlanTab = useCallback(
@@ -237,20 +314,8 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 		onWorkbenchChange(openResource(workbench, "files"));
 	};
 
-	const openTabKind = (kind: WorkbenchTabKind): void => {
-		setResourceMenu(undefined);
-		onWorkbenchChange(openResource(workbench, kind));
-	};
-
-	const scrollTabs = (direction: -1 | 1): void => {
-		const strip = tabStripRef.current;
-		if (strip === null) return;
-		strip.scrollBy({ left: direction * Math.max(120, strip.clientWidth * 0.7), behavior: "smooth" });
-	};
-
 	const closeMenus = (restoreFocus = false): void => {
 		setTabMenu(undefined);
-		setResourceMenu(undefined);
 		if (restoreFocus) lastMenuTriggerRef.current?.focus();
 	};
 
@@ -271,6 +336,8 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 
 	const derivedPlan = useMemo(() => latestPlanFromEvents(events), [events]);
 	const shownPlan: PlanPreviewInput | undefined = planPreview ?? derivedPlan;
+	// 启动器按统一资源注册表展示：基础资源常驻，计划仅当前有可预览内容时出现。
+	const launcherKinds = WORKBENCH_RESOURCE_KINDS.filter((kind) => kind !== "plan" || shownPlan !== undefined);
 
 	return (
 		<aside
@@ -279,7 +346,23 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 			aria-hidden={!open}
 			inert={!open}
 		>
-			<div className="conv-workbench-tabbar">
+			<div className="conv-workbench-tabbar" ref={tabbarRef}>
+				{tabBg === null ? null : (
+					<>
+						{/* 顶部整条横线：由左右背景块遮住两侧，只露出选中缺口；切换动画中始终跟随缺口边缘 */}
+						<div className="conv-wb-tab-crossline" aria-hidden="true" />
+						<div
+							className="conv-wb-tab-bg conv-wb-tab-bg-left"
+							aria-hidden="true"
+							style={{ width: `${tabBg.left}px`, transitionDuration: `${tabBg.leftDuration}ms` }}
+						/>
+						<div
+							className="conv-wb-tab-bg conv-wb-tab-bg-right"
+							aria-hidden="true"
+							style={{ width: `${tabBg.right}px`, transitionDuration: `${tabBg.rightDuration}ms` }}
+						/>
+					</>
+				)}
 				{isFullscreen ? (
 					<button
 						type="button"
@@ -288,30 +371,14 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 						data-tooltip={t("返回对话")}
 						onClick={onClose}
 					>
-						<ChevronLeftIcon size={14} />
+						<ChevronLeftIcon size={13} />
 						<span>{t("返回对话")}</span>
 					</button>
 				) : null}
-				{canScrollLeft ? (
-					<button
-						type="button"
-						className="conv-wb-scroll"
-						aria-label={t("向左滚动标签")}
-						data-tooltip={t("向左滚动标签")}
-						onClick={() => scrollTabs(-1)}
-					>
-						<ChevronLeftIcon size={13} />
-					</button>
-				) : null}
-				<div
-					className="conv-wb-tab-strip"
-					ref={tabStripRef}
-					role="tablist"
-					aria-label={t("工作台标签")}
-					onScroll={updateScrollButtons}
-				>
+				<div className="conv-wb-tab-strip" ref={tabStripRef} role="tablist" aria-label={t("工作台标签")}>
 					{tabs.map((kind) => {
-						const label = t(TAB_META[kind].label);
+						const meta = tabMeta(kind);
+						const label = t(meta.label);
 						const isActive = activeKind === kind;
 						return (
 							<div
@@ -322,7 +389,6 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 									event.preventDefault();
 									lastMenuTriggerRef.current =
 										event.currentTarget.querySelector<HTMLButtonElement>(".conv-wb-tab-button");
-									setResourceMenu(undefined);
 									setTabMenu({ kind, x: event.clientX, y: event.clientY });
 								}}
 							>
@@ -331,9 +397,13 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 									role="tab"
 									aria-selected={isActive}
 									className="conv-wb-tab-button"
-									onClick={() => onWorkbenchChange(openResource(workbench, kind))}
+									data-tooltip={label}
+									onClick={() => onWorkbenchChange(activateTab(workbench, kind))}
 								>
-									{label}
+									<span className="conv-wb-tab-icon" aria-hidden="true">
+										{meta.icon}
+									</span>
+									<span className="conv-wb-tab-label">{label}</span>
 								</button>
 								<button
 									type="button"
@@ -352,38 +422,15 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 						);
 					})}
 				</div>
-				{canScrollRight ? (
-					<button
-						type="button"
-						className="conv-wb-scroll"
-						aria-label={t("向右滚动标签")}
-						data-tooltip={t("向右滚动标签")}
-						onClick={() => scrollTabs(1)}
-					>
-						<ChevronRightIcon size={13} />
-					</button>
-				) : null}
 				<div className="conv-wb-controls">
 					<button
-						ref={resourceButtonRef}
 						type="button"
-						className={`conv-wb-control-button ${resourceMenu !== undefined ? "is-active" : ""}`}
-						aria-label={t("打开资源")}
-						data-tooltip={t("打开资源")}
-						aria-haspopup="menu"
-						aria-expanded={resourceMenu !== undefined}
-						onClick={(event) => {
-							lastMenuTriggerRef.current = event.currentTarget;
-							setTabMenu(undefined);
-							if (resourceMenu !== undefined) {
-								setResourceMenu(undefined);
-								return;
-							}
-							const rect = event.currentTarget.getBoundingClientRect();
-							setResourceMenu({ x: rect.right - 188, y: rect.bottom + 4 });
-						}}
+						className="conv-wb-control-button"
+						aria-label={t("新建标签页")}
+						data-tooltip={t("新建标签页")}
+						onClick={() => onWorkbenchChange(openNewTab(workbench))}
 					>
-						<PlusIcon size={14} />
+						<PlusIcon size={13} />
 					</button>
 					<button
 						type="button"
@@ -392,86 +439,85 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 						data-tooltip={isFullscreen ? t("还原") : t("全屏")}
 						onClick={onToggleFullscreen}
 					>
-						{isFullscreen ? <Minimize2Icon size={14} /> : <Maximize2Icon size={14} />}
-					</button>
-					<button
-						type="button"
-						className="conv-wb-control-button"
-						aria-label={t("收起工作台")}
-						data-tooltip={t("收起工作台")}
-						onClick={onClose}
-					>
-						<PanelRightCloseIcon size={14} />
+						{isFullscreen ? <Minimize2Icon size={13} /> : <Maximize2Icon size={13} />}
 					</button>
 				</div>
 			</div>
 
 			<div className="conv-wb-body">
-				{activeKind === undefined ? (
+				{activeKind === undefined || isNewTabKind(activeKind) ? (
 					<div className="conv-wb-launcher">
-						<div className="launcher-grid" role="group" aria-label={t("选择要打开的资源")}>
-							{LAUNCHER_KINDS.map((kind) => {
-								const item = TAB_META[kind];
-								return (
-									<button
-										key={kind}
-										type="button"
-										className="launcher-card"
-										aria-label={t("打开{tab}", { tab: t(item.label) })}
-										onClick={() => onWorkbenchChange(openResource(workbench, kind))}
-									>
-										<span className="launcher-card-icon">{item.icon}</span>
-										<span className="launcher-card-copy">
-											<strong>{t(item.label)}</strong>
-											<small>{t(item.description)}</small>
-										</span>
-									</button>
-								);
-							})}
+						<div className="launcher-inner">
+							<div className="launcher-rows" role="group" aria-label={t("选择要打开的资源")}>
+								{launcherKinds.map((kind, index) => {
+									const item = TAB_META[kind];
+									return (
+										<button
+											key={kind}
+											type="button"
+											className="launcher-row"
+											style={{ animationDelay: `${60 + index * 28}ms` }}
+											aria-label={t("打开{tab}", { tab: t(item.label) })}
+											onClick={() => onWorkbenchChange(openResource(workbench, kind))}
+										>
+											<span className="launcher-row-icon">{item.icon}</span>
+											<span className="launcher-row-copy">
+												<strong>{t(item.label)}</strong>
+												<small>{t(item.description)}</small>
+											</span>
+											<span className="launcher-row-arrow" aria-hidden="true">
+												<ChevronRightIcon size={14} />
+											</span>
+										</button>
+									);
+								})}
+							</div>
 						</div>
 					</div>
 				) : null}
 
-				{tabs.map((kind) => {
-					const paneActive = open && activeKind === kind;
-					const paneHidden = activeKind !== kind;
-					return (
-						<div
-							key={kind}
-							className={`conv-wb-pane conv-wb-pane-${kind}`}
-							role="tabpanel"
-							aria-label={t(TAB_META[kind].label)}
-							hidden={paneHidden}
-						>
-							{kind === "changes" ? <ChangesPage embedded active={paneActive} /> : null}
-							{kind === "files" ? <FilesPage embedded active={paneActive} focusRequest={fileFocus} /> : null}
-							{kind === "artifacts" ? (
-								<ArtifactsPanel artifacts={artifacts} root={root} onOpenFile={openArtifactFile} />
-							) : null}
-							{kind === "trace" ? (
-								<TracePage
-									embedded
-									active={paneActive}
-									onToggleFullscreen={onToggleFullscreen}
-									onLocateInConversation={onClose}
-								/>
-							) : null}
-							{kind === "plan" ? (
-								<div className="conv-wb-scroll-body">
-									{shownPlan === undefined ? (
-										<div className="page-empty conv-wb-plan-empty">
-											<ListChecksIcon size={20} />
-											<p>{t("暂无计划")}</p>
-											<span>{t("从对话中的计划卡打开预览，或在计划模式提交计划")}</span>
-										</div>
-									) : (
-										<PlanPreview text={shownPlan.text} path={shownPlan.path} />
-									)}
-								</div>
-							) : null}
-						</div>
-					);
-				})}
+				{tabs
+					.filter((kind) => !isNewTabKind(kind))
+					.map((kind) => {
+						const paneActive = open && activeKind === kind;
+						const paneHidden = activeKind !== kind;
+						return (
+							<div
+								key={kind}
+								className={`conv-wb-pane conv-wb-pane-${kind}`}
+								role="tabpanel"
+								aria-label={t(tabMeta(kind).label)}
+								hidden={paneHidden}
+							>
+								{kind === "changes" ? <ChangesPage embedded active={paneActive} /> : null}
+								{kind === "files" ? <FilesPage embedded active={paneActive} focusRequest={fileFocus} /> : null}
+								{kind === "artifacts" ? (
+									<ArtifactsPanel artifacts={artifacts} root={root} onOpenFile={openArtifactFile} />
+								) : null}
+								{kind === "trace" ? (
+									<TracePage
+										embedded
+										active={paneActive}
+										onToggleFullscreen={onToggleFullscreen}
+										onLocateInConversation={onClose}
+									/>
+								) : null}
+								{kind === "plan" ? (
+									<div className="conv-wb-scroll-body">
+										{shownPlan === undefined ? (
+											<div className="page-empty conv-wb-plan-empty">
+												<ListChecksIcon size={20} />
+												<p>{t("暂无计划")}</p>
+												<span>{t("从对话中的计划卡打开预览，或在计划模式提交计划")}</span>
+											</div>
+										) : (
+											<PlanPreview text={shownPlan.text} path={shownPlan.path} />
+										)}
+									</div>
+								) : null}
+							</div>
+						);
+					})}
 			</div>
 
 			{tabMenu === undefined ? null : (
@@ -491,22 +537,6 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 						onClick={() => closeOtherTabMenuKind(tabMenu.kind)}
 					/>
 					<TabMenuItem icon={<XIcon size={13} />} label={t("关闭全部")} onClick={closeAllTabMenuKinds} />
-				</WorkbenchMenu>
-			)}
-			{resourceMenu === undefined ? null : (
-				<WorkbenchMenu x={resourceMenu.x} y={resourceMenu.y} ariaLabel={t("打开资源")} onClose={() => closeMenus(true)}>
-					{ALL_TAB_KINDS.map((kind) => (
-						<TabMenuItem
-							key={kind}
-							icon={TAB_META[kind].icon}
-							label={t(TAB_META[kind].label)}
-							ariaLabel={t("打开{tab}", { tab: t(TAB_META[kind].label) })}
-							onClick={() => {
-								closeMenus(true);
-								openTabKind(kind);
-							}}
-						/>
-					))}
 				</WorkbenchMenu>
 			)}
 		</aside>

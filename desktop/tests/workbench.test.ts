@@ -3,15 +3,18 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
 	INITIAL_WORKBENCH_STATE,
+	WORKBENCH_RESOURCE_KINDS,
 	WORKBENCH_STORAGE_PREFIX,
-	WORKBENCH_TAB_KINDS,
+	activateTab,
 	addTab,
 	closeAllTabs,
 	closeOtherTabs,
 	closeTab,
+	isNewTabKind,
 	isWorkbenchSingleMode,
 	isWorkbenchTabKind,
 	loadWorkbenchState,
+	openNewTab,
 	openResource,
 	parseWorkbenchState,
 	saveWorkbenchState,
@@ -24,12 +27,18 @@ import {
 const DEFAULT = { open: false, tabs: [], active: undefined } as WorkbenchState;
 
 describe("workbench 标签枚举与单双栏阈值（7.1 / 4.5）", () => {
-	it("五类固定资源标签顺序为变更/文件/产物/轨迹/计划，无 overview", () => {
-		expect(WORKBENCH_TAB_KINDS).toEqual(["changes", "files", "artifacts", "trace", "plan"]);
+	it("资源标签枚举固定，新标签页支持按实例编号，无 overview", () => {
+		expect(WORKBENCH_RESOURCE_KINDS).toEqual(["changes", "files", "artifacts", "trace", "plan"]);
 		expect(isWorkbenchTabKind("overview")).toBe(false);
 		expect(isWorkbenchTabKind("new")).toBe(false);
+		expect(isWorkbenchTabKind("newtab:x")).toBe(false);
 		expect(isWorkbenchTabKind(1)).toBe(false);
 		expect(isWorkbenchTabKind("plan")).toBe(true);
+		expect(isWorkbenchTabKind("newtab")).toBe(true);
+		expect(isWorkbenchTabKind("newtab:12")).toBe(true);
+		expect(isNewTabKind("newtab:12")).toBe(true);
+		expect(isNewTabKind("newtab")).toBe(true);
+		expect(isNewTabKind("files")).toBe(false);
 	});
 
 	it("容器宽度 <560 单页、>=560 双栏", () => {
@@ -69,6 +78,47 @@ describe("workbench 纯函数状态操作（4.4）", () => {
 		expect(closeTab(base, "plan")).toBe(base);
 	});
 
+	it("每次点 + 新建独立新标签页（递增编号），可激活切换与关闭", () => {
+		const first = openNewTab(DEFAULT);
+		expect(first).toEqual({ open: true, tabs: ["newtab:1"], active: "newtab:1" });
+		const second = openNewTab(first);
+		expect(second).toEqual({ open: true, tabs: ["newtab:1", "newtab:2"], active: "newtab:2" });
+		const third = openNewTab({ open: true, tabs: ["newtab", "changes"], active: "changes" });
+		expect(third).toEqual({ open: true, tabs: ["newtab", "changes", "newtab:2"], active: "newtab:2" });
+		expect(activateTab(second, "newtab:1")).toEqual({
+			open: true,
+			tabs: ["newtab:1", "newtab:2"],
+			active: "newtab:1",
+		});
+		expect(closeTab(second, "newtab:2")).toEqual({ open: true, tabs: ["newtab:1"], active: "newtab:1" });
+	});
+
+	it("从新标签页打开资源：只替换/移除当前激活的新标签页，不影响其他空白标签", () => {
+		const activeBlank: WorkbenchState = { open: true, tabs: ["changes", "newtab:1", "trace"], active: "newtab:1" };
+		expect(openResource(activeBlank, "files")).toEqual({
+			open: true,
+			tabs: ["changes", "files", "trace"],
+			active: "files",
+		});
+
+		const otherBlank: WorkbenchState = { open: true, tabs: ["newtab:1", "newtab:2"], active: "newtab:1" };
+		expect(openResource(otherBlank, "files")).toEqual({
+			open: true,
+			tabs: ["files", "newtab:2"],
+			active: "files",
+		});
+
+		const existing: WorkbenchState = { open: true, tabs: ["changes", "newtab:9", "files"], active: "newtab:9" };
+		expect(openResource(existing, "files")).toEqual({ open: true, tabs: ["changes", "files"], active: "files" });
+
+		const inactiveBlank: WorkbenchState = { open: true, tabs: ["changes", "newtab:1"], active: "changes" };
+		expect(openResource(inactiveBlank, "plan")).toEqual({
+			open: true,
+			tabs: ["changes", "newtab:1", "plan"],
+			active: "plan",
+		});
+	});
+
 	it("closeOtherTabs 只留目标并激活；closeAllTabs 清空收起", () => {
 		expect(closeOtherTabs(base, "trace")).toEqual({ open: true, tabs: ["trace"], active: "trace" });
 		expect(closeOtherTabs(base, "plan")).toBe(base);
@@ -79,9 +129,9 @@ describe("workbench 纯函数状态操作（4.4）", () => {
 		const closed = toggleOpen(base);
 		expect(closed).toEqual({ open: false, tabs: ["changes", "files", "trace"], active: "files" });
 		expect(toggleOpen(closed)).toEqual(base);
-		// 关闭最后一个标签后再展开回到启动器（tabs 为空）
+		// 关闭最后一个标签后再展开：面板重新打开时补一个「新标签页」，顶栏不出现空条。
 		const cleared = closeTab({ open: true, tabs: ["plan"], active: "plan" }, "plan");
-		expect(toggleOpen(cleared, true)).toEqual({ open: true, tabs: [], active: undefined });
+		expect(toggleOpen(cleared, true)).toEqual({ open: true, tabs: ["newtab:1"], active: "newtab:1" });
 	});
 });
 
@@ -135,6 +185,21 @@ describe("workbench localStorage 信封与容错（4.4 / 7.1）", () => {
 			}),
 		);
 		expect(parsed).toEqual({ open: true, tabs: ["files", "trace"], active: "files" });
+	});
+
+	it("newtab 多实例可解析与持久化，兼容旧版单例 newtab", () => {
+		expect(
+			parseWorkbenchState(
+				JSON.stringify({ version: 1, open: true, tabs: ["newtab:1", "files", "newtab:2"], active: "newtab:2" }),
+			),
+		).toEqual({ open: true, tabs: ["newtab:1", "files", "newtab:2"], active: "newtab:2" });
+		expect(parseWorkbenchState(JSON.stringify({ version: 1, open: true, tabs: ["newtab"], active: "newtab" }))).toEqual(
+			{
+				open: true,
+				tabs: ["newtab"],
+				active: "newtab",
+			},
+		);
 	});
 
 	it("storage key 按会话隔离，读写 localStorage 可往返恢复", () => {

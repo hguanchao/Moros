@@ -3036,6 +3036,18 @@ async fn prepare_picked_file_returns_image_preview_or_file_and_whitelists() {
     );
     assert!(host.picked_files.lock().unwrap().contains(&missing));
 
+    let folder = temp.path().join("docs");
+    std::fs::create_dir_all(&folder).unwrap();
+    let picked_folder = host.prepare_picked_file(&folder).await.unwrap();
+    assert_eq!(
+        picked_folder,
+        PickedAttachment::Directory {
+            path: folder.to_string_lossy().into_owned(),
+            name: "docs".to_owned(),
+        }
+    );
+    assert!(host.picked_files.lock().unwrap().contains(&folder));
+
     let corrupt = temp.path().join("corrupt.png");
     std::fs::write(&corrupt, b"not an image").unwrap();
     let error = host.prepare_picked_file(&corrupt).await.unwrap_err();

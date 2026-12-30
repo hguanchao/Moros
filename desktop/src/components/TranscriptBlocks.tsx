@@ -35,6 +35,7 @@ import {
 } from "./Icons.tsx";
 import { Collapse, DisclosureChevron } from "./Collapse.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { ThinkingOrb, type ThinkingOrbState } from "./ThinkingOrb.tsx";
 import { parseUserPrompt, userPromptText } from "../utils/user-prompt.ts";
 import { isPlanImplementationPrompt, planDocumentParts } from "../utils/plan.ts";
 import { ChipBadge } from "./editor/ChipNode.tsx";
@@ -55,15 +56,28 @@ import {
 	type TurnView,
 } from "../utils/transcript-timeline.ts";
 
-/** 三段式打字动画：等待首 token 与流式输出共用。 */
-function TypingDots(): JSX.Element {
-	return (
-		<span className="typing-dots" aria-hidden="true">
-			<span />
-			<span />
-			<span />
-		</span>
-	);
+/** 搜索 / 检索类工具：运行状态行用 searching Orb 细分，其余工具统一用 working。 */
+const SEARCH_TOOL_NAMES: ReadonlySet<string> = new Set(["glob", "grep", "web_search", "web_fetch", "search"]);
+
+/** 运行状态对应的 Orb 状态：优先级与 runningStatusText 保持一致。 */
+function runningOrbState(
+	flags: {
+		readonly approvalPending: boolean;
+		readonly compacting: boolean;
+		readonly runningSubagent: boolean;
+		readonly runningTool: boolean;
+		readonly planning: boolean;
+		readonly hasText: boolean;
+	},
+	searchingTool: boolean,
+): ThinkingOrbState {
+	if (flags.approvalPending) return "listening";
+	if (flags.compacting) return "weaving";
+	if (flags.runningSubagent) return "connecting";
+	if (flags.runningTool) return searchingTool ? "searching" : "working";
+	if (flags.planning) return "composing";
+	if (flags.hasText) return "breathing";
+	return "solving";
 }
 
 export function BlockList({
@@ -124,11 +138,13 @@ export function BlockList({
 	const trail: JSX.Element[] = [];
 	let toolBuffer: ToolBlock[] = [];
 	let key = 0;
-	const hasRunningTool = blocks.some((block) => block.kind === "tool" && block.result === undefined);
-	// 运行中的工具是子任务时单独措辞，避免把「等子代理」说成「调工具」
-	const runningSubagent = blocks.some(
-		(block) => block.kind === "tool" && block.result === undefined && block.subagent !== undefined,
+	const runningTools = blocks.filter(
+		(block): block is ToolBlock => block.kind === "tool" && block.result === undefined,
 	);
+	const hasRunningTool = runningTools.length > 0;
+	// 运行中的工具是子任务时单独措辞，避免把「等子代理」说成「调工具」
+	const runningSubagent = runningTools.some((block) => block.subagent !== undefined);
+	const runningSearchTool = runningTools.some((block) => SEARCH_TOOL_NAMES.has(block.name));
 	// 折叠时机由设置驱动；用户手动展开后由 onToggle 记录，不被增量重渲染强行改回。
 	const collapseTrail = shouldCollapseTrail(workSteps.collapseTiming, { isActive, hasRunningTool });
 	// 是否有可见正文：只有推理也算「还没吐字」，此时由「正在思考」占位负责提示
@@ -391,21 +407,21 @@ export function BlockList({
 		}
 	}
 	flushTools();
-	// 运行中的状态行：文案跟着当前阶段走，三点只作为「还在进行」的尾巴，
-	// 避免只剩三个点让人猜在干什么（等批准 / 压缩 / 调工具 / 规划 / 回复 / 思考）。
+	// 运行中的状态行：文案跟着当前阶段走，前面的 Orb 用点阵动画表示「还在进行」，
+	// 状态和文案同优先级对应（等批准 / 压缩 / 子任务 / 调工具 / 规划 / 回复 / 思考）。
 	if (runningHint) {
-		const statusText = runningStatusText({
+		const flags = {
 			approvalPending,
 			compacting,
 			runningSubagent,
 			runningTool: hasRunningTool,
 			planning,
 			hasText: liveHasText,
-		});
+		};
 		rendered.push(
 			<div className="turn-hint" key="running-hint">
-				<span>{statusText}</span>
-				<TypingDots />
+				<ThinkingOrb state={runningOrbState(flags, runningSearchTool)} />
+				<span>{runningStatusText(flags)}</span>
 			</div>,
 		);
 	}

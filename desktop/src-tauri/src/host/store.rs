@@ -330,6 +330,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .as_nanos();
     let temp_path = parent.join(format!("{file_name}.{}.{nonce}.tmp", std::process::id()));
     let result = (|| -> std::io::Result<()> {
+        fs::create_dir_all(parent)?;
         let mut file = fs::File::create(&temp_path)?;
         file.write_all(bytes)?;
         file.sync_all()?;
@@ -498,6 +499,22 @@ fn non_empty_string(value: &Value) -> Option<String> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn save_creates_missing_user_data_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let user_data = dir.path().join("com.moros.harness");
+        assert!(!user_data.exists());
+
+        let mut store = DesktopStore::open(&user_data);
+        store
+            .remember_project("E:\\Projects\\AntX", "AntX", None)
+            .unwrap();
+        assert!(user_data.join(STATE_FILE_NAME).exists());
+        let reopened = DesktopStore::open(&user_data);
+        assert_eq!(reopened.recent_projects().len(), 1);
+        assert_eq!(reopened.recent_projects()[0].root, "E:\\Projects\\AntX");
+    }
 
     #[test]
     fn missing_or_corrupt_state_falls_back_to_defaults() {

@@ -8,6 +8,7 @@ import { FilesPage } from "./views/FilesPage.tsx";
 import { TracePage } from "./views/TracePage.tsx";
 import { Sidebar } from "./components/Sidebar.tsx";
 import { SidebarResizeHandle } from "./components/SidebarResizeHandle.tsx";
+import { WorkbenchShell } from "./components/WorkbenchShell.tsx";
 import { QuickPicker } from "./components/QuickPicker.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { TooltipHost } from "./components/Tooltip.tsx";
@@ -282,10 +283,12 @@ export function App(): JSX.Element {
 						<SidebarResizeHandle width={state.sidebarWidth} dispatch={dispatch} />
 					) : null}
 					<main className="main">
-						{state.page === "chat" ? <ChatPage /> : null}
-						{state.page === "files" ? <FilesPage /> : null}
-						{state.page === "changes" ? <ChangesPage /> : null}
-						{state.page === "trace" ? <TracePage /> : null}
+						<WorkbenchShell>
+							{state.page === "chat" ? <ChatPage /> : null}
+							{state.page === "files" ? <FilesPage /> : null}
+							{state.page === "changes" ? <ChangesPage /> : null}
+							{state.page === "trace" ? <TracePage /> : null}
+						</WorkbenchShell>
 					</main>
 				</div>
 			)}

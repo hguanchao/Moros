@@ -1,0 +1,988 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moros · 右侧面板启动器改版预览</title>
+<style>
+	:root {
+		--font-ui: "Roboto", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+		--font-code: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+		--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+		--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+		--duration-fast: 120ms;
+		--duration-normal: 180ms;
+		--duration-slow: 240ms;
+	}
+	html[data-theme="dark"] {
+		color-scheme: dark;
+		--n-1: #151619;
+		--n-2: #1b1c20;
+		--n-3: #202327;
+		--n-4: #272a2f;
+		--n-5: #2e3138;
+		--n-6: #383b43;
+		--n-7: #464a53;
+		--n-8: #656b79;
+		--n-9: #969ba7;
+		--n-10: #a8adb6;
+		--n-11: #cdd0d5;
+		--n-12: #f0f0f2;
+		--surface-main: var(--n-2);
+		--surface-chrome: var(--n-3);
+		--surface-raised: var(--n-5);
+		--text-primary: var(--n-12);
+		--text-secondary: var(--n-11);
+		--text-muted: var(--n-10);
+		--text-dim: var(--n-9);
+		--text-faint: var(--n-9);
+		--line: color-mix(in srgb, var(--n-12) 10%, transparent);
+		--line-strong: color-mix(in srgb, var(--n-12) 16%, transparent);
+		--fill-soft: color-mix(in srgb, var(--n-12) 7%, transparent);
+		--fill-hover: color-mix(in srgb, var(--n-12) 6%, transparent);
+		--fill-strong: color-mix(in srgb, var(--n-12) 14%, transparent);
+		--page-bg: #0d0e10;
+		--page-card: #131417;
+		--page-border: #24262c;
+		--panel-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+	}
+	html[data-theme="light"] {
+		color-scheme: light;
+		--n-1: #fbfbfb;
+		--n-2: #f5f6f7;
+		--n-3: #f0f1f2;
+		--n-4: #ebebed;
+		--n-5: #e5e6e8;
+		--n-6: #dddee1;
+		--n-7: #cfd1d5;
+		--n-8: #8b909b;
+		--n-9: #656b75;
+		--n-10: #575b64;
+		--n-11: #3f4349;
+		--n-12: #282a2d;
+		--surface-main: var(--n-2);
+		--surface-chrome: var(--n-3);
+		--surface-raised: var(--n-1);
+		--text-primary: var(--n-12);
+		--text-secondary: var(--n-11);
+		--text-muted: var(--n-10);
+		--text-dim: var(--n-9);
+		--text-faint: var(--n-9);
+		--line: color-mix(in srgb, var(--n-12) 8%, transparent);
+		--line-strong: color-mix(in srgb, var(--n-12) 14%, transparent);
+		--fill-soft: color-mix(in srgb, var(--n-12) 5%, transparent);
+		--fill-hover: color-mix(in srgb, var(--n-12) 6%, transparent);
+		--fill-strong: color-mix(in srgb, var(--n-12) 12%, transparent);
+		--page-bg: #eceef0;
+		--page-card: #ffffff;
+		--page-border: #dadce0;
+		--panel-shadow: 0 24px 64px rgba(20, 24, 32, 0.14);
+	}
+	* { box-sizing: border-box; }
+	html, body { margin: 0; padding: 0; }
+	body {
+		min-height: 100vh;
+		background: var(--page-bg);
+		color: var(--text-primary);
+		font-family: var(--font-ui);
+		-webkit-font-smoothing: antialiased;
+		transition: background-color 0.3s var(--ease-out);
+	}
+	button, input { font-family: var(--font-ui); }
+
+	.page { max-width: 1180px; margin: 0 auto; padding: 34px 24px 56px; }
+	.eyebrow {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		margin-bottom: 10px;
+		font-family: var(--font-code);
+		font-size: 11px;
+		letter-spacing: 0.14em;
+		color: var(--text-dim);
+	}
+	.eyebrow i { width: 5px; height: 5px; border-radius: 50%; background: var(--text-muted); }
+	h1 {
+		margin: 0 0 8px;
+		font-size: clamp(24px, 3.2vw, 32px);
+		font-weight: 600;
+		letter-spacing: -0.02em;
+		line-height: 1.2;
+	}
+	.hero p { margin: 0; max-width: 760px; font-size: 13.5px; line-height: 1.65; color: var(--text-dim); }
+	.hero p code { font-family: var(--font-code); font-size: 11.5px; color: var(--text-muted); }
+
+	.toolbar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 18px;
+		margin: 18px 0 16px;
+		padding: 10px 14px;
+		border-radius: 10px;
+		background: var(--page-card);
+		border: 1px solid var(--page-border);
+	}
+	.ctrl { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); }
+	.seg {
+		display: inline-flex;
+		gap: 2px;
+		padding: 2px;
+		border-radius: 7px;
+		background: var(--fill-soft);
+		border: 1px solid var(--line);
+	}
+	.seg button {
+		height: 24px;
+		padding: 0 10px;
+		border: 0;
+		border-radius: 5px;
+		background: transparent;
+		color: var(--text-muted);
+		font-size: 11px;
+		cursor: pointer;
+	}
+	.seg button.is-on { background: var(--surface-chrome); color: var(--text-primary); box-shadow: 0 0 0 1px var(--line); }
+	.btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 28px;
+		padding: 0 10px;
+		border: 1px solid var(--page-border);
+		border-radius: 7px;
+		background: transparent;
+		color: var(--text-muted);
+		font-size: 12px;
+		cursor: pointer;
+		transition: background-color var(--duration-fast), color var(--duration-fast);
+	}
+	.btn:hover { color: var(--text-primary); background: var(--fill-hover); }
+	.toolbar-tip { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+
+	/* ---------- 舞台 ---------- */
+	.stage {
+		display: flex;
+		justify-content: center;
+		padding: 28px 20px;
+		border-radius: 14px;
+		background: var(--page-card);
+		border: 1px solid var(--page-border);
+	}
+	.mock-panel {
+		display: flex;
+		flex-direction: column;
+		width: 420px;
+		height: 700px;
+		min-height: 0;
+		background: var(--surface-main);
+		border-left: 1px solid var(--line-strong);
+		box-shadow: var(--panel-shadow);
+		overflow: hidden;
+		position: relative;
+		transition: background-color 0.3s var(--ease-out);
+	}
+
+	/* 顶栏（复刻当前 45px 顶栏） */
+	.panel-tabbar {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 3px;
+		flex: none;
+		height: 45px;
+		min-height: 45px;
+		padding: 0 7px;
+		background: var(--surface-main);
+		box-shadow: inset 0 -1px var(--line);
+	}
+	.tab-strip {
+		display: flex;
+		align-items: stretch;
+		flex: 1;
+		min-width: 0;
+		height: 45px;
+		gap: 1px;
+		overflow: hidden;
+	}
+	.tab-item {
+		position: relative;
+		display: flex;
+		align-items: center;
+		height: 45px;
+		padding-right: 2px;
+		animation: tab-in var(--duration-normal) var(--ease-out) both;
+	}
+	.tab-item::after {
+		content: "";
+		position: absolute;
+		left: 7px;
+		right: 7px;
+		bottom: 0;
+		height: 2px;
+		background: var(--text-primary);
+	}
+	@keyframes tab-in {
+		from { opacity: 0; transform: translateY(2px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
+	.tab-button {
+		height: 40px;
+		padding: 0 3px 0 9px;
+		border: 0;
+		background: transparent;
+		color: var(--text-primary);
+		font-size: 13px;
+		line-height: 1.2;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.tab-close {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 18px;
+		height: 18px;
+		padding: 0;
+		border: 0;
+		border-radius: 4px;
+		background: transparent;
+		color: var(--text-dim);
+		cursor: pointer;
+		transition: background-color var(--duration-fast), color var(--duration-fast);
+	}
+	.tab-close:hover { background: var(--fill-hover); color: var(--text-primary); }
+	.panel-controls {
+		display: flex;
+		align-items: center;
+		gap: 1px;
+		flex: none;
+		margin-left: auto;
+		margin-right: 37px;
+	}
+	.icon-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		padding: 0;
+		border: 0;
+		border-radius: 4px;
+		background: transparent;
+		color: var(--text-secondary);
+		cursor: pointer;
+		transition: background-color var(--duration-fast), color var(--duration-fast);
+	}
+	.icon-btn:hover { background: var(--fill-hover); color: var(--text-primary); }
+	.fab {
+		position: absolute;
+		top: 10px;
+		right: 12px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 26px;
+		height: 26px;
+		padding: 0;
+		border: 0;
+		border-radius: 4px;
+		background: var(--fill-strong);
+		color: var(--text-primary);
+		cursor: pointer;
+	}
+	.panel-body {
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+		display: flex;
+		flex-direction: column;
+		background: var(--surface-main);
+	}
+
+	/* ---------- 启动器（分组轻量列表） ---------- */
+	.launcher {
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		scrollbar-gutter: stable;
+		padding: 20px calc(16px - var(--scrollbar-width, 0px)) 36px 16px;
+	}
+	.launcher-inner {
+		width: min(100%, 360px);
+		margin: auto;
+		animation: launcher-in var(--duration-slow) var(--ease-out) both;
+	}
+	@keyframes launcher-in {
+		from { opacity: 0; transform: translateY(6px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
+	.launcher-head {
+		padding: 0 10px;
+		margin-bottom: 18px;
+		animation: launcher-item-in var(--duration-slow) var(--ease-out) 10ms both;
+	}
+	.launcher-head h2 {
+		margin: 0 0 4px;
+		font-size: 14px;
+		font-weight: 500;
+		letter-spacing: 0.01em;
+		color: var(--text-primary);
+	}
+	.launcher-head p {
+		margin: 0;
+		font-size: 12px;
+		line-height: 1.55;
+		color: var(--text-faint);
+	}
+	@keyframes launcher-item-in {
+		from { opacity: 0; transform: translateY(5px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
+	.launcher-group + .launcher-group { margin-top: 18px; }
+	.launcher-group-label {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		height: 20px;
+		padding: 0 10px;
+		margin-bottom: 4px;
+		font-size: 11px;
+		letter-spacing: 0.06em;
+		color: var(--text-dim);
+		animation: launcher-item-in var(--duration-slow) var(--ease-out) both;
+		animation-delay: calc(40ms + var(--i, 0) * 28ms);
+	}
+	.launcher-group-label::after {
+		content: "";
+		flex: 1;
+		height: 1px;
+		background: var(--line);
+	}
+	.launcher-rows {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.launcher-row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		min-height: 42px;
+		padding: 5px 10px;
+		border: 1px solid transparent;
+		border-radius: 8px;
+		background: var(--fill-soft);
+		color: var(--text-primary);
+		text-align: left;
+		cursor: pointer;
+		animation: launcher-item-in var(--duration-slow) var(--ease-out) both;
+		animation-delay: calc(60ms + var(--i, 0) * 28ms);
+		transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), transform 80ms var(--ease-out);
+	}
+	.launcher-row:hover { background: var(--fill-hover); border-color: var(--line); }
+	.launcher-row:active { transform: scale(0.995); background: var(--fill-soft); }
+	.launcher-row:focus-visible {
+		outline: 1px solid var(--line-strong);
+		outline-offset: -1px;
+		border-color: var(--line-strong);
+		background: var(--fill-hover);
+	}
+	.launcher-row-icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		width: 18px;
+		height: 18px;
+		color: var(--text-dim);
+		transition: color var(--duration-fast) var(--ease-standard);
+	}
+	.launcher-row:hover .launcher-row-icon,
+	.launcher-tile:hover .launcher-row-icon { color: var(--text-primary); }
+	.launcher-row-copy {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		flex: 1;
+		min-width: 0;
+	}
+	.launcher-row-copy strong {
+		font-size: 13px;
+		font-weight: 500;
+		line-height: 1.35;
+		color: var(--text-primary);
+	}
+	.launcher-row-copy small {
+		overflow: hidden;
+		font-size: 12px;
+		line-height: 1.35;
+		color: var(--text-faint);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.launcher-row-badge {
+		flex: none;
+		padding: 1px 5px;
+		border-radius: 4px;
+		background: var(--fill-soft);
+		color: var(--text-dim);
+		font-size: 10px;
+		line-height: 1.5;
+	}
+	.launcher-row-arrow {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex: none;
+		width: 16px;
+		height: 16px;
+		color: var(--text-dim);
+		opacity: 0;
+		transform: translateX(-3px);
+		transition: opacity var(--duration-normal) var(--ease-out), transform var(--duration-normal) var(--ease-out);
+	}
+	.launcher-row:hover .launcher-row-arrow,
+	.launcher-row:focus-visible .launcher-row-arrow {
+		opacity: 1;
+		transform: translateX(0);
+	}
+	.launcher-tip {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 0 10px;
+		margin-top: 18px;
+		font-size: 11px;
+		line-height: 1.5;
+		color: var(--text-dim);
+		animation: launcher-item-in var(--duration-slow) var(--ease-out) both;
+		animation-delay: calc(60ms + var(--tip-i, 4) * 28ms);
+	}
+	.launcher-tip svg { flex: none; }
+
+	/* 栅格方案：紧凑图标磁贴，无边框/无阴影，仅用 fill-soft 铺底 */
+	.launcher-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+	.launcher-tile {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		min-width: 0;
+		padding: 10px 12px;
+		border: 1px solid transparent;
+		border-radius: 10px;
+		background: var(--fill-soft);
+		color: var(--text-primary);
+		text-align: left;
+		cursor: pointer;
+		animation: launcher-item-in var(--duration-slow) var(--ease-out) both;
+		animation-delay: calc(60ms + var(--i, 0) * 28ms);
+		transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), transform 80ms var(--ease-out);
+	}
+	.launcher-tile:hover { background: var(--fill-hover); border-color: var(--line); }
+	.launcher-tile:active { transform: scale(0.995); }
+	.launcher-tile:focus-visible {
+		outline: 1px solid var(--line-strong);
+		outline-offset: -1px;
+	}
+	.launcher-tile-top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		width: 100%;
+		height: 18px;
+	}
+	.launcher-tile-badge {
+		padding: 1px 5px;
+		border-radius: 4px;
+		background: var(--surface-main);
+		color: var(--text-dim);
+		font-size: 10px;
+		line-height: 1.5;
+	}
+	.launcher-tile-copy {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+	.launcher-tile-copy strong {
+		font-size: 13px;
+		font-weight: 500;
+		line-height: 1.35;
+		color: var(--text-primary);
+	}
+	.launcher-tile-copy small {
+		overflow: hidden;
+		font-size: 12px;
+		line-height: 1.4;
+		color: var(--text-faint);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	/* ---------- 打开标签后的占位内容 ---------- */
+	.pane {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		min-height: 0;
+		overflow: hidden;
+		animation: pane-in 160ms var(--ease-out) both;
+	}
+	@keyframes pane-in {
+		from { opacity: 0; transform: translateY(2px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
+	.pane-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		flex: none;
+		height: 38px;
+		padding: 0 14px;
+		box-shadow: inset 0 -1px var(--line);
+		font-size: 12px;
+		color: var(--text-faint);
+	}
+	.pane-head strong { font-size: 12.5px; font-weight: 500; color: var(--text-secondary); }
+	.pane-body {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		padding: 10px 14px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+	.pane-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		height: 30px;
+		padding: 0 6px;
+		border-radius: 5px;
+		font-size: 12.5px;
+		color: var(--text-muted);
+	}
+	.pane-row svg { flex: none; color: var(--text-dim); }
+	.pane-row.is-active { background: var(--fill-soft); color: var(--text-primary); }
+	.pane-note {
+		margin: auto;
+		padding: 18px 20px;
+		text-align: center;
+		font-size: 12px;
+		line-height: 1.6;
+		color: var(--text-dim);
+	}
+
+	/* ---------- 说明 ---------- */
+	.notes {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 10px;
+		margin-top: 16px;
+	}
+	.note {
+		padding: 14px 16px;
+		border-radius: 10px;
+		background: var(--surface-main);
+		border: 1px solid var(--page-border);
+	}
+	.note h3 { margin: 0 0 6px; font-size: 12.5px; font-weight: 500; color: var(--text-primary); }
+	.note p { margin: 0; font-size: 12px; line-height: 1.65; color: var(--text-dim); }
+	.note code { font-family: var(--font-code); font-size: 11px; color: var(--text-muted); }
+	footer { margin-top: 22px; text-align: center; font-size: 11px; line-height: 1.7; color: var(--text-dim); }
+
+	@media (prefers-reduced-motion: reduce) {
+		.launcher-inner,
+		.launcher-head,
+		.launcher-group-label,
+		.launcher-row,
+		.launcher-tile,
+		.launcher-tip,
+		.tab-item,
+		.pane {
+			animation: none !important;
+		}
+		.launcher-row,
+		.launcher-tile,
+		.launcher-row-icon,
+		.launcher-row-arrow,
+		.tab-close,
+		.icon-btn {
+			transition: none !important;
+		}
+	}
+	@media (max-width: 860px) {
+		.notes { grid-template-columns: 1fr; }
+		.mock-panel { width: min(100%, 420px); }
+	}
+</style>
+</head>
+<body>
+<div class="page">
+	<header class="hero">
+		<div class="eyebrow"><i></i>MOROS DESKTOP · WORKBENCH LAUNCHER</div>
+		<h1>右侧面板启动器 · 列表 / 栅格对照</h1>
+		<p>两种方案共用「会话 / 工具」分组、垂直居中与入场动效。列表：整行圆角盒子（<code>--fill-soft</code> 铺底、无阴影），hover 切 <code>--fill-hover</code> + <code>--line</code> 描边；栅格：2 列紧凑磁贴，同一套盒子语言。工具栏可切换布局与条目数（含未来 CLI / 浏览器示例），点击任意项模拟打开标签。</p>
+	</header>
+
+	<section class="toolbar" aria-label="演示控制">
+		<div class="ctrl">
+			<span>条目</span>
+			<div class="seg" id="modeSeg" role="group" aria-label="条目数量">
+				<button type="button" data-mode="current" class="is-on">当前 4 项</button>
+				<button type="button" data-mode="future">未来扩展 7 项</button>
+			</div>
+		</div>
+		<div class="ctrl">
+			<span>布局</span>
+			<div class="seg" id="layoutSeg" role="group" aria-label="布局">
+				<button type="button" data-layout="list" class="is-on">列表</button>
+				<button type="button" data-layout="grid">栅格</button>
+			</div>
+		</div>
+		<div class="ctrl">
+			<span>主题</span>
+			<div class="seg" id="themeSeg" role="group" aria-label="主题">
+				<button type="button" data-theme="dark" class="is-on">深色</button>
+				<button type="button" data-theme="light">浅色</button>
+			</div>
+		</div>
+		<button type="button" class="btn" id="replayBtn">
+			<svg width="13" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+			重播入场动画
+		</button>
+		<span class="toolbar-tip" id="modeTip">420 × 700 · 内容列最大 360px</span>
+	</section>
+
+	<section class="stage" aria-label="右侧面板预览">
+		<div class="mock-panel">
+			<div class="panel-tabbar">
+				<div class="tab-strip" id="tabStrip"></div>
+				<div class="panel-controls">
+					<button type="button" class="icon-btn" id="plusBtn" aria-label="打开资源" title="打开资源">
+						<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+					</button>
+					<button type="button" class="icon-btn" aria-label="全屏" title="全屏">
+						<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+					</button>
+				</div>
+				<button type="button" class="fab" aria-label="收起右侧面板" title="收起右侧面板">
+					<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+				</button>
+			</div>
+			<div class="panel-body" id="panelBody"></div>
+		</div>
+	</section>
+
+	<section class="notes">
+		<div class="note">
+			<h3>布局：居中 + 安全滚动</h3>
+			<p>启动器在面板主体内垂直居中（<code>margin: auto</code>，内容超高时自动从顶部滚动，不会被裁切）；内容列最大宽度 <code>360px</code>，面板拉宽到 560/720 时行宽依旧舒适。</p>
+		</div>
+		<div class="note">
+			<h3>结构：按「会话 / 工具」分组</h3>
+			<p>单例会话视图（变更 / 文件 / 产物 / 轨迹）放「会话」；以后 CLI、内置浏览器这类可多开的入口放「工具」，直接追加数据即可。行高压到 <code>42px</code>，7 项仍能完整居中不滚动。</p>
+		</div>
+		<div class="note">
+			<h3>列表 / 栅格对照</h3>
+			<p>列表现在也使用与栅格相同的圆角盒子：<code>--fill-soft</code> 铺底、无阴影、行间距 <code>4px</code>；hover 切 <code>--fill-hover</code> + <code>--line</code> 描边并显示箭头。栅格是 2 列紧凑磁贴，共用同一套盒子语言。</p>
+		</div>
+	</section>
+
+	<footer>Moros 右侧面板启动器改版预览 · 仅原型，未修改现有代码</footer>
+</div>
+
+<script>
+(() => {
+	"use strict";
+
+	const SESSION_ITEMS = [
+		{
+			kind: "changes",
+			label: "变更",
+			desc: "快照与 Git 变更",
+			icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h6M14 6h6M4 12h2M10 12h10M4 18h10M18 18h2"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>',
+		},
+		{
+			kind: "files",
+			label: "文件",
+			desc: "工作区树与预览",
+			icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+		},
+		{
+			kind: "artifacts",
+			label: "产物",
+			desc: "本会话创建的文件",
+			icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>',
+		},
+		{
+			kind: "trace",
+			label: "轨迹",
+			desc: "按回合执行轨迹",
+			icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+		},
+	];
+
+	// 仅为演示扩展性用的未来条目，不是真实功能
+	const TOOL_ITEMS = [
+		{
+			kind: "terminal",
+			label: "终端 CLI",
+			desc: "新建命令行会话",
+			icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6-6-6M12 19h8"/></svg>',
+			badge: "示例",
+		},
+		{
+			kind: "browser",
+			label: "内置浏览器",
+			desc: "在面板里打开网页",
+			icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>',
+			badge: "示例",
+		},
+		{
+			kind: "plan",
+			label: "计划",
+			desc: "查看当前执行计划",
+			icon: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>',
+			badge: "示例",
+		},
+	];
+
+	const PANE_ROWS = {
+		changes: ["snapshot · 当前快照", "chat.css  +12 −4", "ConversationPanel.tsx  +18 −2"],
+		files: ["desktop/", "src/", "assets/styles/chat.css", "components/ConversationPanel.tsx"],
+		artifacts: ["design/right-panel-launcher-redesign.html", "notes/panel-layout.md"],
+		trace: ["第 1 轮 · 读取 chat.css", "第 2 轮 · 编辑 chat.css", "第 3 轮 · 运行 pnpm check"],
+		terminal: ["$ pnpm check", "✓ 53 test files passed", "$ "],
+		browser: ["about:blank", "localhost:1420", "localhost:3000"],
+		plan: ["1. 统一 45px 顶栏", "2. 启动器分组列表", "3. 运行校验并验收"],
+	};
+
+	const tabStrip = document.getElementById("tabStrip");
+	const panelBody = document.getElementById("panelBody");
+	const themeSeg = document.getElementById("themeSeg");
+	const modeSeg = document.getElementById("modeSeg");
+	const layoutSeg = document.getElementById("layoutSeg");
+	const modeTip = document.getElementById("modeTip");
+	const replayBtn = document.getElementById("replayBtn");
+	const plusBtn = document.getElementById("plusBtn");
+	let active = null;
+	let mode = "current";
+	let layout = "list";
+
+	const CLOSE_SVG =
+		'<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+	const ARROW_SVG =
+		'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+	const ROW_ICON =
+		'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
+
+	function currentGroups() {
+		const groups = [{ label: "会话", items: SESSION_ITEMS }];
+		if (mode === "future") groups.push({ label: "工具", items: TOOL_ITEMS });
+		return groups;
+	}
+
+	function renderLauncher() {
+		tabStrip.innerHTML = "";
+		const groups = currentGroups();
+		let rowIndex = 0;
+		let groupIndex = 0;
+		const body = groups
+			.map((group) => {
+				const gi = groupIndex++;
+				const itemsHtml =
+					layout === "grid"
+						? '<div class="launcher-grid">' +
+							group.items
+								.map((item) => {
+									const i = rowIndex++;
+									return (
+										'<button type="button" class="launcher-tile" data-kind="' +
+										item.kind +
+										'" style="--i:' +
+										i +
+										'" aria-label="打开' +
+										item.label +
+										'">' +
+										'<span class="launcher-tile-top">' +
+										'<span class="launcher-row-icon">' +
+										item.icon +
+										"</span>" +
+										(item.badge ? '<span class="launcher-tile-badge">' + item.badge + "</span>" : "") +
+										"</span>" +
+										'<span class="launcher-tile-copy"><strong>' +
+										item.label +
+										"</strong><small>" +
+										item.desc +
+										"</small></span>" +
+										"</button>"
+									);
+								})
+								.join("") +
+							"</div>"
+						: '<div class="launcher-rows">' +
+							group.items
+								.map((item) => {
+									const i = rowIndex++;
+									return (
+										'<button type="button" class="launcher-row" data-kind="' +
+										item.kind +
+										'" style="--i:' +
+										i +
+										'" aria-label="打开' +
+										item.label +
+										'">' +
+										'<span class="launcher-row-icon">' +
+										item.icon +
+										"</span>" +
+										'<span class="launcher-row-copy"><strong>' +
+										item.label +
+										"</strong><small>" +
+										item.desc +
+										"</small></span>" +
+										(item.badge ? '<span class="launcher-row-badge">' + item.badge + "</span>" : "") +
+										'<span class="launcher-row-arrow">' +
+										ARROW_SVG +
+										"</span>" +
+										"</button>"
+									);
+								})
+								.join("") +
+							"</div>";
+				return (
+					'<div class="launcher-group">' +
+					'<div class="launcher-group-label" style="--i:' +
+					gi +
+					'">' +
+					group.label +
+					"</div>" +
+					itemsHtml +
+					"</div>"
+				);
+			})
+			.join("");
+		panelBody.innerHTML =
+			'<div class="launcher" role="group" aria-label="选择要打开的资源或工具">' +
+			'<div class="launcher-inner">' +
+			'<div class="launcher-head"><h2>工作台</h2><p>打开会话视图或工具，不会打断当前对话</p></div>' +
+			body +
+			'<div class="launcher-tip" style="--tip-i:' +
+			rowIndex +
+			'">也可以点右上角 ' +
+			'<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>' +
+			" 快速打开</div>" +
+			"</div>" +
+			"</div>";
+		panelBody.querySelectorAll(".launcher-row, .launcher-tile").forEach((btn) => {
+			btn.addEventListener("click", () => openTab(btn.dataset.kind));
+		});
+	}
+
+	function findItem(kind) {
+		return SESSION_ITEMS.concat(TOOL_ITEMS).find((item) => item.kind === kind);
+	}
+
+	function renderPane(kind) {
+		const item = findItem(kind);
+		if (!item) return;
+		tabStrip.innerHTML =
+			'<div class="tab-item">' +
+			'<button type="button" class="tab-button" role="tab" aria-selected="true">' +
+			item.label +
+			"</button>" +
+			'<button type="button" class="tab-close" aria-label="关闭' +
+			item.label +
+			'">' +
+			CLOSE_SVG +
+			"</button>" +
+			"</div>";
+		tabStrip.querySelector(".tab-close").addEventListener("click", closeTab);
+		const rows = PANE_ROWS[kind] || [];
+		panelBody.innerHTML =
+			'<div class="pane">' +
+			'<div class="pane-head"><strong>' +
+			item.label +
+			"</strong><span>" +
+			item.desc +
+			"</span></div>" +
+			'<div class="pane-body">' +
+			rows
+				.map(
+					(row, i) =>
+						'<div class="pane-row' +
+						(i === Math.min(rows.length - 1, 1) ? " is-active" : "") +
+						'">' +
+						ROW_ICON +
+						"<span>" +
+						row +
+						"</span></div>",
+				)
+				.join("") +
+			'<div class="pane-note">演示占位：实际接入后使用对应的 ' +
+			item.label +
+			" 页面内容</div>" +
+			"</div>" +
+			"</div>";
+	}
+
+	function openTab(kind) {
+		active = kind;
+		renderPane(kind);
+	}
+
+	function closeTab() {
+		active = null;
+		renderLauncher();
+	}
+
+	themeSeg.addEventListener("click", (e) => {
+		const btn = e.target.closest("button[data-theme]");
+		if (!btn) return;
+		document.documentElement.dataset.theme = btn.dataset.theme;
+		themeSeg.querySelectorAll("button").forEach((b) => b.classList.toggle("is-on", b === btn));
+	});
+
+	modeSeg.addEventListener("click", (e) => {
+		const btn = e.target.closest("button[data-mode]");
+		if (!btn) return;
+		mode = btn.dataset.mode;
+		modeSeg.querySelectorAll("button").forEach((b) => b.classList.toggle("is-on", b === btn));
+		modeTip.textContent = mode === "future" ? "420 × 700 · 7 项仍能完整居中" : "420 × 700 · 内容列最大 360px";
+		active = null;
+		renderLauncher();
+	});
+
+	layoutSeg.addEventListener("click", (e) => {
+		const btn = e.target.closest("button[data-layout]");
+		if (!btn) return;
+		layout = btn.dataset.layout;
+		layoutSeg.querySelectorAll("button").forEach((b) => b.classList.toggle("is-on", b === btn));
+		active = null;
+		renderLauncher();
+	});
+
+	replayBtn.addEventListener("click", () => {
+		active = null;
+		renderLauncher();
+	});
+
+	plusBtn.addEventListener("click", () => {
+		if (active !== null) closeTab();
+		else replayBtn.click();
+	});
+
+	renderLauncher();
+})();
+</script>
+</body>
+</html>

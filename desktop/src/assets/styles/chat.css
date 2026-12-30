@@ -8,22 +8,21 @@
 	position: relative;
 }
 
-/* 对话主区纵向布局：顶栏 main-bar 横跨整条 chat-stage，下方 chat-stage-body 左右并列对话与工作台。 */
-.chat-stage {
-	display: flex;
-	flex-direction: column;
+/* 全局面板布局：.main = 左侧页面内容列 + 拖拽条 + 右侧面板；面板从标题栏下方贯穿到底。 */
+.main-body {
 	flex: 1;
 	min-width: 0;
 	min-height: 0;
+	display: flex;
 	position: relative;
 }
-
-.chat-stage-body {
-	display: flex;
+.main-content {
 	flex: 1;
 	min-width: 0;
 	min-height: 0;
-	position: relative;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
 }
 .chat-column {
 	display: flex;
@@ -149,14 +148,15 @@
 	min-height: 0;
 	overflow: hidden;
 	padding: 0;
+	border-left: 1px solid var(--line-strong);
 	border-radius: 0;
 	background: var(--surface-main);
-	box-shadow: inset 1px 0 var(--line);
 	transition: width var(--duration-sidebar) var(--ease-sidebar);
 }
 
+/* 子元素铺满内容区（面板宽度减去 1px 左边框），避免 1px 溢出被裁切。 */
 .conversation-panel.conv-workbench > * {
-	width: var(--panel-width);
+	width: calc(var(--panel-width) - 1px);
 	flex-shrink: 0;
 	transition: opacity var(--duration-sidebar) var(--ease-sidebar);
 }
@@ -169,6 +169,7 @@
 	bottom: 0;
 	z-index: 31;
 	width: 0;
+	border-left: 0;
 	pointer-events: none;
 	box-shadow: none;
 }
@@ -183,6 +184,7 @@
 	inset: 0;
 	z-index: 30;
 	width: 100%;
+	border-left: 0;
 	border-radius: 0;
 	background: var(--surface-main);
 	box-shadow: none;
@@ -197,7 +199,7 @@
 	transition: none;
 }
 
-/* 拖拽手柄：保留原视觉与 hover --accent-ring，命中区扩大且不改变对话列布局逻辑。 */
+/* 拖拽手柄：覆盖在面板左缘 12px 命中区；hover/drag 高亮线与面板边框重合，避免出现第二条竖线。 */
 .panel-resize-handle {
 	flex: none;
 	position: relative;
@@ -216,7 +218,7 @@
 	position: absolute;
 	top: 0;
 	bottom: 0;
-	left: 5px;
+	left: 0;
 	width: 2px;
 	background: transparent;
 	transition: background var(--duration-fast) var(--ease-standard);
@@ -227,31 +229,145 @@
 	background: var(--accent-ring);
 }
 
+/* 无对话顶栏页面（新建任务 / 文件 / 变更 / 轨迹）主区右上角的常驻「收起/展开右侧面板」按钮：
+   面板收起时是展开入口，展开后切换为激活态并继续显示，用于收起面板；全屏时也保持可点。 */
+.panel-reopen-button {
+	position: absolute;
+	top: 8px;
+	right: 12px;
+	z-index: 40;
+	width: 26px;
+	height: 26px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: var(--r-sm);
+	color: var(--text-secondary);
+	background: transparent;
+}
+
+.panel-reopen-button:hover,
+.panel-reopen-button.is-active {
+	background: var(--fill-hover);
+	color: var(--text-primary);
+}
+
+.panel-reopen-button.is-active {
+	background: var(--fill-strong);
+}
+
+/* 常驻开关占住右上角 26px + 间距，面板顶栏控件整体左移让位。 */
+.main-body.has-panel-toggle .conv-wb-controls {
+	margin-right: 37px;
+}
+
+/* 标签栏 41px，与左侧 main-bar / page-head 齐平，造型参考豆包：
+   标签栏背景与面板主体一致（surface-main），选中标签是带描边、顶部圆角、底部外翻的浮起标签，
+   底色换用 surface-chrome；左右两块条形背景按选中标签实际边界定位（只动画 width），
+   块体描边 + 圆弧顶角共同勾勒出选中标签轮廓，底部直接连通内容区。 */
 .conv-workbench-tabbar {
 	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 3px;
 	flex: none;
-	height: 36px;
-	min-height: 36px;
-	padding: 0 6px;
+	height: 41px;
+	min-height: 41px;
+	padding: 0 7px;
+	overflow: hidden;
+	/* 选中标签底色与面板主体同色，仅靠描边区分 */
 	background: var(--surface-main);
-	box-shadow: inset 0 -1px var(--line);
+	/* 顶部 4px 标签栏背景条 */
+	box-shadow: inset 0 4px 0 var(--surface-main);
+}
+
+.conv-wb-tab-bg {
+	position: absolute;
+	top: 4px;
+	bottom: 0;
+	z-index: 0;
+	box-sizing: border-box;
+	background: var(--surface-main);
+	border-bottom: 1px solid var(--line);
+	pointer-events: none;
+	transition-property: width;
+	transition-timing-function: var(--ease-out);
+}
+
+/* 整条顶线置于两块背景之下：背景块遮住两侧，只从选中缺口露出，动画时自动贴合缺口两端圆弧 */
+.conv-wb-tab-crossline {
+	position: absolute;
+	top: 4px;
+	left: 0;
+	right: 0;
+	z-index: 0;
+	height: 1px;
+	background: var(--line);
+	pointer-events: none;
+}
+
+.conv-wb-tab-bg-left {
+	left: 0;
+	border-right: 1px solid var(--line);
+	border-bottom-right-radius: 9px;
+}
+
+.conv-wb-tab-bg-right {
+	right: 0;
+	border-left: 1px solid var(--line);
+	border-bottom-left-radius: 9px;
+}
+
+/* 选中标签顶部圆角：背景块内侧顶角用径向渐变切出弧线并描边 */
+.conv-wb-tab-bg-left::after,
+.conv-wb-tab-bg-right::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	width: 9px;
+	height: 9px;
+	pointer-events: none;
+}
+
+.conv-wb-tab-bg-left::after {
+	left: 100%;
+	background: radial-gradient(
+		circle at 100% 100%,
+		transparent 7.5px,
+		var(--line) 7.6px,
+		var(--line) 8.5px,
+		var(--surface-main) 8.6px
+	);
+}
+
+.conv-wb-tab-bg-right::before {
+	right: 100%;
+	background: radial-gradient(
+		circle at 0% 100%,
+		transparent 7.5px,
+		var(--line) 7.6px,
+		var(--line) 8.5px,
+		var(--surface-main) 8.6px
+	);
+}
+
+.conv-workbench-tabbar > :not(.conv-wb-tab-bg):not(.conv-wb-tab-crossline) {
+	position: relative;
+	z-index: 1;
 }
 
 .conversation-panel.conv-workbench > .conv-workbench-tabbar {
-	width: var(--panel-width);
+	width: calc(var(--panel-width) - 1px);
 }
 
 .conv-wb-back-chat {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	gap: 3px;
+	gap: 2px;
 	flex: none;
-	height: 26px;
-	padding: 0 6px 0 4px;
+	height: 24px;
+	padding: 0 5px 0 4px;
 	border: none;
 	border-radius: var(--r-sm);
 	background: transparent;
@@ -271,8 +387,9 @@
 	align-items: stretch;
 	flex: 1;
 	min-width: 0;
-	height: 36px;
-	gap: 1px;
+	height: 41px;
+	gap: 4px;
+	padding: 0;
 	overflow-x: auto;
 	overflow-y: hidden;
 	scrollbar-width: none;
@@ -284,42 +401,77 @@
 
 .conv-wb-tab-item {
 	position: relative;
+	z-index: 1;
 	display: flex;
 	align-items: center;
-	flex: none;
-	min-width: 0;
-	height: 36px;
-	padding: 0 2px 0 0;
+	/* 浏览器式：优先随空间收缩，最小宽度触底后再横向滚轮滚动 */
+	flex: 0 1 auto;
+	min-width: 70px;
+	max-width: 150px;
+	height: 41px;
+	padding: 0;
 	background: transparent;
-	border-radius: 0;
+	color: var(--text-dim);
 }
 
-.conv-wb-tab-item.is-active::after {
+/* 非选中标签 hover：圆角浮起标签（4px 顶距 / 2px 底距），与选中标签的底部连通缺口区分开 */
+.conv-wb-tab-item:not(.is-active)::before {
 	content: "";
 	position: absolute;
-	left: 8px;
-	right: 8px;
-	bottom: 0;
-	height: 2px;
-	background: var(--accent);
+	inset: 4px 1px 2px;
+	z-index: -1;
+	border-radius: 9px;
+	background: transparent;
 	pointer-events: none;
+	transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.conv-wb-tab-item:not(.is-active):hover {
+	color: var(--text-secondary);
+}
+
+.conv-wb-tab-item:not(.is-active):hover::before {
+	background: var(--fill-hover);
+}
+
+.conv-wb-tab-item.is-active {
+	color: var(--text-primary);
 }
 
 .conv-wb-tab-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
 	flex: 0 1 auto;
 	min-width: 0;
-	max-width: 140px;
-	height: 34px;
-	padding: 0 2px 0 10px;
+	max-width: 150px;
+	height: 100%;
+	/* 关闭按钮 hover 时替代前缀图标，不额外占位 */
+	padding: 0 9px;
 	border: none;
 	background: transparent;
-	color: var(--text-secondary);
+	color: inherit;
 	font-size: 13px;
+	font-weight: 500;
 	line-height: 1.2;
+	overflow: hidden;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.conv-wb-tab-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.conv-wb-tab-label {
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	cursor: pointer;
 }
 
 .conv-wb-tab-button:hover {
@@ -330,44 +482,60 @@
 	color: var(--text-primary);
 }
 
+/* 关闭按钮：所有标签默认隐藏，hover/focus 时替换前缀图标，不额外占位 */
 .conv-wb-tab-close {
+	position: absolute;
+	top: 50%;
+	left: 7.5px;
+	z-index: 2;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	flex: none;
-	width: 20px;
-	height: 20px;
+	width: 18px;
+	height: 18px;
+	margin: 0;
 	padding: 0;
 	border: none;
-	border-radius: var(--r-sm);
+	border-radius: var(--r-pill);
 	background: transparent;
-	color: var(--text-dim);
+	color: inherit;
+	opacity: 0;
+	pointer-events: none;
 	cursor: pointer;
+	transform: translateY(-50%);
+	transition:
+		opacity var(--duration-fast) var(--ease-standard),
+		background-color var(--duration-fast) var(--ease-standard),
+		color var(--duration-fast) var(--ease-standard);
+}
+
+/* 关闭按钮默认隐藏；hover/focus 标签时出现在前缀图标位置并替换图标 */
+.conv-wb-tab-item:hover .conv-wb-tab-close,
+.conv-wb-tab-item:has(.conv-wb-tab-close:focus-visible) .conv-wb-tab-close {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.conv-wb-tab-item:hover .conv-wb-tab-icon,
+.conv-wb-tab-item:has(.conv-wb-tab-close:focus-visible) .conv-wb-tab-icon {
+	opacity: 0;
 }
 
 .conv-wb-tab-close:hover {
 	background: var(--fill-hover);
-	color: var(--text-primary);
+	color: var(--danger);
 }
 
-.conv-wb-scroll {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	flex: none;
-	width: 20px;
-	height: 24px;
-	padding: 0;
-	border: none;
-	border-radius: var(--r-sm);
-	background: transparent;
-	color: var(--text-secondary);
-	cursor: pointer;
-}
+@media (prefers-reduced-motion: reduce) {
+	.conv-wb-tab-bg,
+	.conv-wb-tab-item:not(.is-active)::before {
+		transition: none !important;
+	}
 
-.conv-wb-scroll:hover {
-	background: var(--fill-hover);
-	color: var(--text-primary);
+	.conv-wb-tab-icon,
+	.conv-wb-tab-close {
+		transition: none !important;
+	}
 }
 
 .conv-wb-controls {
@@ -383,8 +551,8 @@
 	align-items: center;
 	justify-content: center;
 	flex: none;
-	width: 26px;
-	height: 26px;
+	width: 24px;
+	height: 24px;
 	padding: 0;
 	border: none;
 	border-radius: var(--r-sm);
@@ -410,7 +578,7 @@
 }
 
 .conversation-panel.conv-workbench > .conv-wb-body {
-	width: var(--panel-width);
+	width: calc(var(--panel-width) - 1px);
 }
 
 .conv-wb-pane {
@@ -421,6 +589,19 @@
 	min-height: 0;
 	overflow: hidden;
 	background: var(--surface-main);
+	animation: conv-wb-pane-in 160ms var(--ease-out) both;
+}
+
+@keyframes conv-wb-pane-in {
+	from {
+		opacity: 0;
+		transform: translateY(2px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
 }
 
 .conv-wb-pane[hidden] {
@@ -442,13 +623,11 @@
 
 .conv-wb-launcher {
 	display: flex;
-	align-items: flex-start;
-	justify-content: center;
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
 	scrollbar-gutter: stable;
-	padding: 18px calc(12px - var(--scrollbar-width)) 18px 12px;
+	padding: 20px calc(16px - var(--scrollbar-width)) 20px 16px;
 }
 /* 计划预览页签：文件路径 + 渲染后的 Markdown */
 .plan-preview {
@@ -657,73 +836,152 @@
 	font-size: var(--text-caption);
 }
 
-.launcher-grid {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 8px;
-	width: 100%;
-	max-width: 440px;
+.launcher-inner {
+	width: min(100%, 360px);
+	margin: auto;
+	animation: launcher-in var(--duration-slow) var(--ease-out) both;
 }
 
-.launcher-card {
+@keyframes launcher-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@keyframes launcher-item-in {
+	from {
+		opacity: 0;
+		transform: translateY(5px);
+	}
+
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+.launcher-rows {
 	display: flex;
-	flex-direction: row;
-	align-items: flex-start;
-	justify-content: flex-start;
-	gap: 8px;
-	min-width: 0;
-	min-height: 62px;
-	padding: 10px;
-	border: 1px solid var(--line);
-	border-radius: var(--r-md);
-	background: transparent;
-	box-shadow: none;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.launcher-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	min-height: 42px;
+	padding: 5px 10px;
+	border: 1px solid transparent;
+	border-radius: var(--r-lg);
+	background: var(--fill-soft);
 	color: var(--text-primary);
 	text-align: left;
 	cursor: pointer;
+	animation: launcher-item-in var(--duration-slow) var(--ease-out) both;
+	transition:
+		background-color var(--duration-fast) var(--ease-standard),
+		border-color var(--duration-fast) var(--ease-standard),
+		transform 80ms var(--ease-out);
 }
 
-.launcher-card:hover {
+.launcher-row:hover {
+	background: var(--fill-hover);
+	border-color: var(--line);
+}
+
+.launcher-row:active {
+	transform: scale(0.995);
+	background: var(--fill-soft);
+}
+
+.launcher-row:focus-visible {
+	outline: 1px solid var(--line-strong);
+	outline-offset: -1px;
 	border-color: var(--line-strong);
 	background: var(--fill-hover);
 }
 
-.launcher-card-icon {
+.launcher-row-icon {
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
 	flex: none;
-	width: 20px;
-	height: 20px;
-	color: var(--text-secondary);
+	width: 18px;
+	height: 18px;
+	color: var(--text-dim);
+	transition: color var(--duration-fast) var(--ease-standard);
 }
 
-.launcher-card-copy {
+.launcher-row:hover .launcher-row-icon,
+.launcher-row:focus-visible .launcher-row-icon {
+	color: var(--text-primary);
+}
+
+.launcher-row-copy {
 	display: flex;
 	flex-direction: column;
-	align-items: flex-start;
-	gap: 3px;
+	gap: 1px;
 	flex: 1;
 	min-width: 0;
 }
 
-.launcher-card-copy strong {
+.launcher-row-copy strong {
 	font-size: 13px;
 	font-weight: 500;
-	line-height: 1.3;
+	line-height: 1.35;
+	color: var(--text-primary);
+}
+
+.launcher-row-copy small {
+	overflow: hidden;
+	font-size: 12px;
+	line-height: 1.35;
+	color: var(--text-faint);
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.launcher-card-copy small {
-	display: block;
-	width: 100%;
-	min-width: 0;
-	overflow: hidden;
-	color: var(--text-faint);
-	font-size: 12px;
-	line-height: 1.3;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+.launcher-row-arrow {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 16px;
+	height: 16px;
+	color: var(--text-dim);
+	opacity: 0;
+	transform: translateX(-3px);
+	transition:
+		opacity var(--duration-normal) var(--ease-out),
+		transform var(--duration-normal) var(--ease-out);
+}
+
+.launcher-row:hover .launcher-row-arrow,
+.launcher-row:focus-visible .launcher-row-arrow {
+	opacity: 1;
+	transform: translateX(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.launcher-inner,
+	.launcher-row,
+	.conv-wb-pane {
+		animation: none !important;
+	}
+
+	.launcher-row,
+	.launcher-row-icon,
+	.launcher-row-arrow {
+		transition: none !important;
+	}
 }
 .panel-refresh-row {
 	display: flex;
@@ -928,7 +1186,7 @@
 
 .chat-loading {
 	position: absolute;
-	inset: 50px 0 0;
+	inset: 41px 0 0;
 	z-index: 5;
 	display: grid;
 	place-items: center;
@@ -988,15 +1246,19 @@
 	color: var(--danger);
 }
 
-/* 回合运行中且尚无流式输出时的轻量占位（正在思考） */
+/* 回合运行状态行：18px 点阵 Orb + 状态文案；Orb 中心对齐上方步骤行的图标列，文案与步骤文字同线 */
 .turn-hint {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	/* 与上方步骤行的图标列对齐：行首缩进 7px，和 .thinking-head / .tool-group-head 一致 */
-	padding: 4px 0 4px 7px;
+	gap: 4px;
+	padding: 4px 0 4px 5px;
 	color: var(--text-faint);
 	font-size: var(--text-small);
+}
+
+.thinking-orb {
+	display: block;
+	flex: none;
 }
 
 /* 每条最终回答下方的消息操作栏：复制 / 点赞点踩 / 引用 / 时间戳。

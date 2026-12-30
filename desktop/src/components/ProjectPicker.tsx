@@ -5,7 +5,7 @@ import { call, errorMessage } from "../api/api.ts";
 import { useDesktopActions } from "../hooks/actions.ts";
 import { useMenuPresence } from "../hooks/use-menu-presence.ts";
 import { useApp } from "../store/state.tsx";
-import { workspaceTarget } from "../utils/workspace.ts";
+import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
 import type { ProjectRef } from "../shared/contract.ts";
 import { Dropdown, type DropdownOption } from "./Dropdown.tsx";
 import {
@@ -140,6 +140,30 @@ export function ProjectPicker({ onError }: { readonly onError: (error: unknown) 
 			window.removeEventListener("keydown", onKeyDown);
 		};
 	}, [menuOpen]);
+
+	const draftTarget = project === null ? undefined : workspaceTarget(project);
+	const draftPrepared =
+		draftTarget === undefined ||
+		(state.draftWorkspace !== undefined &&
+			workspaceTargetsMatch(state.draftWorkspace, draftTarget, state.app?.platform ?? "win32"));
+
+	// 通过侧栏「在工作区中新建任务」进入草稿时只设置了 draft.project，这里补上工作区准备，
+	// 让文件标签、信任门等立即对应该工作区（下拉选择路径仍由 chooseProject 负责准备）。
+	useEffect(() => {
+		if (state.current !== undefined || project === null || draftPrepared || isPreparing) return;
+		let cancelled = false;
+		const generation = state.draftGeneration;
+		void call(window.moros.prepareWorkspace(workspaceTarget(project)))
+			.then((prepared) => {
+				if (!cancelled) dispatch({ type: "prepare-workspace", project: prepared, generation });
+			})
+			.catch((error: unknown) => {
+				if (!cancelled) console.warn(`[moros] 无法准备工作区：${errorMessage(error)}`);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [state.current, project, draftPrepared, isPreparing, state.draftGeneration, dispatch]);
 
 	const branchInfo = branches !== undefined && branches.root === project?.root ? branches : undefined;
 	const branchOptions = (branchInfo?.branches ?? []).map((branch): DropdownOption => ({

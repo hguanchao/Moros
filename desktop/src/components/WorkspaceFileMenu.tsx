@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type JSX } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from "react";
 
 import { filterFiles } from "../utils/inline-completion.ts";
 import {
@@ -13,7 +13,7 @@ import {
 import { useT } from "../i18n/index.tsx";
 
 /**
- * 工作区文件浏览器（「添加文件 → 工作区文件」的三级面板）。
+ * 工作区文件浏览器（「+」菜单中「工作区文件」的弹出面板）。
  *
  * 顶部搜索框非空时切到平铺结果；其余时间是目录树：目录展开收起，文件点击插入引用。
  * 数据与 @ 补全共用同一份工作区文件清单（深度 ≤3、跳过 node_modules 等），因此面板里
@@ -147,6 +147,56 @@ export function WorkspaceFileMenu({ loadFiles, onPick, onRequestClose, onPin }: 
 	const [loadFailed, setLoadFailed] = useState(false);
 	const [query, setQuery] = useState("");
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+	const panelRef = useRef<HTMLDivElement>(null);
+
+	// 文件浏览面板 fixed 后按「工作区文件」所在菜单项在视口内定位：
+	// 默认贴其右侧展开，右侧空间不足时翻到左侧；底部对齐并在视口内钳制，避免撑出横向滚动条。
+	useLayoutEffect(() => {
+		const panel = panelRef.current;
+		if (panel === null) return;
+		const anchor = panel.closest<HTMLElement>(".attach-sub-item");
+		if (anchor === null) return;
+		const updatePosition = (): void => {
+			const anchorRect = anchor.getBoundingClientRect();
+			if (anchorRect.width === 0 && anchorRect.height === 0) return;
+			const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+			const viewportHeight = window.innerHeight;
+			// 面板宽高随内容自适应；隐藏时量不到实际宽度，先按最小宽度计算，显示后由 ResizeObserver 重新校正。
+			const measuredWidth = panel.getBoundingClientRect().width;
+			const width = measuredWidth > 0 ? measuredWidth : 220;
+			let left = anchorRect.right;
+			if (left + width > viewportWidth - 8) {
+				const flipped = anchorRect.left - width;
+				left = flipped >= 8 ? flipped : Math.max(8, viewportWidth - width - 8);
+			}
+			const bottom = Math.max(8, viewportHeight - anchorRect.bottom);
+			const maxHeight = Math.max(120, Math.min(380, viewportHeight - bottom - 8));
+			panel.style.left = `${Math.round(left)}px`;
+			panel.style.bottom = `${Math.round(bottom)}px`;
+			panel.style.maxHeight = `${Math.round(maxHeight)}px`;
+		};
+		updatePosition();
+		anchor.addEventListener("pointerenter", updatePosition);
+		anchor.addEventListener("pointerdown", updatePosition);
+		anchor.addEventListener("click", updatePosition);
+		anchor.addEventListener("focusin", updatePosition);
+		window.addEventListener("resize", updatePosition);
+		window.addEventListener("scroll", updatePosition, true);
+		let observer: ResizeObserver | undefined;
+		if (typeof ResizeObserver !== "undefined") {
+			observer = new ResizeObserver(updatePosition);
+			observer.observe(panel);
+		}
+		return () => {
+			observer?.disconnect();
+			anchor.removeEventListener("pointerenter", updatePosition);
+			anchor.removeEventListener("pointerdown", updatePosition);
+			anchor.removeEventListener("click", updatePosition);
+			anchor.removeEventListener("focusin", updatePosition);
+			window.removeEventListener("resize", updatePosition);
+			window.removeEventListener("scroll", updatePosition, true);
+		};
+	}, []);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -191,7 +241,7 @@ export function WorkspaceFileMenu({ loadFiles, onPick, onRequestClose, onPin }: 
 	};
 
 	return (
-		<div className="attach-workspace-panel">
+		<div className="attach-workspace-panel" ref={panelRef}>
 			<div className="attach-search">
 				<SearchIcon size={13} />
 				<input

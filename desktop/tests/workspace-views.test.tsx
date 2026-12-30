@@ -123,7 +123,7 @@ const panelEvents = [
 ] as unknown as readonly EventRecord[];
 
 describe("代码工作视图", () => {
-	it("工作台无概览/新建标签页/浏览器假入口，空标签展示 2×2 启动器", () => {
+	it("工作台空标签展示列表启动器，+ 直接新建新标签页且无假入口", () => {
 		render(
 			<Providers>
 				<ConversationPanel
@@ -142,17 +142,67 @@ describe("代码工作视图", () => {
 		expect(screen.queryByText("打开终端")).toBeNull();
 		expect(screen.queryByRole("tab")).toBeNull();
 		expect(screen.queryByRole("button", { name: "打开概览" })).toBeNull();
-		expect(screen.queryByRole("button", { name: "新建标签页" })).toBeNull();
 
-		// 启动器只有 4 张卡（变更/文件/产物/轨迹），计划只走 + 菜单或 openPlanTab
+		// 启动器只有基础 4 项（变更/文件/产物/轨迹），无计划时不显示计划入口
 		expect(screen.getByRole("button", { name: /打开变更/ })).toBeTruthy();
 		expect(screen.getByRole("button", { name: /打开文件/ })).toBeTruthy();
 		expect(screen.getByRole("button", { name: /打开产物/ })).toBeTruthy();
 		expect(screen.getByRole("button", { name: /打开轨迹/ })).toBeTruthy();
 		expect(screen.queryByRole("button", { name: /打开计划/ })).toBeNull();
-		expect(screen.getByRole("button", { name: "打开资源" })).toBeTruthy();
+		// + 号不再是菜单触发按钮，而是直接新建新标签页
+		expect(screen.queryByRole("button", { name: "打开资源" })).toBeNull();
+		expect(screen.getByRole("button", { name: "新建标签页" })).toBeTruthy();
 		expect(screen.getByRole("button", { name: "全屏" })).toBeTruthy();
-		expect(screen.getByRole("button", { name: "收起工作台" })).toBeTruthy();
+		expect(screen.queryByRole("button", { name: "关闭面板" })).toBeNull();
+	});
+
+	it("点击 + 新建标题为「新标签页」的标签，列表按可用资源展示并在打开后替换新标签页", () => {
+		const planEvents = [
+			...panelEvents,
+			{
+				seq: 6,
+				ts: "2026-12-09T00:00:06.000Z",
+				type: "tool.call",
+				payload: { tool: "plan", args: { plan: "# 计划标题\n\n1. 步骤一" }, toolCallId: "call-plan" },
+			},
+		] as unknown as readonly EventRecord[];
+		function Harness(): JSX.Element {
+			const [workbench, setWorkbench] = useState<WorkbenchState>({ open: true, tabs: [], active: undefined });
+			return (
+				<ConversationPanel
+					current={panelCurrent}
+					events={planEvents}
+					workbench={workbench}
+					onWorkbenchChange={setWorkbench}
+					isFullscreen={false}
+					onToggleFullscreen={() => undefined}
+					onClose={() => undefined}
+				/>
+			);
+		}
+		render(
+			<Providers actions={[{ type: "init", app: { ...app, project: { ...project, session: panelCurrent } } }]}>
+				<Harness />
+			</Providers>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		expect(screen.queryByRole("menu")).toBeNull();
+		expect(screen.getByRole("tab", { name: "新标签页" }).getAttribute("aria-selected")).toBe("true");
+		// 存在可预览计划时，列表自动补出计划入口
+		expect(screen.getByRole("button", { name: "打开计划" })).toBeTruthy();
+
+		// 从新标签页进入资源：原地替换新标签页，不留下空白标签
+		fireEvent.click(screen.getByRole("button", { name: "打开文件" }));
+		expect(screen.queryByRole("tab", { name: "新标签页" })).toBeNull();
+		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
+
+		// 再点 + 新建新标签页并打开计划
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		expect(screen.getAllByRole("tab")).toHaveLength(2);
+		fireEvent.click(screen.getByRole("button", { name: "打开计划" }));
+		expect(screen.queryByRole("tab", { name: "新标签页" })).toBeNull();
+		expect(screen.getByRole("tab", { name: "计划" }).getAttribute("aria-selected")).toBe("true");
 	});
 });
 describe("Git 工作区变更", () => {
@@ -281,7 +331,7 @@ describe("附件与引用菜单", () => {
 		);
 	}
 
-	it("添加文件 → 工作区文件：浏览目录、搜索并插入引用 chip", async () => {
+	it("工作区文件：浏览目录、搜索并插入引用 chip", async () => {
 		type WorkspaceListResult = Awaited<ReturnType<DesktopBridge["workspaceList"]>>;
 		stubEditorEnvironment();
 		const workspaceList = vi.fn(async (path: string): Promise<WorkspaceListResult> => {
@@ -301,13 +351,14 @@ describe("附件与引用菜单", () => {
 		renderComposer();
 
 		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
-		// 旧的图片入口已移除；一级只有「添加文件」，二级是上传/工作区
+		// 「+」菜单一级直接是本地文件 / 工作区文件 / 技能 / 命令 / 连接器，不再有「添加文件」二级菜单
+		expect(screen.queryByText("添加文件")).toBeNull();
+		expect(screen.getByText("本地文件")).toBeTruthy();
 		expect(screen.queryByText("图片文件")).toBeNull();
 		expect(screen.queryByText("图片链接")).toBeNull();
-		fireEvent.click(screen.getByText("添加文件"));
 		fireEvent.click(screen.getByText("工作区文件"));
 
-		// 三级面板：搜索框 + 目录 + 文件；目录展开后出现子文件
+		// 文件面板：搜索框 + 目录 + 文件；目录展开后出现子文件
 		expect(await screen.findByPlaceholderText("搜索当前工作区文件")).toBeTruthy();
 		await waitFor(() => expect(screen.getByText("README.md")).toBeTruthy());
 		fireEvent.click(screen.getByText("docs"));
@@ -319,7 +370,7 @@ describe("附件与引用菜单", () => {
 			expect(document.querySelector(".composer-input .editor-chip")?.textContent).toContain("README.md");
 		});
 		// 菜单退场动画结束后再卸载。
-		await waitFor(() => expect(screen.queryByText("添加文件")).toBeNull());
+		await waitFor(() => expect(screen.queryByText("工作区文件")).toBeNull());
 	});
 
 	it("工作区文件面板支持按关键词过滤", async () => {
@@ -340,7 +391,6 @@ describe("附件与引用菜单", () => {
 		renderComposer();
 
 		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
-		fireEvent.click(screen.getByText("添加文件"));
 		fireEvent.click(screen.getByText("工作区文件"));
 		const search = await screen.findByPlaceholderText("搜索当前工作区文件");
 		await waitFor(() => expect(screen.getByText("docs")).toBeTruthy());
@@ -352,7 +402,7 @@ describe("附件与引用菜单", () => {
 		});
 	});
 
-	it("上传文件：外部文本文件插入 @ 引用 chip", async () => {
+	it("本地文件：外部文本文件插入 @ 引用 chip", async () => {
 		stubEditorEnvironment();
 		const filesPick = vi
 			.fn()
@@ -361,11 +411,82 @@ describe("附件与引用菜单", () => {
 		renderComposer();
 
 		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
-		fireEvent.click(screen.getByText("添加文件"));
-		fireEvent.click(screen.getByText("上传文件"));
+		fireEvent.click(screen.getByText("本地文件"));
+		fireEvent.click(screen.getByText("选择文件"));
 		await waitFor(() => expect(filesPick).toHaveBeenCalled());
 		await waitFor(() => {
 			expect(document.querySelector(".composer-input .editor-chip")?.textContent).toContain("报告.md");
+		});
+	});
+
+	it("本地文件支持选择文件夹：外部目录插入文件夹引用 chip", async () => {
+		stubEditorEnvironment();
+		const filesPickFolder = vi
+			.fn()
+			.mockResolvedValue({ ok: true, value: { kind: "directory", path: "C:\\tmp\\docs", name: "docs" } });
+		stubBridge({ filesPickFolder });
+		renderComposer();
+
+		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
+		expect(screen.queryByText("本地文件夹")).toBeNull();
+		fireEvent.click(screen.getByText("本地文件"));
+		fireEvent.click(screen.getByText("选择文件夹"));
+		await waitFor(() => expect(filesPickFolder).toHaveBeenCalled());
+		await waitFor(() => {
+			expect(document.querySelector(".composer-input .editor-chip-directory")?.textContent).toContain("docs");
+		});
+	});
+
+	it("连接器：选择 MCP 连接器后插入连接器 chip", async () => {
+		stubEditorEnvironment();
+		const mcpStatus = vi
+			.fn()
+			.mockResolvedValue({ ok: true, value: [{ name: "github", status: "connected", detail: "GitHub" }] });
+		stubBridge({ mcpStatus });
+		renderComposer();
+
+		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
+		expect(screen.getByText("技能")).toBeTruthy();
+		expect(screen.getByText("命令")).toBeTruthy();
+		fireEvent.click(screen.getByText("连接器"));
+		const connector = await screen.findByText("github");
+		fireEvent.click(connector);
+		await waitFor(() => expect(mcpStatus).toHaveBeenCalled());
+		await waitFor(() => {
+			expect(document.querySelector(".composer-input .editor-chip-mcp")?.textContent).toContain("github");
+		});
+	});
+
+	it("技能：二级菜单选择后插入技能 chip", async () => {
+		stubEditorEnvironment();
+		const skillsList = vi.fn().mockResolvedValue({
+			ok: true,
+			value: [{ name: "demo", description: "Demo skill", scope: "user", path: "/home/u/.moros/skills/demo/SKILL.md" }],
+		});
+		stubBridge({ skillsList });
+		renderComposer();
+
+		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
+		fireEvent.click(screen.getByText("技能"));
+		const skill = await screen.findByText("demo");
+		fireEvent.click(skill);
+		await waitFor(() => expect(skillsList).toHaveBeenCalled());
+		await waitFor(() => {
+			expect(document.querySelector(".composer-input .editor-chip-skill")?.textContent).toContain("demo");
+		});
+	});
+
+	it("命令：二级菜单选择后插入命令 chip", async () => {
+		stubEditorEnvironment();
+		stubBridge();
+		renderComposer();
+
+		fireEvent.click(await screen.findByRole("button", { name: "添加附件与引用" }));
+		fireEvent.click(screen.getByText("命令"));
+		const command = await screen.findByText("/compact");
+		fireEvent.click(command);
+		await waitFor(() => {
+			expect(document.querySelector(".composer-input .editor-chip-command")?.textContent).toContain("/compact");
 		});
 	});
 });
@@ -444,6 +565,49 @@ describe("对话右侧审阅台", () => {
 		expect(screen.getByText("计划预览")).toBeTruthy();
 	});
 
+	it("多次点击 + 连续新建多个新标签页，互相独立可切换关闭", () => {
+		vi.stubGlobal("moros", defaultBridge() as unknown as DesktopBridge);
+		function Harness(): JSX.Element {
+			const [workbench, setWorkbench] = useState<WorkbenchState>({ open: true, tabs: [], active: undefined });
+			return (
+				<ConversationPanel
+					current={panelCurrent}
+					events={[]}
+					workbench={workbench}
+					onWorkbenchChange={setWorkbench}
+					isFullscreen={false}
+					onToggleFullscreen={() => undefined}
+					onClose={() => undefined}
+				/>
+			);
+		}
+		render(
+			<Providers actions={[{ type: "init", app: { ...app, project: { ...project, session: panelCurrent } } }]}>
+				<Harness />
+			</Providers>,
+		);
+
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		let newTabs = screen.getAllByRole("tab", { name: "新标签页" });
+		expect(newTabs).toHaveLength(2);
+		expect(newTabs[1]?.getAttribute("aria-selected")).toBe("true");
+
+		fireEvent.click(newTabs[0] as HTMLElement);
+		expect(newTabs[0]?.getAttribute("aria-selected")).toBe("true");
+		expect(newTabs[1]?.getAttribute("aria-selected")).toBe("false");
+
+		// 从第一个空白标签打开文件：只替换当前激活的新标签页，另一个空白标签保留
+		fireEvent.click(screen.getByRole("button", { name: "打开文件" }));
+		expect(screen.getAllByRole("tab", { name: "新标签页" })).toHaveLength(1);
+		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
+
+		fireEvent.click(screen.getByRole("button", { name: "关闭文件" }));
+		newTabs = screen.getAllByRole("tab", { name: "新标签页" });
+		expect(newTabs).toHaveLength(1);
+		expect(newTabs[0]?.getAttribute("aria-selected")).toBe("true");
+	});
+
 	it("五类标签单例只激活不重复，切换标签不重建无关页面 DOM", async () => {
 		const bridge = defaultBridge();
 		vi.stubGlobal("moros", bridge as unknown as DesktopBridge);
@@ -469,14 +633,16 @@ describe("对话右侧审阅台", () => {
 		const originalChangesDom = container.querySelector(".conv-wb-pane-changes .changes-page");
 		expect(originalChangesDom).not.toBeNull();
 
-		// 通过 + 菜单打开其余 4 类，并重复点击文件验证单例去重
+		// 每次通过 + 新建新标签页再从列表打开其余 3 类，新标签页会被资源原地替换
 		for (const itemName of ["打开文件", "打开产物", "打开轨迹"]) {
-			fireEvent.click(screen.getByRole("button", { name: "打开资源" }));
-			fireEvent.click(screen.getByRole("menuitem", { name: itemName }));
+			fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+			expect(screen.getByRole("tab", { name: "新标签页" }).getAttribute("aria-selected")).toBe("true");
+			fireEvent.click(screen.getByRole("button", { name: itemName }));
 		}
 		expect(screen.getAllByRole("tab")).toHaveLength(4);
-		fireEvent.click(screen.getByRole("button", { name: "打开资源" }));
-		fireEvent.click(screen.getByRole("menuitem", { name: "打开文件" }));
+		// 再次打开文件：新标签页被移除，已存在的文件标签被激活，不重复
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		fireEvent.click(screen.getByRole("button", { name: "打开文件" }));
 		expect(screen.getAllByRole("tab")).toHaveLength(4);
 		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 
@@ -488,7 +654,7 @@ describe("对话右侧审阅台", () => {
 		expect(filesPanel?.hasAttribute("hidden")).toBe(true);
 	});
 
-	it("右键菜单提供关闭/关闭其他/关闭全部，Esc 只关菜单不关工作台，收起保留标签", () => {
+	it("右键菜单提供关闭/关闭其他/关闭全部，Esc 只关菜单不关工作台", () => {
 		function Harness(): JSX.Element {
 			const [workbench, setWorkbench] = useState<WorkbenchState>({
 				open: true,
@@ -541,14 +707,10 @@ describe("对话右侧审阅台", () => {
 		expect(screen.queryAllByRole("tab")).toHaveLength(0);
 		expect(container.querySelector(".conv-workbench")?.classList.contains("is-collapsed")).toBe(true);
 
-		// 再展开回启动器，打开变更后点顶部“收起工作台”保留标签
+		// 再展开回启动器并打开变更
 		fireEvent.click(screen.getByTestId("reopen-wb"));
 		fireEvent.click(screen.getByRole("button", { name: "打开变更" }));
-		fireEvent.click(screen.getByRole("button", { name: "收起工作台" }));
-		expect(container.querySelector(".conv-workbench")?.classList.contains("is-collapsed")).toBe(true);
-		expect(screen.getByTestId("wb-json").textContent).toBe(
-			JSON.stringify({ open: false, tabs: ["changes"], active: "changes" }),
-		);
+		expect(screen.getByRole("tab", { name: "变更" }).getAttribute("aria-selected")).toBe("true");
 	});
 
 	it("产物点击在工作台文件标签内定位预览，不改全局 page/focus，也不增加历史记录", async () => {

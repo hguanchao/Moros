@@ -10,6 +10,7 @@ import { ConfirmProvider } from "../src/components/ConfirmDialog.tsx";
 import { ChatPage } from "../src/views/ChatPage.tsx";
 import { FilesPage } from "../src/views/FilesPage.tsx";
 import { ChangesPage } from "../src/views/ChangesPage.tsx";
+import { WorkbenchShell } from "../src/components/WorkbenchShell.tsx";
 import { workbenchStorageKey } from "../src/utils/workbench.ts";
 
 const DEFAULT_WIDTH = 560;
@@ -219,7 +220,9 @@ function renderChat(initialSession: SessionView = sessionA): {
 			]}
 		>
 			<StoreControl dispatchRef={dispatchRef} />
-			<ChatPage />
+			<WorkbenchShell>
+				<ChatPage />
+			</WorkbenchShell>
 			<input data-testid="outside-input" />
 		</Providers>,
 	);
@@ -227,7 +230,7 @@ function renderChat(initialSession: SessionView = sessionA): {
 }
 
 describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () => {
-	it("默认收起，main-bar 位于 chat-stage 顶层，工作台与对话列在 chat-stage-body 内并列", () => {
+	it("默认收起，面板与左侧页面列在 main-body 内并列，main-bar 只属于对话列", () => {
 		installBridge();
 		const { container } = render(
 			<Providers
@@ -237,19 +240,22 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 					{ type: "sidebar", open: true },
 				]}
 			>
-				<ChatPage />
+				<WorkbenchShell>
+					<ChatPage />
+				</WorkbenchShell>
 			</Providers>,
 		);
-		const stage = container.querySelector(".chat-stage") as HTMLElement;
+		const mainBody = container.querySelector(".main-body") as HTMLElement;
+		const mainContent = container.querySelector(".main-content") as HTMLElement;
 		const mainBar = container.querySelector(".main-bar") as HTMLElement;
-		const stageBody = container.querySelector(".chat-stage-body") as HTMLElement;
-		expect(mainBar.parentElement).toBe(stage);
-		expect(mainBar.nextElementSibling).toBe(stageBody);
+		const chatPage = container.querySelector(".chat-page") as HTMLElement;
+		expect(mainBar.parentElement).toBe(chatPage);
+		expect(mainContent.contains(chatPage)).toBe(true);
 		const aside = container.querySelector("aside.conv-workbench") as HTMLElement;
-		expect(aside.parentElement).toBe(stageBody);
+		expect(aside.parentElement).toBe(mainBody);
 		expect(aside.classList.contains("is-collapsed")).toBe(true);
 		expect(aside.hasAttribute("inert")).toBe(true);
-		expect(stageBody.querySelector(".chat-column .composer")).not.toBeNull();
+		expect(mainContent.querySelector(".chat-column .composer")).not.toBeNull();
 	});
 
 	it("顶栏按钮展开/收起不丢标签，手动全屏 Esc 先回拆分再 Esc 收起，收起态不持久化全屏", () => {
@@ -263,10 +269,11 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		const aside = container.querySelector("aside.conv-workbench") as HTMLElement;
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
 
-		// 从启动器打开文件与变更，再手动全屏
+		// 从启动器打开文件，再通过 + 新建新标签页并打开变更（新标签页被变更替换）
 		fireEvent.click(screen.getByRole("button", { name: /打开文件/ }));
-		fireEvent.click(screen.getByRole("button", { name: "打开资源" }));
-		fireEvent.click(screen.getByRole("menuitem", { name: "打开变更" }));
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		expect(screen.getByRole("tab", { name: "新标签页" }).getAttribute("aria-selected")).toBe("true");
+		fireEvent.click(screen.getByRole("button", { name: "打开变更" }));
 		expect(screen.getAllByRole("tab")).toHaveLength(2);
 		expect(screen.getByRole("tab", { name: "变更" }).getAttribute("aria-selected")).toBe("true");
 
@@ -344,7 +351,7 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		return document.querySelector("aside.conv-workbench")?.classList.contains("is-collapsed") ?? false;
 	}
 
-	it("窄视口自动全屏覆盖 chat-stage-body 且不移动/重挂载对话列与输入框，拖宽自动回拆分；窄屏还原收起后拖宽不重开", () => {
+	it("窄视口自动全屏覆盖 main-body 且不移动/重挂载对话列与输入框，拖宽自动回拆分；窄屏还原收起后拖宽不重开", () => {
 		installBridge();
 		const { container } = render(
 			<Providers
@@ -354,7 +361,9 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 					{ type: "sidebar", open: true },
 				]}
 			>
-				<ChatPage />
+				<WorkbenchShell>
+					<ChatPage />
+				</WorkbenchShell>
 			</Providers>,
 		);
 		const aside = container.querySelector("aside.conv-workbench") as HTMLElement;
@@ -362,7 +371,7 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		setViewport(760, 520);
 		fireEvent.click(screen.getByRole("button", { name: "工作台" }));
 		expect(aside.classList.contains("is-fullscreen")).toBe(true);
-		expect(aside.parentElement).toBe(container.querySelector(".chat-stage-body"));
+		expect(aside.parentElement).toBe(container.querySelector(".main-body"));
 		const chatColumn = container.querySelector(".chat-column") as HTMLElement;
 		const composerNode = container.querySelector(".composer") as HTMLElement;
 		expect(chatColumn).not.toBeNull();
@@ -396,7 +405,9 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 					{ type: "sidebar", open: true },
 				]}
 			>
-				<ChatPage />
+				<WorkbenchShell>
+					<ChatPage />
+				</WorkbenchShell>
 				<input data-testid="outside-input" />
 			</Providers>,
 		);
@@ -410,14 +421,19 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		fireEvent.keyDown(input, { key: "Escape" });
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
 
-		// 2) + 菜单打开时按 Esc 只关菜单
-		fireEvent.click(screen.getByRole("button", { name: "打开资源" }));
+		// 2) 展开面板已自动带一个「新标签页」；+ 直接再建一个、不弹菜单；标签右键菜单打开时按 Esc 只关菜单
+		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
+		expect(screen.queryByRole("menu")).toBeNull();
+		const newTabs = screen.getAllByRole("tab", { name: "新标签页" });
+		expect(newTabs).toHaveLength(2);
+		expect(newTabs[1]?.getAttribute("aria-selected")).toBe("true");
+		fireEvent.contextMenu(newTabs[1] as HTMLElement);
 		expect(screen.getByRole("menu")).toBeTruthy();
 		fireEvent.keyDown(window, { key: "Escape" });
 		expect(screen.queryByRole("menu")).toBeNull();
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
 
-		// 3) 顶栏搜索打开时若工作台开着则收起并保留标签；再次点工作台会关闭搜索并恢复
+		// 3) 从新标签页打开文件（替换新标签页）；顶栏搜索打开时若工作台开着则收起并保留标签；再次点工作台会关闭搜索并恢复
 		fireEvent.click(screen.getByRole("button", { name: /打开文件/ }));
 		fireEvent.click(screen.getByRole("button", { name: "搜索对话" }));
 		expect(aside.classList.contains("is-collapsed")).toBe(true);
@@ -441,7 +457,9 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 					{ type: "draft-text", text: "保留我的草稿" },
 				]}
 			>
-				<ChatPage />
+				<WorkbenchShell>
+					<ChatPage />
+				</WorkbenchShell>
 			</Providers>,
 		);
 		const draftBefore = container.textContent;
@@ -453,6 +471,82 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		fireEvent.click(screen.getByRole("button", { name: "还原" }));
 		expect(container.querySelector("aside.conv-workbench")?.classList.contains("is-fullscreen")).toBe(false);
 		expect(container.textContent).toContain("保留我的草稿");
+	});
+});
+
+describe("全应用常驻右侧面板", () => {
+	function PageHost(): JSX.Element {
+		const { state } = useApp();
+		return (
+			<WorkbenchShell>
+				{state.page === "chat" ? <ChatPage /> : null}
+				{state.page === "files" ? <FilesPage /> : null}
+			</WorkbenchShell>
+		);
+	}
+
+	it("新建任务页显示常驻展开/收起按钮，点击展开启动器，再点激活态按钮收起；面板顶栏不再有关闭按钮", () => {
+		installBridge();
+		const { container } = render(
+			<Providers actions={[{ type: "init", app: { ...app, project } }]}>
+				<PageHost />
+			</Providers>,
+		);
+		const aside = container.querySelector("aside.conv-workbench") as HTMLElement;
+		expect(aside.classList.contains("is-collapsed")).toBe(true);
+		expect(container.querySelector(".new-task-stage")).not.toBeNull();
+		fireEvent.click(screen.getByRole("button", { name: "展开右侧面板" }));
+		expect(aside.classList.contains("is-collapsed")).toBe(false);
+		expect(container.querySelector(".launcher-rows")).not.toBeNull();
+		expect(container.querySelectorAll(".launcher-row")).toHaveLength(4);
+		expect(container.querySelector(".launcher-head")).toBeNull();
+		expect(container.querySelector(".launcher-group-label")).toBeNull();
+		expect(container.querySelector(".launcher-tip")).toBeNull();
+		// 展开后按钮不消失，切换为激活态的「收起右侧面板」；面板顶栏不再提供 X 关闭按钮
+		expect(screen.queryByRole("button", { name: "展开右侧面板" })).toBeNull();
+		expect(screen.queryByRole("button", { name: "关闭面板" })).toBeNull();
+		const collapseButton = screen.getByRole("button", { name: "收起右侧面板" });
+		expect(collapseButton.classList.contains("is-active")).toBe(true);
+		expect(collapseButton.getAttribute("aria-pressed")).toBe("true");
+		fireEvent.click(collapseButton);
+		expect(aside.classList.contains("is-collapsed")).toBe(true);
+		expect(screen.getByRole("button", { name: "展开右侧面板" })).toBeTruthy();
+	});
+
+	it("切换左侧页面时面板常驻并保留标签；非对话页收起后右上角出现展开按钮", () => {
+		installBridge();
+		const dispatchRef: { current: ((a: Action) => void) | undefined } = { current: undefined };
+		const { container } = render(
+			<Providers
+				actions={[
+					{ type: "init", app: { ...app, project: { ...project, session: sessionA } } },
+					eventsSeed(sessionA.meta.id),
+					{ type: "sidebar", open: true },
+				]}
+			>
+				<StoreControl dispatchRef={dispatchRef} />
+				<PageHost />
+			</Providers>,
+		);
+		// 对话页：顶栏开关打开并打开文件标签
+		fireEvent.click(screen.getByRole("button", { name: "工作台" }));
+		fireEvent.click(screen.getByRole("button", { name: /打开文件/ }));
+		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
+
+		// 切到文件页：面板仍在，标签不丢
+		act(() => {
+			dispatchRef.current?.({ type: "page", page: "files" });
+		});
+		expect(container.querySelector(".files-page")).not.toBeNull();
+		const aside = container.querySelector("aside.conv-workbench") as HTMLElement;
+		expect(aside.classList.contains("is-collapsed")).toBe(false);
+		expect(screen.getByRole("tab", { name: "文件" })).toBeTruthy();
+
+		// 非对话页点右上角激活态「收起右侧面板」→ 按钮恢复为展开态；点击后重新展开
+		fireEvent.click(screen.getByRole("button", { name: "收起右侧面板" }));
+		expect(aside.classList.contains("is-collapsed")).toBe(true);
+		fireEvent.click(screen.getByRole("button", { name: "展开右侧面板" }));
+		expect(aside.classList.contains("is-collapsed")).toBe(false);
 	});
 });
 
@@ -500,6 +594,25 @@ describe("嵌入页面按面板容器宽切单双栏（4.5 / 7.1）", () => {
 		setContainerWidth(600);
 		expect(tree.hasAttribute("hidden")).toBe(false);
 		expect(preview.hasAttribute("hidden")).toBe(false);
+	});
+
+	it("FilesPage embedded：新建任务未指定工作区时不展示默认任务根", () => {
+		const bridge = installBridge();
+		const tasksProject = {
+			...project,
+			root: "C:/tasks",
+			name: "Moros",
+			target: { kind: "tasks" },
+		} as unknown as ProjectSnapshot;
+		render(
+			<Providers actions={[{ type: "init", app: { ...app, project: tasksProject } }]}>
+				<FilesPage embedded active />
+			</Providers>,
+		);
+		expect(screen.getByText("先打开一个工作区")).toBeTruthy();
+		expect(screen.queryByText("Moros")).toBeNull();
+		expect(screen.queryByText("空目录")).toBeNull();
+		expect(bridge.workspaceList).not.toHaveBeenCalled();
 	});
 
 	it("ChangesPage embedded：snapshot <560 单页点文件只在面板内看 diff 并返回列表，>=560 双栏", async () => {

@@ -51,6 +51,14 @@ export interface DropdownAction {
 /** 触发按钮外观：box 为带边框的独立控件，inline 为嵌入工具栏的轻量控件。 */
 type DropdownVariant = "box" | "inline";
 
+const SLIDER_THUMB_SIZE = 24;
+const SLIDER_THUMB_RADIUS = SLIDER_THUMB_SIZE / 2;
+
+/** 把滑块比例换算为 left/width；与 CSS 中 24px 滑块、20px 轨道保持一致。 */
+function sliderPosition(ratio: number): string {
+	return `calc(${SLIDER_THUMB_RADIUS}px + (100% - ${SLIDER_THUMB_SIZE}px) * ${ratio})`;
+}
+
 /**
  * 主题化下拉框：统一替代原生 select 的系统弹层，明暗主题一致。
  * 支持外部自绘触发器（如带图标的工具栏按钮）与分组选项。
@@ -151,9 +159,13 @@ export function Dropdown({
 		const update = (): void => {
 			const rootRect = root.getBoundingClientRect();
 			const triggerRect = trigger.getBoundingClientRect();
-			const menuRect = menu.getBoundingClientRect();
-			// maxHeight 会把盒子压扁；scrollHeight 仍保留内容完整高度，用它做布局预算。
-			const menuHeight = Math.max(menuRect.height, menu.scrollHeight);
+			// 先临时撤掉 maxHeight 量菜单完整内容高度：内层模型分组会滚动并收缩，带着旧 maxHeight 时
+			// scrollHeight 只等于被压扁后的高度，会导致从短供应商列表切到长模型列表后菜单一直很矮。
+			const previousMaxHeight = menu.style.maxHeight;
+			menu.style.maxHeight = "none";
+			const menuHeight = Math.max(menu.getBoundingClientRect().height, menu.scrollHeight);
+			menu.style.maxHeight = previousMaxHeight;
+			const menuWidth = menu.getBoundingClientRect().width;
 			const gap = 6;
 			const edge = 8;
 			const spaceBelow = window.innerHeight - triggerRect.bottom - gap - edge;
@@ -170,8 +182,8 @@ export function Dropdown({
 			const maxHeight = Math.max(140, Math.min(menuHeight, available, contentLimit));
 			const maxWidth = window.innerWidth - edge * 2;
 			const visibleHeight = Math.min(menuHeight, maxHeight);
-			const desiredLeft = menuAlign === "right" ? triggerRect.right - menuRect.width : triggerRect.left;
-			const left = Math.max(edge, Math.min(desiredLeft, window.innerWidth - menuRect.width - edge));
+			const desiredLeft = menuAlign === "right" ? triggerRect.right - menuWidth : triggerRect.left;
+			const left = Math.max(edge, Math.min(desiredLeft, window.innerWidth - menuWidth - edge));
 			const top = openUp
 				? triggerRect.top - rootRect.top - visibleHeight - gap
 				: triggerRect.bottom - rootRect.top + gap;
@@ -539,7 +551,7 @@ function DropdownSlider({
 					<div className="dropdown-slider-rail" aria-hidden="true">
 						<div
 							className={`dropdown-slider-rail-fill ${isDragging ? "is-dragging" : ""}`}
-							style={{ width: `calc(8.5px + (100% - 17px) * ${positionRatio})` }}
+							style={{ width: sliderPosition(positionRatio) }}
 						>
 							{maxReached ? (
 								<div className="dropdown-slider-particles">
@@ -572,21 +584,21 @@ function DropdownSlider({
 								key={option.value}
 								className={`dropdown-slider-tick ${index <= selectedIndex ? "is-passed" : ""}`}
 								style={{
-									left: `calc(8.5px + (100% - 17px) * ${lastIndex === 0 ? 0 : index / lastIndex})`,
+									left: sliderPosition(lastIndex === 0 ? 0 : index / lastIndex),
 								}}
 							/>
 						))}
 					</div>
 					<div
 						className={`dropdown-slider-thumb ${isDragging ? "is-dragging" : ""} ${maxReached ? "is-max" : ""}`}
-						style={{ left: `calc(8.5px + (100% - 17px) * ${positionRatio})` }}
+						style={{ left: sliderPosition(positionRatio) }}
 					/>
 					{maxReached ? (
 						<div
 							key={current.value}
 							className="dropdown-slider-burst"
 							aria-hidden="true"
-							style={{ left: `calc(8.5px + (100% - 17px) * ${positionRatio})` }}
+							style={{ left: sliderPosition(positionRatio) }}
 						>
 							<span className="dropdown-slider-burst-flash" />
 							<span className="dropdown-slider-burst-ring" />

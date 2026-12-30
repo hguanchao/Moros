@@ -9,6 +9,7 @@ import { useT, t as tr } from "../i18n/index.tsx";
 import { SkeletonLine } from "../components/Skeleton.tsx";
 import { useContainerWidth } from "../hooks/use-container-width.ts";
 import { isWorkbenchSingleMode } from "../utils/workbench.ts";
+import { workspaceRootsMatch } from "../utils/workspace.ts";
 import {
 	ArrowLeftIcon,
 	ChevronDownIcon,
@@ -45,7 +46,19 @@ export function FilesPage({
 	const { state, dispatch } = useApp();
 	const actions = useDesktopActions();
 	const t = useT();
-	const project = state.project;
+	const platform = state.app?.platform ?? "win32";
+	const draftProject = state.draft.project;
+	// 工作台文件标签只展示当前任务实际绑定的工作区：新建任务未指定工作区时，不把默认任务根当成「Moros」文件夹展示。
+	const project =
+		embedded && state.current === undefined
+			? draftProject === null
+				? state.project?.target.kind === "tasks"
+					? undefined
+					: state.project
+				: state.project !== undefined && workspaceRootsMatch(state.project.root, draftProject.root, platform)
+					? state.project
+					: undefined
+			: state.project;
 	/** 「打开工作区」失败就地反馈：该空态没有会话上下文，够不到输入框上方的消息条。 */
 	const [openError, setOpenError] = useState<string | undefined>(undefined);
 	const [selected, setSelected] = useState<string | undefined>(undefined);
@@ -216,7 +229,7 @@ export function FilesPage({
 							</button>
 						) : embedded ? (
 							<button
-								className="icon-button icon-close"
+								className="icon-button"
 								aria-label={t("刷新")}
 								data-tooltip={t("刷新")}
 								onClick={() => setLocalVersion((value) => value + 1)}

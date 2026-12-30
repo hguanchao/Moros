@@ -549,6 +549,25 @@ describe("Tauri 桌面桥接", () => {
 		expect(invokeMock).toHaveBeenNthCalledWith(3, "files_pick");
 	});
 
+	it("filesPickFolder 调用 files_pick_folder 并透传目录引用结果", async () => {
+		const bridge = createTauriBridge();
+		invokeMock.mockResolvedValueOnce({
+			kind: "directory",
+			path: "C:/tmp/docs",
+			name: "docs",
+		});
+
+		await expect(bridge.filesPickFolder()).resolves.toEqual({
+			ok: true,
+			value: {
+				kind: "directory",
+				path: "C:/tmp/docs",
+				name: "docs",
+			},
+		});
+		expect(invokeMock).toHaveBeenCalledWith("files_pick_folder");
+	});
+
 	it("fileReadPicked 调用 file_read_picked 并透传读取结果", async () => {
 		const bridge = createTauriBridge();
 		invokeMock.mockResolvedValueOnce({

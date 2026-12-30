@@ -5,7 +5,7 @@ import { call, errorMessage } from "../api/api.ts";
 import { firstLine, formatDuration, relativeTime } from "../utils/format.ts";
 import { riskText } from "../utils/labels.ts";
 import { summarizeTraceStep } from "../utils/trace-summary.ts";
-import { ChevronLeftIcon, ListTreeIcon, MaximizeIcon, RefreshIcon } from "../components/Icons.tsx";
+import { ChevronLeftIcon, ListTreeIcon, MaximizeIcon, RefreshIcon, XIcon } from "../components/Icons.tsx";
 import { PageHeader } from "../components/PageHeader.tsx";
 import { useApp } from "../store/state.tsx";
 import { useDebouncedValue } from "../hooks/use-debounced.ts";
@@ -287,8 +287,13 @@ export function TracePage({
 					onChange={(event) => setQuery(event.target.value)}
 				/>
 				{searchOpen ? (
-					<button type="button" className="icon-button small" aria-label={t("清除搜索")} onClick={() => setQuery("")}>
-						×
+					<button
+						type="button"
+						className="icon-button icon-close"
+						aria-label={t("清除搜索")}
+						onClick={() => setQuery("")}
+					>
+						<XIcon size={13} />
 					</button>
 				) : null}
 			</div>

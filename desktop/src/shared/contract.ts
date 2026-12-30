@@ -139,6 +139,7 @@ export const IPC = {
 	mcpReload: "moros:mcp-reload",
 	imagesPick: "moros:images-pick",
 	filesPick: "moros:files-pick",
+	filesPickFolder: "moros:files-pick-folder",
 	fileReadPicked: "moros:file-read-picked",
 	imagesFromWorkspace: "moros:images-from-workspace",
 	imagesFromBytes: "moros:images-from-bytes",
@@ -473,10 +474,11 @@ export interface PreparedImage {
 	readonly dataUrl: string;
 }
 
-/** 「上传文件」的挑选结果：图片已预处理成附件，其余文件返回路径供引用内联。 */
+/** 「本地文件 / 本地文件夹」的挑选结果：图片已预处理成附件，其余文件或目录返回路径供引用。 */
 export type PickedAttachment =
 	| { readonly kind: "image"; readonly image: PreparedImage }
-	| { readonly kind: "file"; readonly path: string; readonly name: string };
+	| { readonly kind: "file"; readonly path: string; readonly name: string }
+	| { readonly kind: "directory"; readonly path: string; readonly name: string };
 
 export interface ChatSendInput {
 	/** 发起发送时渲染层看到的会话；主进程校验，避免切会话瞬间把消息写进另一个会话。 */
@@ -854,6 +856,8 @@ export interface DesktopBridge {
 	imagesPick(): Promise<RpcResult<PreparedImage | null>>;
 	/** 打开系统对话框挑选任意文件：图片预处理成附件，文本文件走引用内联。 */
 	filesPick(): Promise<RpcResult<PickedAttachment | null>>;
+	/** 打开系统对话框挑选一个本地文件夹，返回目录引用信息。 */
+	filesPickFolder(): Promise<RpcResult<PickedAttachment | null>>;
 	/** 读取本次运行内通过 filesPick 挑选过的文件（白名单外一律拒绝）。 */
 	fileReadPicked(path: string): Promise<RpcResult<ReadTextFileResult>>;
 	/** 把工作区内的一张图片准备成附件（工作区文件浏览器点击图片用）。 */
