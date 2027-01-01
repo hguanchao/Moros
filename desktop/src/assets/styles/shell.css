@@ -177,8 +177,7 @@
 	margin: 0;
 	border: none;
 	border-radius: 0;
-	border-top-left-radius: var(--r-surface);
-	background: var(--surface-main);
+	background: var(--stage);
 }
 
 /* ---------- 侧栏 ---------- */
@@ -1083,8 +1082,9 @@ html.is-resizing-sidebar .sidebar > * {
 	min-width: 0;
 	width: auto;
 	max-width: min(320px, 45vw);
-	font-size: var(--text-title);
+	font-size: var(--text-body);
 	font-weight: 500;
+	letter-spacing: -0.01em;
 	/* 与对话正文同色，避免标题单独偏暗/偏亮 */
 	color: var(--text-primary);
 }
@@ -1173,7 +1173,7 @@ html.is-resizing-sidebar .sidebar > * {
 	width: calc(100% - 48px);
 	max-width: var(--content-max);
 	margin: 0 auto;
-	padding: 20px 0 28px;
+	padding: 24px 0 6px;
 	font-size: var(--text-body);
 	user-select: text;
 	flex: 1;
@@ -1198,7 +1198,8 @@ html.is-resizing-sidebar .sidebar > * {
 .turns {
 	display: flex;
 	flex-direction: column;
-	gap: 26px;
+	gap: 24px;
+	padding-bottom: 10px;
 }
 
 /* 消息条同源的提示在对话流末尾留一行摘要：消息条随会话切换消失后仍可回看。 */
@@ -1211,7 +1212,7 @@ html.is-resizing-sidebar .sidebar > * {
 .turn {
 	display: flex;
 	flex-direction: column;
-	gap: 14px;
+	gap: 11px;
 	animation: turn-in var(--duration-normal) var(--ease-out);
 	/* 搜索命中高亮的过渡：只过渡颜色与阴影，不碰布局 */
 	transition:
@@ -1231,11 +1232,11 @@ html.is-resizing-sidebar .sidebar > * {
 }
 
 .bubble {
-	max-width: 76%;
-	padding: 10px 15px;
-	border-radius: var(--r-2xl);
-	background: var(--bubble);
-	color: var(--text-primary);
+	max-width: 78%;
+	padding: 9px 14px;
+	border-radius: 16px 16px 4px 16px;
+	background: var(--surface-3);
+	color: var(--ink-1);
 	font-size: var(--text-body);
 	line-height: 1.6;
 	white-space: pre-wrap;

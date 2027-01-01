@@ -7,6 +7,7 @@
  */
 
 import { t } from "../i18n/index.tsx";
+import { asRecord } from "./guards.ts";
 
 /** 工具名 -> 展示用动词（单工具行、组头计数共用）。 */
 const TOOL_VERBS: Readonly<Record<string, string>> = {
@@ -48,12 +49,6 @@ function stringArg(args: Record<string, unknown> | undefined, key: string): stri
 function oneLine(text: string, limit = 120): string {
 	const line = text.replaceAll(/\s+/g, " ").trim();
 	return line.length <= limit ? line : `${line.slice(0, limit - 1)}…`;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: undefined;
 }
 
 /**

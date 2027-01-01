@@ -1,3 +1,6 @@
+import { asRecord } from "./guards.ts";
+export { asRecord };
+
 import type { EventRecord, SpecStage, UserInputImage } from "@moros/core";
 
 import type { LiveState } from "../shared/contract.ts";
@@ -670,12 +673,6 @@ interface MutableTurn {
 	startedTs?: string;
 	endedTs?: string;
 	durationMs?: number;
-}
-
-export function asRecord(value: unknown): Record<string, unknown> | undefined {
-	return value !== null && typeof value === "object" && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: undefined;
 }
 
 export function stringField(record: Record<string, unknown> | undefined, key: string): string | undefined {

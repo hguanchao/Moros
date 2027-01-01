@@ -8,6 +8,7 @@ import {
 	type DragEvent,
 	type JSX,
 	type KeyboardEvent,
+	type ReactNode,
 } from "react";
 
 import type { SettingsPatch } from "@moros/core";
@@ -16,32 +17,16 @@ import type { PreparedImage, SessionView } from "../shared/contract.ts";
 import { call, errorMessage } from "../api/api.ts";
 import { currentNavigationEpoch, useDesktopActions } from "../hooks/actions.ts";
 import { useMenuPresence } from "../hooks/use-menu-presence.ts";
+import { useProjectFiles } from "../hooks/use-project-files.ts";
+import { collectInlineFilesFromMentions } from "../utils/inline-files.ts";
+import { ComposerAttachMenu } from "./ComposerAttachMenu.tsx";
 import { ProjectPicker } from "./ProjectPicker.tsx";
-import {
-	ArrowUpIcon,
-	ChevronRightIcon,
-	FolderIcon,
-	FolderOpenIcon,
-	PlugIcon,
-	PlusIcon,
-	SparklesIcon,
-	StopIcon,
-	TerminalIcon,
-	UploadIcon,
-	XIcon,
-} from "./Icons.tsx";
-import { WorkspaceFileMenu } from "./WorkspaceFileMenu.tsx";
+import { ArrowUpIcon, MicIcon, PlusIcon, StopIcon, XIcon } from "./Icons.tsx";
 import { canEditUserMessages, useApp } from "../store/state.tsx";
 import type { DraftCommand, DraftMention, DraftQuote } from "../store/draft.ts";
 import { availableModel, clampEffortToModel, configuredModel } from "../utils/model.ts";
 import { workspaceTarget, workspaceTargetsMatch } from "../utils/workspace.ts";
-import {
-	buildModelInput,
-	MAX_FILE_INLINE_BYTES,
-	MAX_TOTAL_INLINE_BYTES,
-	truncateToBudget,
-	type InlineFile,
-} from "../utils/model-input.ts";
+import { buildModelInput } from "../utils/model-input.ts";
 import { ComposerEditor, type ComposerEditorHandle } from "./editor/ComposerEditor.tsx";
 import { QueuePanel } from "./QueuePanel.tsx";
 import type { ChipData } from "./editor/ChipNode.tsx";
@@ -64,10 +49,6 @@ import { ApprovalPicker, ModelEffortPicker, YoloConfirmModal } from "./ComposerP
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
 /** 绝对路径判定：盘符或根斜杠开头（工作区相对路径不会命中）。 */
-function isExternalPath(value: string): boolean {
-	return /^([A-Za-z]:[\\/]|\/)/.test(value);
-}
-
 /** MCP 连接状态的标签；连接器没有 detail 时作为说明文字。 */
 function mcpStatusLabel(status: "connecting" | "connected" | "unreachable" | "disabled"): string {
 	switch (status) {
@@ -92,7 +73,7 @@ interface CompletionState {
 }
 
 /** 输入框与首发/运行控制；信任页由 ChatPage 负责，新任务首次有效发送才创建会话。 */
-export function Composer(): JSX.Element {
+export function Composer({ contextRing }: { readonly contextRing?: ReactNode } = {}): JSX.Element {
 	const { state, dispatch } = useApp();
 	const t = useT();
 	const actions = useDesktopActions();
@@ -186,12 +167,11 @@ export function Composer(): JSX.Element {
 		setCompletion(next);
 	}, []);
 	const completionDismissed = useRef(false);
-	/** @ 文件数据源缓存（绑定工作区键，切换工作区或会话后失效）。 */
-	const fileListCache = useRef<{ readonly key: string; readonly files: readonly string[] } | undefined>(undefined);
 	const fileListKey =
 		current !== undefined
 			? (current.meta.workspaceRoot ?? current.meta.projectRoot ?? "")
 			: (state.draft.project?.root ?? "");
+	const listProjectFiles = useProjectFiles(fileListKey);
 	const platform = state.app?.platform ?? "win32";
 	const isDraftPrepared =
 		state.draftWorkspace !== undefined &&
@@ -292,38 +272,6 @@ export function Composer(): JSX.Element {
 	};
 
 	// ---------- 行内补全（/ @ $）----------
-	const IGNORED_DIRS = new Set(["node_modules", ".git", ".moros", "dist", "build", "coverage"]);
-
-	/** 递归列举工作区文件（深度≤3、全局上限 2000、忽略常见目录），结果按工作区缓存复用。 */
-	const listProjectFiles = useCallback(async (): Promise<readonly string[]> => {
-		const cached = fileListCache.current;
-		if (cached !== undefined && cached.key === fileListKey) return cached.files;
-		const keyAtStart = fileListKey;
-		const found: string[] = [];
-		const walk = async (dir: string, depth: number): Promise<void> => {
-			if (depth > 3 || found.length >= 2000) return;
-			let entries;
-			try {
-				entries = await call(window.moros.workspaceList(dir));
-			} catch {
-				return;
-			}
-			for (const entry of entries) {
-				if (found.length >= 2000) break;
-				if (entry.kind === "directory") {
-					if (IGNORED_DIRS.has(entry.name)) continue;
-					await walk(entry.path, depth + 1);
-				} else if (entry.kind === "file") {
-					found.push(entry.path);
-				}
-			}
-		};
-		await walk("", 0);
-		// 读取期间已切换工作区时不回写旧缓存，避免新工作区拿到上一次的空列表。
-		if (keyAtStart === fileListKey) fileListCache.current = { key: keyAtStart, files: found };
-		return found;
-	}, [fileListKey]);
-
 	/** 命令处理器：只保留桌面端没有专门 UI 入口的命令。 */
 	const commandHandlers: CommandHandlers = {
 		compact: async () => {
@@ -360,51 +308,6 @@ export function Composer(): JSX.Element {
 			await call(window.moros.sessionSpecStart(arg));
 			await call(window.moros.chatSend({ sessionId, text: arg }));
 		},
-	};
-
-	/**
-	 * 读取 file mention 的内容并按预算内联；失败/二进制/超预算降级为占位文本，不阻断发送。
-	 * 必须在会话确定（工作区已切换）之后调用，否则首条消息会读到旧工作区。
-	 */
-	const collectInlineFilesFromMentions = async (activeMentions: readonly DraftMention[]): Promise<InlineFile[]> => {
-		const files: InlineFile[] = [];
-		let used = 0;
-		for (const mention of activeMentions) {
-			if (mention.kind !== "file") continue;
-			// 外部文件（系统对话框挑过的绝对路径）与工作区文件读取来源不同，预算与降级共用
-			const external = isExternalPath(mention.value);
-			try {
-				const result = external
-					? await call(window.moros.fileReadPicked(mention.value))
-					: await call(window.moros.workspaceRead(mention.value));
-				if (result.binary || result.text === null) {
-					files.push({
-						path: mention.value,
-						text: "",
-						note: external ? "(binary file; content not inlined)" : "(binary or unreadable; use the Read tool)",
-					});
-					continue;
-				}
-				const remaining = MAX_TOTAL_INLINE_BYTES - used;
-				const budget = Math.min(MAX_FILE_INLINE_BYTES, remaining);
-				if (budget <= 0) {
-					files.push({ path: mention.value, text: "", note: `(skipped: inline budget reached; use the Read tool)` });
-					continue;
-				}
-				const clipped = truncateToBudget(result.text, budget);
-				used += new TextEncoder().encode(clipped.text).length;
-				files.push({ path: mention.value, text: clipped.text, truncated: clipped.truncated || result.truncated });
-			} catch {
-				files.push({
-					path: mention.value,
-					text: "",
-					note: external
-						? "(unavailable; pick the file again to attach it)"
-						: `(not found or unreadable; use the Read tool)`,
-				});
-			}
-		}
-		return files;
 	};
 
 	const send = async (): Promise<void> => {
@@ -998,7 +901,7 @@ export function Composer(): JSX.Element {
 							? t("请先确认工作区信任")
 							: readOnly
 								? t("该会话正在另一个窗口中使用，当前为只读")
-								: t("描述你的任务，/调用指令，@文件，$技能")
+								: t("描述你的任务，/ 调用指令，@ 文件，$ 技能")
 					}
 					onPasteCapture={handlePaste}
 					onKeyDown={(event) => {
@@ -1029,8 +932,8 @@ export function Composer(): JSX.Element {
 					/>
 				)}
 
-				<div className="composer-toolbar">
-					<div className="composer-left">
+				<div className="composer-foot">
+					<div className="cf-left">
 						<div className="attach-wrap">
 							<button
 								className="add-button"
@@ -1043,203 +946,74 @@ export function Composer(): JSX.Element {
 								<PlusIcon size={16} />
 							</button>
 							{attachMounted ? (
-								<>
-									<div className={`menu-backdrop ${attachClosing ? "is-closing" : ""}`} onClick={closeAttachMenu} />
-									<div
-										className={`attach-menu menu-surface ${attachClosing ? "is-closing" : ""}`}
-										data-menu-direction="up"
-										onPointerDown={(event) => {
-											const target = event.target as Element;
-											// 二级菜单内部与带二级菜单的一级项自己处理点击；点击其它区域时收起二级菜单。
-											if (
-												target.closest(
-													".attach-local-submenu, .attach-command-submenu, .attach-skill-submenu, .attach-connector-submenu, .attach-workspace-panel, .attach-local-group, .attach-command-group, .attach-skill-group, .attach-connector-group, .attach-sub-item",
-												) !== null
-											) {
-												return;
-											}
+								<ComposerAttachMenu
+									closing={attachClosing}
+									openSubmenu={
+										localMenuOpen
+											? "local"
+											: attachPanelOpen
+												? "workspace"
+												: commandMenuOpen
+													? "commands"
+													: skillMenuOpen
+														? "skills"
+														: connectorMenuOpen
+															? "connectors"
+															: undefined
+									}
+									skillItems={skillItems}
+									connectorItems={connectorItems}
+									loadFiles={listProjectFiles}
+									onBackdropClick={closeAttachMenu}
+									onCloseSubmenus={closeAttachSubmenus}
+									onHover={(key) => {
+										if (key === "local") openLocalMenu();
+										else if (key === "workspace") openWorkspacePanel();
+										else if (key === "commands") openCommandMenu();
+										else if (key === "skills") openSkillMenu();
+										else openConnectorMenu();
+									}}
+									onToggle={(key) => {
+										const isOpen =
+											key === "local"
+												? localMenuOpen
+												: key === "workspace"
+													? attachPanelOpen
+													: key === "commands"
+														? commandMenuOpen
+														: key === "skills"
+															? skillMenuOpen
+															: connectorMenuOpen;
+										if (isOpen) {
 											closeAttachSubmenus();
-										}}
-									>
-										<div
-											className={`attach-local-group${localMenuOpen ? " is-open" : ""}`}
-											onPointerEnter={openLocalMenu}
-										>
-											<button
-												className="attach-row"
-												aria-expanded={localMenuOpen}
-												onClick={() => (localMenuOpen ? closeAttachSubmenus() : openLocalMenu())}
-											>
-												<UploadIcon size={15} />
-												{t("本地文件")}
-												<span className="attach-row-arrow">
-													<ChevronRightIcon size={13} />
-												</span>
-											</button>
-											<div className="attach-local-submenu" onPointerEnter={openLocalMenu}>
-												<button className="attach-row" onClick={() => void pickLocalAttachment("file")}>
-													<UploadIcon size={15} />
-													{t("选择文件")}
-												</button>
-												<button className="attach-row" onClick={() => void pickLocalAttachment("folder")}>
-													<FolderIcon size={15} />
-													{t("选择文件夹")}
-												</button>
-											</div>
-										</div>
-										<div
-											className={`attach-sub-item${attachPanelOpen ? " is-open" : ""}`}
-											onPointerEnter={openWorkspacePanel}
-										>
-											<button
-												className="attach-row"
-												aria-expanded={attachPanelOpen}
-												onClick={() => (attachPanelOpen ? closeAttachSubmenus() : openWorkspacePanel())}
-											>
-												<FolderOpenIcon size={15} />
-												{t("工作区文件")}
-												<span className="attach-row-arrow">
-													<ChevronRightIcon size={13} />
-												</span>
-											</button>
-											<WorkspaceFileMenu
-												loadFiles={listProjectFiles}
-												onPick={pickWorkspaceFile}
-												onRequestClose={closeAttachMenu}
-												onPin={() => setAttachPanelOpen(true)}
-											/>
-										</div>
-										<div className="attach-menu-separator" />
-										<div
-											className={`attach-command-group${commandMenuOpen ? " is-open" : ""}`}
-											onPointerEnter={openCommandMenu}
-										>
-											<button
-												className="attach-row"
-												aria-expanded={commandMenuOpen}
-												onClick={() => (commandMenuOpen ? closeAttachSubmenus() : openCommandMenu())}
-											>
-												<TerminalIcon size={15} />
-												{t("命令")}
-												<span className="attach-row-arrow">
-													<ChevronRightIcon size={13} />
-												</span>
-											</button>
-											<div className="attach-command-submenu" onPointerEnter={openCommandMenu}>
-												{DESKTOP_COMMANDS.map((command) => (
-													<button
-														key={command.name}
-														className="attach-row"
-														title={t(command.description)}
-														onClick={() => {
-															closeAttachMenu();
-															editorRef.current?.insertChip({
-																id: crypto.randomUUID(),
-																kind: "command",
-																value: command.name,
-																label: `/${command.name}`,
-															});
-															editorRef.current?.focus();
-														}}
-													>
-														<span className="attach-command-name">/{command.name}</span>
-														<span className="attach-command-desc">{t(command.description)}</span>
-													</button>
-												))}
-											</div>
-										</div>
-										<div
-											className={`attach-skill-group${skillMenuOpen ? " is-open" : ""}`}
-											onPointerEnter={openSkillMenu}
-										>
-											<button
-												className="attach-row"
-												aria-expanded={skillMenuOpen}
-												onClick={() => (skillMenuOpen ? closeAttachSubmenus() : openSkillMenu())}
-											>
-												<SparklesIcon size={15} />
-												{t("技能")}
-												<span className="attach-row-arrow">
-													<ChevronRightIcon size={13} />
-												</span>
-											</button>
-											<div className="attach-skill-submenu" onPointerEnter={openSkillMenu}>
-												{skillItems === undefined ? (
-													<div className="attach-empty">{t("加载中…")}</div>
-												) : skillItems.length === 0 ? (
-													<div className="attach-empty">{t("暂无技能")}</div>
-												) : (
-													skillItems.map((item) => (
-														<button
-															key={item.name}
-															className="attach-row"
-															title={item.description}
-															onClick={() => {
-																closeAttachMenu();
-																editorRef.current?.insertChip({
-																	id: crypto.randomUUID(),
-																	kind: "skill",
-																	value: item.name,
-																	label: item.name,
-																});
-																editorRef.current?.focus();
-															}}
-														>
-															<SparklesIcon size={15} />
-															<span className="attach-connector-name">{item.name}</span>
-														</button>
-													))
-												)}
-											</div>
-										</div>
-										<div
-											className={`attach-connector-group${connectorMenuOpen ? " is-open" : ""}`}
-											onPointerEnter={openConnectorMenu}
-										>
-											<button
-												className="attach-row"
-												aria-expanded={connectorMenuOpen}
-												onClick={() => (connectorMenuOpen ? closeAttachSubmenus() : openConnectorMenu())}
-											>
-												<PlugIcon size={15} />
-												{t("连接器")}
-												<span className="attach-row-arrow">
-													<ChevronRightIcon size={13} />
-												</span>
-											</button>
-											<div className="attach-connector-submenu" onPointerEnter={openConnectorMenu}>
-												{connectorItems === undefined ? (
-													<div className="attach-empty">{t("加载中…")}</div>
-												) : connectorItems.length === 0 ? (
-													<div className="attach-empty">{t("暂无连接器")}</div>
-												) : (
-													connectorItems.map((item) => (
-														<button
-															key={item.name}
-															className="attach-row"
-															title={item.description}
-															onClick={() => {
-																closeAttachMenu();
-																editorRef.current?.insertChip({
-																	id: crypto.randomUUID(),
-																	kind: "mcp",
-																	value: item.name,
-																	label: item.name,
-																});
-																editorRef.current?.focus();
-															}}
-														>
-															<PlugIcon size={15} />
-															<span className="attach-connector-name">{item.name}</span>
-														</button>
-													))
-												)}
-											</div>
-										</div>
-									</div>
-								</>
+											return;
+										}
+										if (key === "local") openLocalMenu();
+										else if (key === "workspace") openWorkspacePanel();
+										else if (key === "commands") openCommandMenu();
+										else if (key === "skills") openSkillMenu();
+										else openConnectorMenu();
+									}}
+									onPickLocal={(source) => void pickLocalAttachment(source)}
+									onPickWorkspaceFile={pickWorkspaceFile}
+									onRequestClose={closeAttachMenu}
+									onPinWorkspace={() => setAttachPanelOpen(true)}
+									onInsertChip={(kind, value, label) => {
+										editorRef.current?.insertChip({ id: crypto.randomUUID(), kind, value, label });
+										editorRef.current?.focus();
+									}}
+								/>
 							) : null}
 						</div>
+						<span className="cf-sep" />
+						<ModelEffortPicker
+							model={model}
+							effort={effort}
+							disabled={disabled || isSending}
+							onModelChange={changeModel}
+							onEffortChange={(value) => void changeEffort(value)}
+						/>
+						<span className="cf-sep" />
 						<ApprovalPicker
 							approval={approval}
 							plan={plan}
@@ -1249,16 +1023,19 @@ export function Composer(): JSX.Element {
 							onSelectPlan={selectPlan}
 						/>
 					</div>
-					<div className="composer-right">
-						<ModelEffortPicker
-							model={model}
-							effort={effort}
-							disabled={disabled || isSending}
-							onModelChange={changeModel}
-							onEffortChange={(value) => void changeEffort(value)}
-						/>
+					<div className="cf-right">
+						{contextRing}
 						<button
-							className={`send-button ${stoppable ? "is-stop" : canSend ? "is-ready" : ""}`}
+							type="button"
+							className="icon-btn icon-button"
+							aria-label={t("语音输入（即将支持）")}
+							data-tooltip={t("语音输入（即将支持）")}
+							disabled
+						>
+							<MicIcon size={16} />
+						</button>
+						<button
+							className={`send-btn send-button ${stoppable ? "is-stop" : canSend ? "is-ready" : ""}`}
 							data-tooltip={
 								stoppable ? t("停止当前回合") : model === undefined && hasMessage ? t("请先选择模型") : t("发送")
 							}
@@ -1281,6 +1058,10 @@ export function Composer(): JSX.Element {
 						</button>
 					</div>
 				</div>
+			</div>
+			<div className="composer-hint">
+				<kbd>Enter</kbd> {t("发送")} · <kbd>Shift</kbd>+<kbd>Enter</kbd> {t("换行")} · <kbd>/</kbd> {t("指令")} ·{" "}
+				<kbd>@</kbd> {t("文件")} · <kbd>$</kbd> {t("技能")}
 			</div>
 			{dragging ? <div className="drop-hint">{t("松开以添加图片")}</div> : null}
 			{yoloConfirmOpen ? (

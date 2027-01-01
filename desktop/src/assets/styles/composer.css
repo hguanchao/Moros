@@ -755,54 +755,6 @@
 	font-size: var(--text-small);
 }
 
-.model-picker {
-	/* 固定最小宽度：档位文案长短变化时触发器宽度不变，浮层不会横向跳动。 */
-	min-width: calc(10rem * var(--ui-scale));
-	max-width: 280px;
-}
-
-/* 模型名过长时省略模型部分；推理强度是独立 span，不参与收缩，始终完整可见 */
-.model-picker .dropdown-trigger {
-	/* 固定宽度下内容右对齐，箭头与发送按钮之间只保留 composer-right 的 gap。 */
-	justify-content: flex-end;
-}
-
-.model-picker .dropdown-trigger > .model-picker-model {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	min-width: 0;
-}
-
-.model-picker .dropdown-trigger > .model-picker-effort {
-	flex: none;
-	white-space: nowrap;
-}
-
-/* 合并菜单位于输入框右侧，右对齐以免弹层溢出窗口；只滚动模型列表，顶部标题与档位固定。 */
-.model-picker .dropdown-menu {
-	min-width: calc(15rem * var(--ui-scale));
-}
-
-.model-picker .dropdown-menu-scroll {
-	display: flex;
-	flex: 1 1 auto;
-	flex-direction: column;
-	min-height: 0;
-}
-
-.model-picker .dropdown-group.is-scrollable {
-	/* 按模型数量自然伸缩；内容过多时由外层 maxHeight 约束并出现滚动条。 */
-	flex: 0 1 auto;
-	min-height: 0;
-	overflow-y: auto;
-	scrollbar-gutter: stable both-edges;
-}
-
-.model-picker .dropdown-group:not(.is-scrollable) {
-	flex: none;
-}
-
 .permission {
 	color: var(--text-muted);
 }

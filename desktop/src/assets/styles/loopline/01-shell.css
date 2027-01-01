@@ -1,0 +1,288 @@
+/* ============================================================
+   Loopline Desktop Skin × AI Patterns
+   视觉换肤层：在 tokens 与各组件基础样式之后统一覆写。
+   只替换视觉（纸面白盒、浅灰侧栏、单蓝强调、墨色主按钮、柔和圆角），不改布局结构与交互逻辑。
+   顺序：窗口框 → 侧栏 → 主区 → 对话流 → 卡片与按钮 → Composer → 工作台 → 浮层与设置。
+   ============================================================ */
+
+body {
+	letter-spacing: 0;
+	line-height: 1.55;
+}
+
+.app {
+	background: var(--stage);
+}
+
+.titlebar {
+	background: var(--stage);
+}
+
+.sidebar {
+	background: var(--side);
+}
+
+/* 外层 .main 只做布局；白色盒子由内部 .main-body 负责，右 / 下留 5px 舞台底色 */
+.main {
+	background: var(--stage);
+	border: 0;
+	border-radius: 0;
+}
+
+.main-body {
+	margin: 0 5px 5px;
+	border: 1px solid var(--panel-border);
+	border-radius: var(--r-card);
+	overflow: hidden;
+	background: var(--paper);
+}
+
+.main-content,
+.chat-page,
+.chat-column,
+.conversation-shell,
+.conversation,
+.transcript,
+.new-task-stage,
+.conv-wb-body,
+.conv-wb-pane,
+.wb-panel {
+	background: var(--paper);
+}
+
+/* ---------- Sidebar · Loopline ---------- */
+
+.sidebar .brand {
+	height: 42px;
+	margin: 10px 0;
+	padding: 0 12px 0 16px;
+	gap: 8px;
+}
+
+.brand-name {
+	font-size: 20px;
+	font-weight: 700;
+	letter-spacing: -0.045em;
+}
+
+.brand-tag {
+	border: 0;
+	background: var(--surface-2);
+	color: var(--ink-3);
+	border-radius: 5px;
+	padding: 2px 6px;
+	font-size: 10.5px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+}
+
+.side-menu {
+	gap: 2px;
+	padding: 6px 10px 10px;
+	border-bottom: 1px solid var(--hairline);
+}
+
+.side-menu .row-menu-item {
+	min-height: 34px;
+	padding: 0 10px;
+	gap: 10px;
+	border-radius: 10px;
+	font-size: 13.5px;
+	color: var(--ink-2);
+}
+
+.side-menu .row-menu-item > svg {
+	width: 15px;
+	height: 15px;
+	color: var(--ink-3);
+}
+
+.side-menu .row-menu-item:hover {
+	background: var(--row-hover);
+	color: var(--ink-1);
+}
+
+.sidebar-body {
+	padding: 0 0 16px 10px;
+}
+
+.workspace-head {
+	height: 26px;
+	margin-top: 10px;
+	padding: 0 10px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--ink-3);
+	letter-spacing: 0.01em;
+}
+
+.task-list + .workspace-head {
+	margin-top: 18px;
+}
+
+.sidebar-row {
+	border-radius: 10px;
+}
+
+.sidebar-row:hover {
+	background: var(--row-hover);
+}
+
+.sidebar-row.is-selected {
+	background: var(--row-selected);
+}
+
+.sidebar-row .row-main,
+.sidebar-row .row-main.session-row {
+	height: 34px;
+	padding: 0 10px;
+	gap: 8px;
+	font-size: 13.5px;
+}
+
+.sidebar-row:hover .row-main,
+.sidebar-row:has(.row-menu-trigger:focus) .row-main,
+.sidebar-row:has(.row-menu-trigger[aria-expanded="true"]) .row-main {
+	padding-right: 32px;
+}
+
+.project-row {
+	height: 32px;
+}
+
+.project-line:hover .row-main,
+.project-line:has(.row-menu-trigger[aria-expanded="true"]) .row-main {
+	padding-right: 62px;
+}
+
+.row-icon-slot {
+	color: var(--ink-3);
+}
+
+.session-title {
+	letter-spacing: -0.005em;
+}
+
+.project-name {
+	color: var(--ink-2);
+}
+
+.row-trailing .session-time {
+	color: var(--ink-3);
+}
+
+.sidebar-footer {
+	padding: 8px 10px;
+	border-top: 1px solid var(--hairline);
+}
+
+.sidebar-footer .settings-button {
+	min-height: 36px;
+	padding: 0 10px;
+	gap: 10px;
+	border-radius: 10px;
+	font-size: 13.5px;
+	color: var(--ink-2);
+	justify-content: flex-start;
+}
+
+.sidebar-footer .settings-button > svg {
+	width: 15px;
+	height: 15px;
+	color: var(--ink-3);
+}
+
+.sidebar-footer .settings-button:hover:not(:disabled) {
+	background: var(--row-hover);
+	color: var(--ink-1);
+}
+
+.settings-button.is-active {
+	background: var(--row-selected);
+	color: var(--ink-1);
+}
+
+/* ---------- Main header ---------- */
+
+.main-bar {
+	background: var(--paper);
+	box-shadow: inset 0 -1px 0 var(--hairline-soft);
+}
+
+.main-bar-inner {
+	padding: 0 18px;
+}
+
+.conversation-title {
+	font-size: 14px;
+	font-weight: 500;
+	letter-spacing: -0.012em;
+}
+
+.main-bar-right .icon-button {
+	width: 28px;
+	height: 28px;
+	border-radius: 9px;
+	color: var(--ink-3);
+}
+
+.main-bar-right .icon-button:hover {
+	background: var(--row-hover);
+	color: var(--ink-1);
+}
+
+.main-bar-right .icon-button.is-active {
+	background: var(--row-selected);
+	color: var(--ink-1);
+}
+
+.context-ring-track {
+	stroke: var(--surface-4);
+}
+
+.context-ring-fill {
+	stroke: var(--ink-2);
+}
+
+/* 上下文环按占用率仅用中性 / 警示 / 危险语义色，不再使用品牌蓝 */
+.context-ring-fill.tone-brand {
+	stroke: var(--ink-2);
+}
+
+/* ---------- Chat reading column · 气泡、正文与操作栏 ---------- */
+
+.transcript {
+	padding: 26px 0 8px;
+}
+
+.turns {
+	gap: 26px;
+}
+
+.turn {
+	gap: 10px;
+}
+
+.user-message .bubble,
+.bubble {
+	max-width: 83%;
+	padding: 10px 17px;
+	border-radius: 21px;
+	background: var(--surface-2);
+	font-size: 14px;
+	line-height: 1.65;
+}
+
+.answer-block {
+	font-size: 14px;
+	line-height: 1.72;
+	letter-spacing: -0.002em;
+}
+
+.turn-hint {
+	min-height: 26px;
+	gap: 6px;
+	padding: 2px 0 2px 7px;
+	color: var(--ink-3);
+	font-size: 12.5px;
+}

@@ -1,6 +1,7 @@
 //! Tauri 命令模块与统一注册入口。
 
 pub mod app;
+pub mod browser;
 pub mod chat;
 pub mod files;
 pub mod images;
@@ -12,6 +13,7 @@ pub mod sessions;
 pub mod sessions_ext;
 pub mod settings;
 pub mod skills;
+pub mod terminal;
 pub mod window;
 pub mod workspace;
 
@@ -76,6 +78,18 @@ pub fn register_commands<R: tauri::Runtime>(builder: Builder<R>) -> Builder<R> {
         project::register_project,
         project::open_project_folder,
         project::open_terminal,
+        terminal::terminal_open,
+        terminal::terminal_write,
+        terminal::terminal_resize,
+        terminal::terminal_kill,
+        browser::browser_open,
+        browser::browser_navigate,
+        browser::browser_back,
+        browser::browser_forward,
+        browser::browser_reload,
+        browser::browser_set_bounds,
+        browser::browser_set_visible,
+        browser::browser_close,
         project::copy_project_path,
         project::copy_text,
         project::forget_project,

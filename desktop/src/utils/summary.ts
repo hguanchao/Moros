@@ -1,6 +1,7 @@
 import type { EventRecord } from "@moros/core";
 import type { PlanPreviewInput, TraceStep, TraceTurn } from "../shared/contract.ts";
 import type { WorkbenchResourceKind } from "./workbench.ts";
+import { asRecord } from "./guards.ts";
 
 export type SummarySectionKind = "plan" | "changes" | "artifacts" | "files" | "sources" | "trace";
 export type SummaryDetailMode = "all" | "single";
@@ -61,12 +62,6 @@ export interface SummarySource {
 export interface SummaryTraceStep {
 	readonly turn: TraceTurn;
 	readonly step: TraceStep;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-	return typeof value === "object" && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: undefined;
 }
 
 function stringField(record: Record<string, unknown> | undefined, key: string): string | undefined {
@@ -318,6 +313,49 @@ export function deriveSummarySources(events: readonly EventRecord[]): readonly S
 
 export function makeTraceTarget(turnId: string, stepId: string): string {
 	return `${turnId}::${stepId}`;
+}
+
+/** 单轮回答里的检索 / 抓取工具调用输入；只需块里的这几个字段，避免依赖时间线模块。 */
+export interface SourceToolInput {
+	readonly callId: string;
+	readonly name: string;
+	readonly args: unknown;
+	readonly result?: string;
+}
+
+/**
+ * 回答引用的来源（AI Patterns · Citation Pill）：从本轮 web_search / web_fetch 工具块提取，
+ * 与 deriveSummarySources 一样按 URL 去重、最新在前，供回答下方来源卡定位到右侧「来源」页。
+ */
+export function deriveToolSources(tools: readonly SourceToolInput[]): readonly SummarySource[] {
+	const collected: SummarySource[] = [];
+	for (const tool of tools) {
+		if (tool.name === "web_fetch") {
+			const url = stringField(asRecord(tool.args), "url");
+			if (url === undefined) continue;
+			const result = tool.result ?? "";
+			collected.push({
+				id: `fetch:${tool.callId}`,
+				kind: "web",
+				title: oneLine(url, 90),
+				url,
+				detail: oneLine(result.replace(/^.*untrusted.*$/gim, "").trim() || "已抓取网页内容", 220),
+			});
+		} else if (tool.name === "web_search") {
+			collected.push(...searchSources(tool.callId, asRecord(tool.args), tool.result ?? ""));
+		}
+	}
+	const seen = new Set<string>();
+	const latest: SummarySource[] = [];
+	for (let index = collected.length - 1; index >= 0; index -= 1) {
+		const source = collected[index];
+		if (source === undefined) continue;
+		const key = source.url ?? source.id;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		latest.push(source);
+	}
+	return latest;
 }
 
 export function parseTraceTarget(

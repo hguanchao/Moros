@@ -3,7 +3,8 @@ import { useState, type JSX } from "react";
 import { formatSubagentCounts, subagentGroupCounts, type SubagentGroup } from "../utils/task-view.ts";
 import { Collapse, DisclosureChevron } from "./Collapse.tsx";
 import { BranchIcon, CheckIcon, CircleXIcon } from "./Icons.tsx";
-import { useT, t as tr } from "../i18n/index.tsx";
+import { useT } from "../i18n/index.tsx";
+import { formatMs } from "../utils/duration.ts";
 
 /** 子代理分组：组头计数 + 可展开成员清单 + 失败原因展开。 */
 export function SubagentGroupView({ group }: { readonly group: SubagentGroup }): JSX.Element {
@@ -93,11 +94,4 @@ function SubagentMemberRow({ member }: { readonly member: SubagentGroup["members
 			)}
 		</div>
 	);
-}
-
-function formatMs(ms: number): string {
-	if (ms < 1_000) return `${Math.round(ms)} ms`;
-	const seconds = Math.round(ms / 1_000);
-	if (seconds < 60) return tr("{seconds} 秒", { seconds });
-	return tr("{minutes}分{seconds}秒", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 });
 }

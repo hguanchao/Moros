@@ -1,141 +1,209 @@
 :root {
-	color-scheme: dark;
+	color-scheme: light;
 	/* ============================================================
-	   深色主题 neutral ramp：12 阶中性色，阶号即对比度角色（1 背景 … 12 正文）。
-	   所有中性语义 token 必须引用这里的阶，不得再写死灰阶色值。
+	   Tokens · 浅色为主主题（AI Patterns × Loopline 视觉：纸面白 / 浅灰侧栏 / 单蓝强调）
+	   结构：中性 ramp（stage → surface → ink）→ 描边 / 阴影 → 唯一深色主按钮 → 语义色 → 动效。
+	   旧语义名（--surface-main / --text-primary / --line …）在下方桥接，组件无须一次性改名。
 	   ============================================================ */
-	--n-1: #151619;
-	--n-2: #1b1c20;
-	--n-3: #202327;
-	--n-4: #272a2f;
-	--n-5: #2e3138;
-	--n-6: #383b43;
-	--n-7: #464a53;
-	--n-8: #656b79;
-	--n-9: #969ba7;
-	--n-10: #a8adb6;
-	--n-11: #cdd0d5;
-	--n-12: #f0f0f2;
-	/* 海拔语义：侧栏 < 主区 < 卡片 < 浮起控件；深色主题越靠上越亮，浅色主题越靠上越白。 */
-	--surface-sidebar: var(--n-1);
-	--surface-main: var(--n-2);
-	--surface-chrome: var(--n-3);
-	--surface-raised: var(--n-5);
-	--surface-sunken: var(--n-1);
-	/* 表单控件底色：深色主题沿用主区色（保持原观感），浅色主题用纯白。 */
-	--control-bg: var(--n-2);
-	/* 正文取 N12 而非纯白，避免深色背景上的光晕；强调色同样取 N12，不再使用 #ffffff。 */
-	--text-primary: var(--n-12);
-	--text-secondary: var(--n-11);
-	--text-muted: var(--n-10);
-	/* 说明、备注和输入占位共用，随主题取对应灰阶。 */
-	--text-help: var(--text-muted);
-	--text-dim: var(--n-9);
-	/* 元信息走 N9，在 N2/N4 表面上均 ≥4.5:1；与 dim 共用同一阶，消除几乎同色的重复层级。 */
-	--text-faint: var(--n-9);
-	--line: color-mix(in srgb, var(--n-12) 10%, transparent);
-	--line-strong: color-mix(in srgb, var(--n-12) 16%, transparent);
-	--fill-soft: color-mix(in srgb, var(--n-12) 7%, transparent);
-	--fill-hover: color-mix(in srgb, var(--n-12) 6%, transparent);
-	--fill-strong: color-mix(in srgb, var(--n-12) 14%, transparent);
-	--row-selected: color-mix(in srgb, var(--n-12) 16%, transparent);
-	--accent: var(--n-12);
-	--accent-soft: color-mix(in srgb, var(--n-12) 18%, transparent);
-	--accent-contrast: var(--n-1);
-	--on-accent: var(--n-1);
-	--accent-ring: color-mix(in srgb, var(--n-12) 60%, transparent);
-	--caption-hover: color-mix(in srgb, var(--n-12) 9%, transparent);
-	--caption-press: color-mix(in srgb, var(--n-12) 14%, transparent);
+	--stage: #f5f5f7;
+	--paper: #fefefe;
+	--side: #f5f5f7;
+	--surface-1: #f5f5f7;
+	--surface-2: #f3f4f6;
+	--surface-3: #f3f4f6;
+	--surface-4: #eceef2;
+	--ink-1: #1d1e22;
+	--ink-2: #575960;
+	--ink-3: #7c7f88;
+	--ink-4: #a4a7af;
+	--blue: #146de5;
+	--aqua: #1473e912;
+
+	--hairline: #16192516;
+	--hairline-soft: #1619250c;
+	--panel-border: #e6e6e6;
+	--ring-strong: 0 0 0 1px #1619251c;
+	--glass: rgba(255, 255, 255, 0.89);
+	--lift: 0 8px 32px #151f3011, 0 2px 6px #18223408;
+	--popup: 0 12px 48px #19192017, 0 2px 9px #17182709;
+	--inset-hi: inset 0 1px 0 0 rgb(255 255 255 / 70%);
+	--shadow-card: 0 1px 2px #18223408, 0 4px 14px #1822340c;
+	--shadow-card-focus: var(--lift), 0 0 0 2px var(--aqua);
+	--shadow-float: var(--popup), 0 0 0 1px #16192512;
+	--shadow-btn: 0 0 0 1px #16192514, 0 1px 2px #18223408;
+	--shadow-btn-hover: 0 0 0 1px #16192524, 0 2px 6px #1822340d;
+	--shadow-stack-front: 0 1px 2px #18223408, 0 4px 14px #1822340c;
+	--shadow-stack-back: 0 1px 2px #18223406, 0 2px 8px #18223408;
+	--card-mid: #fcfcfd;
+	--card-back: #f5f5f7;
+	--icon-tile-bg: #f3f4f6;
+	--icon-tile-ring: inset 0 0 0 0.5px #16192510;
+
+	/* 唯一高对比动作：深色主按钮 */
+	--primary-bg: #1d1e22;
+	--primary-fg: #ffffff;
+	--primary-shadow: 0 1px 2px #151f3014;
+
+	/* 语义色：只出现在成功 / 危险 / 运行中 / 需审批四类场景 */
+	--success: #1f7a4d;
+	--danger: #ce4638;
+	--live: #ce4638;
+	--warning: #b26a1b;
+
+	--row-hover: #2324350b;
+	--row-selected: #24263711;
+	--seg-track: #2324350b;
+	--seg-border: #16192512;
+	--seg-thumb: #ffffff;
+	--seg-shadow: 0 1px 2px #151f3014;
+	--switch-thumb: #ffffff;
+	--overlay-bg: rgb(9 9 11 / 26%);
+	--tip-bg: #1d1e22;
+	--tip-fg: #ffffff;
+	--drop-bg: #f5f5f7;
+	--drop-bg-hover: #f3f4f6;
+	--drop-stroke: #16192529;
+	--drop-stroke-hover: #16192552;
+	--split-line: #16192516;
+	--split-line-active: color-mix(in srgb, var(--blue) 55%, transparent);
+	--split-bar: #7c7f88;
+	--split-bar-active: #1d1e22;
+	--split-ring: #16192516;
+	--split-ring-hover: #16192526;
+
+	/* 动效：三档时长 + 主缓动 / 形变 / 弹性 */
+	--ease-out: cubic-bezier(0.2, 0.72, 0.2, 1);
+	--ease-move: cubic-bezier(0.645, 0.045, 0.355, 1);
+	--ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
+	--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+	--dur-fast: 120ms;
+	--dur-base: 180ms;
+	--dur-layout: 250ms;
+	--dur-color: 360ms;
+
+	/* ============================================================
+	   兼容桥接：旧语义 token → 新色板；逐组件迁移期间保持旧引用可用。
+	   ============================================================ */
+	--n-1: #ffffff;
+	--n-2: #f5f5f7;
+	--n-3: #f3f4f6;
+	--n-4: #eceef2;
+	--n-5: #e4e6eb;
+	--n-6: #d7d9df;
+	--n-7: #c3c5cc;
+	--n-8: #a4a7af;
+	--n-9: #7c7f88;
+	--n-10: #6b6e77;
+	--n-11: #575960;
+	--n-12: #1d1e22;
+
+	--surface-sidebar: var(--stage);
+	--surface-main: var(--paper);
+	--surface-chrome: var(--paper);
+	--surface-raised: var(--paper);
+	--surface-sunken: var(--surface-1);
+	--control-bg: var(--paper);
+
+	--text-primary: var(--ink-1);
+	--text-secondary: var(--ink-2);
+	--text-muted: var(--ink-3);
+	--text-help: var(--ink-3);
+	--text-dim: var(--ink-3);
+	--text-faint: var(--ink-4);
+
+	--line: var(--hairline);
+	--line-strong: #16192524;
+	--fill-soft: var(--surface-2);
+	--fill-hover: var(--row-hover);
+	--fill-strong: var(--row-selected);
+
+	--accent: var(--primary-bg);
+	--accent-soft: var(--aqua);
+	--accent-contrast: var(--primary-fg);
+	--on-accent: var(--primary-fg);
+	--accent-ring: color-mix(in srgb, var(--blue) 50%, transparent);
+	--brand: var(--blue);
+
+	--caption-hover: var(--row-hover);
+	--caption-press: var(--row-selected);
 	--close-hover: #e81123;
 	--close-press: #c50e1f;
-	/* 品牌 / 语义色：彩色独立于中性色阶，只用于标识、状态与能力提示，不撒到普通按钮上。 */
-	--brand: #3b8cff;
-	/* 深色徽标 / 红色关闭按钮上的固定前景，明暗主题同为白色 */
 	--on-overlay: #ffffff;
-	--danger: #ff7b72;
-	/* 实心危险按钮底色：与白色文字保持 5:1 以上对比，不随主题变亮。 */
-	--danger-solid: #c93c37;
-	--danger-soft: rgba(255, 123, 114, 0.12);
-	--ok: #72d69e;
-	--warn: #e6c07b;
-	--bubble: var(--n-4);
-	--send-idle-fg: color-mix(in srgb, var(--n-12) 50%, transparent);
-	--shadow: 0 24px 72px rgba(0, 0, 0, 0.32);
-	--shadow-soft: rgba(0, 0, 0, 0.1);
-	--code-bg: var(--n-1);
+	--danger-solid: #b42318;
+	--danger-soft: color-mix(in srgb, var(--danger) 10%, transparent);
+	--ok: var(--success);
+	--warn: var(--warning);
+	--bubble: var(--surface-3);
+	--send-idle-fg: var(--ink-4);
+	--shadow: var(--shadow-float);
+	--shadow-soft: #1822340c;
+	--code-bg: var(--surface-1);
 	/* 代码字号固定 12px，由 App.tsx 写入 CSS 变量。 */
 	--code-font-size: 12px;
-	--diff-add: rgba(63, 185, 80, 0.18);
-	--diff-remove: rgba(248, 81, 73, 0.17);
-	--diff-add-text: #7ee787;
-	--diff-remove-text: #ffa198;
-	--scrollbar: color-mix(in srgb, var(--n-12) 16%, transparent);
 	/* 全局滚动条宽度同时参与滚动容器留白计算，避免右侧槽位造成左右不对称。 */
-	--scrollbar-width: 9px;
-	--lane-model: #8fb8ff;
-	--lane-tools: #e0a96d;
-	--lane-input: #7fd1a7;
-	/* 模型能力图标：图片 / 视频 / PDF 各用一色，深色主题取亮一档保证对比度 */
-	--input-image: var(--lane-model);
-	--input-video: #c4a7ff;
-	--input-pdf: var(--danger);
-	--syn-keyword: #c678dd;
-	--syn-string: #98c379;
-	--syn-number: #d19a66;
-	--syn-comment: #7f848e;
-	--syn-function: #61afef;
-	--syn-variable: #e06c75;
-	--r-surface: 22px;
+	--scrollbar-width: 10px;
 
-	/* 圆角梯度：组件圆角统一从此处取值，避免散落魔法数字 */
-	--r-sm: 4px;
-	--r-md: 6px;
+	--diff-add: color-mix(in srgb, var(--success) 14%, transparent);
+	--diff-remove: color-mix(in srgb, var(--danger) 12%, transparent);
+	--diff-add-text: var(--success);
+	--diff-remove-text: var(--danger);
+	--scrollbar: color-mix(in srgb, var(--ink-1) 16%, transparent);
+
+	/* 能力图标与车道标识全部并入中性灰阶，靠形状区分 */
+	--lane-model: var(--ink-3);
+	--lane-tools: var(--ink-3);
+	--lane-input: var(--ink-3);
+	--input-image: var(--ink-3);
+	--input-video: var(--ink-3);
+	--input-pdf: var(--ink-3);
+
+	/* 代码高亮 token：仅作用于代码区域，不属于界面 chrome */
+	--syn-keyword: #a626a4;
+	--syn-string: #407a2c;
+	--syn-number: #986801;
+	--syn-comment: #646a75;
+	--syn-function: #2f6fd0;
+	--syn-variable: #b23b3b;
+
+	/* 圆角四档 + 兼容别名 */
+	--r-card: 12px;
+	--r-control: 8px;
+	--r-surface: 12px;
+	--r-sm: 6px;
+	--r-md: 8px;
 	--r-lg: 8px;
 	--r-xl: 10px;
+	--r-2xl: 12px;
 	--r-pill: 999px;
 
-	/* 弹窗边距：遮罩留白、卡片内边距统一在此调节 */
 	--modal-backdrop-padding: 28px;
 	--modal-card-padding: 24px;
-	/* 确认类紧凑弹窗（如完全访问二次确认）的内边距 */
 	--modal-card-padding-compact: 20px;
-	/* 卡片背景：弹窗统一底色，深色主题取自 surface-chrome */
-	--modal-card-bg: var(--surface-chrome);
-	/* 工具栏内联下拉的触发高度，避免因分支选择器是否出现而改变输入栏高度。 */
+	--modal-card-bg: var(--paper);
 	--control-inline-height: 28px;
 
-	/* 侧栏收起/展开动画；窄窗抽屉模式不写回该宽度 */
 	--sidebar-width: 280px;
-	/* 窗口标题栏高度：标题栏与信任遮罩共用，避免遮罩盖住窗口按钮。 */
 	--titlebar-height: 40px;
-	/* 右侧面板默认宽度；启动时由 JS 注入持久化值覆盖此兜底。 */
 	--panel-width: 420px;
-	--duration-sidebar: 220ms;
-	--ease-sidebar: cubic-bezier(0.4, 0, 0.2, 1);
 
-	/* 交互动效只保留三档：120ms 即时反馈、180ms 浮层入场、240ms 大面板；
-	   退场统一走 --duration-exit，避免出现十几个互不对齐的时长。 */
-	--duration-fast: 120ms;
-	--duration-normal: 180ms;
-	--duration-slow: 240ms;
+	/* 兼容旧时长 / 缓动命名，值收敛到三档与新缓动 */
+	--duration-fast: var(--dur-fast);
+	--duration-normal: var(--dur-base);
+	--duration-slow: var(--dur-layout);
 	--duration-exit: 100ms;
-	/* 页面/弹窗换场：稍慢 + 更强缓出，过渡更连贯丝滑。 */
 	--duration-page: 260ms;
 	--duration-modal-in: 220ms;
 	--duration-modal-out: 130ms;
-	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-	--ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
-	/* 入场用 emphasized-out（收尾更柔），退场用 ease-in（起步干脆不拖沓）。 */
-	--ease-emphasized: cubic-bezier(0.2, 0.9, 0.25, 1);
+	--duration-sidebar: 220ms;
+	--ease-sidebar: cubic-bezier(0.4, 0, 0.2, 1);
+	--ease-standard: var(--ease-out);
+	--ease-emphasized: var(--ease-snap);
 	--ease-in: cubic-bezier(0.4, 0, 1, 1);
 
-	/* 圆角与阴影梯度：组件只引用 token，不再散落 7/9/12/14/16px。 */
-	--r-2xl: 14px;
-	--elevation-1: 0 1px 2px rgba(0, 0, 0, 0.16);
-	--elevation-2: 0 4px 16px var(--shadow-soft);
-	--elevation-3: var(--shadow);
+	--elevation-1: var(--shadow-btn);
+	--elevation-2: var(--lift);
+	--elevation-3: var(--shadow-float);
 
-	/* 层叠顺序：所有浮层从这里取值，避免 20/30/32/50/60/70/120/200/210 各写各的。 */
 	--z-sticky: 10;
 	--z-nav: 20;
 	--z-popover: 60;
@@ -146,89 +214,94 @@
 	--z-overlay-top: 210;
 }
 
-:root[data-theme="light"] {
-	color-scheme: light;
-	/* ============================================================
-	   浅色主题 neutral ramp：12 阶中性色，阶号即对比度角色（1 背景 … 12 正文）。
-	   所有中性语义 token 必须引用这里的阶，不得再写死灰阶色值。
-	   ============================================================ */
-	--n-1: #fbfbfb;
-	--n-2: #f5f6f7;
-	--n-3: #f0f1f2;
-	--n-4: #ebebed;
-	--n-5: #e5e6e8;
-	--n-6: #dddee1;
-	--n-7: #cfd1d5;
-	--n-8: #8b909b;
-	--n-9: #656b75;
-	--n-10: #575b64;
-	--n-11: #3f4349;
-	--n-12: #282a2d;
-	--surface-sidebar: var(--n-3);
-	--surface-main: var(--n-2);
-	--surface-chrome: var(--n-1);
-	--surface-raised: var(--n-1);
-	--surface-sunken: var(--n-4);
-	/* 表单控件（输入框/下拉/文本框/步进器）统一纯白底。 */
-	--control-bg: var(--n-1);
-	--text-primary: var(--n-12);
-	--text-secondary: var(--n-11);
-	--text-muted: var(--n-10);
-	--text-dim: var(--n-9);
-	/* 元信息走 N9，对白底为 5.04:1；与 dim 共用同一阶，消除几乎同色的重复层级。 */
-	--text-faint: var(--n-9);
-	--line: color-mix(in srgb, var(--n-12) 8%, transparent);
-	--line-strong: color-mix(in srgb, var(--n-12) 14%, transparent);
-	--fill-soft: color-mix(in srgb, var(--n-12) 5%, transparent);
-	--fill-hover: color-mix(in srgb, var(--n-12) 4%, transparent);
-	--fill-strong: color-mix(in srgb, var(--n-12) 9%, transparent);
-	--row-selected: color-mix(in srgb, var(--n-12) 10%, transparent);
-	/* 工具行交互底色：悬停最浅、选中（展开）更深，详情块用浅灰底；深色主题回退到 --fill-hover / --code-bg。 */
-	--tool-row-hover: var(--n-4);
-	--tool-row-open: var(--n-5);
-	--tool-detail-bg: var(--n-2);
-	--accent: var(--n-12);
-	--accent-soft: color-mix(in srgb, var(--n-12) 14%, transparent);
-	--accent-contrast: var(--n-1);
-	--on-accent: var(--n-1);
-	--accent-ring: color-mix(in srgb, var(--n-12) 50%, transparent);
-	--caption-hover: color-mix(in srgb, var(--n-12) 6%, transparent);
-	--caption-press: color-mix(in srgb, var(--n-12) 11%, transparent);
-	--close-hover: #e81123;
-	--close-press: #c50e1f;
-	--brand: #086fe3;
-	/* 深色徽标 / 红色关闭按钮上的固定前景，明暗主题同为白色 */
-	--on-overlay: #ffffff;
-	--danger: #c93c37;
-	--danger-soft: rgba(201, 60, 55, 0.1);
-	/* 语义色小字在浅色卡片上需 ≥4.5:1，深一档避免只在深色主题可用。 */
-	--ok: #18773f;
-	--warn: #8a5f00;
-	--bubble: var(--n-3);
-	--send-idle-fg: color-mix(in srgb, var(--n-12) 50%, transparent);
-	--shadow: 0 24px 72px rgba(0, 0, 0, 0.14);
-	--shadow-soft: rgba(0, 0, 0, 0.08);
-	--code-bg: var(--n-3);
-	--diff-add: rgba(31, 138, 76, 0.16);
-	--diff-remove: rgba(201, 60, 55, 0.14);
-	--diff-add-text: #176b3b;
-	--diff-remove-text: #a02a25;
-	--scrollbar: color-mix(in srgb, var(--n-12) 15%, transparent);
-	--lane-model: #2f6fd0;
-	--lane-tools: #a15c16;
-	--lane-input: #1f7a4c;
-	--input-image: var(--lane-model);
-	--input-video: #7c3aed;
-	--input-pdf: var(--danger);
-	--syn-keyword: #a626a4;
-	--syn-string: #407a2c;
-	--syn-number: #986801;
-	--syn-comment: #646a75;
-	--syn-function: #2f6fd0;
-	--syn-variable: #b23b3b;
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	/* 深色主题：同结构反相，唯一主按钮换成浅色渐变，保持「暗底上只有一个最高对比按钮」。 */
+	--stage: #101012;
+	--paper: #141416;
+	--side: #1d1d20;
+	--surface-1: #1d1d20;
+	--surface-2: #252529;
+	--surface-3: #252529;
+	--surface-4: #2e2f34;
+	--ink-1: #f2f2f4;
+	--ink-2: #c1c2c7;
+	--ink-3: #96979e;
+	--ink-4: #6f7078;
+	--blue: #75acff;
+	--aqua: #548fff20;
 
-	/* 浅色主题：弹窗卡片为高于主区的白色，避免与 #f7f7f7 主区同层 */
-	--modal-card-bg: var(--n-1);
+	--hairline: #ffffff16;
+	--hairline-soft: #ffffff0c;
+	--panel-border: #ffffff1a;
+	--ring-strong: 0 0 0 1px #ffffff24;
+	--glass: rgba(37, 37, 40, 0.92);
+	--lift: 0 4px 26px #0002;
+	--popup: 0 12px 45px #0005, 0 2px 8px #0002;
+	--inset-hi: inset 0 1px 0 0 rgb(255 255 255 / 5%);
+	--shadow-card: 0 2px 10px #0004;
+	--shadow-card-focus: var(--lift), 0 0 0 2px var(--aqua);
+	--shadow-float: var(--popup), 0 0 0 1px #ffffff14;
+	--shadow-btn: 0 0 0 1px #ffffff18, 0 1px 2px #0003;
+	--shadow-btn-hover: 0 0 0 1px #ffffff28, 0 2px 6px #0004;
+	--shadow-stack-front: 0 2px 10px #0004;
+	--shadow-stack-back: 0 1px 4px #0003;
+	--card-mid: #18191c;
+	--card-back: #1d1d20;
+	--icon-tile-bg: #252529;
+	--icon-tile-ring: inset 0 0 0 0.5px #ffffff10;
+
+	--primary-bg: #f2f2f4;
+	--primary-fg: #141416;
+	--primary-shadow: 0 1px 2px #0005;
+
+	--success: #68c88f;
+	--danger: #ff8377;
+	--live: #ff8377;
+	--warning: #e2a55b;
+
+	--row-hover: #ffffff0c;
+	--row-selected: #ffffff14;
+	--seg-track: #ffffff0c;
+	--seg-border: #ffffff12;
+	--seg-thumb: #ffffff16;
+	--seg-shadow: 0 0 0 0.5px #ffffff12;
+	--switch-thumb: #f2f2f4;
+	--overlay-bg: rgb(0 0 0 / 55%);
+	--tip-bg: #f2f2f4;
+	--tip-fg: #141416;
+	--drop-bg: #1d1d20;
+	--drop-bg-hover: #252529;
+	--drop-stroke: #ffffff2e;
+	--drop-stroke-hover: #ffffff52;
+	--split-line: #ffffff16;
+	--split-line-active: color-mix(in srgb, var(--blue) 65%, transparent);
+	--split-bar: #96979e;
+	--split-bar-active: #f2f2f4;
+	--split-ring: rgb(0 0 0 / 45%);
+	--split-ring-hover: rgb(0 0 0 / 55%);
+
+	--n-1: #101012;
+	--n-2: #141416;
+	--n-3: #1d1d20;
+	--n-4: #252529;
+	--n-5: #2e2f34;
+	--n-6: #3a3b42;
+	--n-7: #4a4b53;
+	--n-8: #6f7078;
+	--n-9: #96979e;
+	--n-10: #b0b1b7;
+	--n-11: #c1c2c7;
+	--n-12: #f2f2f4;
+
+	--line-strong: #ffffff24;
+
+	--syn-keyword: #c678dd;
+	--syn-string: #98c379;
+	--syn-number: #d19a66;
+	--syn-comment: #7f848e;
+	--syn-function: #61afef;
+	--syn-variable: #e06c75;
 }
 
 /* ============================================================
@@ -240,10 +313,10 @@
    ============================================================ */
 
 :root {
-	/* 系统默认界面字体：英文 Roboto、中文思源黑体（Noto Sans SC），均随应用打包、商用免费；
+	/* 界面字体：Geist（拉丁，随应用打包）→ Roboto → 思源黑体 Noto Sans SC（中文）；
 	   末尾保留平台回退，避免个别字形缺失。 */
 	--font-ui:
-		"Roboto", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+		"Geist", "Roboto", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
 		"Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
 	/* 代码字体与界面字体分离，代码块保持等宽。 */
 	--font-code: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
@@ -255,16 +328,16 @@
 
 	/* 标题层级 h1 > h2 > h3 > h4 > h5 > h6；h2 用于页面头，h3 用于分区标题 */
 	--text-h1: calc(1.5rem * var(--ui-scale)); /* 24px */
-	--text-h2: calc(1.25rem * var(--ui-scale)); /* 20px，页面头 / 模态框标题 */
+	--text-h2: calc(1.375rem * var(--ui-scale)); /* 22px，页面头 */
 	--text-h3: calc(1.125rem * var(--ui-scale)); /* 18px，分区标题 */
 	--text-h4: calc(1.0625rem * var(--ui-scale)); /* 17px */
 	--text-h5: calc(1rem * var(--ui-scale)); /* 16px */
 	--text-h6: calc(0.9375rem * var(--ui-scale)); /* 15px */
 
-	/* 正文与辅助字号：正文默认 14px */
+	/* 正文与辅助字号：正文 14 / UI 13 / 小字 13 / caption 12 */
 	--text-body: calc(0.875rem * var(--ui-scale)); /* 14px，对话 / Markdown / 输入框 */
-	--text-ui: calc(0.875rem * var(--ui-scale)); /* 14px，侧栏 / 列表项 / 控件 */
-	--text-title: calc(1rem * var(--ui-scale)); /* 16px，界面标题（非 h 标签，如会话标题 / 侧栏主操作） */
+	--text-ui: calc(0.8125rem * var(--ui-scale)); /* 13px，侧栏 / 列表项 / 控件 */
+	--text-title: calc(1rem * var(--ui-scale)); /* 16px，卡片标题 */
 	--text-brand: calc(1.125rem * var(--ui-scale)); /* 18px，品牌字 */
 	--text-small: calc(0.8125rem * var(--ui-scale)); /* 13px */
 	--text-caption: calc(0.75rem * var(--ui-scale)); /* 12px */
@@ -373,7 +446,7 @@ body,
 }
 
 body {
-	background: var(--surface-main);
+	background: var(--stage);
 	color: var(--text-primary);
 	overflow: hidden;
 	-webkit-font-smoothing: antialiased;
@@ -413,37 +486,37 @@ button:disabled {
 	height: 100vh;
 	display: flex;
 	flex-direction: column;
-	background: var(--surface-sidebar);
+	background: var(--stage);
 }
 
 /* ---------- 主题切换：颜色短过渡 ---------- */
 
-/* 仅在切换瞬间由 JS 临时挂上 data-theme-transition，150ms 后移除。
+/* 仅在切换瞬间由 JS 临时挂上 data-theme-transition，360ms 后移除。
    只过渡颜色相关属性，不碰布局/尺寸；避免常驻 transition 干扰折叠、形变等其它动效。 */
 html[data-theme-transition] *,
 html[data-theme-transition] *::before,
 html[data-theme-transition] *::after {
 	transition-property:
 		color, background-color, border-color, fill, stroke, box-shadow, text-decoration-color !important;
-	transition-duration: 150ms !important;
-	transition-timing-function: ease !important;
+	transition-duration: var(--dur-color) !important;
+	transition-timing-function: var(--ease-out) !important;
 }
 
 /* 全局滚动条：细轨 + 半透明滑块，滑块四周留透明间距，不贴着内容 */
 ::-webkit-scrollbar {
-	width: var(--scrollbar-width);
-	height: var(--scrollbar-width);
+	width: var(--scrollbar-width, 10px);
+	height: var(--scrollbar-width, 10px);
 }
 
 ::-webkit-scrollbar-thumb {
 	background: var(--scrollbar);
 	background-clip: padding-box;
-	border: 2px solid transparent;
+	border: 3px solid transparent;
 	border-radius: var(--r-pill);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-	background: var(--text-faint);
+	background: color-mix(in srgb, var(--ink-1) 28%, transparent);
 	background-clip: padding-box;
 }
 

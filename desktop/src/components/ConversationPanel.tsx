@@ -33,8 +33,8 @@ import { useApp } from "../store/state.tsx";
 import { Markdown } from "./Markdown.tsx";
 import {
 	ArrowLeftIcon,
+	BranchIcon,
 	ChevronLeftIcon,
-	ChevronRightIcon,
 	CopyIcon,
 	DatabaseIcon,
 	DiffIcon,
@@ -47,6 +47,7 @@ import {
 	Maximize2Icon,
 	Minimize2Icon,
 	PlusIcon,
+	TerminalIcon,
 	XIcon,
 } from "./Icons.tsx";
 import { TracePage } from "../views/TracePage.tsx";
@@ -54,6 +55,10 @@ import { ChangesPage } from "../views/ChangesPage.tsx";
 import { FilesPage } from "../views/FilesPage.tsx";
 import { SourcesPage } from "../views/SourcesPage.tsx";
 import { PlanWorkbench } from "../views/PlanWorkbench.tsx";
+import { WorkbenchLauncher, type TabMetaItem } from "./WorkbenchLauncher.tsx";
+import { TerminalPage } from "../views/TerminalPage.tsx";
+import { BrowserPage } from "../views/BrowserPage.tsx";
+import { SubtasksPage } from "../views/SubtasksPage.tsx";
 import {
 	SUMMARY_SECTION_TO_WORKBENCH,
 	deriveSummaryPlans,
@@ -91,12 +96,6 @@ interface Artifact {
 	readonly seq: number;
 }
 
-interface TabMetaItem {
-	readonly label: string;
-	readonly description: string;
-	readonly icon: JSX.Element;
-}
-
 const TAB_META: Readonly<Record<WorkbenchResourceKind, TabMetaItem>> = {
 	changes: { label: "变更", description: "快照与 Git 变更", icon: <DiffIcon size={15} /> },
 	files: { label: "文件", description: "工作区树与预览", icon: <FolderOpenIcon size={15} /> },
@@ -104,10 +103,10 @@ const TAB_META: Readonly<Record<WorkbenchResourceKind, TabMetaItem>> = {
 	trace: { label: "轨迹", description: "按回合执行轨迹", icon: <ListTreeIcon size={15} /> },
 	plan: { label: "计划", description: "计划 Markdown 预览", icon: <ListChecksIcon size={15} /> },
 	sources: { label: "来源", description: "网页搜索与引用来源", icon: <GlobeIcon size={15} /> },
+	terminal: { label: "终端", description: "在工作台内执行命令", icon: <TerminalIcon size={15} /> },
+	browser: { label: "浏览器", description: "预览本地与线上页面", icon: <GlobeIcon size={15} /> },
+	subtasks: { label: "对话流", description: "查看子代理与子任务", icon: <BranchIcon size={15} /> },
 };
-
-/** 工作台启动器只保留常驻的工作区文件入口；其余资源按需从摘要进入。 */
-const LAUNCHER_KINDS: readonly WorkbenchResourceKind[] = ["files"];
 
 const NEW_TAB_META: TabMetaItem = { label: "新标签页", description: "", icon: <FileIcon size={15} /> };
 
@@ -456,35 +455,12 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 
 			<div className="conv-wb-body">
 				{activeKind === undefined || isNewTabKind(activeKind) ? (
-					<div className="conv-wb-launcher">
-						<div className="launcher-inner">
-							<div className="launcher-rows" role="group" aria-label={t("选择要打开的资源")}>
-								{LAUNCHER_KINDS.map((kind, index) => {
-									const item = TAB_META[kind];
-									const label = kind === "files" ? t("工作区文件") : t(item.label);
-									return (
-										<button
-											key={kind}
-											type="button"
-											className="launcher-row"
-											style={{ animationDelay: `${60 + index * 28}ms` }}
-											aria-label={t("打开{tab}", { tab: label })}
-											onClick={() => onWorkbenchChange(openResource(workbench, kind))}
-										>
-											<span className="launcher-row-icon">{item.icon}</span>
-											<span className="launcher-row-copy">
-												<strong>{label}</strong>
-												<small>{t("工作区树与文件预览")}</small>
-											</span>
-											<span className="launcher-row-arrow" aria-hidden="true">
-												<ChevronRightIcon size={14} />
-											</span>
-										</button>
-									);
-								})}
-							</div>
-						</div>
-					</div>
+					<WorkbenchLauncher
+						hasSession={current !== undefined}
+						workbench={workbench}
+						tabMeta={TAB_META}
+						onWorkbenchChange={onWorkbenchChange}
+					/>
 				) : null}
 
 				{tabs
@@ -542,6 +518,9 @@ export const ConversationPanel = forwardRef<ConversationPanelHandle, Conversatio
 									</div>
 								) : null}
 								{kind === "sources" ? <SourcesPage events={events} summaryRequest={detailRequests.sources} /> : null}
+								{kind === "terminal" ? <TerminalPage root={root} /> : null}
+								{kind === "browser" ? <BrowserPage active={paneActive} /> : null}
+								{kind === "subtasks" ? <SubtasksPage events={events} /> : null}
 							</div>
 						);
 					})}

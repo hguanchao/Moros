@@ -1,3 +1,4 @@
+import { changeOpLabel } from "../utils/labels.ts";
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 
 import type { ChangeStats, FileChangeDiff } from "@moros/core";
@@ -20,7 +21,7 @@ import { useDebouncedValue } from "../hooks/use-debounced.ts";
 import { useContainerWidth } from "../hooks/use-container-width.ts";
 import { isWorkbenchSingleMode } from "../utils/workbench.ts";
 import type { SummaryDetailRequest } from "../utils/summary.ts";
-import { useT, t as tr } from "../i18n/index.tsx";
+import { useT } from "../i18n/index.tsx";
 
 export function ChangesPage({
 	embedded = false,
@@ -487,7 +488,7 @@ export function ChangesPage({
 							}}
 							data-tooltip={change.path}
 						>
-							<span className={`file-op op-${change.op}`}>{opLabel(change.op)}</span>
+							<span className={`file-op op-${change.op}`}>{changeOpLabel(change.op)}</span>
 							<span className="change-path">{displayPath(change.path)}</span>
 							<small>{relativeTime(change.ts)}</small>
 						</button>
@@ -588,7 +589,7 @@ function SummaryChangeDiffCard({
 			) : (
 				<>
 					<div className="summary-change-card-meta">
-						<span className={`file-op op-${change.op}`}>{opLabel(change.op)}</span>
+						<span className={`file-op op-${change.op}`}>{changeOpLabel(change.op)}</span>
 						<small>{relativeTime(change.ts)}</small>
 					</div>
 					<DiffViewer diff={diff} viewMode={viewMode} onViewModeChange={setViewMode} />
@@ -809,7 +810,7 @@ function GitChangesView({
 										}}
 										data-tooltip={change.path}
 									>
-										<span className={`file-op op-${change.op}`}>{opLabel(change.op)}</span>
+										<span className={`file-op op-${change.op}`}>{changeOpLabel(change.op)}</span>
 										<span className="change-path">{displayPath(change.path)}</span>
 									</button>
 								))}
@@ -923,10 +924,4 @@ function splitRows(lines: readonly DiffLine[]): readonly SplitRow[] {
 		}
 	}
 	return rows;
-}
-
-function opLabel(op: FileChangeSummary["op"]): string {
-	if (op === "create") return tr("新建");
-	if (op === "delete") return tr("删除");
-	return tr("修改");
 }

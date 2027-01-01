@@ -179,20 +179,21 @@ function ringButton(): HTMLButtonElement {
 	return ring;
 }
 
-describe("ChatPage 顶栏上下文环形按钮与信息 popover 集成", () => {
-	it("顶栏顺序为搜索→上下文环形→工作台，移除 usage-pill 与顶栏只读 pill，命中模型按百分比绘制", () => {
+describe("ChatPage 上下文环形按钮（Composer 尾栏）与信息 popover 集成", () => {
+	it("顶栏只保留搜索→工作台，上下文环形移入输入框右下角，命中模型按百分比绘制", () => {
 		installBridge();
 		renderChat({ used: 32_000, readOnly: true });
 
 		const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".main-bar-right > button"));
-		expect(buttons).toHaveLength(3);
+		expect(buttons).toHaveLength(2);
 		expect(buttons[0]?.getAttribute("aria-label")).toBe("搜索对话");
-		expect(buttons[1]?.classList.contains("context-ring-trigger")).toBe(true);
-		expect(buttons[2]?.getAttribute("aria-label")).toBe("工作台");
+		expect(buttons[1]?.getAttribute("aria-label")).toBe("工作台");
+		expect(document.querySelector(".main-bar-right .context-ring-trigger")).toBeNull();
 		expect(document.querySelector(".usage-pill")).toBeNull();
 		expect(document.querySelector(".main-bar-left .pill")).toBeNull();
 
 		const ring = ringButton();
+		expect(ring.closest(".composer .cf-right")).toBeTruthy();
 		expect(ring.getAttribute("aria-haspopup")).toBe("dialog");
 		expect(ring.getAttribute("aria-expanded")).toBe("false");
 		expect(ring.getAttribute("aria-label")).toBe("上下文已用 25%（32,000 / 128,000 tokens）");
@@ -283,7 +284,7 @@ describe("ChatPage 顶栏上下文环形按钮与信息 popover 集成", () => {
 		installBridge();
 		renderChat({ used: 32_000 });
 		const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".main-bar-right > button"));
-		const workbench = buttons[2]!;
+		const workbench = buttons[1]!;
 		fireEvent.click(workbench);
 		expect(workbench.getAttribute("aria-pressed")).toBe("true");
 

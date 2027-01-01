@@ -270,7 +270,7 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
 
 		// 从启动器打开工作区文件；再点 + 新建空白标签，验证标签切换和全屏/Esc 行为
-		fireEvent.click(screen.getByRole("button", { name: /打开工作区文件/ }));
+		fireEvent.click(screen.getByRole("button", { name: /打开代码与文档/ }));
 		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
 		expect(screen.getByRole("tab", { name: "新标签页" }).getAttribute("aria-selected")).toBe("true");
 		fireEvent.click(screen.getByRole("tab", { name: "文件" }));
@@ -332,7 +332,7 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		expect(container_isCollapsed(second)).toBe(true);
 		expect(screen.queryAllByRole("tab")).toHaveLength(0);
 		fireEvent.click(screen.getByRole("button", { name: "工作台" }));
-		fireEvent.click(screen.getByRole("button", { name: /打开工作区文件/ }));
+		fireEvent.click(screen.getByRole("button", { name: /打开代码与文档/ }));
 		expect(JSON.parse(window.localStorage.getItem(workbenchStorageKey("session-b")) ?? "{}")).toMatchObject({
 			open: true,
 			tabs: ["files"],
@@ -433,7 +433,7 @@ describe("ChatPage 右侧资源工作台集成（4.2 / 4.4 / 4.6 / 4.7）", () =
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
 
 		// 3) 从新标签页打开文件（替换新标签页）；顶栏搜索打开时若工作台开着则收起并保留标签；再次点工作台会关闭搜索并恢复
-		fireEvent.click(screen.getByRole("button", { name: /打开工作区文件/ }));
+		fireEvent.click(screen.getByRole("button", { name: /打开代码与文档/ }));
 		fireEvent.click(screen.getByRole("button", { name: "搜索对话" }));
 		expect(aside.classList.contains("is-collapsed")).toBe(true);
 		expect(screen.getByRole("button", { name: "工作台" }).getAttribute("aria-pressed")).toBe("false");
@@ -496,9 +496,12 @@ describe("全应用常驻右侧面板", () => {
 		expect(container.querySelector(".new-task-stage")).not.toBeNull();
 		fireEvent.click(screen.getByRole("button", { name: "展开右侧面板" }));
 		expect(aside.classList.contains("is-collapsed")).toBe(false);
-		expect(container.querySelector(".launcher-rows")).not.toBeNull();
-		expect(container.querySelectorAll(".launcher-row")).toHaveLength(1);
-		expect(screen.getByRole("button", { name: "打开工作区文件" })).toBeTruthy();
+		expect(container.querySelector(".launcher-title")?.textContent).toBe("新标签页");
+		// 新建任务视图：不显示会话资源与解释性副标题，只保留可用工具卡
+		expect(container.querySelector(".launcher-tools")).not.toBeNull();
+		expect(screen.getByRole("button", { name: "打开代码与文档" })).toBeTruthy();
+		expect(container.querySelector(".launcher-rows")).toBeNull();
+		expect(container.querySelector(".launcher-sub")).toBeNull();
 		expect(container.querySelector(".launcher-head")).toBeNull();
 		expect(container.querySelector(".launcher-group-label")).toBeNull();
 		expect(container.querySelector(".launcher-tip")).toBeNull();
@@ -530,7 +533,7 @@ describe("全应用常驻右侧面板", () => {
 		);
 		// 对话页：顶栏开关打开并打开文件标签
 		fireEvent.click(screen.getByRole("button", { name: "工作台" }));
-		fireEvent.click(screen.getByRole("button", { name: /打开工作区文件/ }));
+		fireEvent.click(screen.getByRole("button", { name: /打开代码与文档/ }));
 		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 
 		// 切到文件页：面板仍在，标签不丢

@@ -13,6 +13,7 @@ import { QuickPicker } from "./components/QuickPicker.tsx";
 import { TitleBar } from "./components/TitleBar.tsx";
 import { TooltipHost } from "./components/Tooltip.tsx";
 import { FocusRingHost } from "./components/FocusRingHost.tsx";
+import { ToastHost } from "./components/ToastHost.tsx";
 import { resetLiveText, routeLivePush } from "./store/live.ts";
 import { useApp } from "./store/state.tsx";
 import { t as tr } from "./i18n/index.tsx";
@@ -22,7 +23,7 @@ const isMac = navigator.platform.toLowerCase().includes("mac");
 /** 设置页按需加载：主界面启动时不必解析设置页与提供商配置组件。 */
 const SettingsApp = lazy(() => import("./views/SettingsApp.tsx").then((module) => ({ default: module.SettingsApp })));
 /** 主题切换颜色过渡时长；与 base.css 中 data-theme-transition 的过渡时长保持一致。 */
-const THEME_TRANSITION_MS = 150;
+const THEME_TRANSITION_MS = 360;
 /** 主题切换过渡类的清理定时器；连续切换时先清掉上一次。 */
 let themeTransitionTimer: number | undefined;
 
@@ -307,6 +308,7 @@ export function App(): JSX.Element {
 			<QuickPicker open={quickPickOpen} onClose={closeQuickPick} onToggleSidebar={toggleSidebar} />
 			<TooltipHost />
 			<FocusRingHost />
+			<ToastHost />
 		</div>
 	);
 }

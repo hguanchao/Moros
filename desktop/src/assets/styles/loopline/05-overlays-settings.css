@@ -1,0 +1,302 @@
+/* ---------- Overlays / menus / modals ---------- */
+
+.menu-surface:not([data-menu-direction="pop"]),
+.dropdown-menu,
+.prov-more-menu,
+.row-menu,
+.project-menu,
+.attach-menu,
+.attach-local-submenu,
+.attach-connector-submenu,
+.attach-skill-submenu,
+.attach-command-submenu,
+.attach-workspace-panel,
+.ext-add-dropdown,
+.archive-row-dropdown,
+.multi-select-menu {
+	border: 0;
+	border-radius: 14px;
+	box-shadow: var(--shadow-float);
+	padding: 5px;
+}
+
+.menu-portal.row-menu,
+.menu-surface.attach-menu,
+.attach-workspace-panel {
+	border-radius: 14px;
+	padding: 5px;
+	box-shadow: var(--shadow-float);
+}
+
+.row-menu-item {
+	height: 34px;
+	min-height: 34px;
+	padding: 0 10px;
+	border-radius: 10px;
+	font-size: 13px;
+}
+
+.row-menu-item:hover {
+	background: var(--row-selected);
+}
+
+.summary-popover {
+	border: 0;
+	border-radius: 16px;
+	box-shadow: var(--shadow-float);
+	padding: 5px 0;
+}
+
+.summary-capsule {
+	height: 28px;
+	padding: 0 10px 0 8px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--paper);
+	color: var(--ink-2);
+	font-size: 12px;
+	line-height: 1;
+	white-space: nowrap;
+	backdrop-filter: none;
+	box-shadow: var(--shadow-btn);
+	transition:
+		background var(--dur-base) var(--ease-out),
+		color var(--dur-base) var(--ease-out),
+		box-shadow var(--dur-base) var(--ease-out);
+}
+
+.summary-capsule:hover,
+.summary-capsule[aria-expanded="true"] {
+	background: var(--paper);
+	color: var(--ink-1);
+	border-color: transparent;
+	box-shadow: var(--shadow-btn-hover);
+}
+
+.summary-capsule svg {
+	flex: none;
+	color: var(--ink-3);
+}
+
+/* 会话信息浮层：输入框内上下文环上方展开时的玻璃卡 + 视口内滚动 */
+.session-info-popover {
+	border-radius: 14px;
+	padding: 11px 13px;
+	box-shadow: var(--shadow-float);
+	max-height: min(560px, calc(100vh - 20px));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.summary-item {
+	border-radius: 9px;
+}
+
+.summary-item:hover {
+	background: var(--row-hover);
+}
+
+/* ---------- Toast（AI Patterns · Undo Toast） ---------- */
+
+.toast-host {
+	position: fixed;
+	left: 0;
+	right: 0;
+	top: 50px;
+	display: flex;
+	justify-content: center;
+	z-index: 90;
+	pointer-events: none;
+}
+
+.toast {
+	pointer-events: auto;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 8px 8px 8px 12px;
+	border-radius: 12px;
+	background: var(--paper);
+	box-shadow: var(--shadow-float);
+	font-size: 13px;
+	color: var(--ink-1);
+	animation: toast-in 240ms var(--ease-move);
+}
+
+.toast-dot {
+	width: 6px;
+	height: 6px;
+	flex: none;
+	border-radius: 50%;
+	background: var(--ink-4);
+}
+
+.toast.tone-success .toast-dot {
+	background: var(--success);
+}
+
+.toast.tone-danger .toast-dot {
+	background: var(--danger);
+}
+
+.toast-message {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.toast-action {
+	height: 24px;
+	padding: 0 8px;
+	border-radius: 6px;
+	font-size: 12.5px;
+	font-weight: 500;
+	color: var(--ink-1);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+
+.toast-action:hover {
+	background: var(--surface-3);
+}
+
+@keyframes toast-in {
+	from {
+		opacity: 0;
+		transform: translateY(-8px) scale(0.98);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+/* ---------- Settings · 1:1 度量（demo .set-nav / .set-content / .set-card） ---------- */
+
+.settings-nav {
+	width: 188px;
+	border-right: 1px solid var(--hairline-soft);
+	background: var(--side);
+}
+
+/* 侧栏子元素（返回键、导航滚动区）同样按 188px 定宽，收起时由父级裁剪。 */
+.settings-nav > * {
+	width: 188px;
+}
+
+.settings-nav.is-collapsed {
+	width: 0;
+	border-right-color: transparent;
+}
+
+.settings-nav-item {
+	height: 34px;
+	border-radius: 9px;
+	font-size: 13px;
+	color: var(--ink-2);
+}
+
+.settings-nav-item.is-active {
+	background: var(--row-selected);
+	color: var(--ink-1);
+	font-weight: 500;
+}
+
+.settings-content {
+	background: var(--paper);
+	border-top-left-radius: 0;
+}
+
+.settings-content-inner {
+	width: min(640px, calc(100% - 56px));
+	margin: 24px auto 56px;
+}
+
+.settings-content-inner.is-wide {
+	width: min(860px, calc(100% - 56px));
+}
+
+.settings-page-title {
+	margin: 6px 2px 0;
+	font-size: 12.5px;
+	font-weight: 500;
+	line-height: 1.4;
+	color: var(--ink-3);
+}
+
+.settings-section-block {
+	margin-bottom: 14px;
+}
+
+.settings-section-heading {
+	margin: 12px 2px 0;
+	font-size: 12.5px;
+	font-weight: 500;
+	color: var(--ink-3);
+}
+
+.settings-section-desc {
+	margin: 2px 2px 8px;
+	font-size: 12px;
+	color: var(--ink-3);
+}
+
+.settings-card {
+	border: 0;
+	border-radius: 14px;
+	background: var(--paper);
+	box-shadow: var(--shadow-card);
+	padding: 2px 16px;
+}
+
+.settings-row {
+	min-height: 0;
+	gap: 24px;
+	padding: 13px 0;
+}
+
+.settings-row + .settings-row {
+	border-top: 1px solid var(--hairline-soft);
+}
+
+.settings-row-label {
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--ink-1);
+}
+
+.settings-row-desc {
+	margin-top: 2px;
+	font-size: 12px;
+	line-height: 1.5;
+	color: var(--ink-3);
+	white-space: normal;
+	overflow: visible;
+}
+
+/* ---------- Modal / QuickPick · 浮层柔和圆角 ---------- */
+
+.modal,
+.confirm-modal,
+.rename-dialog,
+.trust-card,
+.project-create-dialog,
+.yolo-dialog {
+	border-radius: 16px;
+	box-shadow: var(--shadow-float);
+}
+
+.modal-backdrop {
+	background: var(--overlay-bg);
+}
+
+.quick-pick-backdrop {
+	background: var(--overlay-bg);
+}
+
+.quick-pick {
+	border: none;
+	border-radius: 18px;
+	box-shadow: var(--shadow-float);
+}

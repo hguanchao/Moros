@@ -36,6 +36,7 @@ import { useT } from "../i18n/index.tsx";
 import { groupByTarget, type BatchEntry } from "../utils/batch.ts";
 import { relativeTime } from "../utils/format.ts";
 import { displaySessionTitle } from "../utils/labels.ts";
+import { showToast } from "../utils/toast.ts";
 import { workspaceRootsMatch } from "../utils/workspace.ts";
 
 type MenuKey = string;
@@ -217,7 +218,25 @@ export function Sidebar({
 				await Promise.all(group.ids.map((id) => call(window.moros.sessionsArchiveInTarget(id, true, group.target))));
 			}
 		});
-		if (ok) exitBatchMode();
+		if (!ok) return;
+		exitBatchMode();
+		showToast({
+			message: t("已归档 {count} 个会话", { count: entries.length }),
+			tone: "success",
+			action: {
+				label: t("撤销"),
+				run: async () => {
+					const restored = await mutate(async () => {
+						for (const group of groups.values()) {
+							await Promise.all(
+								group.ids.map((id) => call(window.moros.sessionsArchiveInTarget(id, false, group.target))),
+							);
+						}
+					});
+					if (restored) showToast({ message: t("已恢复 {count} 个会话", { count: entries.length }), tone: "success" });
+				},
+			},
+		});
 	};
 	const runBatchDelete = async (entries: readonly BatchEntry[]): Promise<void> => {
 		const confirmed = await confirm({
@@ -397,9 +416,27 @@ export function Sidebar({
 							label={meta.archived ? t("取消归档") : t("归档")}
 							onClick={() => {
 								closeMenu();
-								void mutate(() =>
-									call(window.moros.sessionsArchiveInTarget(meta.id, !meta.archived, rowTarget.target)),
-								);
+								const nextArchived = !meta.archived;
+								void (async () => {
+									const ok = await mutate(() =>
+										call(window.moros.sessionsArchiveInTarget(meta.id, nextArchived, rowTarget.target)),
+									);
+									if (!ok || !nextArchived) return;
+									showToast({
+										message: t("已归档「{title}」", { title: meta.title }),
+										tone: "success",
+										action: {
+											label: t("撤销"),
+											run: async () => {
+												const restored = await mutate(() =>
+													call(window.moros.sessionsArchiveInTarget(meta.id, false, rowTarget.target)),
+												);
+												if (restored)
+													showToast({ message: t("已恢复「{title}」", { title: meta.title }), tone: "success" });
+											},
+										},
+									});
+								})();
 							}}
 						/>
 						<MenuItem

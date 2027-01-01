@@ -1,0 +1,242 @@
+/* ---------- Composer · 纸白玻璃卡、26px 圆角、墨色发送 ---------- */
+
+.composer-dock {
+	padding: 10px 0 12px;
+}
+
+.composer {
+	border: 1px solid var(--hairline);
+	border-radius: 26px;
+	padding: 16px 13px 11px;
+	background: var(--glass);
+	backdrop-filter: blur(26px);
+	-webkit-backdrop-filter: blur(26px);
+	box-shadow: var(--lift);
+	transition:
+		border-color 0.2s,
+		box-shadow 0.25s;
+}
+
+:root[data-theme="dark"] .composer {
+	background: linear-gradient(145deg, #ffffff06, transparent), #242427ec;
+}
+
+.composer:focus-within {
+	border-color: color-mix(in srgb, var(--ink-1) 19%, transparent);
+	box-shadow: var(--lift);
+}
+
+.composer .composer-input {
+	padding: 2px 3px 0;
+	min-height: 26px;
+	font-size: 14px;
+	line-height: 1.6;
+}
+
+.composer-foot {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-top: 9px;
+}
+
+.cf-left {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	min-width: 0;
+}
+
+.cf-left > .permission {
+	min-width: 0;
+}
+
+.cf-left > .permission .dropdown-label {
+	min-width: 0;
+}
+
+.cf-left > .permission .dropdown-label > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.cf-right {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+}
+
+.cf-right > .send-button {
+	flex: none;
+}
+
+.cf-sep {
+	width: 1px;
+	height: 16px;
+	flex: none;
+	margin: 0 4px;
+	background: var(--hairline);
+}
+
+.add-button,
+.composer .icon-button {
+	width: 30px;
+	height: 30px;
+	border-radius: 999px;
+	background: transparent;
+	color: var(--ink-3);
+}
+
+.add-button:hover:not(:disabled),
+.add-button[aria-expanded="true"]:not(:disabled),
+.composer .icon-button:hover:not(:disabled) {
+	background: var(--row-hover);
+	color: var(--ink-1);
+}
+
+.composer .icon-button:disabled {
+	opacity: 0.55;
+	cursor: default;
+}
+
+/* 上下文环：输入框右下角，与 demo 的 context-ring-trigger 一致 */
+.composer .context-ring-trigger {
+	border-radius: 999px;
+	color: var(--ink-2);
+}
+
+.context-ring {
+	display: block;
+	width: 20px;
+	height: 20px;
+}
+
+.context-ring-fill {
+	stroke: var(--ink-2);
+	transition: stroke-dashoffset var(--dur-layout) var(--ease-out);
+}
+
+/* 模型 / 权限胶囊：胶囊形 pill-btn，高度 28、字号 12.5 */
+.composer .dropdown-inline .dropdown-trigger {
+	height: 28px;
+	padding: 0 9px;
+	gap: 6px;
+	border-radius: 999px;
+	font-size: 12.5px;
+	color: var(--ink-2);
+	transition:
+		background 0.17s var(--ease-out),
+		color 0.17s var(--ease-out),
+		transform 0.18s var(--ease-out);
+}
+
+.composer .dropdown-inline .dropdown-trigger:hover,
+.composer .dropdown-inline .dropdown-trigger.is-open {
+	background: var(--row-hover);
+	color: var(--ink-1);
+}
+
+.composer .dropdown-inline .dropdown-trigger:active {
+	transform: scale(0.965);
+}
+
+.provider-mark {
+	display: inline-grid;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	flex: none;
+	border-radius: 6px;
+	background: var(--surface-2);
+	color: var(--ink-2);
+	font-size: 10px;
+	font-weight: 650;
+	letter-spacing: 0;
+	box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+
+.composer .model-picker .dropdown-trigger {
+	color: var(--ink-1);
+	font-weight: 500;
+}
+
+.composer .model-picker-effort {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 44px;
+	height: 22px;
+	padding: 0 8px;
+	border-radius: 999px;
+	background: var(--aqua);
+	color: var(--blue);
+	font-size: 11.5px;
+	font-weight: 500;
+}
+
+.composer-hint {
+	margin-top: 7px;
+	text-align: center;
+	font-size: 11px;
+	color: var(--ink-4);
+}
+
+.composer-hint kbd {
+	font-family: var(--font-code);
+	font-size: 10.5px;
+}
+
+.composer .permission.is-plan .dropdown-trigger,
+.composer .permission.is-plan .dropdown-trigger > svg {
+	color: var(--blue);
+}
+
+.send-button {
+	width: 34px;
+	height: 34px;
+	background: #b9bbc0;
+	color: #fff;
+	box-shadow: none;
+}
+
+:root[data-theme="dark"] .send-button {
+	background: #2b2c31;
+	color: var(--ink-3);
+}
+
+.send-button:hover:not(:disabled) {
+	background: #b0b2b8;
+	color: #fff;
+	opacity: 1;
+}
+
+:root[data-theme="dark"] .send-button:hover:not(:disabled) {
+	background: #33353b;
+	color: var(--ink-2);
+}
+
+.send-button.is-ready,
+.send-button.is-ready:hover:not(:disabled) {
+	background: var(--ink-1);
+	color: var(--paper);
+	box-shadow: none;
+}
+
+.send-button.is-ready:hover:not(:disabled) {
+	opacity: 0.9;
+}
+
+.send-button.is-stop,
+.send-button.is-stop:hover:not(:disabled) {
+	background: var(--surface-2);
+	color: var(--danger);
+	box-shadow: inset 0 0 0 1px var(--hairline);
+	opacity: 1;
+}
+
+.send-button .send-glyph svg {
+	width: 17px;
+	height: 17px;
+}

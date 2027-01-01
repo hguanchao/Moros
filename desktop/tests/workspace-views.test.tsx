@@ -124,7 +124,7 @@ const panelEvents = [
 
 describe("代码工作视图", () => {
 	it("工作台空标签展示列表启动器，+ 直接新建新标签页且无假入口", () => {
-		render(
+		const { container } = render(
 			<Providers>
 				<ConversationPanel
 					current={panelCurrent}
@@ -137,18 +137,23 @@ describe("代码工作视图", () => {
 				/>
 			</Providers>,
 		);
-		expect(screen.queryByText("打开浏览器")).toBeNull();
 		expect(screen.queryByText("查看文件夹")).toBeNull();
-		expect(screen.queryByText("打开终端")).toBeNull();
 		expect(screen.queryByRole("tab")).toBeNull();
 		expect(screen.queryByRole("button", { name: "打开概览" })).toBeNull();
 
-		// 启动器只保留常驻的「工作区文件」；其余资源统一从摘要进入
-		expect(screen.getByRole("button", { name: "打开工作区文件" })).toBeTruthy();
-		expect(screen.queryByRole("button", { name: /打开变更/ })).toBeNull();
-		expect(screen.queryByRole("button", { name: /打开产物/ })).toBeNull();
-		expect(screen.queryByRole("button", { name: /打开轨迹/ })).toBeNull();
-		expect(screen.queryByRole("button", { name: /打开计划/ })).toBeNull();
+		// 启动器：工具卡（代码与文档 / 终端 / 浏览器 / 对话流）+ 会话资源五行（变更 / 计划 / 产物 / 来源 / 轨迹）
+		expect(screen.getByRole("button", { name: "打开代码与文档" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "打开终端" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "打开浏览器" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "打开对话流" })).toBeTruthy();
+		expect(container.querySelectorAll(".launcher-tool")).toHaveLength(4);
+		expect(screen.getByRole("button", { name: "打开变更" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "打开计划" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "打开产物" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "打开来源" })).toBeTruthy();
+		expect(screen.getByRole("button", { name: "打开轨迹" })).toBeTruthy();
+		expect(screen.getByText("新标签页")).toBeTruthy();
+		expect(screen.getByText("工作台聚合文件、终端、浏览器与对话流")).toBeTruthy();
 		// + 号不再是菜单触发按钮，而是直接新建新标签页
 		expect(screen.queryByRole("button", { name: "打开资源" })).toBeNull();
 		expect(screen.getByRole("button", { name: "新建标签页" })).toBeTruthy();
@@ -183,10 +188,10 @@ describe("代码工作视图", () => {
 		fireEvent.click(screen.getByRole("button", { name: "新建标签页" }));
 		expect(screen.queryByRole("menu")).toBeNull();
 		expect(screen.getByRole("tab", { name: "新标签页" }).getAttribute("aria-selected")).toBe("true");
-		expect(screen.queryByRole("button", { name: "打开计划" })).toBeNull();
+		expect(screen.getByRole("button", { name: "打开计划" })).toBeTruthy();
 
 		// 从新标签页进入文件：原地替换新标签页，不留下空白标签
-		fireEvent.click(screen.getByRole("button", { name: "打开工作区文件" }));
+		fireEvent.click(screen.getByRole("button", { name: "打开代码与文档" }));
 		expect(screen.queryByRole("tab", { name: "新标签页" })).toBeNull();
 		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 	});
@@ -584,7 +589,7 @@ describe("对话右侧审阅台", () => {
 		expect(newTabs[1]?.getAttribute("aria-selected")).toBe("false");
 
 		// 从第一个空白标签打开文件：只替换当前激活的新标签页，另一个空白标签保留
-		fireEvent.click(screen.getByRole("button", { name: "打开工作区文件" }));
+		fireEvent.click(screen.getByRole("button", { name: "打开代码与文档" }));
 		expect(screen.getAllByRole("tab", { name: "新标签页" })).toHaveLength(1);
 		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 
@@ -695,7 +700,7 @@ describe("对话右侧审阅台", () => {
 
 		// 再展开回启动器并打开工作区文件
 		fireEvent.click(screen.getByTestId("reopen-wb"));
-		fireEvent.click(screen.getByRole("button", { name: "打开工作区文件" }));
+		fireEvent.click(screen.getByRole("button", { name: "打开代码与文档" }));
 		expect(screen.getByRole("tab", { name: "文件" }).getAttribute("aria-selected")).toBe("true");
 	});
 

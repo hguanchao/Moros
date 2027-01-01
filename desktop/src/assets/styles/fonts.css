@@ -1,5 +1,14 @@
-/* 内置界面字体：英文 Roboto（Apache-2.0）+ 中文思源黑体 / Noto Sans SC（SIL OFL），均商用免费。
-   仅引入 woff2 与实际用到的 400/500/600/700 字重，避免 fontsource 默认 CSS 连 woff 一并打包。 */
+/* 内置界面字体：英文 Geist（SIL OFL）+ Roboto（Apache-2.0）+ 中文思源黑体 / Noto Sans SC（SIL OFL），均商用免费。
+   仅引入 woff2 与实际用到的字重，避免 fontsource 默认 CSS 连 woff 一并打包。 */
+
+/* Geist：拉丁字形与数字，可变字重 200–800；放在字体栈首位，中文回退到 Noto Sans SC。 */
+@font-face {
+	font-family: "Geist";
+	font-style: normal;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url("../fonts/geist.woff2") format("woff2");
+}
 
 /* Roboto：拉丁字形。放在字体栈首位，英文与数字由它渲染。
    浏览器用字体栈首个可用字体（Roboto）的 ascent/descent 计算所有行盒，而中文字形墨迹在行盒内偏高；

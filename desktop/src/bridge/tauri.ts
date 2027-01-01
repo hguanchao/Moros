@@ -45,6 +45,10 @@ import {
 	type SessionCreateInput,
 	type SessionListQuery,
 	type SessionView,
+	type TerminalDataChunk,
+	type TerminalExitInfo,
+	type TerminalSessionInfo,
+	type BrowserBounds,
 	type PreparedImage,
 	type PickedAttachment,
 	type SkillDocumentResult,
@@ -76,6 +80,26 @@ async function invokeCommand<T>(command: string, args?: InvokeArgs): Promise<Rpc
 	} catch (error) {
 		return { ok: false, error: toRpcError(error) };
 	}
+}
+
+function subscribeEvent<T>(channel: string, listener: (payload: T) => void): () => void {
+	let unlisten: UnlistenFn | undefined;
+	let disposed = false;
+	void listen<T>(channel, (event) => {
+		listener(event.payload);
+	})
+		.then((stop) => {
+			if (disposed) stop();
+			else unlisten = stop;
+		})
+		.catch((error: unknown) => {
+			console.warn(`[moros] 无法订阅宿主事件：${toRpcError(error).message}`);
+		});
+	return () => {
+		disposed = true;
+		unlisten?.();
+		unlisten = undefined;
+	};
 }
 
 function subscribePush(listener: (message: PushMessage) => void): () => void {
@@ -130,6 +154,23 @@ const implemented = {
 		}),
 	openProjectFolder: (root: string) => invokeCommand<void>("open_project_folder", { root }),
 	openTerminal: (root: string) => invokeCommand<void>("open_terminal", { root }),
+	terminalOpen: (root: string, cwd: string | undefined, cols: number, rows: number) =>
+		invokeCommand<TerminalSessionInfo>("terminal_open", { root, cwd: cwd ?? null, cols, rows }),
+	terminalWrite: (id: string, data: string) => invokeCommand<void>("terminal_write", { id, data }),
+	terminalResize: (id: string, cols: number, rows: number) =>
+		invokeCommand<void>("terminal_resize", { id, cols, rows }),
+	terminalKill: (id: string) => invokeCommand<void>("terminal_kill", { id }),
+	onTerminalData: (handler: (chunk: TerminalDataChunk) => void) => subscribeEvent("moros:terminal-data", handler),
+	onTerminalExit: (handler: (info: TerminalExitInfo) => void) => subscribeEvent("moros:terminal-exit", handler),
+	browserOpen: (url: string, bounds: BrowserBounds) => invokeCommand<void>("browser_open", { url, ...bounds }),
+	browserNavigate: (url: string) => invokeCommand<void>("browser_navigate", { url }),
+	browserBack: () => invokeCommand<void>("browser_back"),
+	browserForward: () => invokeCommand<void>("browser_forward"),
+	browserReload: () => invokeCommand<void>("browser_reload"),
+	browserSetBounds: (bounds: BrowserBounds) => invokeCommand<void>("browser_set_bounds", { ...bounds }),
+	browserSetVisible: (visible: boolean) => invokeCommand<void>("browser_set_visible", { visible }),
+	browserClose: () => invokeCommand<void>("browser_close"),
+	onBrowserUrl: (handler: (info: { readonly url: string }) => void) => subscribeEvent("moros:browser-url", handler),
 	copyProjectPath: (root: string) => invokeCommand<void>("copy_project_path", { root }),
 	forgetProject: (root: string) => invokeCommand<readonly RecentProject[]>("forget_project", { root }),
 	prepareWorkspace: (target: WorkspaceTarget) => invokeCommand<ProjectSnapshot>("prepare_workspace", { target }),

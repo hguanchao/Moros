@@ -1,0 +1,542 @@
+/* ---------- 回合过程摘要（demo .steps-head 形态：chevron 在前、无边框、26px 行） ---------- */
+
+.turn-trail {
+	margin: 2px 0 10px;
+}
+
+.turn-trail-head {
+	align-self: flex-start;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	padding: 0 6px 0 1px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--ink-3);
+	font-size: 12.5px;
+	transition:
+		color var(--dur-fast),
+		background var(--dur-fast);
+}
+
+.turn-trail-head:hover:not(:disabled) {
+	background: var(--surface-2);
+	color: var(--ink-1);
+}
+
+.turn-trail-head .disclosure-chevron {
+	color: var(--ink-4);
+}
+
+.turn-trail-body {
+	margin: 6px 0 2px;
+	padding-left: 0;
+}
+
+/* 回合页脚不再绘制分割线：直接展示变更卡与消息操作栏（对齐 demo） */
+.turn-footer-divider {
+	display: none;
+}
+
+/* ---------- 思考披露 & 工具步骤（Loopline 1:1） ---------- */
+
+.thinking-toggle,
+.tool-group-head {
+	align-self: flex-start;
+	gap: 6px;
+	height: 26px;
+	padding: 0 6px 0 1px;
+	border-radius: 6px;
+	font-size: 12.5px;
+	color: var(--ink-3);
+	transition:
+		color var(--dur-fast),
+		background var(--dur-fast);
+}
+
+.thinking-toggle:hover,
+.tool-group-head:hover {
+	background: var(--surface-2);
+	color: var(--ink-1);
+}
+
+.thinking-body {
+	padding: 0 0 2px 18px;
+	max-width: 620px;
+	font-size: 13px;
+	line-height: 1.7;
+	color: var(--ink-3);
+}
+
+.tool-row,
+.tool-row-main {
+	border-radius: 8px;
+}
+
+.tool-row-main {
+	height: 32px;
+	min-height: 32px;
+	padding: 0 8px;
+	gap: 8px;
+	font-size: 13px;
+}
+
+.tool-row-main:hover {
+	background: var(--surface-2);
+}
+
+.tool-status {
+	width: 16px;
+	height: 16px;
+	flex: none;
+	display: grid;
+	place-items: center;
+	color: var(--ink-3);
+}
+
+.tool-status.ok {
+	color: var(--success);
+}
+
+.tool-status.err {
+	color: var(--danger);
+}
+
+.tool-status.wait {
+	color: var(--ink-4);
+}
+
+.tool-name {
+	flex: none;
+	font-weight: 500;
+	color: var(--ink-2);
+}
+
+.tool-detail {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--font-code);
+	font-size: 12px;
+	color: var(--ink-3);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.tool-duration {
+	flex: none;
+	font-family: var(--font-code);
+	font-size: 11.5px;
+	color: var(--ink-4);
+	font-variant-numeric: tabular-nums;
+}
+
+.tool-detail-panel-inner {
+	margin: 2px 8px 8px 30px;
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: var(--surface-1);
+	box-shadow: 0 0 0 1px var(--hairline-soft);
+	font-family: var(--font-code);
+	font-size: 12px;
+	line-height: 1.65;
+	color: var(--ink-2);
+}
+
+.tool-detail-panel-inner pre {
+	font-size: 12px;
+	line-height: 1.65;
+}
+
+.message-actions {
+	gap: 4px;
+	margin-top: 2px;
+	opacity: 1;
+}
+
+.message-actions .icon-button {
+	width: 26px;
+	height: 26px;
+	border-radius: 7px;
+	color: var(--ink-2);
+}
+
+.message-actions .icon-button:hover {
+	background: var(--row-hover);
+	color: var(--ink-1);
+}
+
+.message-time {
+	gap: 3px;
+	height: 26px;
+	margin-left: 2px;
+	padding: 0 6px;
+	border-radius: 7px;
+	color: var(--ink-3);
+	font-size: 11px;
+	transition:
+		background var(--dur-fast) var(--ease-out),
+		color var(--dur-fast) var(--ease-out);
+}
+
+.message-time:hover {
+	background: var(--row-hover);
+	color: var(--ink-1);
+}
+
+/* Citation Pill：回答下方来源卡（编号 + 标题 + 域名），点击在右侧「来源」页定位 */
+.answer-sources {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.cite-source-card {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 252px;
+	max-width: 100%;
+	min-height: 44px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 12px;
+	background: var(--paper);
+	box-shadow: var(--shadow-card);
+	color: var(--ink-1);
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		box-shadow var(--dur-base) var(--ease-out),
+		transform var(--dur-fast) var(--ease-out);
+}
+
+.cite-source-card:hover {
+	box-shadow: var(--shadow-btn-hover), var(--shadow-card);
+}
+
+.cite-source-card:active {
+	transform: scale(0.99);
+}
+
+.cite-source-card .cite-n {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: var(--blue);
+	color: #fff;
+	font-family: var(--font-code);
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}
+
+.cite-source-main {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.cite-source-title {
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.35;
+	color: var(--ink-1);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.cite-source-meta {
+	font-size: 11px;
+	line-height: 1.35;
+	color: var(--ink-3);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.cite-source-arrow {
+	flex: none;
+	width: 12px;
+	height: 12px;
+	color: var(--ink-4);
+	transition:
+		transform var(--dur-base) var(--ease-out),
+		color var(--dur-base) var(--ease-out);
+}
+
+.cite-source-card:hover .cite-source-arrow {
+	transform: translateX(2px);
+	color: var(--ink-2);
+}
+
+/* 变更摘要卡（changes-card × Loopline 1:1）：内嵌头部、图标块、副标题与 Review 入口 */
+.turn-changes-card {
+	border: 1px solid var(--panel-border);
+	border-radius: 16px;
+	background: var(--paper);
+	box-shadow: var(--shadow-card);
+	padding: 0;
+	overflow: hidden;
+}
+
+.changes-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 9px 12px;
+}
+
+.turn-changes-head {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.turn-changes-head:hover .cc-ic {
+	background: var(--paper);
+	box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.cc-ic {
+	width: 26px;
+	height: 26px;
+	flex: none;
+	display: grid;
+	place-items: center;
+	border-radius: 7px;
+	background: var(--surface-2);
+	box-shadow: inset 0 0 0 0.5px var(--hairline);
+	color: var(--ink-2);
+}
+
+.cc-main {
+	min-width: 0;
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+}
+
+.cc-title {
+	font-size: 12.5px;
+	font-weight: 600;
+	letter-spacing: -0.012em;
+	color: var(--ink-1);
+	white-space: nowrap;
+}
+
+.cc-sub {
+	margin-top: 1px;
+	font-size: 11.5px;
+	color: var(--ink-3);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.cc-stat {
+	flex: none;
+	display: inline-flex;
+	gap: 6px;
+	font-family: var(--font-code);
+	font-size: 11.5px;
+	font-variant-numeric: tabular-nums;
+}
+
+.cc-stat .added {
+	color: var(--success);
+}
+
+.cc-stat .removed {
+	color: var(--danger);
+}
+
+.changes-head .btn {
+	margin-left: 2px;
+}
+
+/* ---------- Cards · Loopline 的轻扩散与 16px 圆角 ---------- */
+
+.decision-card,
+.question-answer-card {
+	border: 1px solid var(--panel-border);
+	border-radius: 16px;
+	background: var(--paper);
+	box-shadow: var(--shadow-card);
+	padding: 13px 15px 12px;
+}
+
+.decision-card .card-head {
+	padding: 0;
+}
+
+.decision-card .card-title,
+.question-answer-card .card-title {
+	font-size: 13px;
+	font-weight: 600;
+	letter-spacing: -0.012em;
+}
+
+.decision-card .card-title small {
+	color: var(--ink-3);
+	font-size: 12px;
+}
+
+.decision-card .card-body {
+	padding: 0;
+}
+
+.opt-row {
+	border-radius: 9px;
+	min-height: 33px;
+	font-size: 13px;
+}
+
+.opt-row:hover:not(:disabled) {
+	background: var(--row-hover);
+}
+
+.opt-row.is-selected {
+	background: var(--aqua);
+}
+
+.opt-num {
+	background: var(--surface-3);
+	color: var(--ink-3);
+	font-size: 11.5px;
+}
+
+.opt-row.is-selected .opt-num,
+.question-card .opt-row.is-selected .opt-num,
+.question-answer-card .opt-row.is-selected .opt-num,
+.plan-card .opt-row.is-selected .opt-num {
+	background: var(--blue);
+	color: #fff;
+}
+
+.opt-desc {
+	color: var(--ink-4);
+	font-size: 12px;
+}
+
+/* Approval Gate：风险标签 + 允许一次（主）/ 本会话允许（次）/ 拒绝（幽灵，靠右） */
+.risk-pill {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	height: 20px;
+	padding: 0 7px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 500;
+}
+
+.risk-pill.low {
+	color: var(--ink-3);
+	background: var(--surface-2);
+	box-shadow: inset 0 0 0 0.5px var(--hairline);
+}
+
+.risk-pill.mid {
+	color: var(--warning);
+	background: color-mix(in srgb, var(--warning) 9%, transparent);
+	box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--warning) 32%, transparent);
+}
+
+.risk-pill.high {
+	color: var(--danger);
+	background: color-mix(in srgb, var(--danger) 8%, transparent);
+	box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--danger) 32%, transparent);
+}
+
+.approval-card .card-actions {
+	justify-content: flex-start;
+}
+
+.approval-card .card-actions .act.danger {
+	margin-left: auto;
+	border-color: transparent;
+	background: transparent;
+}
+
+/* 审批命令块：中性纸面代码块，不再整块铺红 */
+.approval-card .approval-body {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+}
+
+.approval-card .cmd-block {
+	padding: 10px 12px;
+	border: 0;
+	border-radius: 12px;
+	background: var(--surface-1);
+	box-shadow: none;
+	color: var(--ink-2);
+	font-size: 12.5px;
+	line-height: 1.65;
+}
+
+.approval-card .cmd-toggle {
+	color: var(--ink-3);
+}
+
+.approval-card .cmd-toggle:hover {
+	color: var(--ink-1);
+}
+
+.plan-verify {
+	border-radius: 10px;
+	background: var(--surface-1);
+	box-shadow: inset 0 0 0 1px var(--hairline-soft);
+}
+
+.act,
+.primary-button,
+.ghost-button,
+.danger-button {
+	border-radius: 9px;
+	font-weight: 500;
+}
+
+.act.primary,
+.primary-button {
+	background: var(--primary-bg);
+	color: var(--primary-fg);
+	border-color: transparent;
+	box-shadow: var(--primary-shadow);
+}
+
+.act.primary:hover:not(:disabled),
+.primary-button:hover:not(:disabled) {
+	background: var(--ink-2);
+	color: var(--paper);
+	opacity: 1;
+}
+
+.ghost-button:hover:not(:disabled) {
+	background: var(--row-hover);
+	color: var(--ink-1);
+}

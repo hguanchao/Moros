@@ -1,0 +1,8 @@
+/* Loopline 皮肤层入口：按原始书写顺序拆分为模块，级联顺序与拆分前一致（禁止调整 import 顺序）。 */
+@import "./loopline/01-shell.css";
+@import "./loopline/02-transcript.css";
+@import "./loopline/03-composer.css";
+@import "./loopline/04-workbench.css";
+@import "./loopline/05-overlays-settings.css";
+@import "./loopline/06-pages-tools.css";
+@import "./loopline/07-workbench-panes.css";

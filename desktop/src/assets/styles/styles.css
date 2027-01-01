@@ -24,6 +24,7 @@
      menu.css         浮层菜单统一退场
      tooltip.css      气泡提示
      a11y.css         可访问性兜底
+     loopline.css     Loopline Desktop Skin × AI Patterns 视觉换肤层（最后加载，可覆写前面所有组件）
    以下 @import 顺序即级联顺序，勿随意调整；同名选择器只应出现在归属文件里。 */
 @import "./fonts.css";
 @import "./base.css";
@@ -49,3 +50,4 @@
 @import "./menu.css";
 @import "./tooltip.css";
 @import "./a11y.css";
+@import "./loopline.css";

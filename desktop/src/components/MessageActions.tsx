@@ -62,6 +62,16 @@ export function MessageActions({
 
 	return (
 		<div className={`message-actions ${disabled ? "is-disabled" : ""}`}>
+			<button
+				type="button"
+				className="icon-button"
+				aria-label={t("复制消息")}
+				data-tooltip={copied ? t("已复制") : t("复制")}
+				disabled={disabled}
+				onClick={handleCopy}
+			>
+				{copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+			</button>
 			{canFeedback ? (
 				<>
 					<button
@@ -72,7 +82,7 @@ export function MessageActions({
 						disabled={disabled}
 						onClick={() => handleFeedback("up")}
 					>
-						<ThumbsUpIcon size={12} />
+						<ThumbsUpIcon size={14} />
 					</button>
 					<button
 						type="button"
@@ -82,20 +92,10 @@ export function MessageActions({
 						disabled={disabled}
 						onClick={() => handleFeedback("down")}
 					>
-						<ThumbsDownIcon size={12} />
+						<ThumbsDownIcon size={14} />
 					</button>
 				</>
 			) : null}
-			<button
-				type="button"
-				className="icon-button"
-				aria-label={t("复制消息")}
-				data-tooltip={copied ? t("已复制") : t("复制")}
-				disabled={disabled}
-				onClick={handleCopy}
-			>
-				{copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
-			</button>
 			{timestamp === undefined ? null : (
 				<span className="message-time" data-tooltip={new Date(timestamp).toLocaleString(currentLocale())}>
 					<ClockIcon size={11} />

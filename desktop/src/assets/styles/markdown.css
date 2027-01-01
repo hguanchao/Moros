@@ -15,8 +15,8 @@
 	margin-bottom: 0;
 }
 
-/* 推理块沿用正文 Markdown 渲染，但保持 thinking-text 的次级字号与缩进范围 */
-.thinking-text .prose {
+/* 推理块沿用正文 Markdown 渲染，但保持 thinking-body 的次级字号与缩进范围 */
+.thinking-body .prose {
 	font-size: inherit;
 	line-height: inherit;
 	color: inherit;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { SettingsSnapshot } from "@moros/core";
-import { availableModel, clampEffortToModel, configuredModel } from "../src/utils/model.ts";
+import { availableModel, clampEffortToModel, configuredModel, effortStepsForModel } from "../src/utils/model.ts";
 
 /** 测试只关心 provider/model 字段，用最小对象断言为完整快照。 */
 function settingsWith(provider: string, model: string): SettingsSnapshot {
@@ -103,5 +103,38 @@ describe("clampEffortToModel", () => {
 
 	it("模型不在目录中时原样返回", () => {
 		expect(clampEffortToModel(catalog, { provider: "limited", model: "missing" }, "max")).toBe("max");
+	});
+});
+
+describe("effortStepsForModel", () => {
+	it("配置了档位时为 Off + 已配置档位", () => {
+		expect(effortStepsForModel(catalog, { provider: "limited", model: "mid-reasoning" })).toEqual([
+			"off",
+			"low",
+			"medium",
+			"high",
+		]);
+	});
+
+	it("关闭推理或档位为空数组时只有 Off", () => {
+		expect(effortStepsForModel(catalog, { provider: "moxuna", model: "deepseek-chat" })).toEqual(["off"]);
+		expect(effortStepsForModel(catalog, { provider: "limited", model: "no-efforts" })).toEqual(["off"]);
+	});
+
+	it("旧配置未配档位时返回全部档位", () => {
+		expect(effortStepsForModel(catalog, { provider: "limited", model: "legacy" })).toEqual([
+			"off",
+			"minimal",
+			"low",
+			"medium",
+			"high",
+			"xhigh",
+			"max",
+		]);
+	});
+
+	it("未选择模型或模型不在目录中时返回空数组", () => {
+		expect(effortStepsForModel(catalog, undefined)).toEqual([]);
+		expect(effortStepsForModel(catalog, { provider: "limited", model: "missing" })).toEqual([]);
 	});
 });

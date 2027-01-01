@@ -36,6 +36,10 @@ export interface TranscriptProps {
 	readonly projectRoot?: string;
 	/** 点击计划卡 / 计划记录的虚线框：在右侧面板打开 Markdown 预览。 */
 	readonly onOpenPlan?: (input: PlanPreviewInput) => void;
+	/** 点击回答下方的来源卡：在右侧工作台「来源」页定位到该来源。 */
+	readonly onOpenSource?: (sourceId: string) => void;
+	/** 点击变更卡的 Review：在右侧工作台打开「变更」页。 */
+	readonly onOpenChanges?: () => void;
 	/** 批准当前规格阶段：内核落盘并推进，指令由宿主作为下一条用户消息发出。 */
 	readonly onApproveSpec: () => void;
 	readonly onReviseSpec: () => void;
@@ -78,6 +82,8 @@ interface TurnProps {
 	readonly projectRoot: string | undefined;
 	readonly onFeedback: ((seq: number, rating: "up" | "down" | "none") => void) | undefined;
 	readonly onOpenPlan: ((input: PlanPreviewInput) => void) | undefined;
+	readonly onOpenSource: ((sourceId: string) => void) | undefined;
+	readonly onOpenChanges: (() => void) | undefined;
 	readonly onApproveSpec: () => void;
 	readonly onReviseSpec: () => void;
 	readonly onEditUserMessage: ((input: HistoricalUserMessage) => void) | undefined;
@@ -108,6 +114,8 @@ const Turn = memo(function Turn({
 	projectRoot,
 	onFeedback,
 	onOpenPlan,
+	onOpenSource,
+	onOpenChanges,
 	onApproveSpec,
 	onReviseSpec,
 	onEditUserMessage,
@@ -142,6 +150,8 @@ const Turn = memo(function Turn({
 					compacting={turn.compacting === true}
 					approvalPending={approvalPending}
 					{...(onOpenPlan === undefined ? {} : { onOpenPlan })}
+					{...(onOpenSource === undefined ? {} : { onOpenSource })}
+					{...(onOpenChanges === undefined ? {} : { onOpenChanges })}
 					onApproveSpec={onApproveSpec}
 					onReviseSpec={onReviseSpec}
 				/>
@@ -164,6 +174,8 @@ export function Transcript({
 	onFeedback,
 	projectRoot,
 	onOpenPlan,
+	onOpenSource,
+	onOpenChanges,
 	onApproveSpec,
 	onReviseSpec,
 	onEditUserMessage,
@@ -206,6 +218,8 @@ export function Transcript({
 							projectRoot={projectRoot}
 							onFeedback={onFeedback}
 							onOpenPlan={onOpenPlan}
+							onOpenSource={onOpenSource}
+							onOpenChanges={onOpenChanges}
 							onApproveSpec={onApproveSpec}
 							onReviseSpec={onReviseSpec}
 							onEditUserMessage={onEditUserMessage}

@@ -5,6 +5,7 @@ import {
 	ArrowLeft,
 	ArrowRight,
 	ArrowUp,
+	ArrowUpRight,
 	Brain,
 	Check,
 	ChevronDown,
@@ -41,6 +42,7 @@ import {
 	ListTree,
 	Maximize2,
 	MessageCirclePlus,
+	Mic,
 	Minimize2,
 	Minus,
 	Monitor,
@@ -164,7 +166,9 @@ export const ArrowUpIcon = wrap(ArrowUp);
 export const ArrowDownIcon = wrap(ArrowDown);
 export const ArrowLeftIcon = wrap(ArrowLeft);
 export const ArrowRightIcon = wrap(ArrowRight);
+export const ArrowUpRightIcon = wrap(ArrowUpRight);
 export const MessagePlusIcon = wrap(MessageCirclePlus);
+export const MicIcon = wrap(Mic);
 export const SlidersHorizontalIcon = wrap(SlidersHorizontal);
 export const PaletteIcon = wrap(Palette);
 export const UserCogIcon = wrap(UserCog);

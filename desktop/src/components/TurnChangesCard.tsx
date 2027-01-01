@@ -1,3 +1,4 @@
+import { changeOpLabel } from "../utils/labels.ts";
 import { useEffect, useState, type JSX } from "react";
 
 import type { FileChangeDiff } from "@moros/core";
@@ -5,7 +6,7 @@ import { call } from "../api/api.ts";
 import { displayPath } from "../utils/format.ts";
 import { Collapse, DisclosureChevron } from "./Collapse.tsx";
 import { CircleAlertIcon, DiffIcon } from "./Icons.tsx";
-import { useT, t as tr } from "../i18n/index.tsx";
+import { useT } from "../i18n/index.tsx";
 
 /** 拼接工作区根与相对路径为完整路径（渲染进程无 node:path，做简单规范化）。 */
 function fullPath(projectRoot: string | undefined, relative: string): string {
@@ -34,9 +35,12 @@ interface FileDiffState {
 export function TurnChangesCard({
 	files,
 	projectRoot,
+	onReview,
 }: {
 	readonly files: readonly FileEntry[];
 	readonly projectRoot?: string;
+	/** 点击 Review：在工作台打开「变更」页审阅全部改动。 */
+	readonly onReview?: () => void;
 }): JSX.Element | null {
 	const t = useT();
 	const [stats, setStats] = useState<{ added: number; removed: number } | undefined>(undefined);
@@ -91,18 +95,32 @@ export function TurnChangesCard({
 
 	return (
 		<div className={`turn-changes-card ${open ? "is-open" : ""}`}>
-			<button type="button" className="turn-changes-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-				<DiffIcon size={12} />
-				<span className="turn-changes-count">{t("{count} 个文件已更改", { count: files.length })}</span>
+			<div className="changes-head">
+				<button type="button" className="turn-changes-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+					<span className="cc-ic">
+						<DiffIcon size={13} />
+					</span>
+					<span className="cc-main">
+						<span className="cc-title">{t("{count} 个文件已更改", { count: files.length })}</span>
+						<span className="cc-sub">
+							{files.map((file) => displayPath(file.path).split(/[\\/]/).pop() ?? file.path).join(" · ")}
+						</span>
+					</span>
+					<DisclosureChevron open={open} size={12} />
+				</button>
 				{stats === undefined ? null : (
-					<span className="diff-stats">
+					<span className="cc-stat">
 						{/* 零值省略：`+2 −0` 只会制造噪声 */}
 						{stats.added > 0 ? <span className="added">+{stats.added}</span> : null}
 						{stats.removed > 0 ? <span className="removed">−{stats.removed}</span> : null}
 					</span>
 				)}
-				<DisclosureChevron open={open} size={12} />
-			</button>
+				{onReview === undefined ? null : (
+					<button type="button" className="btn secondary sm" onClick={onReview}>
+						{t("Review →")}
+					</button>
+				)}
+			</div>
 			<Collapse open={open} className="turn-changes-collapse">
 				<div className="turn-changes-body">
 					{files.map((file) => (
@@ -142,7 +160,7 @@ function FileChangeRow({
 		<div className={`turn-change-file ${expanded ? "is-expanded" : ""}`}>
 			<button type="button" className="turn-change-file-head" aria-expanded={expanded} onClick={handleClick}>
 				<DisclosureChevron open={expanded} size={12} />
-				<span className={`file-op op-${file.op}`}>{opLabel(file.op)}</span>
+				<span className={`file-op op-${file.op}`}>{changeOpLabel(file.op)}</span>
 				<span className="file-path">
 					<span className="turn-change-file-link" data-tooltip={absolutePath}>
 						{displayPath(file.path)}
@@ -201,15 +219,4 @@ function DiffBlock({ diff }: { readonly diff: FileChangeDiff }): JSX.Element {
 			))}
 		</div>
 	);
-}
-
-function opLabel(op: FileEntry["op"]): string {
-	switch (op) {
-		case "create":
-			return tr("新建");
-		case "modify":
-			return tr("修改");
-		case "delete":
-			return tr("删除");
-	}
 }

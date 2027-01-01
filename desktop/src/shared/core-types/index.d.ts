@@ -95,6 +95,7 @@ export type EventType =
 	| "compaction.done"
 	| "subagent.started"
 	| "subagent.finished"
+	| "subagent.event"
 	| "background-task.started"
 	| "background-task.finished"
 	| "limit.blocked"
@@ -244,6 +245,11 @@ export type EventRecord = {
 				taskId?: string;
 				status?: "exited" | "stopped" | "error";
 			};
+	  }
+	| {
+			type: "subagent.event";
+			/** event 为子会话的完整事件记录：{ seq, ts, corr?, type, payload }。 */
+			payload: { toolCallId: string; event: unknown };
 	  }
 	| { type: "background-task.started"; payload: { taskId: string } }
 	| {

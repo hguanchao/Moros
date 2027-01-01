@@ -7,6 +7,7 @@ import {
 	deriveSummaryFiles,
 	deriveSummaryPlans,
 	deriveSummarySources,
+	deriveToolSources,
 	flattenTraceSteps,
 	latestPlanPreviewFromEvents,
 	makeTraceTarget,
@@ -134,5 +135,37 @@ describe("摘要数据聚合", () => {
 			{ id: "turn-2", index: 2, prompt: "b", steps: [{ id: "s2", kind: "system", title: "two", status: "ok" }] },
 		] as const;
 		expect(flattenTraceSteps(turns).map((item) => item.step.id)).toEqual(["s2", "s1"]);
+	});
+});
+
+describe("回答引用来源（Citation Pill）", () => {
+	it("从本轮 web_search / web_fetch 工具块提取来源，按 URL 去重且最新在前", () => {
+		const sources = deriveToolSources([
+			{
+				callId: "s1",
+				name: "web_search",
+				args: { query: "moros harness" },
+				result: "1. Moros 文档\nhttps://example.com/a\n简介 A\n\n2. Moros 发布\nhttps://example.com/b\n简介 B",
+			},
+			{ callId: "f1", name: "web_fetch", args: { url: "https://example.com/a" }, result: "页面正文" },
+			{
+				callId: "s2",
+				name: "web_search",
+				args: { query: "moros ui" },
+				result: "1. 另一篇\nhttps://example.com/c\n简介 C",
+			},
+			{ callId: "t1", name: "read_file", args: { path: "src/App.tsx" }, result: "…" },
+		]);
+		expect(sources.map((source) => source.url)).toEqual([
+			"https://example.com/c",
+			"https://example.com/a",
+			"https://example.com/b",
+		]);
+		expect(sources[1]).toMatchObject({ id: "fetch:f1", kind: "web" });
+		expect(sources[0]?.title).toBe("另一篇");
+	});
+
+	it("没有检索工具时返回空列表", () => {
+		expect(deriveToolSources([{ callId: "r1", name: "read_file", args: {} }])).toEqual([]);
 	});
 });

@@ -40,26 +40,35 @@
 .thinking-head {
 	display: inline-flex;
 	align-items: center;
-	gap: 7px;
-	padding: 3px 0 3px 7px;
+	gap: 6px;
+	height: 26px;
+	padding: 0 6px 0 1px;
 	border-radius: var(--r-sm);
-	color: var(--text-faint);
+	color: var(--ink-3);
 	font-size: var(--text-small);
 	cursor: pointer;
-	transition: color var(--duration-fast) var(--ease-standard);
+	transition:
+		color var(--dur-fast),
+		background var(--dur-fast);
 }
 
 .thinking-head:hover {
-	color: var(--text-secondary);
+	color: var(--ink-1);
+	background: var(--surface-2);
+}
+
+.thinking-head .disclosure-chevron {
+	color: var(--ink-4);
 }
 
 .thinking-text {
-	margin: 6px 0 2px 9px;
-	padding-left: 12px;
-	border-left: 2px solid var(--line);
-	color: var(--text-secondary);
+	margin: 0;
+	padding: 0 0 2px 18px;
+	color: var(--ink-3);
 	font-size: var(--text-small);
+	line-height: 1.7;
 	white-space: pre-wrap;
+	max-width: 620px;
 	max-height: 320px;
 	overflow: auto;
 }
@@ -101,25 +110,36 @@
 .tool-group-head {
 	display: inline-flex;
 	align-items: center;
-	gap: 7px;
-	height: 27px;
-	padding: 0 7px;
+	gap: 6px;
+	height: 26px;
+	padding: 0 6px 0 1px;
 	border: none;
-	border-radius: var(--r-md);
+	border-radius: var(--r-sm);
 	background: transparent;
-	color: var(--text-secondary);
+	color: var(--ink-3);
 	font-size: var(--text-small);
+	transition:
+		color var(--dur-fast),
+		background var(--dur-fast);
 }
 
-/* 与工具行同一套交互底色：悬停最浅、展开（选中）更深；深色主题回退到 --fill-hover。 */
+/* 组头状态：进行中为中性 spinner，完成为成功色勾 */
+.tool-group-head .tool-state {
+	color: var(--success);
+}
+
+.tool-group.is-running .tool-group-head .tool-state {
+	color: var(--ink-3);
+}
+
+/* 与工具行同一套交互底色：悬停 surface-2（Tool Call Steps 的 disclosure 头） */
 .tool-group-head:hover {
-	background: var(--tool-row-hover, var(--fill-hover));
-	color: var(--text-primary);
+	background: var(--surface-2);
+	color: var(--ink-1);
 }
 
 .tool-group.is-open .tool-group-head {
-	background: var(--tool-row-open, var(--fill-hover));
-	color: var(--text-primary);
+	color: var(--ink-1);
 }
 
 .tool-group-head.has-error {
@@ -135,9 +155,8 @@
 	display: flex;
 	flex-direction: column;
 	gap: 1px;
-	margin: 2px 0 4px 8px;
-	padding-left: 10px;
-	border-left: 1px solid var(--line);
+	margin: 1px 0 0;
+	padding-left: 0;
 	animation: tool-rows-in var(--duration-normal) var(--ease-out);
 }
 
@@ -159,7 +178,7 @@
 }
 
 .tool-row {
-	border-radius: var(--r-sm);
+	border-radius: var(--r-control);
 }
 
 /* 只保留失败抖动；成功不再闪底色——展开折叠会让工具行重新挂载，动画会重播成一次莫名变绿 */
@@ -169,27 +188,27 @@
 
 .tool-row-main {
 	width: 100%;
-	min-height: 29px;
+	height: 32px;
+	min-height: 32px;
 	display: flex;
 	align-items: center;
-	gap: 7px;
-	padding: 2px 7px;
+	gap: 8px;
+	padding: 0 8px;
 	border: none;
-	border-radius: var(--r-sm);
+	border-radius: var(--r-control);
 	background: transparent;
-	color: var(--text-secondary);
+	color: var(--ink-2);
 	text-align: left;
 	font-size: var(--text-small);
 }
 
 .tool-row-main:hover {
-	background: var(--tool-row-hover, var(--fill-hover));
-	color: var(--text-primary);
+	background: var(--surface-2);
+	color: var(--ink-1);
 }
 
 .tool-row.is-open .tool-row-main {
-	background: var(--tool-row-open, var(--fill-hover));
-	color: var(--text-primary);
+	color: var(--ink-1);
 }
 
 .tool-icon {
@@ -200,7 +219,7 @@
 
 .tool-name {
 	font-weight: 500;
-	color: var(--text-primary);
+	color: var(--ink-2);
 	white-space: nowrap;
 }
 
@@ -210,7 +229,8 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	color: var(--text-secondary);
+	color: var(--ink-3);
+	font-family: var(--font-code);
 	font-size: var(--text-caption);
 }
 
@@ -228,8 +248,9 @@
 }
 
 .tool-duration {
-	color: var(--text-faint);
-	font-size: var(--text-micro);
+	color: var(--ink-4);
+	font-size: var(--text-caption);
+	font-family: var(--font-code);
 	flex: none;
 	font-variant-numeric: tabular-nums;
 }
@@ -270,12 +291,13 @@
 /* 视觉样式放在内层：折叠直接子元素 .tool-detail-panel 不能带 padding/border/margin，
    否则 grid 0fr 无法把它压到 0，收起时仍露出边框和留白 */
 .tool-detail-panel-inner {
-	/* 与工具名左对齐：行内边距 7px + 图标 14px + 间距 7px。 */
-	margin: 3px 0 6px 28px;
-	padding: 9px 11px;
-	border: 1px solid var(--line);
-	border-radius: var(--r-lg);
-	background: var(--tool-detail-bg, var(--code-bg));
+	/* 与工具名左对齐：行内边距 8px + 图标 14px + 间距 8px。 */
+	margin: 2px 8px 8px 30px;
+	padding: 10px 12px;
+	border: none;
+	border-radius: var(--r-control);
+	background: var(--surface-1);
+	box-shadow: 0 0 0 1px var(--hairline-soft);
 }
 
 .tool-detail-panel pre,

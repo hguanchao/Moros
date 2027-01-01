@@ -5,6 +5,7 @@ import type { EventRecord } from "@moros/core";
 import { call, errorMessage } from "../api/api.ts";
 import { Composer } from "../components/Composer.tsx";
 import { EmptyBrand } from "../components/EmptyBrand.tsx";
+import { SuggestedPrompts } from "../components/SuggestedPrompts.tsx";
 import { MarqueeTitle } from "../components/MarqueeTitle.tsx";
 import { NoticeBar } from "../components/NoticeBar.tsx";
 import { displayPath, fileName } from "../utils/format.ts";
@@ -342,7 +343,7 @@ export function ChatPage(): JSX.Element {
 	});
 	/** 复用输入栏的模型菜单：错误条不维护第二份模型选择状态。 */
 	const handleSwitchModel = useStableCallback((): void => {
-		document.querySelector<HTMLButtonElement>(".composer .model-picker .dropdown-trigger")?.click();
+		document.querySelector<HTMLButtonElement>(".composer .model-pill")?.click();
 	});
 	const exitingApprovals = useExitingItems(state.approvals, approvalKey);
 	const approvalSlots = [
@@ -720,10 +721,64 @@ export function ChatPage(): JSX.Element {
 		return meta === undefined ? t("其他会话") : displaySessionTitle(meta.title);
 	};
 
+	const contextWindow = resolveContextWindow(state.models, current?.model);
+	const contextPercentValue =
+		current === undefined ? undefined : contextPercent(current.metrics.contextUsed, contextWindow);
+	const ringPercent = contextPercentValue ?? 0;
+	const ringTone = contextTone(ringPercent);
+	const ringTooltip =
+		contextWindow !== undefined && contextPercentValue !== undefined
+			? t("上下文已用 {percent}%（{used} / {window} tokens）", {
+					percent: contextPercentValue,
+					used: formatTokenCount(current?.metrics.contextUsed ?? 0),
+					window: formatTokenCount(contextWindow),
+				})
+			: t("上下文已用 {used} tokens", { used: formatTokenCount(current?.metrics.contextUsed ?? 0) });
+
+	// 上下文环：按 Loopline 版式放在输入框右下角，点击展开会话信息浮层。
+	const contextRing =
+		current === undefined ? null : (
+			<button
+				ref={infoTriggerRef}
+				type="button"
+				className={`icon-button context-ring-trigger ${infoOpen ? "is-active" : ""}`}
+				aria-label={ringTooltip}
+				aria-haspopup="dialog"
+				aria-expanded={infoOpen}
+				data-tooltip={ringTooltip}
+				onPointerDown={(event) => event.stopPropagation()}
+				onClick={() => {
+					if (infoOpen) {
+						setInfoOpen(false);
+					} else {
+						closeSearch();
+						setInfoOpen(true);
+					}
+				}}
+			>
+				<svg className="context-ring" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+					<circle className="context-ring-track" cx="10" cy="10" r="8" fill="none" strokeWidth="2" />
+					{contextWindow === undefined ? null : (
+						<circle
+							className={`context-ring-fill tone-${ringTone}`}
+							cx="10"
+							cy="10"
+							r="8"
+							fill="none"
+							strokeWidth="2"
+							pathLength={100}
+							strokeDasharray="100"
+							strokeDashoffset={100 - Math.min(100, Math.max(0, ringPercent))}
+							transform="rotate(-90 10 10)"
+						/>
+					)}
+				</svg>
+			</button>
+		);
+
 	const dock = (
 		<div className="composer-dock">
-			{/* 胶囊锚点始终排在卡片与输入框之前：其负边距负责抵消 dock 的 28px 上留白，
-			    放后面会让卡片比输入框低 8px。 */}
+			{/* 胶囊锚点始终排在卡片与输入框之前：其负边距负责抵消 dock 的上留白。 */}
 			<div className="composer-capsules">
 				<div className="composer-capsules-inner">
 					<SubagentCapsule group={currentSubagent} running={current?.running === true} />
@@ -785,7 +840,7 @@ export function ChatPage(): JSX.Element {
 				}}
 			/>
 			{/* 输入框常驻：卡片绝对定位覆盖其上，出现/消失都不影响输入框存在。 */}
-			<Composer key={state.draftGeneration} />
+			<Composer key={state.draftGeneration} contextRing={contextRing} />
 			{state.review !== undefined ? <ReviewModal /> : null}
 		</div>
 	);
@@ -793,19 +848,6 @@ export function ChatPage(): JSX.Element {
 	const workspaceRoot = project?.root ?? current?.meta.workspaceRoot ?? current?.meta.projectRoot ?? "";
 	const workspaceName =
 		project?.name ?? (workspaceRoot.length > 0 ? fileName(displayPath(workspaceRoot)) || workspaceRoot : "");
-	const contextWindow = resolveContextWindow(state.models, current?.model);
-	const contextPercentValue =
-		current === undefined ? undefined : contextPercent(current.metrics.contextUsed, contextWindow);
-	const ringPercent = contextPercentValue ?? 0;
-	const ringTone = contextTone(ringPercent);
-	const ringTooltip =
-		contextWindow !== undefined && contextPercentValue !== undefined
-			? t("上下文已用 {percent}%（{used} / {window} tokens）", {
-					percent: contextPercentValue,
-					used: formatTokenCount(current?.metrics.contextUsed ?? 0),
-					window: formatTokenCount(contextWindow),
-				})
-			: t("上下文已用 {used} tokens", { used: formatTokenCount(current?.metrics.contextUsed ?? 0) });
 
 	return (
 		<div className={`chat-page ${current === undefined ? "is-new-task" : ""}`}>
@@ -820,7 +862,10 @@ export function ChatPage(): JSX.Element {
 							</button>
 						</div>
 					) : null}
-					<EmptyBrand />
+					<div className="nt-inner">
+						<EmptyBrand />
+						<SuggestedPrompts onPick={(text) => dispatch({ type: "draft-text", text })} />
+					</div>
 					{dock}
 				</div>
 			) : (
@@ -841,42 +886,6 @@ export function ChatPage(): JSX.Element {
 									}}
 								>
 									<SearchIcon size={16} />
-								</button>
-								<button
-									ref={infoTriggerRef}
-									type="button"
-									className={`icon-button context-ring-trigger ${infoOpen ? "is-active" : ""}`}
-									aria-label={ringTooltip}
-									aria-haspopup="dialog"
-									aria-expanded={infoOpen}
-									data-tooltip={ringTooltip}
-									onPointerDown={(event) => event.stopPropagation()}
-									onClick={() => {
-										if (infoOpen) {
-											setInfoOpen(false);
-										} else {
-											closeSearch();
-											setInfoOpen(true);
-										}
-									}}
-								>
-									<svg className="context-ring" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-										<circle className="context-ring-track" cx="10" cy="10" r="8" fill="none" strokeWidth="2" />
-										{contextWindow === undefined ? null : (
-											<circle
-												className={`context-ring-fill tone-${ringTone}`}
-												cx="10"
-												cy="10"
-												r="8"
-												fill="none"
-												strokeWidth="2"
-												pathLength={100}
-												strokeDasharray="100"
-												strokeDashoffset={100 - Math.min(100, Math.max(0, ringPercent))}
-												transform="rotate(-90 10 10)"
-											/>
-										)}
-									</svg>
 								</button>
 								<button
 									type="button"
@@ -971,6 +980,10 @@ export function ChatPage(): JSX.Element {
 											onFeedback={handleFeedback}
 											{...(project === undefined ? {} : { projectRoot: project.root })}
 											onOpenPlan={openPlanPreview}
+											onOpenSource={(sourceId) =>
+												openSummaryPreview({ section: "sources", mode: "single", target: sourceId })
+											}
+											onOpenChanges={() => openSummaryPreview({ section: "changes", mode: "all" })}
 											onApproveSpec={approveSpec}
 											onReviseSpec={reviseSpec}
 											onEditUserMessage={handleEditUserMessage}

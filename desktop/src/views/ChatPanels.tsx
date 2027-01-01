@@ -107,6 +107,12 @@ function ApprovalPanel({
 					{t("需要审批 · {tool}", { tool: card.tool })}
 					<small>{reason}</small>
 				</div>
+				<span
+					className={`risk-pill ${card.risk === "high" ? "high" : card.risk === "medium" ? "mid" : "low"}`}
+					title={t("风险等级")}
+				>
+					{card.risk === "high" ? t("高风险") : card.risk === "medium" ? t("中风险") : t("低风险")}
+				</span>
 			</div>
 			<div className="card-body approval-body">
 				<pre className="cmd-block">{card.summary}</pre>

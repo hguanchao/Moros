@@ -41,6 +41,17 @@ interface PopoverPosition {
 	readonly top: number;
 	readonly left: number;
 	readonly width: number;
+	readonly below: boolean;
+	readonly origin: string;
+}
+
+/** 浮层与触发按钮的间距、以及距视口边缘的最小安全距离（与 demo placeInfoPopover 一致）。 */
+const POPOVER_GAP = 8;
+const POPOVER_MARGIN = 10;
+const POPOVER_MAX_WIDTH = 300;
+
+function popoverWidth(): number {
+	return Math.min(POPOVER_MAX_WIDTH, Math.max(0, window.innerWidth - POPOVER_MARGIN * 2));
 }
 
 /**
@@ -71,14 +82,24 @@ export function SessionInfoPopover({
 		name: undefined,
 	}));
 
-	// 锚定到触发按钮下方并右对齐，夹紧 8px 视口边距；首帧定位完成前隐藏避免闪跳。
+	// 锚定到触发按钮（输入框内的上下文环）：默认向上展开，上方放不下且下方放得下时向下展开；
+	// 横向围绕触发按钮居中并夹紧视口边距。首帧定位完成前隐藏避免闪跳。
 	useLayoutEffect(() => {
 		const trigger = triggerRef.current;
-		if (trigger === null) return;
+		const panel = panelRef.current;
+		if (trigger === null || panel === null) return;
 		const rect = trigger.getBoundingClientRect();
-		const width = Math.min(320, Math.max(0, window.innerWidth - 16));
-		const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
-		setPosition({ top: rect.bottom + 6, left, width });
+		const width = popoverWidth();
+		const height = panel.offsetHeight;
+		const fitsAbove = rect.top >= height + POPOVER_GAP + POPOVER_MARGIN;
+		const fitsBelow = window.innerHeight - rect.bottom >= height + POPOVER_GAP + POPOVER_MARGIN;
+		const above = fitsAbove || !fitsBelow;
+		const rawTop = above ? rect.top - height - POPOVER_GAP : rect.bottom + POPOVER_GAP;
+		const top = Math.max(POPOVER_MARGIN, Math.min(rawTop, window.innerHeight - height - POPOVER_MARGIN));
+		const center = rect.left + rect.width / 2;
+		const left = Math.max(POPOVER_MARGIN, Math.min(center - width / 2, window.innerWidth - width - POPOVER_MARGIN));
+		const originX = Math.min(Math.max(12, center - left), width - 12);
+		setPosition({ top, left, width, below: !above, origin: `${originX}px ${above ? "100%" : "0%"}` });
 	}, [triggerRef]);
 
 	// 按需读取当前分支；取消过期请求，失败/非 git 仓库静默显示“—”。
@@ -170,14 +191,20 @@ export function SessionInfoPopover({
 
 	const style =
 		position === undefined
-			? { visibility: "hidden" as const }
-			: { top: `${position.top}px`, left: `${position.left}px`, width: `${position.width}px` };
+			? { visibility: "hidden" as const, width: `${popoverWidth()}px` }
+			: {
+					top: `${position.top}px`,
+					left: `${position.left}px`,
+					width: `${position.width}px`,
+					transformOrigin: position.origin,
+				};
+	const below = position?.below === true;
 
 	return createPortal(
 		<div
 			ref={panelRef}
-			className="menu-surface session-info-popover"
-			data-menu-direction="down"
+			className={`menu-surface session-info-popover${below ? " is-below" : ""}`}
+			data-menu-direction={below ? "down" : "up"}
 			role="dialog"
 			aria-label={t("会话信息")}
 			tabIndex={-1}

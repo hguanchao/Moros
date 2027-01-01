@@ -211,6 +211,32 @@ export interface GitCheckoutResult {
 	readonly branch: string;
 }
 
+/** 内嵌浏览器 WebView 在窗口客户区中的逻辑像素位置与尺寸。 */
+export interface BrowserBounds {
+	readonly x: number;
+	readonly y: number;
+	readonly width: number;
+	readonly height: number;
+}
+
+/** 内嵌终端会话：id 用于后续写入/调整/关闭，cwd 为 PTY 启动时校验后的工作目录。 */
+export interface TerminalSessionInfo {
+	readonly id: string;
+	readonly cwd: string;
+}
+
+/** 终端输出片段：PTY 原始字节的 base64（前端解码为 Uint8Array 交给 xterm，避免多字节字符被分片截断）。 */
+export interface TerminalDataChunk {
+	readonly id: string;
+	readonly dataBase64: string;
+}
+
+/** 终端进程退出通知。 */
+export interface TerminalExitInfo {
+	readonly id: string;
+	readonly exitCode: number | null;
+}
+
 export type GitChangeGroup = "staged" | "unstaged" | "untracked";
 
 export interface GitChange {
@@ -712,6 +738,41 @@ export interface DesktopBridge {
 	openProjectFolder(root: string): Promise<RpcResult<void>>;
 	/** 在已登记工作区根目录打开系统终端。 */
 	openTerminal(root: string): Promise<RpcResult<void>>;
+	/** 在工作区内打开持久 PTY 终端会话（真实 shell，流式输出）。 */
+	terminalOpen(
+		root: string,
+		cwd: string | undefined,
+		cols: number,
+		rows: number,
+	): Promise<RpcResult<TerminalSessionInfo>>;
+	/** 向终端会话写入键盘输入。 */
+	terminalWrite(id: string, data: string): Promise<RpcResult<void>>;
+	/** 同步终端行列数到 PTY。 */
+	terminalResize(id: string, cols: number, rows: number): Promise<RpcResult<void>>;
+	/** 终止并释放终端会话。 */
+	terminalKill(id: string): Promise<RpcResult<void>>;
+	/** 订阅终端输出流；返回取消订阅函数。 */
+	onTerminalData(handler: (chunk: TerminalDataChunk) => void): () => void;
+	/** 订阅终端退出通知；返回取消订阅函数。 */
+	onTerminalExit(handler: (info: TerminalExitInfo) => void): () => void;
+	/** 打开（或复用）原生子 WebView 并导航到 http(s) 地址，bounds 为工作台面板在窗口中的逻辑像素区域。 */
+	browserOpen(url: string, bounds: BrowserBounds): Promise<RpcResult<void>>;
+	/** 让内嵌 WebView 导航到新地址。 */
+	browserNavigate(url: string): Promise<RpcResult<void>>;
+	/** 网页历史后退。 */
+	browserBack(): Promise<RpcResult<void>>;
+	/** 网页历史前进。 */
+	browserForward(): Promise<RpcResult<void>>;
+	/** 重新加载当前页面。 */
+	browserReload(): Promise<RpcResult<void>>;
+	/** 同步面板 bounds 到子 WebView。 */
+	browserSetBounds(bounds: BrowserBounds): Promise<RpcResult<void>>;
+	/** 显示或隐藏子 WebView。 */
+	browserSetVisible(visible: boolean): Promise<RpcResult<void>>;
+	/** 关闭并释放子 WebView。 */
+	browserClose(): Promise<RpcResult<void>>;
+	/** 订阅内嵌 WebView 的地址变化；返回取消订阅函数。 */
+	onBrowserUrl(handler: (info: { readonly url: string }) => void): () => void;
 	/** 复制已登记工作区目录路径到剪贴板。 */
 	copyProjectPath(root: string): Promise<RpcResult<void>>;
 	/** 只从最近工作区列表移除，不删除目录或会话；返回更新后的列表。 */

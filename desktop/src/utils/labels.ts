@@ -99,3 +99,10 @@ export function approvalReasonText(reason: string): string {
 	});
 	return reviewer === undefined ? base : t("{base}；审查意见：{reviewer}", { base, reviewer });
 }
+
+/** 文件变更操作文案：变更页、变更卡与对话流共用。 */
+export function changeOpLabel(op: "create" | "modify" | "delete"): string {
+	if (op === "create") return t("新建");
+	if (op === "delete") return t("删除");
+	return t("修改");
+}

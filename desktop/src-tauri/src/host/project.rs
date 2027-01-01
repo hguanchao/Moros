@@ -548,6 +548,29 @@ impl AppHost {
         open_terminal_at(&root)
     }
 
+    /// 校验内嵌终端的工作目录：必须是已登记工作区，cwd 缺省取根目录，且最终目录位于根目录内。
+    pub async fn resolve_terminal_cwd(
+        &self,
+        root: &str,
+        cwd: Option<&str>,
+    ) -> Result<String, RpcError> {
+        let root = self.require_registered_root(root).await?;
+        let Ok(root) = std::fs::canonicalize(&root) else {
+            return Err(RpcError::new("Workspace root is not accessible"));
+        };
+        let target = match cwd.map(str::trim).filter(|value| !value.is_empty()) {
+            Some(value) => lexical_normalize(Path::new(value)),
+            None => root.clone(),
+        };
+        let Ok(cwd) = std::fs::canonicalize(&target) else {
+            return Err(RpcError::new("Working directory does not exist"));
+        };
+        if !cwd.starts_with(&root) || !cwd.is_dir() {
+            return Err(RpcError::new("Working directory is outside the workspace"));
+        }
+        Ok(terminal_display_path(&cwd))
+    }
+
     pub async fn copy_project_path(&self, root: &str) -> Result<(), RpcError> {
         let root = self.require_registered_root(root).await?;
         write_clipboard(&root.to_string_lossy())
@@ -1103,4 +1126,16 @@ fn open_external_url(url: &str) -> Result<(), RpcError> {
         .spawn()
         .map(|_| ())
         .map_err(|error| RpcError::new(error.to_string()))
+}
+
+fn terminal_display_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
+    }
+    #[cfg(not(windows))]
+    {
+        text.into_owned()
+    }
 }
