@@ -59,9 +59,34 @@ impl SessionService {
 
             let steps = Arc::new(AtomicU64::new(0));
             let total_tokens = Arc::new(AtomicU64::new(0));
+            // 透传子会话的原始事件到父会话（带 toolCallId 归属），供前端渲染该子代理的完整对话流。
+            let forward = if invocation.defer_events {
+                None
+            } else {
+                let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<EventRecord>();
+                let parent_events = parent.clone();
+                let forward_tool_call_id = tool_call_id.clone();
+                let handle = tokio::spawn(async move {
+                    while let Some(record) = rx.recv().await {
+                        let Ok(event) = serde_json::to_value(&record) else {
+                            continue;
+                        };
+                        let _ = parent_events
+                            .append(NewEvent::new(Event::SubagentEvent {
+                                payload: SubagentEventPayload {
+                                    tool_call_id: forward_tool_call_id.clone(),
+                                    event,
+                                },
+                            }))
+                            .await;
+                    }
+                });
+                Some((tx, handle))
+            };
             let subscription = {
                 let steps = Arc::clone(&steps);
                 let total_tokens = Arc::clone(&total_tokens);
+                let forward = forward.as_ref().map(|(tx, _)| tx.clone());
                 child.events().subscribe(move |record| {
                     if let Event::LlmResponse { payload } = &record.event {
                         steps.fetch_add(1, Ordering::Relaxed);
@@ -70,6 +95,11 @@ impl SessionService {
                             .input_tokens
                             .saturating_add(payload.usage.output_tokens);
                         total_tokens.fetch_add(tokens, Ordering::Relaxed);
+                    }
+                    if let Some(tx) = &forward
+                        && !matches!(record.event, Event::SubagentEvent { .. })
+                    {
+                        let _ = tx.send(record.clone());
                     }
                 })
             };
@@ -116,6 +146,10 @@ impl SessionService {
                 let _ = handle.await;
             }
             drop(subscription);
+            if let Some((tx, handle)) = forward {
+                drop(tx);
+                let _ = handle.await;
+            }
 
             let duration_ms = u64::try_from(started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
             let steps = steps.load(Ordering::Relaxed);

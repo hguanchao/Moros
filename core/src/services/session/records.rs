@@ -289,6 +289,10 @@ pub(super) fn audit_summary(event: &Event) -> JsonValue {
             "durationMs": payload.duration_ms,
             "ok": payload.ok,
         }),
+        Event::SubagentEvent { payload } => json!({
+            "toolCallId": payload.tool_call_id,
+            "eventType": payload.event.get("type").and_then(JsonValue::as_str).unwrap_or(""),
+        }),
         Event::BackgroundTaskStarted { payload } => json!(payload),
         Event::BackgroundTaskFinished { payload } => json!(payload),
         Event::LimitBlocked { payload } => {

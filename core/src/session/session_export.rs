@@ -316,6 +316,7 @@ pub(crate) fn event_type(event: &Event) -> &'static str {
         Event::CompactionDone { .. } => "compaction.done",
         Event::SubagentStarted { .. } => "subagent.started",
         Event::SubagentFinished { .. } => "subagent.finished",
+        Event::SubagentEvent { .. } => "subagent.event",
         Event::BackgroundTaskStarted { .. } => "background-task.started",
         Event::BackgroundTaskFinished { .. } => "background-task.finished",
         Event::LimitBlocked { .. } => "limit.blocked",
@@ -388,6 +389,7 @@ fn event_label(event: &EventRecord) -> Cow<'_, str> {
         Event::CompactionDone { .. } => Cow::Borrowed("Context compacted"),
         Event::SubagentStarted { .. } => Cow::Borrowed("Subagent started"),
         Event::SubagentFinished { .. } => Cow::Borrowed("Subagent finished"),
+        Event::SubagentEvent { .. } => Cow::Borrowed("Subagent event"),
         Event::BackgroundTaskStarted { .. } => Cow::Borrowed("Background task started"),
         Event::BackgroundTaskFinished { .. } => Cow::Borrowed("Background task finished"),
         Event::LimitBlocked { .. } => Cow::Borrowed("Request blocked"),
@@ -553,6 +555,15 @@ fn event_text(event: &EventRecord) -> String {
             payload.steps,
             payload.duration_ms,
             payload.preview
+        ),
+        Event::SubagentEvent { payload } => format!(
+            "{} · {}",
+            payload.tool_call_id,
+            payload
+                .event
+                .get("type")
+                .and_then(|value| value.as_str())
+                .unwrap_or("event")
         ),
         Event::Error { payload } => payload.message.clone(),
         Event::LimitBlocked { payload } => payload

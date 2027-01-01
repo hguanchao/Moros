@@ -25,7 +25,8 @@
 {"seq":25,"ts":"2026-12-19T08:00:24.000Z","type":"compaction.done","payload":{"fromSeq":3,"toSeq":10,"summaryChars":256,"compactedTokens":900,"summary":"摘要内容"}}
 {"seq":26,"ts":"2026-12-19T08:00:25.000Z","type":"subagent.started","payload":{"toolCallId":"call_4","task":"调研事件模型","taskId":"00000000-0000-4000-8000-000000000001"}}
 {"seq":27,"ts":"2026-12-19T08:00:26.000Z","type":"subagent.finished","payload":{"toolCallId":"call_4","steps":3,"totalTokens":512,"durationMs":4500,"ok":true,"paused":false,"preview":"完成","taskId":"00000000-0000-4000-8000-000000000001","status":"exited"}}
-{"seq":28,"ts":"2026-12-19T08:00:27.000Z","type":"background-task.started","payload":{"taskId":"00000000-0000-4000-8000-000000000002"}}
-{"seq":29,"ts":"2026-12-19T08:00:28.000Z","type":"background-task.finished","payload":{"taskId":"00000000-0000-4000-8000-000000000002","status":"timeout","exitCode":-1}}
-{"seq":30,"ts":"2026-12-19T08:00:29.000Z","type":"limit.blocked","payload":{"rule":"rate-limit","kind":"turn","message":"太快了","command":"ls"}}
-{"seq":31,"ts":"2026-12-19T08:00:30.000Z","type":"error","payload":{"kind":"http","message":"请求失败","recoverable":false,"status":502,"errorType":"bad_gateway"}}
+{"seq":28,"ts":"2026-12-19T08:00:27.000Z","type":"subagent.event","payload":{"toolCallId":"call-task-1","event":{"seq":1,"ts":"2026-12-19T08:00:27.000Z","type":"tool.call","payload":{"tool":"read","args":"{}","toolCallId":"call-sub-1"}}}}
+{"seq":29,"ts":"2026-12-19T08:00:27.000Z","type":"background-task.started","payload":{"taskId":"00000000-0000-4000-8000-000000000002"}}
+{"seq":30,"ts":"2026-12-19T08:00:28.000Z","type":"background-task.finished","payload":{"taskId":"00000000-0000-4000-8000-000000000002","status":"timeout","exitCode":-1}}
+{"seq":31,"ts":"2026-12-19T08:00:29.000Z","type":"limit.blocked","payload":{"rule":"rate-limit","kind":"turn","message":"太快了","command":"ls"}}
+{"seq":32,"ts":"2026-12-19T08:00:30.000Z","type":"error","payload":{"kind":"http","message":"请求失败","recoverable":false,"status":502,"errorType":"bad_gateway"}}

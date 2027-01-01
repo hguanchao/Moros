@@ -61,8 +61,8 @@ use crate::diff::{
 };
 use crate::events::{
     AbortReason, BackgroundTaskFinishedPayload, BackgroundTaskStartedPayload, Event, EventRecord,
-    FileChangeOp, ImageMediaType, Mode, PlanApprovedPayload, SubagentFinishedPayload,
-    SubagentStartedPayload, SubagentStatus, UserInputImage,
+    FileChangeOp, ImageMediaType, Mode, PlanApprovedPayload, SubagentEventPayload,
+    SubagentFinishedPayload, SubagentStartedPayload, SubagentStatus, UserInputImage,
 };
 use crate::harness::{
     ApprovalMode, CheckpointRestore, CommandReviewer, CommandReviewerOptions, HookEventName,

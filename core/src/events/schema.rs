@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 
 /// 全部事件类型（与 TS `EVENT_TYPES` 顺序一致）。
-pub const EVENT_TYPES: [&str; 31] = [
+pub const EVENT_TYPES: [&str; 32] = [
     "session.created",
     "mode.switched",
     "message.feedback",
@@ -36,6 +36,7 @@ pub const EVENT_TYPES: [&str; 31] = [
     "compaction.done",
     "subagent.started",
     "subagent.finished",
+    "subagent.event",
     "background-task.started",
     "background-task.finished",
     "limit.blocked",
@@ -133,6 +134,10 @@ pub enum Event {
     SubagentStarted { payload: SubagentStartedPayload },
     #[serde(rename = "subagent.finished")]
     SubagentFinished { payload: SubagentFinishedPayload },
+    /// 子代理临时会话内发生的一条原始事件（`payload.event` 为子会话的完整事件记录），
+    /// 用 `payload.toolCallId` 归属到父会话中对应的 task 工具调用。
+    #[serde(rename = "subagent.event")]
+    SubagentEvent { payload: SubagentEventPayload },
     #[serde(rename = "background-task.started")]
     BackgroundTaskStarted {
         payload: BackgroundTaskStartedPayload,
@@ -602,6 +607,14 @@ pub struct SubagentFinishedPayload {
     pub task_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<SubagentStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentEventPayload {
+    pub tool_call_id: String,
+    /// 子会话的完整事件记录：`{ seq, ts, corr?, type, payload }`。
+    pub event: JsonValue,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
